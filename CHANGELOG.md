@@ -6,6 +6,15 @@ data between schemas with the versioned Profile export and import.
 
 ## Unreleased
 
+- **Handover and achieved levels.** Agents record the checks they ran (or
+  could not) as reported claims, stamped with the commit and worktree; closing
+  a session either finishes it or hands it over to wait for pickup, and the
+  next agent takes it over explicitly. At close Precept attaches what it
+  observed, the gate denials it enforced and the committed rule checks it
+  verified. Handoffs carry every level; the briefing tells agents when to
+  record work and which session waits for them.
+- **Assess.** A new page shows, by commit, who reported, observed, verified and
+  enforced what, the evidence chain's integrity and what is still unknown.
 - **Records say which version they happened on.** Agent activity, work
   sessions and their items, and project memory record the Precept release and
   the project's commit, so a review is not misled by the order of events.
