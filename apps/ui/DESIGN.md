@@ -488,6 +488,7 @@ work is called done. "RM" is what reduced motion does.
 | Session sheet opens on a handed-over session | As every sheet; the "Waiting for pickup" badge and the levels appear with the sheet, no extra entrance | Appears |
 | Assess refresh runs | The Refresh button dims, holds its width and shows a turning spinner | Spinner rests |
 | Assess data arrives or changes project | The page body replaces in place; no entrance replay per revision card | — |
+| A session becomes Stale or Same goal | Its badges and the remedy sentence appear with the list's rebuild; no motion on data | — |
 
 **Connection, Profile, Workspaces page, Agents**
 
