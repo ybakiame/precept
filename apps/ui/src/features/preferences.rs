@@ -504,20 +504,21 @@ fn resolution_of(
 
 /// How many rules end in each state, as one row of marks; or the reading,
 /// refused or incomplete state of the resolution.
-fn summary(model: Signal<Model>, m: &Model) -> AnyElement {
+fn summary(model: Signal<Model>, m: &Model) -> Option<AnyElement> {
     let r = &m.resolution;
     if let Some(code) = &r.error {
-        return text(m.failure_words(code))
-            .text_size(px(ui::scale::text::CAPTION))
-            .text_color(move || palette(model).error)
-            .into_element();
+        return Some(
+            text(m.failure_words(code))
+                .text_size(px(ui::scale::text::CAPTION))
+                .text_color(move || palette(model).error)
+                .into_element(),
+        );
     }
     let Some(data) = &r.data else {
         // Only a live daemon resolves rules; a preview has nothing to read.
-        if !m.live {
-            return view().into_element();
-        }
-        return caption(model, m.word(Msg::ResolveLoading).into());
+        return m
+            .live
+            .then(|| caption(model, m.word(Msg::ResolveLoading).into()));
     };
     let mut row = view().flex_row().flex_wrap().items_center().gap_2();
     for (state, n) in data.counts() {
@@ -526,7 +527,7 @@ fn summary(model: Signal<Model>, m: &Model) -> AnyElement {
     if !data.complete {
         row = row.child(caption(model, m.word(Msg::ResolveIncomplete).into()));
     }
-    row.into_element()
+    Some(row.into_element())
 }
 
 /// One rule that does not reach agents, or waits for a decision: its key,
@@ -588,10 +589,8 @@ fn resolved_section(
     m: &Model,
     title: Msg,
     keep: impl Fn(State) -> bool,
-) -> AnyElement {
-    let Some(data) = &m.resolution.data else {
-        return view().into_element();
-    };
+) -> Option<AnyElement> {
+    let data = m.resolution.data.as_ref()?;
     let rows: Vec<AnyElement> = data
         .keys
         .iter()
@@ -601,17 +600,19 @@ fn resolved_section(
         .map(|(k, r)| resolved_row(model, m, k, r))
         .collect();
     if rows.is_empty() {
-        return view().into_element();
+        return None;
     }
-    view()
-        .gap_2()
-        .child(
-            text(m.word(title))
-                .role(AccessibilityRole::Header)
-                .font_weight(FontWeight::SEMIBOLD),
-        )
-        .child(ui::surface(model).child(view().children(rows)))
-        .into_element()
+    Some(
+        view()
+            .gap_2()
+            .child(
+                text(m.word(title))
+                    .role(AccessibilityRole::Header)
+                    .font_weight(FontWeight::SEMIBOLD),
+            )
+            .child(ui::surface(model).child(view().children(rows)))
+            .into_element(),
+    )
 }
 
 pub(crate) fn preferences(model: Signal<Model>) -> impl IntoElement {
