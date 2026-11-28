@@ -80,8 +80,12 @@ Organize navigation around three clear operational paths plus utilities:
 - **Workspace:** one persistent workspace switcher at the top of the group (or an
   explicit `Add workspace…` shortcut to Runtime checks when none exist), followed
   by **Dashboard**, **Preferences & contracts** (the repository's contracts and the
-  effective confirmed rows), **Sessions**, **Memory** and **Handoff** for that active
-  project. There is one workspace switcher in the app; workspace-scoped headers
+  effective confirmed rows), **Sessions**, **Memory**, **Handoff** and **Assess**
+  for that active project. A session's sheet shows its constraints and its
+  achieved levels under separate headings (reported claims with their currency,
+  verified, enforced, observed) and its takeovers; a reported PASS never shares
+  the success look of a verified check. **Assess** shows the evidence chain's
+  integrity, coverage, what is still unknown and the levels by commit. There is one workspace switcher in the app; workspace-scoped headers
   display a calm read-only scope badge rather than a second switcher.
 - **Context:** **Review** holds only the pending queue (with personal vs
   current-project scope toggle) and carries its live count pill. **Rules** holds the
