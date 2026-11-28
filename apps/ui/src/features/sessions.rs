@@ -371,17 +371,30 @@ fn section(model: Signal<Model>, title: Msg, items: &[WorkItem]) -> AnyElement {
         .into_element()
 }
 
-/// A claim's status as a badge: a reported PASS never shares the success
-/// look of a verified one, so it is neutral-toned with its word.
-fn claim_badge(model: Signal<Model>, status: &str) -> AnyElement {
+/// A claim's status as a badge, in words: a reported PASS never shares the
+/// success look of a verified one, so it is neutral-toned. `count` adds how
+/// many claims share the status.
+pub(crate) fn claim_badge(
+    model: Signal<Model>,
+    m: &Model,
+    status: &str,
+    count: Option<u64>,
+) -> AnyElement {
     let variant = match status {
         "FAIL" => BadgeVariant::Danger,
         "SKIPPED" | "NOT_RUN" => BadgeVariant::Warning,
         _ => BadgeVariant::Neutral,
     };
-    badge(model, status.replace('_', " "))
-        .variant(variant)
-        .into_element()
+    let word = m.claim_word(status);
+    badge(
+        model,
+        match count {
+            Some(n) => format!("{word} {n}"),
+            None => word,
+        },
+    )
+    .variant(variant)
+    .into_element()
 }
 
 fn caption_line(model: Signal<Model>, line: String) -> AnyElement {
@@ -446,7 +459,7 @@ fn levels_section(model: Signal<Model>, m: &Model, s: &WorkSession) -> Option<An
                     .flex_row()
                     .items_start()
                     .gap_2()
-                    .child(claim_badge(model, &c.status))
+                    .child(claim_badge(model, m, &c.status, None))
                     .child(detail),
             );
         }

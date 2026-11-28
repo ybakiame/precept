@@ -223,7 +223,7 @@ msg_keys! {
     ToastPointerRemoved, ActivityTitle, ActivityHelp, ActivityEmpty,
     ChainOk, ChainOkDropped, ChainBroken, SessionEvidence, OutcomeRefused, OutcomeDenied, OutcomeOff, OutcomeInvalid, OutcomeConflict, OutcomeNotFound, OutcomeLimit, OutcomeUnavailable, OutcomeFailed, RequestUnsupported, RequestUnavailable, RequestUnauthorized, LevelUnread,
     AssessDestination, AssessIntro, AssessCoverage, AssessUnknownTitle, AssessDoneWithoutClaims, AssessHistorical, AssessNothingUnknown, AssessRevisions, AssessCurrentHead, AssessUnknownHead, AssessGateAllowed, AssessEmpty, AssessRefresh,
-    SessionHandover, SessionConstraints, LevelsTitle, LevelsHelp, LevelReported, LevelVerified, LevelEnforced, LevelObserved, LevelVerifiedLine, ClaimBy, CurrencyCurrent, CurrencyMoved, CurrencyWorktree, CurrencyUnknown, SessionTakeovers, TakeoverLine,
+    SessionHandover, SessionConstraints, LevelsTitle, LevelsHelp, LevelReported, LevelVerified, LevelEnforced, LevelObserved, LevelVerifiedLine, LevelVerifiedNone, ClaimPass, ClaimFail, ClaimNotRun, ClaimSkipped, ClaimBy, CurrencyCurrent, CurrencyMoved, CurrencyWorktree, CurrencyUnknown, SessionTakeovers, TakeoverLine,
     ActivityLastRead, ActivityNeverRead, ActivityStarted, ActivitySuggested,
     ActivitySuggestOff, ActivitySuggestWritesOff, ActivitySuggestDuplicate, ActivitySuggestLimit,
     ActivitySuggestFailed, SuggestSwitch, SuggestOn, SuggestOff,

@@ -6,6 +6,7 @@ use crate::*;
 use precept_ui_core::{
     assess::{Assess, Revision, short},
     i18n::Msg,
+    presentation::CLAIM_ORDER,
 };
 use tokens::palette;
 use ui::{BadgeVariant, ButtonSize, badge, button, scale, surface};
@@ -77,11 +78,12 @@ fn counts(map: &std::collections::BTreeMap<String, u64>, sep: &str) -> String {
         .join(sep)
 }
 
-/// One level as a labelled line: its heading word and what it holds.
-fn level(model: Signal<Model>, m: &Model, key: Msg, line: String) -> AnyElement {
+/// One level as a labelled row: its heading word and what it holds.
+fn level_row(_model: Signal<Model>, m: &Model, key: Msg, value: AnyElement) -> AnyElement {
     view()
         .flex_row()
         .flex_wrap()
+        .items_center()
         .gap_x_3()
         .gap_y_0p5()
         .child(
@@ -91,14 +93,21 @@ fn level(model: Signal<Model>, m: &Model, key: Msg, line: String) -> AnyElement 
                 .text_size(px(scale::text::BODY))
                 .font_weight(FontWeight::MEDIUM),
         )
-        .child(
-            text(line)
-                .flex_1()
-                .min_w(px(160.0))
-                .text_size(px(scale::text::BODY))
-                .text_color(move || palette(model).text),
-        )
+        .child(view().flex_1().min_w(px(160.0)).child(value))
         .into_element()
+}
+
+/// One level whose value is a line of text.
+fn level(model: Signal<Model>, m: &Model, key: Msg, line: String) -> AnyElement {
+    level_row(
+        model,
+        m,
+        key,
+        text(line)
+            .text_size(px(scale::text::BODY))
+            .text_color(move || palette(model).text)
+            .into_element(),
+    )
 }
 
 fn revision(model: Signal<Model>, m: &Model, r: &Revision) -> AnyElement {
@@ -108,11 +117,16 @@ fn revision(model: Signal<Model>, m: &Model, r: &Revision) -> AnyElement {
     } else {
         short(&r.head)
     };
-    let mut head = view().flex_row().flex_wrap().items_center().gap_2().child(
-        text(title)
-            .font_family("monospace")
-            .font_weight(FontWeight::SEMIBOLD),
-    );
+    let mut title = text(title).font_weight(FontWeight::SEMIBOLD);
+    if r.head != "unknown" {
+        title = title.font_family("monospace");
+    }
+    let mut head = view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_2()
+        .child(title);
     if r.current {
         head = head.child(badge(model, m.word(Msg::AssessCurrentHead)).variant(BadgeVariant::Info));
     }
@@ -132,14 +146,35 @@ fn revision(model: Signal<Model>, m: &Model, r: &Revision) -> AnyElement {
         .child(head)
         .child(caption(model, meta.join(" · ")));
     if !r.reported.is_empty() {
-        card = card.child(level(
+        let mut statuses: Vec<(&String, &u64)> = r.reported.iter().collect();
+        statuses.sort_by_key(|(s, _)| {
+            CLAIM_ORDER
+                .iter()
+                .position(|o| o == s)
+                .unwrap_or(CLAIM_ORDER.len())
+        });
+        let badges = view().flex_row().flex_wrap().gap_2().children(
+            statuses
+                .into_iter()
+                .map(|(s, n)| super::sessions::claim_badge(model, m, s, Some(*n)))
+                .collect::<Vec<_>>(),
+        );
+        card = card.child(level_row(
             model,
             m,
             Msg::LevelReported,
-            counts(&r.reported, " · "),
+            badges.into_element(),
         ));
     }
-    if let Some(v) = &r.verified {
+    if r.verified.as_ref().is_some_and(|v| v.rules == 0) {
+        card = card.child(level_row(
+            model,
+            m,
+            Msg::LevelVerified,
+            caption(model, m.word(Msg::LevelVerifiedNone).into()),
+        ));
+    }
+    if let Some(v) = r.verified.as_ref().filter(|v| v.rules > 0) {
         let mut line = m
             .word(Msg::LevelVerifiedLine)
             .replace("{passing}", &v.passing.to_string())
@@ -253,15 +288,22 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
         }
         for n in &a.unknown.not_run {
             any = true;
-            unknown = unknown.child(caption(
-                model,
-                format!(
-                    "{} · {} · {}",
-                    n.status.replace('_', " "),
-                    n.check,
-                    n.reason.as_deref().unwrap_or("")
-                ),
-            ));
+            let mut detail = view()
+                .gap_0p5()
+                .flex_1()
+                .min_w_0()
+                .child(text(n.check.clone()).text_size(px(scale::text::BODY)));
+            if let Some(reason) = &n.reason {
+                detail = detail.child(caption(model, reason.clone()));
+            }
+            unknown = unknown.child(
+                view()
+                    .flex_row()
+                    .items_start()
+                    .gap_2()
+                    .child(super::sessions::claim_badge(model, &m, &n.status, None))
+                    .child(detail),
+            );
         }
         if !any {
             unknown = unknown.child(caption(model, m.word(Msg::AssessNothingUnknown).into()));

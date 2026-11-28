@@ -486,6 +486,23 @@ pub struct Stamp {
 
 /// A stamp in a few characters: `v0.4.10 · 0123456`, or the release alone
 /// when the commit was not read. Only digits, dots and hex pass through.
+impl crate::Model {
+    /// A claim status (`PASS`, `FAIL`, `NOT_RUN`, `SKIPPED`) in words; an
+    /// unknown status is shown as sent.
+    pub fn claim_word(&self, status: &str) -> String {
+        match status {
+            "PASS" => self.word(Msg::ClaimPass).to_owned(),
+            "FAIL" => self.word(Msg::ClaimFail).to_owned(),
+            "NOT_RUN" => self.word(Msg::ClaimNotRun).to_owned(),
+            "SKIPPED" => self.word(Msg::ClaimSkipped).to_owned(),
+            other => sanitize(other, 16),
+        }
+    }
+}
+
+/// Claim statuses from the most to the least in need of attention.
+pub const CLAIM_ORDER: [&str; 4] = ["FAIL", "NOT_RUN", "SKIPPED", "PASS"];
+
 pub fn stamp_words(stamp: &Stamp) -> String {
     let release: String = stamp
         .release

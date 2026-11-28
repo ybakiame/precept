@@ -309,6 +309,14 @@ fn an_agents_work_session_is_shown_and_deleted() {
     app.presses("Assess").unwrap();
     contains(&mut app, "By commit");
     contains(&mut app, "Still unknown");
-    contains(&mut app, "NOT RUN · windows acceptance · no Windows host");
+    // A claim status reads as a word with its own row, never as raw text.
+    contains(&mut app, "Not run");
+    contains(&mut app, "windows acceptance");
+    contains(&mut app, "no Windows host");
     contains(&mut app, "Reported by agents");
+    contains(&mut app, "Not run 1");
+    contains(&mut app, "Pass 1");
+    // Nothing committed to verify is said as such, never as a pass count.
+    contains(&mut app, "No committed rule checks to verify");
+    assert!(!app.screen().shows("0 of 0 committed rule checks pass"));
 }

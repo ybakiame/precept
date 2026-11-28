@@ -481,6 +481,8 @@ text_catalog! {
     LevelEnforced => "会话期间强制执行",
     LevelObserved => "Precept 观察到",
     LevelVerifiedLine => "{rules} 条已提交规则检查中 {passing} 条通过 · {stamp}",
+    LevelVerifiedNone => "没有可验证的已提交规则检查",
+    ClaimPass => "通过", ClaimFail => "失败", ClaimNotRun => "未运行", ClaimSkipped => "已跳过",
     ClaimBy => "由 {by}",
     CurrencyCurrent => "当前有效",
     CurrencyMoved => "历史：其他提交",

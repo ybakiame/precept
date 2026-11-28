@@ -603,6 +603,8 @@ text_catalog! {
     LevelEnforced => "Enforced during the session",
     LevelObserved => "Observed by Precept",
     LevelVerifiedLine => "{passing} of {rules} committed rule checks pass · {stamp}",
+    LevelVerifiedNone => "No committed rule checks to verify",
+    ClaimPass => "Pass", ClaimFail => "Fail", ClaimNotRun => "Not run", ClaimSkipped => "Skipped",
     ClaimBy => "by {by}",
     CurrencyCurrent => "current",
     CurrencyMoved => "historical: another commit",
