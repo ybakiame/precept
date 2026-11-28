@@ -26,7 +26,7 @@ pub(super) fn record_scope_tabs(model: Signal<Model>) -> impl IntoElement {
                             Some(name) => format!(
                                 "{} · {}",
                                 m.word(Msg::ReviewTabConventions),
-                                sanitize(name, 32)
+                                sanitize(&m.display_name(name), 32)
                             )
                             .into(),
                             None => m.word(Msg::ReviewTabConventions).into(),
@@ -99,9 +99,12 @@ pub(super) fn page_toolbar(model: Signal<Model>) -> impl IntoElement {
             move || {
                 let m = model.get();
                 match m.selected_project.as_deref() {
-                    Some(name) => {
-                        format!("{} · {}", m.word(Msg::ScopeThisProject), sanitize(name, 32)).into()
-                    }
+                    Some(name) => format!(
+                        "{} · {}",
+                        m.word(Msg::ScopeThisProject),
+                        sanitize(&m.display_name(name), 32)
+                    )
+                    .into(),
                     None => m.word(Msg::ScopeThisProject).into(),
                 }
             },

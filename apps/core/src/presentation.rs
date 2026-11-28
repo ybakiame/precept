@@ -170,7 +170,10 @@ impl Model {
         if self.locale == Locale::ZhCn {
             return self.chinese_lines();
         }
-        let mut lines = vec![format!("Project: {}", p.name)];
+        let mut lines = vec![format!(
+            "Project: {}",
+            sanitize(&self.display_name(&p.name), 64)
+        )];
         match self.section {
             Section::Dashboard => {
                 let r = &p.context.repository;
@@ -225,7 +228,11 @@ impl Model {
         let Some(p) = self.project() else {
             return vec![self.word(Msg::NoProject).into()];
         };
-        let mut lines = vec![format!("{}: {}", self.word(Msg::Project), p.name)];
+        let mut lines = vec![format!(
+            "{}: {}",
+            self.word(Msg::Project),
+            sanitize(&self.display_name(&p.name), 64)
+        )];
         match self.section {
             Section::Projects => {
                 lines.push(self.word(Msg::ProjectsHelp).into());
@@ -541,5 +548,31 @@ mod stamp_tests {
         assert_eq!(stamp_words(&s("0.4.10", None)), "v0.4.10");
         // Nothing but digits, dots and hex passes from a record to the screen.
         assert_eq!(stamp_words(&s("0.4\u{202e}.10 x", Some("zz\n"))), "v0.4.10");
+    }
+}
+
+#[cfg(test)]
+mod display_name_tests {
+    use crate::{Model, i18n::Locale};
+    use std::sync::Arc;
+
+    #[test]
+    fn pages_name_a_project_by_its_display_name() {
+        let mut m = Model::fixture();
+        let mut snapshot = (**m.data.as_ref().unwrap()).clone();
+        let name = snapshot.projects[0].name.clone();
+        snapshot.directory = vec![crate::ProjectEntry {
+            name,
+            label: Some("Precept".into()),
+            root: "/home/u/alpha".into(),
+            state: "ready".into(),
+            agents: false,
+            propose: false,
+            gate: false,
+        }];
+        m.data = Some(Arc::new(snapshot));
+        assert_eq!(m.visible_lines()[0], "Project: Precept");
+        m.locale = Locale::ZhCn;
+        assert!(m.visible_lines()[0].ends_with(": Precept"));
     }
 }
