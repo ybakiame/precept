@@ -31,6 +31,7 @@ pub const CONTROL_METHODS: &[&str] = &[
     "project.mcp",
     "activity.list",
     "assess.get",
+    "context.resolve",
     "integration.pointer",
     "integration.pointer.apply",
     "integration.hooks",
