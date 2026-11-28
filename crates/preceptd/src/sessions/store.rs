@@ -2,6 +2,7 @@ use super::model::{
     self, IN_CONTEXT, Item, ItemState, LegacySession, MAX_GOAL, MAX_ITEM, MAX_ITEMS, MAX_SESSIONS,
     MAX_SUMMARY, Operation, Session, Update, invalid, required_text, valid_item_id,
 };
+use crate::stamp::Stamp;
 use crate::state::StateDir;
 use precept_ipc::Error;
 use serde::{Deserialize, Serialize};
@@ -144,7 +145,13 @@ impl Sessions {
         sessions
     }
 
-    pub fn start(&self, state: &StateDir, project: &str, update: Update) -> Result<Session, Error> {
+    pub fn start(
+        &self,
+        state: &StateDir,
+        project: &str,
+        update: Update,
+        stamp: Stamp,
+    ) -> Result<Session, Error> {
         if update.operations.is_some() {
             return Err(invalid("operations", "not allowed when starting a session"));
         }
@@ -195,6 +202,7 @@ impl Sessions {
             }
             session.goal = goal;
             session.updated_ms = now;
+            session.updated_on = Some(stamp.clone());
             session.rev += 1;
             let found = session.clone();
             Self::save(state, project, all, Some(&found.id))?;
@@ -218,6 +226,7 @@ impl Sessions {
             }
             session.goal = goal;
             session.updated_ms = now;
+            session.updated_on = Some(stamp.clone());
             session.rev += 1;
             let found = session.clone();
             Self::save(state, project, all, Some(&found.id))?;
@@ -244,7 +253,9 @@ impl Sessions {
                 }
                 None => unique_id(&items)?,
             };
-            items.push(new.into_item(id, agent.clone()));
+            let mut item = new.into_item(id, agent.clone());
+            item.changed_on = Some(stamp.clone());
+            items.push(item);
         }
         model::validate_items(&items)?;
         let mut nonce = [0_u8; 8];
@@ -261,6 +272,9 @@ impl Sessions {
             items,
             summary: None,
             rev: 1,
+            started_on: Some(stamp.clone()),
+            updated_on: Some(stamp),
+            closed_on: None,
         };
         all.push(session.clone());
         Self::save(state, project, all, Some(&session.id))?;
@@ -273,6 +287,7 @@ impl Sessions {
         project: &str,
         update: Update,
         close: bool,
+        stamp: Stamp,
     ) -> Result<Session, Error> {
         let id = update
             .id
@@ -322,6 +337,12 @@ impl Sessions {
             .client
             .as_deref()
             .and_then(crate::activity::client_label);
+        // Each item's state before, to stamp the ones that change.
+        let before: std::collections::HashMap<String, ItemState> = session
+            .items
+            .iter()
+            .map(|item| (item.id.clone(), item.state))
+            .collect();
         if let Some(operations) = &update.operations {
             for (index, operation) in operations.iter().enumerate() {
                 apply_operation(&mut session.items, operation, agent.as_deref(), index)?;
@@ -349,7 +370,14 @@ impl Sessions {
             if let Some(summary) = &update.summary {
                 session.summary = model::text(summary, MAX_SUMMARY, "summary")?;
             }
+            session.closed_on = Some(stamp.clone());
         }
+        for item in &mut session.items {
+            if before.get(&item.id) != Some(&item.state) {
+                item.changed_on = Some(stamp.clone());
+            }
+        }
+        session.updated_on = Some(stamp);
         let out = session.clone();
         Self::save(state, project, all, Some(&out.id))?;
         Ok(out)

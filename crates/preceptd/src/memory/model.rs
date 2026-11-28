@@ -1,3 +1,4 @@
+use crate::stamp::Stamp;
 use serde::{Deserialize, Serialize};
 
 /// The most entries kept per project.
@@ -60,6 +61,9 @@ pub struct Earlier {
     pub body: String,
     pub until_ms: u64,
     pub by: Option<String>,
+    /// The release and project commit it was written on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub written_on: Option<Stamp>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,6 +101,12 @@ pub struct Entry {
     /// The basis stated at the last reaffirmation, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub basis: Option<String>,
+    /// The release and project commit the current body was written on, and
+    /// last confirmed on. Absent on notes kept before stamps existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub written_on: Option<Stamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirmed_on: Option<Stamp>,
 }
 
 impl Entry {
@@ -108,6 +118,7 @@ impl Entry {
         by: Option<String>,
         session: Option<String>,
         now: u64,
+        stamp: &Stamp,
     ) {
         self.history.insert(
             0,
@@ -115,6 +126,7 @@ impl Entry {
                 body: std::mem::take(&mut self.body),
                 until_ms: now,
                 by: self.by.take(),
+                written_on: self.written_on.take(),
             },
         );
         self.history.truncate(MAX_HISTORY);
@@ -125,6 +137,8 @@ impl Entry {
         self.basis = None;
         self.updated_ms = now;
         self.confirmed_ms = now;
+        self.written_on = Some(stamp.clone());
+        self.confirmed_on = Some(stamp.clone());
         self.changes
             .retain(|t| now.saturating_sub(*t) <= UNSTABLE_WINDOW_MS);
         self.changes.push(now);

@@ -31,13 +31,19 @@ pub fn handle(
             let get: Get = decode(params)?;
             service.sessions.get(state, &project, &get.id)?
         }
-        "session.start" => service.sessions.start(state, &project, decode(params)?)?,
-        "session.update" => service
-            .sessions
-            .update(state, &project, decode(params)?, false)?,
-        "session.close" => service
-            .sessions
-            .update(state, &project, decode(params)?, true)?,
+        "session.start" => service.sessions.start(
+            state,
+            &project,
+            decode(params)?,
+            crate::stamp::Stamp::now(&service.profiles, &project),
+        )?,
+        "session.update" | "session.close" => service.sessions.update(
+            state,
+            &project,
+            decode(params)?,
+            method == "session.close",
+            crate::stamp::Stamp::now(&service.profiles, &project),
+        )?,
         _ => return Err(Error::Unsupported),
     };
     serde_json::to_value(session).map_err(|_| Error::Unavailable)

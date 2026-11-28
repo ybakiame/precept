@@ -64,6 +64,10 @@ pub struct Item {
     pub owner: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blocked_reason: Option<String>,
+    /// The release and project commit of its last state change (or of its
+    /// creation). Absent on items recorded before stamps existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed_on: Option<crate::stamp::Stamp>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,6 +102,7 @@ impl NewItem {
                 .filter(|owner| !owner.is_empty())
                 .or(default_owner),
             blocked_reason: self.blocked_reason.map(|reason| reason.trim().to_owned()),
+            changed_on: None,
         }
     }
 }
@@ -156,6 +161,14 @@ pub struct Session {
     pub items: Vec<Item>,
     pub summary: Option<String>,
     pub rev: u64,
+    /// The release and project commit when it started, last changed and
+    /// closed. Absent on sessions recorded before stamps existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_on: Option<crate::stamp::Stamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_on: Option<crate::stamp::Stamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed_on: Option<crate::stamp::Stamp>,
 }
 
 pub(super) fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
@@ -234,6 +247,9 @@ impl LegacySession {
             items,
             summary: self.summary,
             rev: self.rev,
+            started_on: None,
+            updated_on: None,
+            closed_on: None,
         };
         normalize_legacy_dependencies(&mut session.items);
         session
@@ -273,6 +289,7 @@ fn convert_legacy(
                 .collect(),
             owner: None,
             blocked_reason: None,
+            changed_on: None,
         });
     }
 }

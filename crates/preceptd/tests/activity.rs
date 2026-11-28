@@ -152,3 +152,57 @@ fn mcp_starts_reads_and_refusals_are_logged_by_count_for_the_operator_only() {
         );
     }
 }
+
+#[test]
+fn evidence_names_the_release_and_the_commit_it_happened_on() {
+    let f = Fixture::created();
+    let b = f.daemon.enable();
+    let root = f.temp.path().join("alpha");
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args([
+                "-c",
+                "user.name=Synthetic",
+                "-c",
+                "user.email=synthetic@example.invalid",
+            ])
+            .args([
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "init.defaultBranch=main",
+            ])
+            .args(args)
+            .output()
+            .expect("git is installed");
+        assert!(out.status.success(), "git {args:?}");
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    };
+    git(&["init", "-q"]);
+    git(&["add", "AGENTS.md"]);
+    git(&["commit", "-q", "-m", "synthetic"]);
+    git(&["pack-refs", "--all"]);
+    f.register(&b, "alpha");
+    let agent = f.daemon.credential("agent-alpha.cap");
+    let stamp_of_last_read = || {
+        f.daemon.call(&agent, "context.get", json!({})).unwrap();
+        events(&f, json!({"project":"alpha"}))
+            .into_iter()
+            .find(|e| e["kind"] == "context")
+            .unwrap()["stamp"]
+            .clone()
+    };
+    // Packed refs: read from packed-refs, not by running Git.
+    let head = git(&["rev-parse", "HEAD"]);
+    let stamp = stamp_of_last_read();
+    assert_eq!(stamp["release"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(stamp["head"], head.as_str());
+    // A new commit (a loose ref) is what the next event names.
+    std::fs::write(root.join("AGENTS.md"), "Synthetic contract, revised.\n").unwrap();
+    git(&["commit", "-q", "-am", "revise"]);
+    let next = git(&["rev-parse", "HEAD"]);
+    assert_ne!(next, head);
+    assert_eq!(stamp_of_last_read()["head"], next.as_str());
+}

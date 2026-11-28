@@ -1,3 +1,4 @@
+use crate::stamp::Stamp;
 use crate::state::StateDir;
 use precept_ipc::Error;
 use serde::{Deserialize, Serialize};
@@ -75,6 +76,7 @@ impl Memory {
         body: &str,
         by: Option<String>,
         session: Option<String>,
+        stamp: &Stamp,
     ) -> Result<(Entry, Remembered), Error> {
         let title = text(title, MAX_TITLE)?;
         let body = text(body, MAX_BODY)?;
@@ -89,10 +91,11 @@ impl Memory {
             Some(e) if e.body == body => {
                 e.confirmations = e.confirmations.saturating_add(1);
                 e.confirmed_ms = now;
+                e.confirmed_on = Some(stamp.clone());
                 (e.clone(), Remembered::Reaffirmed)
             }
             Some(e) => {
-                e.correct(body, by, session, now);
+                e.correct(body, by, session, now, stamp);
                 e.edited_by_operator = false;
                 (e.clone(), Remembered::Corrected)
             }
@@ -115,6 +118,8 @@ impl Memory {
                     changes: vec![],
                     proposed: None,
                     basis: None,
+                    written_on: Some(stamp.clone()),
+                    confirmed_on: Some(stamp.clone()),
                 };
                 all.push(e.clone());
                 (e, Remembered::Added)
@@ -141,11 +146,13 @@ impl Memory {
         project: &str,
         id: &str,
         basis: Option<&str>,
+        stamp: &Stamp,
     ) -> Result<Entry, Error> {
         let basis = basis.map(|b| text(b, MAX_BASIS)).transpose()?;
         self.change(state, project, id, |e, now| {
             e.confirmations = e.confirmations.saturating_add(1);
             e.confirmed_ms = now;
+            e.confirmed_on = Some(stamp.clone());
             if basis.is_some() {
                 e.basis = basis;
             }
@@ -204,6 +211,7 @@ impl Memory {
     }
     /// The operator's edit: a new title or body (a correction by the
     /// operator), or the pin.
+    #[allow(clippy::too_many_arguments)]
     pub fn edit(
         &self,
         state: &StateDir,
@@ -212,6 +220,7 @@ impl Memory {
         title: Option<&str>,
         body: Option<&str>,
         pinned: Option<bool>,
+        stamp: &Stamp,
     ) -> Result<Entry, Error> {
         let title = title.map(|t| text(t, MAX_TITLE)).transpose()?;
         let body = body.map(|b| text(b, MAX_BODY)).transpose()?;
@@ -237,7 +246,7 @@ impl Memory {
         if let Some(b) = body
             && b != e.body
         {
-            e.correct(b, Some("operator".into()), None, now);
+            e.correct(b, Some("operator".into()), None, now, stamp);
             e.edited_by_operator = true;
         }
         if let Some(p) = pinned {
@@ -255,10 +264,11 @@ impl Memory {
         project: &str,
         id: &str,
         index: usize,
+        stamp: &Stamp,
     ) -> Result<Entry, Error> {
         self.change(state, project, id, |e, now| {
             let body = e.history.get(index).ok_or(Error::NotFound)?.body.clone();
-            e.correct(body, Some("operator".into()), None, now);
+            e.correct(body, Some("operator".into()), None, now, stamp);
             e.edited_by_operator = true;
             Ok(())
         })

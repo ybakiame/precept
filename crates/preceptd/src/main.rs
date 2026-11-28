@@ -31,6 +31,7 @@ mod rule_export;
 mod rule_lint;
 mod scope;
 mod sessions;
+mod stamp;
 mod state;
 mod worktree;
 #[derive(Parser)]
@@ -723,6 +724,7 @@ async fn peer(mut stream: Stream, service: Service, permit: Arc<OwnedSemaphorePe
                                     .map(str::to_owned),
                                 _ => None,
                             },
+                            stamp: stamp::Stamp::now(&service.profiles, project),
                         },
                     );
                 }

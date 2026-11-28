@@ -2,6 +2,13 @@ use super::*;
 use crate::state::StateDir;
 use precept_ipc::Error;
 
+fn stamp() -> crate::stamp::Stamp {
+    crate::stamp::Stamp {
+        release: "0.4.10".into(),
+        head: None,
+    }
+}
+
 fn state() -> (tempfile::TempDir, StateDir) {
     let temp = tempfile::tempdir().unwrap();
     let s = StateDir::open(&temp.path().join("state")).unwrap();
@@ -21,6 +28,7 @@ fn same_body_reaffirms_changed_body_corrects_and_keeps_history() {
             "cargo test",
             Some("a".into()),
             None,
+            &stamp(),
         )
         .unwrap();
     assert_eq!(what, Remembered::Added);
@@ -33,12 +41,14 @@ fn same_body_reaffirms_changed_body_corrects_and_keeps_history() {
             "cargo test",
             Some("b".into()),
             None,
+            &stamp(),
         )
         .unwrap();
     assert_eq!(what, Remembered::Reaffirmed);
     assert_eq!(again.id, e.id);
     assert_eq!(again.confirmations, 1);
-    m.edit(&s, "alpha", &e.id, None, None, Some(true)).unwrap();
+    m.edit(&s, "alpha", &e.id, None, None, Some(true), &stamp())
+        .unwrap();
     let (fixed, what) = m
         .remember(
             &s,
@@ -48,6 +58,7 @@ fn same_body_reaffirms_changed_body_corrects_and_keeps_history() {
             "cargo nextest run",
             Some("c".into()),
             None,
+            &stamp(),
         )
         .unwrap();
     assert_eq!(what, Remembered::Corrected);
@@ -60,11 +71,20 @@ fn same_body_reaffirms_changed_body_corrects_and_keeps_history() {
     assert_eq!(fixed.history[0].by.as_deref(), Some("a"));
     // The same title in another kind is another entry.
     let (other, what) = m
-        .remember(&s, "alpha", Kind::Caution, "Run tests", "x", None, None)
+        .remember(
+            &s,
+            "alpha",
+            Kind::Caution,
+            "Run tests",
+            "x",
+            None,
+            None,
+            &stamp(),
+        )
         .unwrap();
     assert_eq!(what, Remembered::Added);
     assert_ne!(other.id, e.id);
-    let restored = m.restore(&s, "alpha", &e.id, 0).unwrap();
+    let restored = m.restore(&s, "alpha", &e.id, 0, &stamp()).unwrap();
     assert_eq!(restored.body, "cargo test");
     assert!(restored.edited_by_operator);
 }
@@ -90,6 +110,8 @@ fn weight_follows_kind_pin_confirmations_and_fades() {
         changes: vec![],
         proposed: None,
         basis: None,
+        written_on: None,
+        confirmed_on: None,
     };
     let env = entry(Kind::Environment, 0);
     let lesson = entry(Kind::Lesson, 0);
@@ -122,6 +144,7 @@ fn recall_ranks_counts_and_the_context_keeps_environment_first() {
         "Node 22 via mise",
         None,
         None,
+        &stamp(),
     )
     .unwrap();
     m.remember(
@@ -132,6 +155,7 @@ fn recall_ranks_counts_and_the_context_keeps_environment_first() {
         "pnpm broke the lockfile",
         None,
         None,
+        &stamp(),
     )
     .unwrap();
     m.remember(
@@ -142,6 +166,7 @@ fn recall_ranks_counts_and_the_context_keeps_environment_first() {
         "在 WSL 中使用 /mnt/c 很慢",
         None,
         None,
+        &stamp(),
     )
     .unwrap();
     let hits = m.recall(&s, "alpha", Some("wsl"), None, 5).unwrap();
@@ -195,6 +220,7 @@ fn get_reads_one_note_and_reaffirm_keeps_a_basis_until_correction() {
             "cargo test",
             None,
             None,
+            &stamp(),
         )
         .unwrap();
     assert_eq!(m.get(&s, "alpha", &e.id).unwrap().body, "cargo test");
@@ -204,15 +230,15 @@ fn get_reads_one_note_and_reaffirm_keeps_a_basis_until_correction() {
         Error::NotFound
     );
     let affirmed = m
-        .reaffirm(&s, "alpha", &e.id, Some("ran it on this machine"))
+        .reaffirm(&s, "alpha", &e.id, Some("ran it on this machine"), &stamp())
         .unwrap();
     assert_eq!(affirmed.confirmations, 1);
     assert_eq!(affirmed.basis.as_deref(), Some("ran it on this machine"));
-    let again = m.reaffirm(&s, "alpha", &e.id, None).unwrap();
+    let again = m.reaffirm(&s, "alpha", &e.id, None, &stamp()).unwrap();
     assert_eq!(again.confirmations, 2);
     assert_eq!(again.basis.as_deref(), Some("ran it on this machine"));
     assert_eq!(
-        m.reaffirm(&s, "alpha", &e.id, Some("bad\u{7}"))
+        m.reaffirm(&s, "alpha", &e.id, Some("bad\u{7}"), &stamp())
             .unwrap_err(),
         Error::InvalidRequest
     );
@@ -225,6 +251,7 @@ fn get_reads_one_note_and_reaffirm_keeps_a_basis_until_correction() {
             "cargo nextest run",
             None,
             None,
+            &stamp(),
         )
         .unwrap();
     assert_eq!(what, Remembered::Corrected);
@@ -252,6 +279,8 @@ fn reads_carry_a_verify_notice_after_a_week_without_confirmation() {
         changes: vec![],
         proposed: None,
         basis: None,
+        written_on: None,
+        confirmed_on: None,
     };
     let v = e.view(now);
     assert_eq!(v["unverified_days"], 8);
@@ -272,12 +301,12 @@ fn malformed_input_and_unknown_ids_are_refused() {
     let (_t, s) = state();
     let m = Memory::new();
     assert_eq!(
-        m.remember(&s, "a", Kind::Lesson, " ", "b", None, None)
+        m.remember(&s, "a", Kind::Lesson, " ", "b", None, None, &stamp())
             .unwrap_err(),
         Error::InvalidRequest
     );
     assert_eq!(
-        m.remember(&s, "a", Kind::Lesson, "t", "bad\u{7}", None, None)
+        m.remember(&s, "a", Kind::Lesson, "t", "bad\u{7}", None, None, &stamp())
             .unwrap_err(),
         Error::InvalidRequest
     );
@@ -287,13 +316,73 @@ fn malformed_input_and_unknown_ids_are_refused() {
         Error::NotFound
     );
     let (e, _) = m
-        .remember(&s, "a", Kind::Lesson, "x", "1", None, None)
+        .remember(&s, "a", Kind::Lesson, "x", "1", None, None, &stamp())
         .unwrap();
-    m.remember(&s, "a", Kind::Lesson, "y", "2", None, None)
+    m.remember(&s, "a", Kind::Lesson, "y", "2", None, None, &stamp())
         .unwrap();
     assert_eq!(
-        m.edit(&s, "a", &e.id, Some("Y"), None, None).unwrap_err(),
+        m.edit(&s, "a", &e.id, Some("Y"), None, None, &stamp())
+            .unwrap_err(),
         Error::Conflict
     );
     assert_eq!(m.clear(&s, "a").unwrap(), 2);
+}
+
+#[test]
+fn a_note_records_the_release_and_commit_it_was_written_and_confirmed_on() {
+    let (_t, s) = state();
+    let m = Memory::new();
+    let at = |release: &str, head: Option<&str>| crate::stamp::Stamp {
+        release: release.into(),
+        head: head.map(str::to_owned),
+    };
+    let first = at("0.4.10", Some("0123456789abcdef0123456789abcdef01234567"));
+    let (e, _) = m
+        .remember(
+            &s,
+            "alpha",
+            Kind::Lesson,
+            "Gates",
+            "Run fmt first",
+            None,
+            None,
+            &first,
+        )
+        .unwrap();
+    assert_eq!(
+        (e.written_on.as_ref(), e.confirmed_on.as_ref()),
+        (Some(&first), Some(&first))
+    );
+    // A reaffirmation on a later commit moves only the confirmation.
+    let later = at("0.4.11", Some("89abcdef0123456789abcdef0123456789abcdef"));
+    let e = m.reaffirm(&s, "alpha", &e.id, None, &later).unwrap();
+    assert_eq!(e.written_on, Some(first.clone()));
+    assert_eq!(e.confirmed_on, Some(later.clone()));
+    // A correction is written now; the earlier body keeps its own stamp.
+    let e = m
+        .edit(
+            &s,
+            "alpha",
+            &e.id,
+            None,
+            Some("Run fmt and clippy first"),
+            None,
+            &later,
+        )
+        .unwrap();
+    assert_eq!(e.written_on, Some(later));
+    assert_eq!(e.history[0].written_on, Some(first));
+    // Title or pin edits are no new text: no new stamp.
+    let pinned = m
+        .edit(
+            &s,
+            "alpha",
+            &e.id,
+            None,
+            None,
+            Some(true),
+            &at("0.5.0", None),
+        )
+        .unwrap();
+    assert_eq!(pinned.written_on, e.written_on);
 }

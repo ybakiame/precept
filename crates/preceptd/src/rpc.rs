@@ -100,7 +100,7 @@ impl Service {
                 .map(|b| {
                     json!({"id":b.seq,"at_ms":b.at_ms,"kind":b.kind,"via":b.via,"project":project,
                         "client":b.client,"session":b.session,"outcome":b.outcome,
-                        "duration_ms":b.duration_ms,"counts":b.counts,"rule":b.rule})
+                        "duration_ms":b.duration_ms,"counts":b.counts,"rule":b.rule,"stamp":b.stamp})
                 })
                 .collect();
             if p.before.is_none() {
@@ -351,17 +351,22 @@ impl Service {
                         _ => return Err(Error::InvalidRequest),
                     };
                     let by = p.client.as_deref().and_then(activity::client_label);
+                    let stamp = crate::stamp::Stamp::now(&self.profiles, &project);
                     let (entry, what) = self
                         .memory
-                        .remember(state, &project, kind, &title, &body, by, None)?;
+                        .remember(state, &project, kind, &title, &body, by, None, &stamp)?;
                     let entry = self.promote(&project, entry);
                     Ok(json!({"status": what.as_str(), "entry": entry.view(now)}))
                 }
                 "memory.reaffirm" => {
                     let id = p.id.ok_or(Error::InvalidRequest)?;
-                    let entry = self
-                        .memory
-                        .reaffirm(state, &project, &id, p.basis.as_deref())?;
+                    let entry = self.memory.reaffirm(
+                        state,
+                        &project,
+                        &id,
+                        p.basis.as_deref(),
+                        &crate::stamp::Stamp::now(&self.profiles, &project),
+                    )?;
                     let entry = self.promote(&project, entry);
                     Ok(json!({"entry": entry.view(now)}))
                 }
@@ -441,6 +446,7 @@ impl Service {
             let state = self.profiles.state_dir();
             let now = memory::now_ms();
             let id = || p.id.clone().ok_or(Error::InvalidRequest);
+            let stamp = crate::stamp::Stamp::now(&self.profiles, &p.project);
             return match request.method.as_str() {
                 "memories.list" => {
                     let entries = self.memory.list(state, &p.project)?;
@@ -454,12 +460,19 @@ impl Service {
                         &id()?,
                         p.title.as_deref(),
                         p.body.as_deref(),
-                        p.pinned
+                        p.pinned,
+                        &stamp
                     )?
                     .view(now)})),
                 "memories.restore" => Ok(json!({"entry": self
                     .memory
-                    .restore(state, &p.project, &id()?, p.index.ok_or(Error::InvalidRequest)?)?
+                    .restore(
+                        state,
+                        &p.project,
+                        &id()?,
+                        p.index.ok_or(Error::InvalidRequest)?,
+                        &stamp
+                    )?
                     .view(now)})),
                 "memories.delete" => {
                     let id = id()?;
@@ -484,6 +497,7 @@ impl Service {
                             &e.body,
                             Some("import".into()),
                             None,
+                            &stamp,
                         )?;
                         if e.pinned && !entry.pinned {
                             self.memory.edit(
@@ -493,6 +507,7 @@ impl Service {
                                 None,
                                 None,
                                 Some(true),
+                                &stamp,
                             )?;
                         }
                         let n = counts.entry(what.as_str()).or_insert(json!(0));

@@ -1,7 +1,8 @@
 //! Evidence: each project's agent activity, persisted as a hash chain so it
 //! survives restarts and any change in the middle shows. One line per agent
 //! request (what kind, which client and session, the outcome and counts, and
-//! for a gate denial the key of the rule that denied; never values,
+//! for a gate denial the key of the rule that denied, and the release and
+//! project commit it happened on; never values,
 //! selectors, paths, commands or file contents), each carrying the
 //! SHA-256 of the line before. Integrity only, not a signature: whoever can
 //! write the daemon's private state can rewrite it whole, but not edit or
@@ -41,6 +42,10 @@ pub struct Body {
     /// The key of the committed rule a gate denial came from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rule: Option<String>,
+    /// The release and project commit it happened on. Absent on entries
+    /// written before stamps existed (their hashes cover no stamp).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stamp: Option<crate::stamp::Stamp>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -171,6 +176,7 @@ pub struct Entry {
     pub counts: Option<Counts>,
     pub at_ms: u64,
     pub rule: Option<String>,
+    pub stamp: crate::stamp::Stamp,
 }
 
 /// How often one rule denied a tool call: its key, the count and the last
@@ -217,6 +223,7 @@ impl Evidence {
                 duration_ms: e.duration_ms,
                 counts: e.counts,
                 rule: e.rule,
+                stamp: Some(e.stamp),
             };
             let line = Line {
                 hash: hash(&prev, &body),
@@ -359,7 +366,60 @@ mod tests {
             counts: None,
             at_ms: 1_000,
             rule: None,
+            stamp: crate::stamp::Stamp {
+                release: "0.4.10".into(),
+                head: Some("0123456789abcdef0123456789abcdef01234567".into()),
+            },
         }
+    }
+
+    #[test]
+    fn unstamped_entries_keep_their_hashes_and_a_stamp_is_covered() {
+        let temp = tempfile::tempdir().unwrap();
+        let state = StateDir::open(&temp.path().join("state")).unwrap();
+        // A chain written before stamps existed: its hash covers no stamp.
+        let old = Body {
+            seq: 1,
+            at_ms: 1,
+            kind: Kind::Context,
+            via: Via::Mcp,
+            client: None,
+            session: None,
+            outcome: "ok".into(),
+            duration_ms: 1,
+            counts: None,
+            rule: None,
+            stamp: None,
+        };
+        let json = serde_json::to_string(&old).unwrap();
+        assert!(!json.contains("stamp"), "{json}");
+        let line = Line {
+            hash: hash(GENESIS, &old),
+            prev: GENESIS.into(),
+            body: old,
+        };
+        let text = format!(
+            "{}\n{}\n",
+            r#"{"format":1,"base":"genesis","dropped":0}"#,
+            serde_json::to_string(&line).unwrap()
+        );
+        state
+            .write_bounded("evidence-a.jsonl", text.as_bytes(), MAX_FILE)
+            .unwrap();
+        let ev = Evidence::new();
+        ev.append(&state, "a", entry(Kind::Context, None)).unwrap();
+        assert!(Evidence::new().status(&state, "a").unwrap().ok);
+        let (bodies, _) = Evidence::new().list(&state, "a", None, 10).unwrap();
+        assert_eq!(bodies[0].stamp.as_ref().unwrap().release, "0.4.10");
+        assert!(bodies[1].stamp.is_none());
+        // Rewriting a stamp after the fact breaks the chain where it stands.
+        let path = state.path().join("evidence-a.jsonl");
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, text.replacen("0.4.10", "0.4.9", 1)).unwrap();
+        assert_eq!(
+            Evidence::new().status(&state, "a").unwrap().broken_at,
+            Some(2)
+        );
     }
 
     #[test]
