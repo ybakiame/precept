@@ -269,6 +269,48 @@ pub fn task_id(goal: &str) -> String {
     }
 }
 
+/// How long an open session may go without an update before it reads as
+/// stale: an agent that still works on it updates it far more often.
+pub const STALE_MS: u64 = 24 * 60 * 60 * 1000;
+
+/// A process problem a session shows, from its list alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Concern {
+    /// Open, and not updated for this many whole days.
+    Stale(u64),
+    /// Another unfinished session has the same goal.
+    SameGoal,
+}
+
+/// Each session's concerns, by id: open sessions nobody updated for a day,
+/// and unfinished sessions (open or waiting for pickup) sharing a goal.
+pub fn concerns(
+    list: &[WorkSession],
+    now_ms: u64,
+) -> std::collections::BTreeMap<String, Vec<Concern>> {
+    let unfinished = |s: &WorkSession| matches!(s.status.as_str(), "open" | "handover");
+    let goal = |s: &WorkSession| s.goal.trim().to_lowercase();
+    let mut out = std::collections::BTreeMap::new();
+    for s in list {
+        let mut found = Vec::new();
+        let idle = now_ms.saturating_sub(s.updated_ms);
+        if s.status == "open" && idle > STALE_MS {
+            found.push(Concern::Stale(idle / STALE_MS));
+        }
+        if unfinished(s)
+            && list
+                .iter()
+                .any(|o| o.id != s.id && unfinished(o) && goal(o) == goal(s))
+        {
+            found.push(Concern::SameGoal);
+        }
+        if !found.is_empty() {
+            out.insert(s.id.clone(), found);
+        }
+    }
+    out
+}
+
 impl SessionsPage {
     pub fn opened(&self) -> Option<&WorkSession> {
         let id = self.open.as_deref()?;
@@ -314,5 +356,29 @@ mod tests {
         let mut bad = reply;
         bad["sessions"][0]["claims"][0]["status"] = json!("OK");
         assert!(parse(bad).is_err());
+    }
+
+    #[test]
+    fn stale_and_same_goal_sessions_are_named() {
+        let day = STALE_MS;
+        let session = |id: &str, status: &str, goal: &str, updated_ms: u64| {
+            parse(
+                serde_json::json!({"sessions":[{"id":id,"status":status,"goal":goal,
+                "started_ms":0,"updated_ms":updated_ms,"items":[]}]}),
+            )
+            .unwrap()
+            .remove(0)
+        };
+        let list = vec![
+            session("a", "open", "Ship it", 0),
+            session("b", "handover", " ship it ", 3 * day),
+            session("c", "closed", "Ship it", 0),
+            session("d", "open", "Other", 3 * day),
+        ];
+        let found = concerns(&list, 3 * day + 1);
+        assert_eq!(found["a"], vec![Concern::Stale(3), Concern::SameGoal]);
+        assert_eq!(found["b"], vec![Concern::SameGoal], "waiting is not stale");
+        assert!(!found.contains_key("c"), "a closed session raises nothing");
+        assert!(!found.contains_key("d"));
     }
 }

@@ -2,6 +2,7 @@
 //! (goal, doing / next / done, summary). Read-only for the operator except
 //! Delete; agents write them through MCP where the operator allows it.
 use crate::*;
+use precept_ui_core::work::Concern;
 use precept_ui_core::{
     activity::date_time,
     i18n::Msg,
@@ -250,7 +251,12 @@ fn byline(m: &Model, s: &WorkSession) -> String {
 
 /// One session: its goal (pressing it opens the detail), who and when, and
 /// how much is doing / next / done.
-fn row(model: Signal<Model>, index: usize, s: &WorkSession) -> AnyElement {
+fn row(
+    model: Signal<Model>,
+    index: usize,
+    s: &WorkSession,
+    concerns: &[precept_ui_core::work::Concern],
+) -> AnyElement {
     let m = model.get_untracked();
     let id = s.id.clone();
     let counts = m
@@ -314,13 +320,42 @@ fn row(model: Signal<Model>, index: usize, s: &WorkSession) -> AnyElement {
                         .flex_1()
                         .min_w_0(),
                 )
-                .child(view().flex_shrink_0().child(status_badge(model, s))),
+                .child(
+                    view()
+                        .flex_row()
+                        .flex_shrink_0()
+                        .gap_1()
+                        .children(concerns.iter().map(|c| {
+                            badge(
+                                model,
+                                m.word(match c {
+                                    Concern::Stale(_) => Msg::SessionStale,
+                                    Concern::SameGoal => Msg::SessionSameGoal,
+                                }),
+                            )
+                            .variant(BadgeVariant::Warning)
+                            .into_element()
+                        }))
+                        .child(status_badge(model, s)),
+                ),
         )
         .child(
             text(format!("{} · {counts}", byline(&m, s)))
                 .text_size(px(scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         )
+        // What to do about each concern, in a sentence.
+        .children(concerns.iter().map(|c| {
+            text(match c {
+                Concern::Stale(days) => m
+                    .word(Msg::SessionStaleHint)
+                    .replace("{days}", &days.to_string()),
+                Concern::SameGoal => m.word(Msg::SessionSameGoalHint).to_owned(),
+            })
+            .text_size(px(scale::text::CAPTION))
+            .text_color(move || palette(model).warning)
+            .into_element()
+        }))
         .into_element()
 }
 
@@ -805,7 +840,18 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                             .into_element();
                     }
                     view()
-                        .children(list.iter().enumerate().map(|(i, s)| row(model, i, s)))
+                        .children({
+                            let now = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map_or(0, |d| d.as_millis() as u64);
+                            let found = precept_ui_core::work::concerns(&list, now);
+                            list.iter()
+                                .enumerate()
+                                .map(|(i, s)| {
+                                    row(model, i, s, found.get(&s.id).map_or(&[], Vec::as_slice))
+                                })
+                                .collect::<Vec<_>>()
+                        })
                         .into_element()
                 })),
         )

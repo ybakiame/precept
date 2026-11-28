@@ -83,7 +83,10 @@ Organize navigation around three clear operational paths plus utilities:
   active project. A session's sheet shows its constraints and its
   achieved levels under separate headings (reported claims with their currency,
   verified, enforced, observed) and its takeovers; a reported PASS never shares
-  the success look of a verified check. **Assess** shows the evidence chain's
+  the success look of a verified check, on Sessions, Handoff's recorded checks
+  and Assess alike. The Sessions list marks an open session nobody updated for
+  a day as **Stale** and unfinished sessions sharing a goal as **Same goal**,
+  each with the sentence that says what to do; it never closes or merges them. **Assess** shows the evidence chain's
   integrity, coverage, what is still unknown and the levels by commit. There is one workspace switcher in the app; workspace-scoped headers
   display a calm read-only scope badge rather than a second switcher.
 - **Context:** **Review** holds only the pending queue (with personal vs
