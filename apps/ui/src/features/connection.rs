@@ -666,13 +666,31 @@ fn actions(model: Signal<Model>, target: Target) -> impl IntoElement {
             || matches!(m.probe, Probe::Found(_))
     };
     let busy = move || matches!(model.get().probe, Probe::Checking | Probe::Starting);
-    let mut row = view().flex_row().flex_wrap().items_center().gap_2().child(
-        button(model, "")
-            .label_fn(word(model, Msg::Connect))
-            .variant(ButtonVariant::Primary)
-            .disabled(move || !target_ready() || busy())
-            .on_press(move || apply(model)),
-    );
+    // Connect is the page's commitment only while it would change something:
+    // once this draft is the applied, answering connection it is ordinary.
+    let applied = move || {
+        let m = model.get();
+        m.live && m.connection == m.connection_draft
+    };
+    let connect = move |variant: ButtonVariant, hide: fn(bool) -> bool| {
+        view()
+            .style_when(move || hide(applied()), |s| s.hidden())
+            .accessibility_elements_hidden(move || hide(applied()))
+            .child(
+                button(model, "")
+                    .label_fn(word(model, Msg::Connect))
+                    .variant(variant)
+                    .disabled(move || !target_ready() || busy())
+                    .on_press(move || apply(model)),
+            )
+    };
+    let mut row = view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_2()
+        .child(connect(ButtonVariant::Primary, |applied| applied))
+        .child(connect(ButtonVariant::Default, |applied| !applied));
     if discoverable(target) {
         row = row.child(
             button(model, "")

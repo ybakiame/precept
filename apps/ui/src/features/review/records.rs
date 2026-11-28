@@ -160,7 +160,6 @@ pub(super) fn page_toolbar(model: Signal<Model>) -> impl IntoElement {
                             .into()
                         })
                         .icon(icons::PLUS)
-                        .variant(ui::ButtonVariant::Primary)
                         .disabled(move || {
                             let m = model.get();
                             !available(model)

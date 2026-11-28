@@ -751,7 +751,6 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                     button(model, "")
                         .label_fn(word(model, Msg::AddProject))
                         .icon(icons::PLUS)
-                        .variant(ButtonVariant::Primary)
                         .on_press(move || model.update(|m| m.project_add.open = true)),
                 ),
         )
