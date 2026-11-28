@@ -501,6 +501,7 @@ text_catalog! {
     AssessGateAllowed => "闸门放行 {n}",
     AssessEmpty => "本项目尚无记录。",
     AssessRefresh => "刷新",
+    LevelUnread => "结束时未能读取：{reads}。这些级别未知，而不是为空。",
     ChainBroken => "链在第 {n} 条处断裂：该记录在 Precept 之外被修改或删除，从此处起的记录不可信。", SessionEvidence => "本会话的操作",
     ActivityLastRead => "最近读取：{time}，来自 {client}", ActivityNeverRead => "已启动，但尚未读取：客户端还没有调用工具。",
     ActivityStarted => "已启动 precept-mcp", ActivitySuggested => "提交了一条规则建议：在审阅中等待处理",

@@ -131,6 +131,9 @@ pub struct Attached {
     pub enforced: std::collections::BTreeMap<String, u64>,
     #[serde(default)]
     pub verified: Vec<RuleCheck>,
+    /// Reads that failed at close: those levels are unknown.
+    #[serde(default)]
+    pub unread: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -216,6 +219,12 @@ pub fn parse(v: serde_json::Value) -> Result<Vec<WorkSession>, &'static str> {
             }
             for r in &mut a.verified {
                 r.rule = sanitize(&r.rule, 120);
+            }
+            if a.unread.len() > 4 {
+                return Err("Unavailable");
+            }
+            for r in &mut a.unread {
+                *r = sanitize(r, 32);
             }
         }
     }

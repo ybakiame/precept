@@ -445,6 +445,16 @@ fn levels_section(model: Signal<Model>, m: &Model, s: &WorkSession) -> Option<An
         }
     }
     if let Some(a) = &s.attached {
+        if !a.unread.is_empty() {
+            out = out.child(
+                text(
+                    m.word(Msg::LevelUnread)
+                        .replace("{reads}", &a.unread.join(", ")),
+                )
+                .text_size(px(scale::text::CAPTION))
+                .text_color(move || palette(model).warning),
+            );
+        }
         if !a.verified.is_empty() {
             let passing = a.verified.iter().filter(|r| r.status == "verified").count();
             out = out.child(heading(Msg::LevelVerified)).child(caption_line(

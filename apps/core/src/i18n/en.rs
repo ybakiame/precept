@@ -623,6 +623,7 @@ text_catalog! {
     AssessGateAllowed => "gate allowed {n}",
     AssessEmpty => "Nothing recorded for this project yet.",
     AssessRefresh => "Refresh",
+    LevelUnread => "Not read at close: {reads}. Those levels are unknown, not empty.",
     SessionEvidence => "What this session did", ActivityLastRead => "Last read {time} by {client}",
     ActivityNeverRead => "Started, but no read yet: the client has not called a tool.",
     ActivityStarted => "Started precept-mcp",
