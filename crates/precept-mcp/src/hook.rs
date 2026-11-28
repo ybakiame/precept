@@ -204,19 +204,24 @@ fn read_output(vendor: Vendor, warning: &str) -> Option<Value> {
 /// The reminder shown before compaction: keep the work state in the
 /// project's sessions (the agent's own records), naming the open session
 /// when there is one.
-async fn compact_note(args: &Args) -> precept_ipc::Result<String> {
+async fn compact_note(args: &Args, stdin: &[u8]) -> precept_ipc::Result<String> {
     let mut client = connect(args).await?;
     let context = client
-        .request(
-            "context.get",
-            json!({"include_documents":false,"client":args.label()}),
-        )
+        .request("context.get", context_params(args, stdin))
         .await?;
+    // This conversation's own session when the harness named it; otherwise
+    // the newest open one.
+    let mine = context
+        .pointer("/work_hint/conversation_session/id")
+        .cloned();
     let open = context["work_sessions"]
         .as_array()
         .into_iter()
         .flatten()
-        .find(|s| s["status"] == "open");
+        .find(|s| match &mine {
+            Some(id) => &s["id"] == id,
+            None => s["status"] == "open",
+        });
     Ok(match open {
         Some(s) => format!(
             "Precept: this conversation is about to be compacted. Keep your work state in the project's sessions so it survives: read session `{}` with get_work_session, then bring it current with update_work_state (single-item operations, expected_rev={}); otherwise record your own with start_session (goal, items). After compaction, call get_effective_context again.",
@@ -407,13 +412,32 @@ async fn connect(args: &Args) -> precept_ipc::Result<Client> {
     Client::connect(&args.location, &credential).await
 }
 
-async fn briefing(args: &Args, moment: Moment) -> precept_ipc::Result<String> {
+/// The harness's conversation id (`session_id` in Claude Code's and Codex's
+/// hook input), when it is a short printable string.
+fn conversation(stdin: &[u8]) -> Option<String> {
+    serde_json::from_slice::<Value>(stdin)
+        .ok()?
+        .get("session_id")?
+        .as_str()
+        .filter(|id| {
+            !id.is_empty() && id.chars().count() <= 128 && !id.chars().any(char::is_control)
+        })
+        .map(str::to_owned)
+}
+
+/// What the hook asks for: the context, with this conversation when known.
+fn context_params(args: &Args, stdin: &[u8]) -> Value {
+    let mut params = json!({"include_documents":false,"client":args.label()});
+    if let Some(id) = conversation(stdin) {
+        params["conversation"] = json!(id);
+    }
+    params
+}
+
+async fn briefing(args: &Args, moment: Moment, stdin: &[u8]) -> precept_ipc::Result<String> {
     let mut client = connect(args).await?;
     let context = client
-        .request(
-            "context.get",
-            json!({"include_documents":false,"client":args.label()}),
-        )
+        .request("context.get", context_params(args, stdin))
         .await?;
     Ok(render(&args.project, &context, moment))
 }
@@ -451,8 +475,11 @@ async fn main() {
         return;
     }
     if args.event == Event::PreCompact {
-        let run =
-            tokio::time::timeout(std::time::Duration::from_secs(4), compact_note(&args)).await;
+        let run = tokio::time::timeout(
+            std::time::Duration::from_secs(4),
+            compact_note(&args, &stdin),
+        )
+        .await;
         match run {
             Ok(Ok(note)) => {
                 if let Some(out) = compact_output(args.vendor, &note) {
@@ -482,7 +509,7 @@ async fn main() {
     }
     let run = tokio::time::timeout(
         std::time::Duration::from_secs(4),
-        briefing(&args, moment(&stdin)),
+        briefing(&args, moment(&stdin), &stdin),
     )
     .await;
     match run {
