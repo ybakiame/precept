@@ -211,6 +211,7 @@ pub(super) fn task_input(model: Signal<Model>, task_ref: ElementRef) -> impl Int
             move || current(&model.get()) != Destination::Handoff,
             |s| s.hidden(),
         )
+        .accessibility_elements_hidden(move || current(&model.get()) != Destination::Handoff)
         .child(
             text(move || model.get().word(Msg::TaskHint))
                 .text_size(px(ui::scale::text::CAPTION))
@@ -244,6 +245,7 @@ pub(super) fn preference_input(model: Signal<Model>, filter_ref: ElementRef) -> 
             move || current(&model.get()) != Destination::Rules,
             |s| s.hidden(),
         )
+        .accessibility_elements_hidden(move || current(&model.get()) != Destination::Rules)
         .gap_2()
         .child(
             text(move || model.get().word(Msg::FilterHelp))

@@ -22,6 +22,7 @@ pub(crate) fn shell(
             view()
                 .flex_1()
                 .style_when(move || model.get().onboarding_open, |s| s.hidden())
+                .accessibility_elements_hidden(move || model.get().onboarding_open)
                 .child(workspace_shell(model, task_ref, filter_ref)),
         )
         .child(when(
@@ -43,7 +44,16 @@ fn workspace_shell(
     assess::watch(model);
     personal_sync::watch(model);
     features::handoff::watch(model);
-    let on = move |d: Destination| move || current(&model.get()) != d;
+    // An inactive page stays mounted (inputs keep their state) but leaves
+    // layout and the accessibility tree: `hidden` alone still lets Windows
+    // UI Automation read and reach it.
+    let page_slot = move |d: Destination, page: AnyElement| {
+        let off = move || current(&model.get()) != d;
+        view()
+            .style_when(off, |s| s.hidden())
+            .accessibility_elements_hidden(off)
+            .child(page)
+    };
     // A new destination starts at its top and its content settles in with a
     // short rise (`fast`); nothing remounts, so inputs keep state. Movement
     // only: an opacity cross-fade left content that changed mid-fade drawn
@@ -119,73 +129,47 @@ fn workspace_shell(
                                             move || model.get().operator.open,
                                             |s| s.hidden(),
                                         )
+                                        .accessibility_elements_hidden(move || {
+                                            model.get().operator.open
+                                        })
                                         .child(
                                             view()
                                                 .bind_translate_y(&page_rise)
                                                 .gap_4()
                                                 .pb_6()
                                                 .flex_shrink_0()
-                                                .child(
-                                                    view()
-                                                        .style_when(
-                                                            on(Destination::Settings),
-                                                            |s| s.hidden(),
-                                                        )
-                                                        .child(settings::appearance(model)),
-                                                )
-                                                .child(
-                                                    view()
-                                                        .style_when(
-                                                            on(Destination::RuntimeChecks),
-                                                            |s| s.hidden(),
-                                                        )
-                                                        .child(setup::page(model)),
-                                                )
-                                                .child(
-                                                    view()
-                                                        .style_when(
-                                                            on(Destination::Workspaces),
-                                                            |s| s.hidden().invisible(),
-                                                        )
-                                                        .child(projects::page(model)),
-                                                )
-                                                .child(
-                                                    view()
-                                                        .style_when(
-                                                            on(Destination::PersonalSync),
-                                                            |s| s.hidden(),
-                                                        )
-                                                        .child(personal_sync::page(model)),
-                                                )
-                                                .child(
-                                                    view()
-                                                        .style_when(on(Destination::Agents), |s| {
-                                                            s.hidden()
-                                                        })
-                                                        .child(agents::page(model)),
-                                                )
-                                                .child(
-                                                    view()
-                                                        .style_when(
-                                                            on(Destination::Sessions),
-                                                            |s| s.hidden(),
-                                                        )
-                                                        .child(sessions::page(model)),
-                                                )
-                                                .child(
-                                                    view()
-                                                        .style_when(on(Destination::Memory), |s| {
-                                                            s.hidden()
-                                                        })
-                                                        .child(memory::page(model)),
-                                                )
-                                                .child(
-                                                    view()
-                                                        .style_when(on(Destination::Assess), |s| {
-                                                            s.hidden()
-                                                        })
-                                                        .child(assess::page(model)),
-                                                )
+                                                .child(page_slot(
+                                                    Destination::Settings,
+                                                    settings::appearance(model).into_element(),
+                                                ))
+                                                .child(page_slot(
+                                                    Destination::RuntimeChecks,
+                                                    setup::page(model).into_element(),
+                                                ))
+                                                .child(page_slot(
+                                                    Destination::Workspaces,
+                                                    projects::page(model).into_element(),
+                                                ))
+                                                .child(page_slot(
+                                                    Destination::PersonalSync,
+                                                    personal_sync::page(model).into_element(),
+                                                ))
+                                                .child(page_slot(
+                                                    Destination::Agents,
+                                                    agents::page(model).into_element(),
+                                                ))
+                                                .child(page_slot(
+                                                    Destination::Sessions,
+                                                    sessions::page(model).into_element(),
+                                                ))
+                                                .child(page_slot(
+                                                    Destination::Memory,
+                                                    memory::page(model).into_element(),
+                                                ))
+                                                .child(page_slot(
+                                                    Destination::Assess,
+                                                    assess::page(model).into_element(),
+                                                ))
                                                 .child(
                                                     view()
                                                         .style_when(
@@ -196,16 +180,17 @@ fn workspace_shell(
                                                             },
                                                             |s| s.hidden(),
                                                         )
+                                                        .accessibility_elements_hidden(move || {
+                                                            !copyable_destination(current(
+                                                                &model.get(),
+                                                            ))
+                                                        })
                                                         .child(features::section_page(model)),
                                                 )
-                                                .child(
-                                                    view()
-                                                        .style_when(
-                                                            on(Destination::Diagnostics),
-                                                            |s| s.hidden(),
-                                                        )
-                                                        .child(doctor::panel(model)),
-                                                ),
+                                                .child(page_slot(
+                                                    Destination::Diagnostics,
+                                                    doctor::panel(model).into_element(),
+                                                )),
                                         ),
                                 ),
                         ),
