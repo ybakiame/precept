@@ -5,37 +5,52 @@ use super::queue::{loaded_list, record_line};
 use super::*;
 use precept_ui_core::operator::PreferenceRecord;
 
-/// The Rules page's two reviewed scopes; the pending queue has its own destination.
+/// The Rules page's views: how every rule resolves (Effective), then the two
+/// reviewed scopes; the pending queue has its own destination. Shown at the
+/// top of both the Effective page and the record lists, in the same place.
+pub(crate) fn rules_tabs(model: Signal<Model>) -> impl IntoElement {
+    let records = move |mode: ReviewMode| {
+        move || {
+            let m = model.get();
+            m.operator.open && m.operator.mode == mode
+        }
+    };
+    ui::tabs(model)
+        .add_fn(
+            move || model.get().word(Msg::RulesTabEffective).into(),
+            move || !model.get().operator.open,
+            move || shell::go(model, shell::Destination::Rules),
+        )
+        .add_fn(
+            move || model.get().word(Msg::ReviewTabPersonal).into(),
+            records(ReviewMode::Personal),
+            move || open_mode(model, ReviewMode::Personal),
+        )
+        .add_fn(
+            move || {
+                let m = model.get();
+                match m.selected_project.as_deref() {
+                    Some(name) => format!(
+                        "{} · {}",
+                        m.word(Msg::ReviewTabConventions),
+                        sanitize(&m.display_name(name), 32)
+                    )
+                    .into(),
+                    None => m.word(Msg::ReviewTabConventions).into(),
+                }
+            },
+            records(ReviewMode::Project),
+            move || open_mode(model, ReviewMode::Project),
+        )
+}
+
 pub(super) fn record_scope_tabs(model: Signal<Model>) -> impl IntoElement {
     view()
         .style_when(
             move || model.get().operator.mode == ReviewMode::Inbox,
             |s| s.hidden().invisible(),
         )
-        .child(
-            ui::tabs(model)
-                .add_fn(
-                    move || model.get().word(Msg::ReviewTabPersonal).into(),
-                    move || model.get().operator.mode == ReviewMode::Personal,
-                    move || open_mode(model, ReviewMode::Personal),
-                )
-                .add_fn(
-                    move || {
-                        let m = model.get();
-                        match m.selected_project.as_deref() {
-                            Some(name) => format!(
-                                "{} · {}",
-                                m.word(Msg::ReviewTabConventions),
-                                sanitize(&m.display_name(name), 32)
-                            )
-                            .into(),
-                            None => m.word(Msg::ReviewTabConventions).into(),
-                        }
-                    },
-                    move || model.get().operator.mode == ReviewMode::Project,
-                    move || open_mode(model, ReviewMode::Project),
-                ),
-        )
+        .child(rules_tabs(model))
 }
 
 /// Writes and Profile live in Runtime checks; here only a short notice when
@@ -317,9 +332,25 @@ pub(super) fn record_row(
             label,
             &format!("#{id} · r{}", r.revision),
             move || open_record(model, delete_open, id),
-            ui::badge(model, status_word(&m, &r.status))
-                .variant(variant)
-                .into_element(),
+            // A confirmed record shows how it resolves for the selected
+            // project, which also says it is confirmed.
+            match m
+                .resolution
+                .data
+                .as_ref()
+                .and_then(|d| d.profile(id))
+                .filter(|_| r.status == "confirmed")
+            {
+                Some((_, rule)) => features::preferences::mark(
+                    model,
+                    &m,
+                    precept_ui_core::resolution::State::of(&rule.reason),
+                    None,
+                ),
+                None => ui::badge(model, status_word(&m, &r.status))
+                    .variant(variant)
+                    .into_element(),
+            },
         ))
         .into_element()
 }

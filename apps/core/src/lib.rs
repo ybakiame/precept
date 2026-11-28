@@ -26,6 +26,7 @@ pub mod personal_sync;
 pub mod presentation;
 pub mod profile;
 pub mod projects;
+pub mod resolution;
 pub mod rule_lint;
 pub mod rule_templates;
 pub mod settings;
@@ -51,6 +52,9 @@ pub struct Health {
 }
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Preference {
+    /// The Profile rule's number (absent in synthetic snapshots).
+    #[serde(default)]
+    pub id: Option<i64>,
     pub key: String,
     pub value: String,
     pub scope: String,
@@ -307,6 +311,8 @@ pub struct Model {
     /// The Assess page: achieved levels by commit.
     pub assess_page: bool,
     pub assess: assess::AssessPage,
+    /// How each rule of the selected project resolves (the Rules page).
+    pub resolution: resolution::Resolution,
     /// The selected project's saved Handoffs (`profile.handoff.list`), with
     /// the project they were read for.
     pub handoff_list: Option<(String, Vec<precept_core::operator::HandoffSummary>)>,

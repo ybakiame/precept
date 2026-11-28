@@ -177,7 +177,8 @@ fn StateRules() -> impl IntoElement {
 
 fn start(root: Root) -> nsh_testing::Headless {
     let mut config = EngineConfig::new(root);
-    config.viewport = Size::new(px(1100.0), px(800.0));
+    // Tall enough for the whole Effective page; the diagnostics come last.
+    config.viewport = Size::new(px(1100.0), px(1600.0));
     config.environment.os = nsh_core::platform::Os::Windows;
     config.environment.idiom = nsh_core::platform::Idiom::Desktop;
     nsh_testing::Headless::start(config).unwrap()

@@ -42,6 +42,7 @@ fn workspace_shell(
     sessions::watch(model);
     memory::watch(model);
     assess::watch(model);
+    features::preferences::watch(model);
     personal_sync::watch(model);
     features::handoff::watch(model);
     // An inactive page stays mounted (inputs keep their state) but leaves
@@ -58,6 +59,11 @@ fn workspace_shell(
     // short rise (`fast`); nothing remounts, so inputs keep state. Movement
     // only: an opacity cross-fade left content that changed mid-fade drawn
     // dimmed on Windows until the next fade.
+    // The Rules page's Effective view (the record views draw their own tabs).
+    let effective_off = move || {
+        let m = model.get();
+        current(&m) != Destination::Rules || m.operator.open
+    };
     let page_rise = animated_value(0.0);
     let page_scroll = element_ref();
     let destination = computed(move || current(&model.get()));
@@ -112,6 +118,12 @@ fn workspace_shell(
                                 .style_when(compact, |s| s.px_2().pt_2().gap_2())
                                 .child(header(model))
                                 .child(task_input(model, task_ref))
+                                .child(
+                                    view()
+                                        .style_when(effective_off, |s| s.hidden())
+                                        .accessibility_elements_hidden(effective_off)
+                                        .child(features::review::rules_tabs(model)),
+                                )
                                 .child(preference_input(model, filter_ref))
                                 .child(review::panel(model))
                                 .child(projects::remove_dialog(model))

@@ -258,9 +258,9 @@ fn real_components_review_queue_detail_history_deprecate_and_delete() {
     // The newly registered project becomes the current one; reviewed rules
     // are a separate destination from the pending queue.
     app.presses("Rules").unwrap();
-    app.sees("Project conventions · alpha").unwrap();
+    app.presses("Project conventions · alpha").unwrap();
     writes_on(&mut app);
-    // Project → Preferences → Manage project preferences: alpha's records.
+    // Rules → Effective, then its Project conventions tab: alpha's records.
     manage_project(&mut app);
     // Add record #1 (editor): saved as a suggestion, then it opens to confirm.
     add(&mut app, "editor", "synthetic-value");
@@ -376,10 +376,11 @@ fn real_components_review_queue_detail_history_deprecate_and_delete() {
     f.child.wait().unwrap();
 }
 
-/// Workspace → Preferences → Manage & add preferences, read and writable.
+/// Rules → Effective → Project conventions, read and writable.
 fn manage_project(app: &mut nsh_testing::Headless) {
     app.press_key("alt+3").unwrap();
-    app.presses("Manage & add preferences").unwrap();
+    app.sees("Preferences agents receive").unwrap();
+    app.presses("Project conventions · alpha").unwrap();
     writes_on(app);
 }
 /// Add convention: saved as a suggestion (prepared; Apply commits it).

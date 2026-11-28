@@ -7,7 +7,8 @@ use precept_ui_core::{OnboardingStep, Section, SetupTab, i18n::Msg, operator::Re
 pub(crate) enum Destination {
     Onboarding,
     Dashboard,
-    /// Preferences & contracts.
+    /// Rules: how each rule resolves (Effective) and the reviewed records
+    /// (Personal, Project conventions).
     Rules,
     Agents,
     /// Agents' work sessions.
@@ -18,7 +19,6 @@ pub(crate) enum Destination {
     /// Achieved levels by commit.
     Assess,
     Review,
-    ReviewedRules,
     RuntimeChecks,
     Workspaces,
     PersonalSync,
@@ -31,14 +31,13 @@ impl Destination {
         match self {
             Self::Onboarding => "nav.onboarding",
             Self::Dashboard => "nav.dashboard",
-            Self::Rules => "nav.preferences",
+            Self::Rules => "nav.rules",
             Self::Agents => "nav.agents",
             Self::Sessions => "nav.sessions",
             Self::Memory => "nav.memory",
             Self::Handoff => "nav.handoff",
             Self::Assess => "nav.assess",
             Self::Review => "nav.review",
-            Self::ReviewedRules => "nav.reviewed-rules",
             Self::RuntimeChecks => "nav.runtime-checks",
             Self::Workspaces => "nav.workspaces",
             Self::PersonalSync => "nav.personal-sync",
@@ -55,7 +54,7 @@ pub(crate) fn current(m: &Model) -> Destination {
         if m.operator.mode == ReviewMode::Inbox {
             Destination::Review
         } else {
-            Destination::ReviewedRules
+            Destination::Rules
         }
     } else if m.setup_open {
         if m.setup_tab == SetupTab::Workspaces {
@@ -199,7 +198,6 @@ pub(crate) fn go(model: Signal<Model>, destination: Destination) {
     match destination {
         Destination::Onboarding => reopen_onboarding(model),
         Destination::Review => review::open(model),
-        Destination::ReviewedRules => review::open_records(model),
         Destination::RuntimeChecks => {
             let tab = model.get().setup_tab;
             go_setup(
@@ -262,14 +260,13 @@ pub(super) fn title_key(destination: Destination) -> Msg {
     match destination {
         Destination::Onboarding => Msg::LaunchGuide,
         Destination::Dashboard => Msg::Dashboard,
-        Destination::Rules => Msg::RulesAndContracts,
+        Destination::Rules => Msg::RulesDestination,
         Destination::Agents => Msg::AgentsDestination,
         Destination::Sessions => Msg::SessionsDestination,
         Destination::Memory => Msg::MemoryDestination,
         Destination::Handoff => Msg::Handoff,
         Destination::Assess => Msg::AssessDestination,
         Destination::Review => Msg::ReviewHub,
-        Destination::ReviewedRules => Msg::RulesDestination,
         Destination::RuntimeChecks => Msg::RuntimeChecks,
         Destination::Workspaces => Msg::Projects,
         Destination::PersonalSync => Msg::SyncDestination,
@@ -319,7 +316,6 @@ mod tests {
             Destination::Handoff,
             Destination::Assess,
             Destination::Review,
-            Destination::ReviewedRules,
             Destination::RuntimeChecks,
             Destination::Workspaces,
             Destination::PersonalSync,
@@ -332,14 +328,13 @@ mod tests {
             [
                 "nav.onboarding",
                 "nav.dashboard",
-                "nav.preferences",
+                "nav.rules",
                 "nav.agents",
                 "nav.sessions",
                 "nav.memory",
                 "nav.handoff",
                 "nav.assess",
                 "nav.review",
-                "nav.reviewed-rules",
                 "nav.runtime-checks",
                 "nav.workspaces",
                 "nav.personal-sync",

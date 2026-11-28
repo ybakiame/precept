@@ -57,7 +57,7 @@ Tasks, by how often they happen:
 | --- | --- | --- | --- |
 | 1 | See whether the daemon answers and what it last read | Sidebar status row, page header | Every page |
 | 2 | Review a suggestion and confirm or reject the exact record | Review | The sidebar, Dashboard, toast |
-| 3 | Add a preference (saved as a suggestion) | Rules (`Personal` / `Project`) | Page toolbar, Preferences |
+| 3 | See why a rule reaches agents or not; add a preference (saved as a suggestion) | Rules (`Effective`, `Personal`, `Project conventions`) | The sidebar, Dashboard |
 | 4 | Resume a task through Handoff | Handoff | Sidebar, Dashboard |
 | 5 | Share a project with an agent (copy its MCP line) | Agents (under Set up, after Workspaces) | Sidebar, Dashboard |
 | 6 | First-time setup: connection, Profile, one workspace, optional agent access | Independent launch guide; Runtime checks remains the reusable setup surface | First launch, Dashboard next-step card, Runtime checks |
@@ -99,7 +99,7 @@ making them learn the navigation first.
 | Region | Size | Surface | Contents |
 | --- | --- | --- | --- |
 | Title bar | 36 high | `sidebar` above the sidebar, `background` above the page | Drag region, window caption buttons; the close button washes `danger` on hover |
-| Sidebar | 232 wide, the window's full height (a wrapped row below 900) | `sidebar`, trailing hairline | Brand mark and name; **Workspace** (with the app's single workspace switcher above Dashboard, Preferences, Sessions, Memory, Handoff), **Context** (`Review` with waiting count pill and `Rules` for reviewed records), **Set up** (`Runtime checks` with `✓` or `n/2` progress, then `Workspaces`, `Agents`, `Personal sync`); foot destinations; the status row and the keyboard button |
+| Sidebar | 232 wide, the window's full height (a wrapped row below 900) | `sidebar`, trailing hairline | Brand mark and name; **Workspace** (with the app's single workspace switcher above Dashboard, Sessions, Memory, Handoff, Assess), **Context** (`Review` with waiting count pill, then `Rules`: how each rule resolves and the reviewed records), **Set up** (`Runtime checks` with `✓` or `n/2` progress, then `Workspaces`, `Agents`, `Personal sync`); foot destinations; the status row and the keyboard button |
 | Page | the rest, inset 24 (8 when compact); utility/review content at most 800 | `background` | Header, page toolbar, one scroll region |
 | Overlay layer | the window | — | Toasts (bottom-right, 16 from the edges), menus, popovers, dialogs, sheets |
 
@@ -431,6 +431,9 @@ work is called done. "RM" is what reduced motion does.
 
 | Change | Motion | RM |
 | --- | --- | --- |
+| Rules view changes (Effective ↔ Personal ↔ Project conventions) | The views are two pages: each draws the segmented control in the same place, so its selection appears at once on the new view; the page itself uses the shared page change | Appears |
+| Resolution arrives or changes | The count row, marks and reasons appear in place with the page's rebuild; no entrance, no motion on data | — |
+| Rule resolution read starts | A muted "Reading how each rule resolves…" line in place of the counts, no spinner on the page | — |
 | Records list built or refreshed | Rows appear in place without an entrance; paging and profile/list updates never replay motion | — |
 | List nears its end | The next batch is read and appended (no pages); the footer reads Load more, then "Everything is loaded" | — |
 | Tag filter toggled | The list narrows at once; the toggle's dot turns into a check that pops in, `BASE` | Check appears |

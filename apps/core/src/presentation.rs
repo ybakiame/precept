@@ -184,7 +184,7 @@ impl Model {
                     r.dirty.map(|v| v.to_string()).unwrap_or("Unknown".into())
                 ));
                 lines.push(format!(
-                    "{} confirmed preferences · Open Preferences to inspect",
+                    "{} confirmed preferences · Open Rules",
                     p.context.preferences.len()
                 ));
                 lines.extend(self.handoff_lines());

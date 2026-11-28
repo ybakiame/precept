@@ -4,6 +4,7 @@
 use crate::*;
 use precept_ui_core::i18n::Msg;
 use precept_ui_core::presentation::sanitize;
+use precept_ui_core::resolution::{self, State, Tone};
 use precept_ui_core::{Model, Preference};
 use shell::*;
 use std::rc::Rc;
@@ -149,6 +150,11 @@ fn row(model: Signal<Model>, r: &Preference, index: usize) -> AnyElement {
     let m = model.get_untracked();
     let key = sanitize(&r.key, 64);
     let spoken = format!("{} · {key}", m.word(Msg::Details));
+    let (resolved_mark, why) = resolution_of(
+        model,
+        &m,
+        r.id.and_then(|id| m.resolution.data.as_ref()?.profile(id)),
+    );
     view()
         .p_3()
         .gap_1()
@@ -167,6 +173,7 @@ fn row(model: Signal<Model>, r: &Preference, index: usize) -> AnyElement {
                         .flex_1()
                         .min_w_0(),
                 )
+                .child(resolved_mark)
                 .child(
                     ui::button(model, "")
                         .label_fn(move || model.get().word(Msg::Details).into())
@@ -180,6 +187,7 @@ fn row(model: Signal<Model>, r: &Preference, index: usize) -> AnyElement {
             &precept_ui_core::presentation::preview_line(&r.value, 160),
             170,
         )))
+        .child(why.unwrap_or_else(|| view().into_element()))
         .child(
             view()
                 .flex_row()
@@ -271,6 +279,11 @@ fn rule_row(model: Signal<Model>, r: &precept_ui_core::RepositoryRule, index: us
         None => precept_ui_core::presentation::preview_line(&r.text, 160),
     };
     let spoken = format!("{} · {key}", m.word(Msg::Details));
+    let (resolved_mark, why) = resolution_of(
+        model,
+        &m,
+        m.resolution.data.as_ref().and_then(|d| d.repository(&r.id)),
+    );
     let mut meta = view()
         .flex_row()
         .flex_wrap()
@@ -359,6 +372,7 @@ fn rule_row(model: Signal<Model>, r: &precept_ui_core::RepositoryRule, index: us
                             .text_color(move || palette(model).muted),
                         ),
                 )
+                .child(resolved_mark)
                 .child(
                     ui::button(model, "")
                         .label_fn(move || model.get().word(Msg::Details).into())
@@ -370,6 +384,7 @@ fn rule_row(model: Signal<Model>, r: &precept_ui_core::RepositoryRule, index: us
         )
         .child(text(sanitize(&preview, 170)))
         .child(meta)
+        .child(why.unwrap_or_else(|| view().into_element()))
         .into_element()
 }
 
@@ -439,48 +454,200 @@ fn contracts(model: Signal<Model>, current: &Model) -> impl IntoElement {
     section.child(note(current.word(Msg::ContractsSource).into()))
 }
 
+/// A resolution state as a mark: its word, toned by what it asks of the
+/// operator (a decision, nothing, or a quiet fact).
+pub(crate) fn mark(
+    model: Signal<Model>,
+    m: &Model,
+    state: State,
+    count: Option<usize>,
+) -> AnyElement {
+    let word = m.word(state.word());
+    ui::badge(
+        model,
+        match count {
+            Some(n) => format!("{word} {n}"),
+            None => word.to_owned(),
+        },
+    )
+    .variant(match (state, state.tone()) {
+        (State::Conflict, _) => ui::BadgeVariant::Danger,
+        (_, Tone::Attention) => ui::BadgeVariant::Warning,
+        (_, Tone::Reached) => ui::BadgeVariant::Success,
+        (_, Tone::Quiet) => ui::BadgeVariant::Neutral,
+    })
+    .into_element()
+}
+
+fn caption(model: Signal<Model>, line: String) -> AnyElement {
+    text(line)
+        .text_size(px(ui::scale::text::CAPTION))
+        .text_color(move || palette(model).muted)
+        .into_element()
+}
+
+/// A rule's resolution and, when it does not simply apply, why.
+fn resolution_of(
+    model: Signal<Model>,
+    m: &Model,
+    found: Option<(&resolution::Key, &resolution::Rule)>,
+) -> (AnyElement, Option<AnyElement>) {
+    match found {
+        Some((key, rule)) => (
+            mark(model, m, State::of(&rule.reason), None),
+            m.resolution_reason(key, rule)
+                .map(|why| caption(model, why)),
+        ),
+        None => (view().into_element(), None),
+    }
+}
+
+/// How many rules end in each state, as one row of marks; or the reading,
+/// refused or incomplete state of the resolution.
+fn summary(model: Signal<Model>, m: &Model) -> AnyElement {
+    let r = &m.resolution;
+    if let Some(code) = &r.error {
+        return text(m.failure_words(code))
+            .text_size(px(ui::scale::text::CAPTION))
+            .text_color(move || palette(model).error)
+            .into_element();
+    }
+    let Some(data) = &r.data else {
+        // Only a live daemon resolves rules; a preview has nothing to read.
+        if !m.live {
+            return view().into_element();
+        }
+        return caption(model, m.word(Msg::ResolveLoading).into());
+    };
+    let mut row = view().flex_row().flex_wrap().items_center().gap_2();
+    for (state, n) in data.counts() {
+        row = row.child(mark(model, m, state, Some(n)));
+    }
+    if !data.complete {
+        row = row.child(caption(model, m.word(Msg::ResolveIncomplete).into()));
+    }
+    row.into_element()
+}
+
+/// One rule that does not reach agents, or waits for a decision: its key,
+/// where it comes from, its mark and why.
+fn resolved_row(
+    model: Signal<Model>,
+    m: &Model,
+    key: &resolution::Key,
+    rule: &resolution::Rule,
+) -> AnyElement {
+    let source = match (rule.source.as_str(), rule.scope.as_deref()) {
+        ("repository", _) => format!(
+            "{} · {}",
+            m.word(Msg::RuleSourceRepository),
+            rule.file.clone().unwrap_or_default()
+        ),
+        (_, Some("personal")) => format!(
+            "#{} · {}",
+            rule.profile_id().unwrap_or_default(),
+            m.word(Msg::ScopePersonal)
+        ),
+        _ => format!(
+            "#{} · {}",
+            rule.profile_id().unwrap_or_default(),
+            m.word(Msg::ScopeThisProject)
+        ),
+    };
+    let mut body = view().flex_1().min_w_0().gap_0p5().child(
+        view()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_x_2()
+            .child(text(sanitize(&key.key, 64)).font_weight(FontWeight::SEMIBOLD))
+            .child(caption(model, source)),
+    );
+    if let Some(why) = m.resolution_reason(key, rule) {
+        body = body.child(caption(model, why));
+    }
+    view()
+        .flex_row()
+        .items_start()
+        .gap_3()
+        .py_2()
+        .border_t_1()
+        .border_color(move || palette(model).hairline)
+        .child(body)
+        .child(
+            view()
+                .flex_shrink_0()
+                .child(mark(model, m, State::of(&rule.reason), None)),
+        )
+        .into_element()
+}
+
+/// A titled group of resolved rows (nothing when it has none).
+fn resolved_section(
+    model: Signal<Model>,
+    m: &Model,
+    title: Msg,
+    keep: impl Fn(State) -> bool,
+) -> AnyElement {
+    let Some(data) = &m.resolution.data else {
+        return view().into_element();
+    };
+    let rows: Vec<AnyElement> = data
+        .keys
+        .iter()
+        .flat_map(|k| k.rules.iter().map(move |r| (k, r)))
+        .filter(|(_, r)| keep(State::of(&r.reason)))
+        .take(200)
+        .map(|(k, r)| resolved_row(model, m, k, r))
+        .collect();
+    if rows.is_empty() {
+        return view().into_element();
+    }
+    view()
+        .gap_2()
+        .child(
+            text(m.word(title))
+                .role(AccessibilityRole::Header)
+                .font_weight(FontWeight::SEMIBOLD),
+        )
+        .child(ui::surface(model).child(view().children(rows)))
+        .into_element()
+}
+
 pub(crate) fn preferences(model: Signal<Model>) -> impl IntoElement {
     let current = model.get();
     let rows: Rc<Vec<Preference>> = Rc::new(current.rows().into_iter().cloned().collect());
-    let mut body = view().gap_3().child(
+    let mut body = view()
+        .gap_6()
+        .child(summary(model, &current))
+        .child(resolved_section(
+            model,
+            &current,
+            Msg::RulesDecisionHeading,
+            |s| s.tone() == Tone::Attention,
+        ))
+        .child(contracts(model, &current));
+    let mut list = view().gap_3().child(
         view()
             .flex_row()
             .items_center()
             .gap_2()
             .child(
                 text(move || model.get().word(Msg::PreferencesHeading))
+                    .role(AccessibilityRole::Header)
                     .font_weight(FontWeight::SEMIBOLD)
                     .flex_1(),
             )
-            .child(
-                text(
-                    current
-                        .word(Msg::ConfirmedCount)
-                        .replace("{count}", &rows.len().to_string()),
-                )
-                .text_size(px(ui::scale::text::CAPTION))
-                .text_color(move || palette(model).muted),
-            ),
+            .child(caption(
+                model,
+                current
+                    .word(Msg::ConfirmedCount)
+                    .replace("{count}", &rows.len().to_string()),
+            )),
     );
-    // Managing or adding records navigates cleanly to the reviewed Rules page.
-    if current.live {
-        body = body.child(
-            view().items_start().child(
-                ui::button(model, "")
-                    .label_fn(move || model.get().word(Msg::OpenPreferencesManager).into())
-                    .size(ui::ButtonSize::Small)
-                    .disabled(move || model.get().selected_project.is_none())
-                    .on_press(move || {
-                        shell::go_review(model, precept_ui_core::operator::ReviewMode::Project)
-                    }),
-            ),
-        );
-    }
-    body = body.child(features::rule_lint::panel(model));
-    body = body.child(contracts(model, &current));
-    body = body.child(tag_filters(model, &current));
+    list = list.child(tag_filters(model, &current));
     if rows.is_empty() {
-        return body.child(card(
+        list = list.child(card(
             model,
             current.word(Msg::NoMatching),
             vec![
@@ -488,21 +655,91 @@ pub(crate) fn preferences(model: Signal<Model>) -> impl IntoElement {
                 current.word(Msg::FilterRecovery).into(),
             ],
         ));
-    }
-    let count = rows.len();
-    body.child(
-        virtual_list(count, move |at: Position| {
-            let rows = rows.clone();
-            dynamic(move || {
-                let index = at.index();
-                match rows.get(index) {
-                    Some(r) => row(model, r, index),
-                    None => view().into_element(),
+    } else {
+        list = list.child(
+            virtual_list(rows.len(), {
+                let rows = rows.clone();
+                move |at: Position| {
+                    let rows = rows.clone();
+                    dynamic(move || {
+                        let index = at.index();
+                        match rows.get(index) {
+                            Some(r) => row(model, r, index),
+                            None => view().into_element(),
+                        }
+                    })
                 }
             })
-        })
-        .viewport(ListViewport::Parent)
-        .estimated_item_size(px(104.0))
-        .separator(|| view().h(px(8.0))),
-    )
+            .viewport(ListViewport::Parent)
+            .estimated_item_size(px(104.0))
+            .separator(|| view().h(px(8.0))),
+        );
+    }
+    body = body
+        .child(list)
+        .child(resolved_section(
+            model,
+            &current,
+            Msg::RulesNotReceivedHeading,
+            |s| {
+                matches!(
+                    s,
+                    State::Outranked | State::Replaced | State::Off | State::Elsewhere
+                )
+            },
+        ))
+        .child(features::rule_lint::panel(model));
+    body
+}
+
+/// Reads how every rule of `project` resolves (`context.resolve`).
+pub(crate) fn load_resolution(model: Signal<Model>, project: String) {
+    model.update(|m| {
+        let r = &mut m.resolution;
+        if r.project.as_deref() != Some(project.as_str()) {
+            r.data = None;
+        }
+        r.project = Some(project.clone());
+        r.busy = true;
+        r.error = None;
+    });
+    super::profile::call(
+        model,
+        "context.resolve",
+        serde_json::json!({ "project": project }),
+        move |_, m, r| {
+            if m.resolution.project.as_deref() != Some(project.as_str()) {
+                return;
+            }
+            m.resolution.busy = false;
+            match r.and_then(precept_ui_core::resolution::Resolved::parse) {
+                Ok(data) => m.resolution.data = Some(data),
+                Err(code) => m.resolution.error = Some(code.into()),
+            }
+        },
+    );
+}
+
+/// Keeps the resolution aligned with the project's rules while Rules is
+/// shown: a new context read (a refresh or a project change) or an applied
+/// decision (a new commit) reads it again.
+pub(crate) fn watch(model: Signal<Model>) {
+    let ready = computed(move || {
+        let m = model.get();
+        (
+            shell::current(&m) == shell::Destination::Rules && m.live,
+            m.data.as_ref().map(|d| std::sync::Arc::as_ptr(d) as usize),
+            m.selected_project.clone(),
+            m.operator.receipt.as_ref().map(|r| r.commit_sequence),
+        )
+    });
+    effect(move || {
+        let (shown, data, project, _) = ready.get();
+        if !shown || data.is_none() {
+            return;
+        }
+        if let Some(project) = project {
+            untracked(|| load_resolution(model, project));
+        }
+    });
 }

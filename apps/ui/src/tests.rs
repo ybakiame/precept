@@ -61,8 +61,7 @@ fn preference_details_open_in_a_dialog_with_copy() {
     let mut app = nsh_testing::Headless::start(EngineConfig::new(Root::of::<App>())).unwrap();
     app.wait_for("Project: alpha").unwrap();
     app.press_key("alt+3").unwrap();
-    app.wait_for("Confirmed preferences and conventions")
-        .unwrap();
+    app.wait_for("Preferences agents receive").unwrap();
     app.press("Details · commit.style").unwrap();
     app.wait_for("Copy text").unwrap();
     assert!(app.screen().shows("Close"));
@@ -131,7 +130,7 @@ fn component_inputs_selection_empty_scope_and_explicit_copy() {
     app.press_key("Escape").unwrap();
     for (key, label) in [
         ("alt+2", "Registered workspaces"),
-        ("alt+3", "Confirmed preferences and conventions"),
+        ("alt+3", "Preferences agents receive"),
         (
             "alt+4",
             "Empty — no handoff for task missing in this project",
@@ -199,7 +198,7 @@ fn real_console_edits_connection_without_implicit_reads_and_localizes() {
     app.press("简体中文").unwrap();
     app.wait_for("主题集").unwrap();
     app.press_key("alt+3").unwrap();
-    app.wait_for("已确认的偏好与约定").unwrap();
+    app.wait_for("Agent 收到的偏好").unwrap();
     app.wait_for("2 条已确认").unwrap();
     // Tags filter the list; several narrow to rows carrying all of them.
     app.press("#language · 1").unwrap();
@@ -336,10 +335,22 @@ fn navigation_separates_workspaces_review_rules_and_diagnostics() {
             .shows("Only the daemon's projects; switching clears the task lookup.")
     );
     assert_eq!(app.screen().count("role:button[beta]").unwrap(), 0);
-    // Pending review and reviewed records are separate Context destinations.
-    app.press("id:nav.preferences").unwrap();
-    app.wait_for("Confirmed preferences and conventions")
-        .unwrap();
+    // One Rules destination: how each rule resolves, then the reviewed
+    // records; pending review is its own destination.
+    assert_eq!(app.screen().count("id:nav.rules").unwrap(), 1);
+    assert_eq!(app.screen().count("id:nav.preferences").unwrap(), 0);
+    app.press("id:nav.rules").unwrap();
+    app.wait_for("Preferences agents receive").unwrap();
+    for tab in ["Effective", "Personal", "Project conventions · alpha"] {
+        assert!(app.screen().shows(tab), "missing tab {tab}");
+    }
+    // Offline nothing is resolved, and nothing claims to be reading.
+    assert!(!app.screen().shows("Reading how each rule resolves…"));
+    app.press("Personal").unwrap();
+    app.wait_for("Live daemon required").unwrap();
+    assert_eq!(app.screen().count("id:nav.rules").unwrap(), 1);
+    app.press("Effective").unwrap();
+    app.wait_for("Preferences agents receive").unwrap();
     app.press("id:nav.review").unwrap();
     app.wait_for("Live daemon required").unwrap();
     assert!(!app.screen().shows("Review & rules"));

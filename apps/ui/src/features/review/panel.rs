@@ -222,7 +222,6 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
             move || !matches!(model.get().connection.target, Target::Local | Target::Wsl),
             |s| s.hidden().invisible(),
         )
-        .child(record_scope_tabs(model))
         .child(writes_notice(model))
         .child(page_toolbar(model))
         .child(batch_bar(model))
@@ -246,6 +245,7 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
                             m.operator.show_deprecated,
                             m.operator.selected_id,
                             m.locale,
+                            m.resolution.data.clone(),
                         )
                     });
                     dynamic(move || {
@@ -355,6 +355,8 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
         .gap_4()
         .flex_shrink_0()
         .max_w(px(ui::scale::layout::CONTENT))
+        // The Rules views stay reachable offline too.
+        .child(record_scope_tabs(model))
         .child(offline_view)
         .child(live_body);
     // Toasts report what happened (applied receipts, refusals); the page shows

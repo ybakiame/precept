@@ -79,18 +79,20 @@ Organize navigation around three clear operational paths plus utilities:
 
 - **Workspace:** one persistent workspace switcher at the top of the group (or an
   explicit `Add workspace…` shortcut to Runtime checks when none exist), followed
-  by **Dashboard**, **Preferences & contracts** (the repository's contracts and the
-  effective confirmed rows), **Sessions**, **Memory**, **Handoff** and **Assess**
-  for that active project. A session's sheet shows its constraints and its
+  by **Dashboard**, **Sessions**, **Memory**, **Handoff** and **Assess** for that
+  active project. A session's sheet shows its constraints and its
   achieved levels under separate headings (reported claims with their currency,
   verified, enforced, observed) and its takeovers; a reported PASS never shares
   the success look of a verified check. **Assess** shows the evidence chain's
   integrity, coverage, what is still unknown and the levels by commit. There is one workspace switcher in the app; workspace-scoped headers
   display a calm read-only scope badge rather than a second switcher.
 - **Context:** **Review** holds only the pending queue (with personal vs
-  current-project scope toggle) and carries its live count pill. **Rules** holds the
-  reviewed records: **Personal** preferences (global scope) and **Project
-  conventions** (active project scope), including hidden-by-default deprecated rows.
+  current-project scope toggle) and carries its live count pill. **Rules** is the
+  one place for rules, in three views chosen by a segmented control: **Effective**
+  (how every rule of the active project resolves for its agents, with the
+  repository's contracts), then the reviewed records: **Personal** preferences
+  (global scope) and **Project conventions** (active project scope), including
+  hidden-by-default deprecated rows.
 - **Set up:** **Runtime checks** unites **Connection** and **Profile** as two step
   tabs with live completion indicators (`✓` or `n/2`). **Workspaces**
   is a separate management page directly below it, strictly for registration,
@@ -324,9 +326,22 @@ claim of identical source-tool auto-attachment. Saving prepares one write that f
 are confirmed like any other. Loading, empty, partial-skip and over-batch states
 use the existing dialog motion and do not introduce a separate import workflow.
 
-The Preferences & contracts page starts with the repository's effective contracts
-(read-only; changed in the repository), then one virtualized list of the confirmed
-effective rows, with no pages. Repository rules (committed `.precept/rules` files) are listed with their file,
+Rules → **Effective** reads operator `context.resolve` for the active project and
+shows, for every rule its agents could receive, whether it reaches them and why,
+in the daemon's resolution order: **Applies**, **Limits values**, **Outranked**
+(naming the rule that wins the key), **Replaced by repository**, **Off**,
+**Applies elsewhere**, and the states that wait for the operator: **Conflict**,
+**Uncommitted** and **Value not allowed**. A row of counts by state leads the
+page; **Needs a decision** lists the rules in a waiting state; the repository's
+rules and the preferences agents receive follow, each with its state and, when
+it does not simply apply, the reason; **Not received by agents** lists the
+confirmed rules another rule outranks, replaces or that are switched off.
+Without a request the resolution has no selector, so a rule limited to some
+agents, languages, paths or tasks counts as reaching them. Resolution is read
+again when the context is re-read or a decision is applied; a preview has none.
+In the Personal and Project conventions lists, a confirmed record shows its
+state for the active project in place of "Confirmed". The Effective view lists
+the confirmed effective rows in one virtualized list, with no pages. Repository rules (committed `.precept/rules` files) are listed with their file,
 the current check result (checks pass n/m, check failing with the file, or checks
 could not run), declared enforcement and guard count, and for guarded rules whether
 the gate is on; uncommitted and invalid files

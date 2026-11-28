@@ -30,20 +30,10 @@ mod tests;
 use actions::{available, refresh, review, write_grant};
 pub(crate) use detail::export_dialog;
 pub(crate) use panel::panel;
+pub(crate) use records::rules_tabs;
 
 pub(crate) fn open(model: Signal<Model>) {
     open_mode(model, ReviewMode::Inbox);
-}
-/// Opens the reviewed rule records, retaining the project scope when one is active.
-pub(crate) fn open_records(model: Signal<Model>) {
-    let mode = if model.get().operator.mode == ReviewMode::Project
-        && model.get().selected_project.is_some()
-    {
-        ReviewMode::Project
-    } else {
-        ReviewMode::Personal
-    };
-    open_mode(model, mode);
 }
 /// Opens Context on the pending queue or one of the reviewed scopes:
 /// Personal (global records) or Project (the selected workspace).

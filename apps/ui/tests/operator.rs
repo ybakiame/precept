@@ -240,12 +240,13 @@ fn real_components_profile_grant_suggestion_confirm_reject_and_disconnect() {
     // The newly registered project becomes the current one; its reviewed rules
     // live separately from the pending Review queue.
     app.presses("Rules").unwrap();
-    app.sees("Project conventions · alpha").unwrap();
+    app.presses("Project conventions · alpha").unwrap();
     writes_on(&mut app);
-    // Workspace → Preferences → Manage & add preferences opens Rules on alpha;
-    // Add preference saves a suggestion.
+    // Rules → Effective shows how rules resolve; its Project conventions tab
+    // manages alpha's records, and Add convention saves a suggestion.
     app.press_key("alt+3").unwrap();
-    app.presses("Manage & add preferences").unwrap();
+    app.sees("Preferences agents receive").unwrap();
+    app.presses("Project conventions · alpha").unwrap();
     writes_on(&mut app);
     let add = |app: &mut nsh_testing::Headless| {
         app.presses("Add convention").unwrap();
@@ -290,6 +291,13 @@ fn real_components_profile_grant_suggestion_confirm_reject_and_disconnect() {
     contains(&mut app, "commit 3");
     // Confirmed: nothing waits, and the count leaves rather than showing 0.
     waiting(&mut app, "Review");
+    // The confirmed convention reaches agents, and Rules says so: its row
+    // in the list and the Effective summary both read Applies.
+    contains(&mut app, "Applies");
+    app.presses("Effective").unwrap();
+    contains(&mut app, "Applies 1");
+    app.presses("Project conventions · alpha").unwrap();
+    writes_on(&mut app);
     add(&mut app);
     app.press_key("alt+shift+v").unwrap();
     contains(&mut app, "commit 4");
@@ -362,7 +370,7 @@ fn real_components_profile_grant_suggestion_confirm_reject_and_disconnect() {
     app.sees("本次 daemon 运行未开启写入").unwrap();
     app.press_key("Escape").unwrap();
     app.press_key("alt+3").unwrap();
-    app.sees("已确认的偏好与约定").unwrap();
+    app.sees("Agent 收到的偏好").unwrap();
     f.child.kill().unwrap();
     f.child.wait().unwrap();
     let startup = f.root.path().join("daemon-state/startup.json");

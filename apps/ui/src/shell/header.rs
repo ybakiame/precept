@@ -26,7 +26,12 @@ fn page_help(m: &Model) -> Option<String> {
         Destination::Sessions => words(&[Msg::SessionsIntro]),
         Destination::Memory => words(&[Msg::MemoryIntro]),
         Destination::Assess => words(&[Msg::AssessIntro]),
-        Destination::Review | Destination::ReviewedRules => words(&[
+        Destination::Review => words(&[
+            Msg::OperatorHelp,
+            Msg::ReviewProvenanceNote,
+            Msg::OperatorCliGate,
+        ]),
+        Destination::Rules if m.operator.open => words(&[
             Msg::OperatorHelp,
             Msg::ReviewProvenanceNote,
             Msg::OperatorCliGate,
@@ -197,7 +202,9 @@ pub(super) fn header(model: Signal<Model>) -> impl IntoElement {
                         .size(ui::ButtonSize::Small)
                         .disabled(move || {
                             let m = model.get();
-                            m.phase != Phase::Ready || !copyable_destination(current(&m))
+                            m.phase != Phase::Ready
+                                || m.operator.open
+                                || !copyable_destination(current(&m))
                         }),
                     ),
             ),
@@ -242,19 +249,17 @@ pub(super) fn preference_input(model: Signal<Model>, filter_ref: ElementRef) -> 
     view()
         .gap_1()
         .style_when(
-            move || current(&model.get()) != Destination::Rules,
+            move || current(&model.get()) != Destination::Rules || model.get().operator.open,
             |s| s.hidden(),
         )
-        .accessibility_elements_hidden(move || current(&model.get()) != Destination::Rules)
+        .accessibility_elements_hidden(move || {
+            current(&model.get()) != Destination::Rules || model.get().operator.open
+        })
         .gap_2()
-        .child(
-            text(move || model.get().word(Msg::FilterHelp))
-                .text_size(px(ui::scale::text::CAPTION))
-                .text_color(move || palette(model).muted),
-        )
         .child(
             ui::input(model, "")
                 .label_fn(move || model.get().word(Msg::Filter).into())
+                .placeholder_fn(move || model.get().word(Msg::FilterPlaceholder).into())
                 .element_ref(&filter_ref)
                 .value(move || model.get().filter)
                 .on_change(move |v| model.update(|m| m.set_filter(v))),

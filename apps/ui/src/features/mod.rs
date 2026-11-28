@@ -41,6 +41,12 @@ enum PageKey {
         tags: Vec<String>,
         locale: precept_ui_core::i18n::Locale,
         live: bool,
+        /// How each rule resolves; the busy flag is left out so a read
+        /// starting never rebuilds the page.
+        resolution: (
+            Option<precept_ui_core::resolution::Resolved>,
+            Option<String>,
+        ),
     },
     Handoff {
         phase: Phase,
@@ -90,6 +96,7 @@ pub(crate) fn section_page(model: Signal<Model>) -> impl IntoElement {
                 tags: m.tag_filter.clone(),
                 locale: m.locale,
                 live: m.live,
+                resolution: (m.resolution.data.clone(), m.resolution.error.clone()),
             }
         } else if m.section == Section::Handoff && m.phase == Phase::Ready {
             PageKey::Handoff {

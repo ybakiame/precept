@@ -24,6 +24,7 @@ impl Model {
             memory_page: false,
             assess_page: false,
             assess: Default::default(),
+            resolution: Default::default(),
             memory: Default::default(),
             sessions: Default::default(),
             handoff_list: None,

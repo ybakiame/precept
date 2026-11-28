@@ -214,16 +214,15 @@ pub(super) fn sidebar(model: Signal<Model>) -> impl IntoElement {
     // Workspace: every page scoped to the active project chosen above.
     let work = [
         (Dashboard, icons::section_path(Section::Dashboard)),
-        (Rules, icons::section_path(Section::Rules)),
         (Sessions, icons::LIST),
         (Memory, icons::MEMORY),
         (Handoff, icons::section_path(Section::Handoff)),
         (Assess, icons::CHECK),
     ];
-    // Context: pending review separately from the reviewed rule records.
+    // Context: pending review, then every rule and how it resolves.
     let review_items = [
         (Review, icons::REVIEW),
-        (ReviewedRules, icons::section_path(Section::Rules)),
+        (Rules, icons::section_path(Section::Rules)),
     ];
     // Set up follows the launch guide: connection and Profile, workspace
     // registration, then access for the workspace selected above.

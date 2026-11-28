@@ -18,7 +18,7 @@ pub struct Input {
     on_change: Option<ChangeFn>,
     on_submit: Option<ChangeFn>,
     on_focus: Option<Rc<dyn Fn()>>,
-    placeholder: Option<SharedString>,
+    placeholder: Option<Rc<dyn Fn() -> SharedString>>,
     disabled: StateFn,
     invalid: StateFn,
     reference: Option<ElementRef>,
@@ -79,7 +79,13 @@ impl Input {
     }
     /// Hint text shown while empty.
     pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
-        self.placeholder = Some(placeholder.into());
+        let placeholder = placeholder.into();
+        self.placeholder = Some(Rc::new(move || placeholder.clone()));
+        self
+    }
+    /// Hint text shown while empty, read again when it changes (a locale).
+    pub fn placeholder_fn(mut self, placeholder: impl Fn() -> SharedString + 'static) -> Self {
+        self.placeholder = Some(Rc::new(placeholder));
         self
     }
     /// No editing while this holds.
@@ -193,7 +199,7 @@ impl IntoElement for Input {
             field = field.on_focus(move || focused());
         }
         if let Some(placeholder) = self.placeholder {
-            field = field.placeholder(placeholder.to_string());
+            field = field.placeholder(move || placeholder().to_string());
         }
         if let Some(reference) = self.reference {
             field = field.element_ref(&reference);
