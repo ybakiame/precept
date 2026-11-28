@@ -1,5 +1,8 @@
 //! Daemon-owned projects and the remembered startup Profile, through real
 //! daemon processes and IPC (docs/architecture.md).
+#[allow(dead_code)]
+#[path = "support/mcp.rs"]
+mod mcp;
 #[allow(dead_code)] // Shared harness; this suite uses part of it.
 mod support;
 use precept_ipc::Error;
@@ -911,4 +914,29 @@ fn a_display_name_is_the_operators_presentation_only() {
     label(&f, "operator.cap", json!({"name":"alpha","label":"A"})).unwrap();
     label(&f, "operator.cap", json!({"name":"alpha","label":null})).unwrap();
     assert!(listed(&f, "alpha")["label"].is_null());
+}
+
+#[test]
+fn an_agent_session_started_before_its_project_existed_is_served_once_it_does() {
+    let f = Fixture::created();
+    let base = f.temp.path().to_path_buf();
+    let gamma = repository(&base, "gamma");
+    // The agent's MCP server starts in a folder Precept does not serve yet.
+    let mut server = mcp::Mcp::start_in(&f.daemon, std::path::Path::new(&gamma));
+    let call = |server: &mut mcp::Mcp| {
+        server.request(
+            "tools/call",
+            json!({"name":"get_effective_context","arguments":{}}),
+        )
+    };
+    assert_eq!(call(&mut server)["result"]["isError"], true);
+    // The operator registers (or moves) the project there: the running
+    // server serves it at the next call, without restarting the client.
+    f.daemon.enable();
+    add(&f, "gamma", &gamma).unwrap();
+    let reply = call(&mut server);
+    assert_eq!(reply["result"]["isError"], false, "{reply}");
+    let context: Value =
+        serde_json::from_str(reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(context["project"], "gamma");
 }

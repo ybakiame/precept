@@ -30,6 +30,10 @@ pub(super) struct Bridge {
     /// The work session this connection started, attached to later calls
     /// so the daemon's evidence knows which session they belong to.
     session: Option<String>,
+    /// The folders the binding was last resolved from: an unbound server
+    /// resolves them again at a tool call, so a project registered or moved
+    /// after the server started is served without restarting the client.
+    dirs: Vec<PathBuf>,
 }
 
 impl Bridge {
@@ -43,6 +47,7 @@ impl Bridge {
             ready: false,
             client: None,
             session: None,
+            dirs: Vec::new(),
         }
     }
 
@@ -200,6 +205,10 @@ impl Bridge {
         {
             params["session"] = json!(session);
         }
+        if self.bound.is_none() && !self.dirs.is_empty() {
+            let dirs = self.dirs.clone();
+            self.bind(&dirs).await;
+        }
         let Some((project, _)) = &self.bound else {
             return Ok(tool_error(UNBOUND));
         };
@@ -252,6 +261,7 @@ impl Bridge {
 
     /// Binds to the project of `dirs`; a change of project is logged.
     pub(super) async fn bind(&mut self, dirs: &[PathBuf]) {
+        self.dirs = dirs.to_vec();
         let next = resolve(&self.location, dirs).await;
         let before = self.bound.as_ref().map(|(n, _)| n.clone());
         let after = next.as_ref().map(|(n, _)| n.clone());
