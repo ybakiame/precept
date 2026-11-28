@@ -339,9 +339,11 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
         .gap_4()
         .max_w(px(scale::layout::CONTENT))
         .child(
-            view().flex_row().child(
+            // Refresh at the trailing edge, as on every other page.
+            view().flex_row().justify_end().child(
                 button(model, "")
                     .test_id("assess.refresh")
+                    .variant(ui::ButtonVariant::Ghost)
                     .label_fn(word(model, Msg::AssessRefresh))
                     .icon(ui::icons::REFRESH)
                     .size(ButtonSize::Small)
