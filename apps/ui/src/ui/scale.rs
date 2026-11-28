@@ -72,7 +72,7 @@ pub mod layout {
     /// A wide trailing sheet (a list with several lanes: the shortcuts).
     pub const SHEET_WIDE: f32 = 600.0;
     /// The label lane of a properties list.
-    pub const LABEL_LANE: f32 = 144.0;
+    pub const LABEL_LANE: f32 = 192.0;
 }
 
 /// Icon sizes (points), one step below the text they sit beside.

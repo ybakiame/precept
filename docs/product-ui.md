@@ -132,8 +132,9 @@ Desktop draws its own frame (`nsh.json` `"window"`: no system frame, a least siz
 of 960 × 600 so the desktop never falls back to the compact layout). The sidebar
 runs from the window's top edge, its brand level with the window buttons; the page
 column's top bar holds the sidebar toggle, the page title with its workspace scope
-and help, the version (`v` + the product version) and the window buttons, and its
-empty space moves the window. The sidebar status button's tooltip holds the target,
+and help, the page-wide actions (Reconnect, and Copy visible page where a page
+can be copied), the version (`v` + the product version) and the window buttons,
+and its empty space moves the window. The sidebar status button's tooltip holds the target,
 last read result and successful-read time, also shown on keyboard focus; page content
 does not repeat them. The sidebar hides and shows from that toggle or
 `Ctrl+B`, and the choice is saved; hidden, the brand mark leads the top bar. The

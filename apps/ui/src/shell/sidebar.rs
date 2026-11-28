@@ -28,7 +28,17 @@ fn status_row(model: Signal<Model>) -> impl IntoElement {
         .test_id("daemon.status")
         .label_fn(move || {
             let m = model.get();
-            format!("{} · {}", m.word(status_of(&m).1), target_words(&m)).into()
+            // One line in the sidebar: under WSL the distribution alone; the
+            // tooltip and the spoken name carry the full target.
+            let place = match m.connection.target {
+                precept_ui_core::connection::Target::Wsl
+                    if !m.connection.distribution.is_empty() =>
+                {
+                    m.connection.distribution.clone()
+                }
+                _ => target_words(&m),
+            };
+            format!("{} · {place}", m.word(status_of(&m).1)).into()
         })
         .spoken(move || {
             let m = model.get();

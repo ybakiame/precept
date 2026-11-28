@@ -140,8 +140,9 @@ keyboard focus shows the same tooltip, and the page header does not repeat them.
 badge naming the active project on workspace-scoped pages (Dashboard, Preferences,
 Agents, Handoff), and an information button when the page has a longer
 explanation. Target and read details live only in the sidebar status tooltip. Page-wide
-actions sit at the trailing edge as small ghost buttons with icons (Reconnect,
-and Copy visible page on copyable snapshot sections). A page's own primary command
+actions sit in the same top-bar row at its trailing edge, before the version, as small
+ghost buttons with icons (Reconnect, and Copy visible page on copyable snapshot
+sections), so no page spends a row on them. A page's own primary command
 (Add preference…) lives in its toolbar, not in the header.
 
 **Compact (< 900 wide).** The sidebar becomes a wrapped destination row above the

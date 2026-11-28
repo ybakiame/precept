@@ -1,6 +1,6 @@
 use super::{
     chrome,
-    header::{header, preference_input, task_input, top_bar},
+    header::{preference_input, task_input, top_bar},
     navigation::{Destination, copyable_destination, current},
     sidebar::{brand_bar, sidebar},
 };
@@ -116,7 +116,6 @@ fn workspace_shell(
                                 .pt_2()
                                 .gap_4()
                                 .style_when(compact, |s| s.px_2().pt_2().gap_2())
-                                .child(header(model))
                                 .child(task_input(model, task_ref))
                                 .child(
                                     view()

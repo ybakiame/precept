@@ -187,7 +187,14 @@ pub(crate) fn dashboard(model: Signal<Model>) -> impl IntoElement {
                 m.word(Msg::Branch),
                 sanitize(r.branch.as_deref().unwrap_or(unknown), 80),
             )
-            .row("HEAD", sanitize(r.head.as_deref().unwrap_or(unknown), 80))
+            // The short commit, as everywhere else; the full id is in Copy visible page.
+            .row(
+                "HEAD",
+                r.head.as_deref().map_or_else(
+                    || unknown.to_owned(),
+                    |h| sanitize(h, 80).chars().take(12).collect(),
+                ),
+            )
             .row(
                 m.word(Msg::Worktree),
                 m.word(match r.dirty {

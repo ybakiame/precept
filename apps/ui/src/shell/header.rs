@@ -23,7 +23,7 @@ fn page_help(m: &Model) -> Option<String> {
         },
         Destination::Workspaces => words(&[Msg::WorkspacesIntro]),
         Destination::Agents => words(&[Msg::AgentsIntro]),
-        Destination::Sessions => words(&[Msg::SessionsIntro]),
+        Destination::Sessions => words(&[Msg::SessionsIntro, Msg::ActivityHelp]),
         Destination::Memory => words(&[Msg::MemoryIntro]),
         Destination::Assess => words(&[Msg::AssessIntro]),
         Destination::Review => words(&[
@@ -141,6 +141,7 @@ pub(super) fn top_bar(model: Signal<Model>) -> impl IntoElement {
                 .window_drag(true)
                 .child(title_cluster(model)),
         )
+        .child(page_actions(model))
         .child(version_badge(model))
         .child(chrome::window_buttons(model))
 }
@@ -168,10 +169,11 @@ fn version_badge(model: Signal<Model>) -> impl IntoElement {
         )
 }
 
-/// The page-wide actions. Target and read details stay in the sidebar status
+/// The page-wide actions, in the top bar beside the title so they take no
+/// row of their own. Target and read details stay in the sidebar status
 /// tooltip rather than a second status line in the content area.
-pub(super) fn header(model: Signal<Model>) -> impl IntoElement {
-    view().flex_row().items_start().justify_end().gap_3().child(
+fn page_actions(model: Signal<Model>) -> impl IntoElement {
+    view().flex_row().items_center().gap_3().child(
         view()
             .flex_row()
             .gap_2()
@@ -187,7 +189,10 @@ pub(super) fn header(model: Signal<Model>) -> impl IntoElement {
             .child(
                 view()
                     .style_when(
-                        move || !copyable_destination(current(&model.get())),
+                        move || {
+                            let m = model.get();
+                            m.operator.open || !copyable_destination(current(&m))
+                        },
                         |s| s.hidden(),
                     )
                     .child(
