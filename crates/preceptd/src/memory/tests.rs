@@ -6,6 +6,7 @@ fn stamp() -> crate::stamp::Stamp {
     crate::stamp::Stamp {
         release: "0.4.10".into(),
         head: None,
+        worktree: None,
     }
 }
 
@@ -335,6 +336,7 @@ fn a_note_records_the_release_and_commit_it_was_written_and_confirmed_on() {
     let at = |release: &str, head: Option<&str>| crate::stamp::Stamp {
         release: release.into(),
         head: head.map(str::to_owned),
+        worktree: None,
     };
     let first = at("0.4.10", Some("0123456789abcdef0123456789abcdef01234567"));
     let (e, _) = m

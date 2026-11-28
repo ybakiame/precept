@@ -26,27 +26,230 @@ pub fn handle(
         return Err(Error::Unauthorized);
     }
     let state = service.profiles.state_dir();
-    let session = match method {
+    use crate::stamp::Stamp;
+    match method {
         "session.get" => {
             let get: Get = decode(params)?;
-            service.sessions.get(state, &project, &get.id)?
+            let session = service.sessions.get(state, &project, &get.id)?;
+            Ok(view(service, &project, &session))
         }
-        "session.start" => service.sessions.start(
-            state,
-            &project,
-            decode(params)?,
-            crate::stamp::Stamp::now(&service.profiles, &project),
-        )?,
-        "session.update" | "session.close" => service.sessions.update(
-            state,
-            &project,
-            decode(params)?,
-            method == "session.close",
-            crate::stamp::Stamp::now(&service.profiles, &project),
-        )?,
-        _ => return Err(Error::Unsupported),
+        "session.start" => {
+            let session = service.sessions.start(
+                state,
+                &project,
+                decode(params)?,
+                Stamp::now(&service.profiles, &project),
+            )?;
+            let mut out = view(service, &project, &session);
+            // A new session: what it might continue instead, so the agent
+            // chooses rather than duplicating work.
+            if session.rev == 1 && session.takeovers.is_empty() {
+                let candidates: Vec<Value> = service
+                    .sessions
+                    .candidates(state, &project, &session.id)
+                    .iter()
+                    .map(|s| {
+                        json!({"id":s.id,"status":s.status,"goal":s.goal,"agent":s.agent,
+                            "updated_ms":s.updated_ms,"rev":s.rev})
+                    })
+                    .collect();
+                if !candidates.is_empty() {
+                    out["candidates"] = json!(candidates);
+                }
+            }
+            Ok(out)
+        }
+        "session.update" | "session.close" => {
+            let close = method == "session.close";
+            let update: super::model::Update = decode(params)?;
+            let claims = update.claims.as_ref().is_some_and(|c| !c.is_empty())
+                || update.operations.as_ref().is_some_and(|ops| {
+                    ops.iter()
+                        .any(|o| matches!(o, super::model::Operation::Claim { .. }))
+                });
+            // A claimed check records the worktree it ran on.
+            let stamp = if claims {
+                Stamp::with_worktree(&service.profiles, &project)
+            } else {
+                Stamp::now(&service.profiles, &project)
+            };
+            let attached = if close {
+                let started = update
+                    .id
+                    .as_deref()
+                    .and_then(|id| service.sessions.get(state, &project, id).ok())
+                    .map_or(0, |s| s.started_ms);
+                Some(attach(
+                    service,
+                    &project,
+                    update.id.as_deref().unwrap_or(""),
+                    started,
+                    &stamp,
+                ))
+            } else {
+                None
+            };
+            let session = service
+                .sessions
+                .update(state, &project, update, close, stamp, attached)?;
+            Ok(view(service, &project, &session))
+        }
+        _ => Err(Error::Unsupported),
+    }
+}
+
+/// What the daemon records itself when a session closes or is handed over:
+/// observed requests, enforced gate denials during it, and the committed rule
+/// checks evaluated now. Never taken from the agent.
+fn attach(
+    service: &crate::Service,
+    project: &str,
+    session: &str,
+    started_ms: u64,
+    stamp: &crate::stamp::Stamp,
+) -> super::model::Attached {
+    let (observed, enforced) = service
+        .evidence
+        .session_summary(service.profiles.state_dir(), project, session, started_ms)
+        .unwrap_or_default();
+    super::model::Attached {
+        at_ms: crate::activity::now(),
+        on: stamp.clone(),
+        observed,
+        enforced,
+        verified: service
+            .rule_checks(project)
+            .into_iter()
+            .map(|(rule, status, passed, total)| super::model::RuleCheck {
+                rule,
+                status,
+                passed,
+                total,
+            })
+            .collect(),
+    }
+}
+
+/// A session's achieved levels as Handoff validation entries (`{check,
+/// status}` plus `level` and the stamp): agents' claims as `reported`, the
+/// daemon's session requests as `observed`, gate denials as `enforced` (PASS:
+/// the rule held for the calls the hook mediated) and the committed rule
+/// checks at close as `verified`. Bounded to the Handoff's validation size.
+pub(crate) fn validation_entries(session: &Session) -> String {
+    let stamp = |on: &crate::stamp::Stamp, entry: &mut Value| {
+        entry["release"] = json!(on.release);
+        if let Some(head) = &on.head {
+            entry["head"] = json!(head);
+        }
+        if let Some(worktree) = &on.worktree {
+            entry["worktree"] = json!(worktree);
+        }
     };
-    serde_json::to_value(session).map_err(|_| Error::Unavailable)
+    let mut entries: Vec<Value> = Vec::new();
+    for c in &session.claims {
+        let mut e = json!({"check": c.check, "status": c.status, "level": "reported",
+            "claim": c.id, "at_ms": c.at_ms});
+        for (key, value) in [
+            ("reason", &c.reason),
+            ("scope", &c.scope),
+            ("item", &c.item),
+            ("by", &c.by),
+            ("reverifies", &c.reverifies),
+        ] {
+            if let Some(v) = value {
+                e[key] = json!(v);
+            }
+        }
+        stamp(&c.on, &mut e);
+        entries.push(e);
+    }
+    if let Some(a) = &session.attached {
+        for r in &a.verified {
+            let status = match r.status.as_str() {
+                "verified" => "PASS",
+                "failing" => "FAIL",
+                _ => "NOT_RUN",
+            };
+            let mut e = json!({"check": format!("rule {}", r.rule), "status": status,
+                "level": "verified", "passed": r.passed, "total": r.total, "at_ms": a.at_ms});
+            stamp(&a.on, &mut e);
+            entries.push(e);
+        }
+        for (rule, count) in &a.enforced {
+            let mut e = json!({"check": format!("gate {rule}"), "status": "PASS",
+                "level": "enforced", "denied": count, "at_ms": a.at_ms});
+            stamp(&a.on, &mut e);
+            entries.push(e);
+        }
+        if !a.observed.is_empty() {
+            let mut e = json!({"check": "requests the daemon saw", "status": "PASS",
+                "level": "observed", "counts": a.observed, "at_ms": a.at_ms});
+            stamp(&a.on, &mut e);
+            entries.push(e);
+        }
+    }
+    let mut text = serde_json::to_string(&entries).unwrap_or_else(|_| "[]".into());
+    let mut dropped = 0;
+    while text.chars().count() > 15_500 && !entries.is_empty() {
+        entries.pop();
+        dropped += 1;
+        let mut kept = entries.clone();
+        kept.push(json!({"check": format!("{dropped} more entries omitted"),
+            "status": "SKIPPED", "level": "note"}));
+        text = serde_json::to_string(&kept).unwrap_or_else(|_| "[]".into());
+    }
+    text
+}
+
+/// A session for the context and briefing: as stored, plus `levels`, a
+/// summary by achieved level whose claims are `historical` when they were
+/// made on another commit than `head` (cheap: no worktree read).
+pub(crate) fn with_levels(session: &Session, head: Option<&str>) -> Value {
+    let mut out = serde_json::to_value(session).unwrap_or(Value::Null);
+    if session.claims.is_empty() && session.attached.is_none() {
+        return out;
+    }
+    let mut reported = serde_json::Map::new();
+    for claim in &session.claims {
+        let status = serde_json::to_value(claim.status)
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .unwrap_or_default();
+        let n = reported.entry(status).or_insert(json!(0));
+        *n = json!(n.as_u64().unwrap_or(0) + 1);
+    }
+    let historical = session
+        .claims
+        .iter()
+        .any(|c| c.on.head.as_deref() != head || head.is_none());
+    let mut levels = json!({"reported": reported, "historical": historical});
+    if let Some(a) = &session.attached {
+        let passed = a.verified.iter().filter(|r| r.status == "verified").count();
+        levels["verified"] = json!({"rules": a.verified.len(), "passing": passed,
+            "head": a.on.head});
+        levels["enforced"] = json!(a.enforced.values().sum::<u64>());
+        levels["enforced_rules"] = json!(a.enforced.keys().collect::<Vec<_>>());
+    }
+    out["levels"] = levels;
+    out
+}
+
+/// A session as agents and the operator read it: every claim marked
+/// `reported`, with its currency against the checkout now (Git is read only
+/// when there are claims).
+pub(crate) fn view(service: &crate::Service, project: &str, session: &Session) -> Value {
+    let mut out = serde_json::to_value(session).unwrap_or(Value::Null);
+    if session.claims.is_empty() {
+        return out;
+    }
+    let now = crate::stamp::Stamp::with_worktree(&service.profiles, project);
+    if let Some(claims) = out["claims"].as_array_mut() {
+        for (claim, value) in session.claims.iter().zip(claims.iter_mut()) {
+            value["level"] = json!("reported");
+            value["currency"] = json!(claim.on.currency(&now));
+        }
+    }
+    out
 }
 
 pub fn handle_operator(
@@ -134,6 +337,13 @@ pub fn handoff(
     if next_action.is_empty() {
         next_action = "Review the completed work and decide the next step.".to_owned();
     }
+    if !session.constraints.is_empty() {
+        next_action.push_str("\n\nConstraints:\n");
+        for c in &session.constraints {
+            next_action.push_str(&format!("- {c}\n"));
+        }
+    }
+    let validation = validation_entries(&session);
     let mut completed = completed;
     if let Some(summary) = &session.summary {
         if !completed.is_empty() {
@@ -152,7 +362,7 @@ pub fn handoff(
             "objective": session.goal,
             "completed": completed,
             "next_action": next_action,
-            "validation_json": "[]",
+            "validation_json": validation,
             "snapshot": {
                 "base_sha": tree.head.unwrap_or_default(),
                 "branch": tree.branch.unwrap_or_default(),

@@ -165,6 +165,9 @@ fn rewrite(state: &StateDir, project: &str, chain: &Chain) -> Result<(), Error> 
     state.write_bounded(&file_name(project), body.as_bytes(), MAX_FILE)
 }
 
+/// Counts by a key (a request kind, a rule key).
+pub type KeyCounts = BTreeMap<String, u64>;
+
 /// One entry to append (the chain fills in its number and hashes).
 pub struct Entry {
     pub kind: Kind,
@@ -276,6 +279,39 @@ impl Evidence {
             Ok((out, more))
         })
     }
+    /// What the chain holds for one work session: its own requests by kind
+    /// (observed; entries `precept-mcp` tagged with the session), and the
+    /// project's gate denials by rule since `since_ms` (enforced; the hook
+    /// knows no session, so these are the project's during the session).
+    pub fn session_summary(
+        &self,
+        state: &StateDir,
+        project: &str,
+        session: &str,
+        since_ms: u64,
+    ) -> Result<(KeyCounts, KeyCounts), Error> {
+        self.with(state, project, |chain| {
+            let mut observed = BTreeMap::new();
+            let mut enforced = BTreeMap::new();
+            for l in &chain.lines {
+                if l.body.session.as_deref() == Some(session) {
+                    let kind = serde_json::to_value(l.body.kind)
+                        .ok()
+                        .and_then(|v| v.as_str().map(str::to_owned))
+                        .unwrap_or_default();
+                    *observed.entry(kind).or_insert(0) += 1;
+                }
+                if l.body.kind == Kind::Gate
+                    && l.body.outcome == "deny"
+                    && l.body.at_ms >= since_ms
+                    && let Some(rule) = &l.body.rule
+                {
+                    *enforced.entry(rule.clone()).or_insert(0) += 1;
+                }
+            }
+            Ok((observed, enforced))
+        })
+    }
     /// Gate denials since `since_ms`, by rule, most frequent first.
     pub fn denials(
         &self,
@@ -369,6 +405,7 @@ mod tests {
             stamp: crate::stamp::Stamp {
                 release: "0.4.10".into(),
                 head: Some("0123456789abcdef0123456789abcdef01234567".into()),
+                worktree: None,
             },
         }
     }

@@ -1,6 +1,55 @@
 use super::*;
 
 impl Service {
+    /// The committed rule checks of `project` evaluated now, from the same
+    /// projection agents read: `(rule key, status, passed, total)` for every
+    /// rule that has checks. Empty when the project cannot be read.
+    pub(crate) fn rule_checks(&self, project: &str) -> Vec<(String, String, u64, u64)> {
+        let Ok((store, roots)) = self.profiles.read() else {
+            return vec![];
+        };
+        let (Some(root), Ok(identity)) = (roots.get(project), self.profiles.root_identity(project))
+        else {
+            return vec![];
+        };
+        let Ok(resolver) = ContextResolver::new(
+            project,
+            &store,
+            &store,
+            &store,
+            &worktree::GitInspector,
+            &FileDocuments,
+        ) else {
+            return vec![];
+        };
+        let context = resolver
+            .with_root_identity(identity)
+            .prepare_context(false, &Default::default())
+            .and_then(|prepared| prepared.finish(root));
+        let Ok(context) = context else {
+            return vec![];
+        };
+        context["repository_rules"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| {
+                let checks = &r["checks"];
+                let total = checks["total"].as_u64()?;
+                (total > 0).then(|| {
+                    (
+                        r["key"].as_str().unwrap_or_default().to_owned(),
+                        checks["status"]
+                            .as_str()
+                            .unwrap_or("unavailable")
+                            .to_owned(),
+                        checks["passed"].as_u64().unwrap_or(0),
+                        total,
+                    )
+                })
+            })
+            .collect()
+    }
     pub(super) fn query(
         &self,
         authority: &precept_ipc::peer::Peer,
@@ -293,6 +342,22 @@ impl Service {
         }
         // The daemon's own project set needs no Profile: an operator connecting
         // before creating or selecting one must still get a successful read.
+        // Assess: the project's achieved levels by commit (operator, read).
+        if request.method == "assess.get" {
+            if access != Access::Operator {
+                return Err(Error::Unauthorized);
+            }
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct P {
+                project: String,
+            }
+            let p: P = decode(params)?;
+            if !self.profiles.listed(&p.project) {
+                return Err(Error::NotFound);
+            }
+            return crate::assess::build(self, &p.project);
+        }
         if request.method == "project.list" {
             let _: Empty = decode(params)?;
             if access != Access::Operator {
@@ -703,25 +768,60 @@ impl Service {
         }
         let (store, roots) = self.profiles.read()?;
         let explaining = request.method == "context.explain";
-        let (project, include, task, selector, key) = match (request.method.as_str(), access) {
-            ("context.get" | "context.explain", Access::Operator) => {
-                let p: OperatorContext = decode(params)?;
-                (p.project, p.include_documents, None, p.selector, p.key)
-            }
-            ("context.get" | "context.explain", Access::Agent { project }) => {
-                let p: AgentContext = decode(params)?;
-                (project, p.include_documents, None, p.selector, p.key)
-            }
-            ("handoff.get", Access::Operator) => {
-                let p: OperatorHandoff = decode(params)?;
-                (p.project, false, Some(p.task_id), Default::default(), None)
-            }
-            ("handoff.get", Access::Agent { project }) => {
-                let p: AgentHandoff = decode(params)?;
-                (project, false, Some(p.task_id), Default::default(), None)
-            }
-            _ => return Err(Error::Unsupported),
-        };
+        let (project, include, task, selector, key, conversation) =
+            match (request.method.as_str(), access) {
+                ("context.get" | "context.explain", Access::Operator) => {
+                    let p: OperatorContext = decode(params)?;
+                    (
+                        p.project,
+                        p.include_documents,
+                        None,
+                        p.selector,
+                        p.key,
+                        None,
+                    )
+                }
+                ("context.get" | "context.explain", Access::Agent { project }) => {
+                    let p: AgentContext = decode(params)?;
+                    if p.conversation
+                        .as_ref()
+                        .is_some_and(|c| c.chars().count() > 128 || c.chars().any(char::is_control))
+                    {
+                        return Err(Error::InvalidRequest);
+                    }
+                    (
+                        project,
+                        p.include_documents,
+                        None,
+                        p.selector,
+                        p.key,
+                        p.conversation,
+                    )
+                }
+                ("handoff.get", Access::Operator) => {
+                    let p: OperatorHandoff = decode(params)?;
+                    (
+                        p.project,
+                        false,
+                        Some(p.task_id),
+                        Default::default(),
+                        None,
+                        None,
+                    )
+                }
+                ("handoff.get", Access::Agent { project }) => {
+                    let p: AgentHandoff = decode(params)?;
+                    (
+                        project,
+                        false,
+                        Some(p.task_id),
+                        Default::default(),
+                        None,
+                        None,
+                    )
+                }
+                _ => return Err(Error::Unsupported),
+            };
         if !self.profiles.allowed(&project) {
             return Err(Error::Unauthorized);
         }
@@ -784,10 +884,27 @@ impl Service {
         // Context carries the project's recent work sessions: where other
         // agents left the work (agents' own records, not reviewed rules).
         if request.method == "context.get" && result.is_object() {
-            let work = self
-                .sessions
-                .for_context(self.profiles.state_dir(), &project);
-            result["work_sessions"] = serde_json::to_value(work).unwrap_or(Value::Array(vec![]));
+            let state = self.profiles.state_dir();
+            let work = self.sessions.for_context(state, &project);
+            let head = crate::stamp::Stamp::now(&self.profiles, &project).head;
+            result["work_sessions"] = Value::Array(
+                work.iter()
+                    .map(|s| sessions::api::with_levels(s, head.as_deref()))
+                    .collect(),
+            );
+            // Whether this conversation records its work, and what waits for
+            // pickup: the briefing turns it into one concrete instruction.
+            let open = self.sessions.list(state, &project).unwrap_or_default();
+            let mine = conversation.as_ref().and_then(|c| {
+                open.iter()
+                    .find(|s| s.status == "open" && s.conversation.as_ref() == Some(c))
+            });
+            result["work_hint"] = json!({
+                "may_record": self.profiles.can_propose(&project),
+                "conversation_session": mine.map(|s| json!({"id":s.id,"rev":s.rev})),
+                "waiting": open.iter().filter(|s| s.status == "handover").take(3)
+                    .map(|s| json!({"id":s.id,"goal":s.goal,"rev":s.rev})).collect::<Vec<_>>(),
+            });
             // And the rules the gate denied lately, so the next agent does not
             // repeat what was blocked.
             result["gate_denials"] = serde_json::to_value(

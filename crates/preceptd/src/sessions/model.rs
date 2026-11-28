@@ -10,6 +10,102 @@ pub const MAX_ITEM_ID: usize = 24;
 pub const MAX_OWNER: usize = 64;
 pub const MAX_SUMMARY: usize = 1000;
 pub const IN_CONTEXT: usize = 5;
+pub const MAX_CLAIMS: usize = 24;
+pub const MAX_CHECK: usize = 120;
+pub const MAX_CONSTRAINTS: usize = 8;
+pub const MAX_TAKEOVERS: usize = 16;
+pub const MAX_CANDIDATES: usize = 5;
+
+/// What a claim says happened: the Handoff validation vocabulary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ClaimStatus {
+    #[serde(rename = "PASS")]
+    Pass,
+    #[serde(rename = "FAIL")]
+    Fail,
+    #[serde(rename = "SKIPPED")]
+    Skipped,
+    #[serde(rename = "NOT_RUN")]
+    NotRun,
+}
+
+/// An agent's own account of a check it ran (or did not): always level
+/// `reported`. Its stamp is read by the daemon when it is recorded.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Claim {
+    pub id: String,
+    pub check: String,
+    pub status: ClaimStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    /// `<session id>/<claim id>` of an earlier claim this one checks again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reverifies: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    pub at_ms: u64,
+    pub on: crate::stamp::Stamp,
+}
+
+/// A claim as an agent files it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewClaim {
+    #[serde(default, deserialize_with = "present")]
+    pub id: Option<String>,
+    pub check: String,
+    pub status: ClaimStatus,
+    #[serde(default, deserialize_with = "present")]
+    pub reason: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    pub item: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    pub scope: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    pub reverifies: Option<String>,
+}
+
+/// Someone continued the session by explicit resume.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Takeover {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    pub at_ms: u64,
+    pub on: crate::stamp::Stamp,
+    /// The state it was taken over from: `open` or `handover`.
+    pub from: String,
+}
+
+/// What the daemon itself recorded about the session when it was closed or
+/// handed over: never supplied by an agent.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Attached {
+    pub at_ms: u64,
+    pub on: crate::stamp::Stamp,
+    /// Observed: the session's requests in the evidence chain, by kind.
+    pub observed: std::collections::BTreeMap<String, u64>,
+    /// Enforced: gate denials on mediated calls, by rule key.
+    pub enforced: std::collections::BTreeMap<String, u64>,
+    /// Verified: the committed rule checks evaluated at that commit.
+    pub verified: Vec<RuleCheck>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RuleCheck {
+    pub rule: String,
+    /// `verified`, `failing` or `unavailable`.
+    pub status: String,
+    pub passed: u64,
+    pub total: u64,
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -145,6 +241,16 @@ pub enum Operation {
     Remove {
         id: String,
     },
+    /// Record a check as it happens (stamped now).
+    Claim {
+        claim: NewClaim,
+    },
+    Constrain {
+        text: String,
+    },
+    Unconstrain {
+        text: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -161,6 +267,15 @@ pub struct Session {
     pub items: Vec<Item>,
     pub summary: Option<String>,
     pub rev: u64,
+    /// What the work must not do or must keep; descriptive, never enforced.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub constraints: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub claims: Vec<Claim>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub takeovers: Vec<Takeover>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attached: Option<Attached>,
     /// The release and project commit when it started, last changed and
     /// closed. Absent on sessions recorded before stamps existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -198,6 +313,15 @@ pub struct Update {
     pub expected_rev: Option<u64>,
     #[serde(default, deserialize_with = "present")]
     pub client: Option<String>,
+    /// Start only.
+    #[serde(default, deserialize_with = "present")]
+    pub constraints: Option<Vec<String>>,
+    /// Close only: final claims, stamped at close.
+    #[serde(default, deserialize_with = "present")]
+    pub claims: Option<Vec<NewClaim>>,
+    /// Close only: `done` (default) or `handover`.
+    #[serde(default, deserialize_with = "present")]
+    pub outcome: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -247,6 +371,10 @@ impl LegacySession {
             items,
             summary: self.summary,
             rev: self.rev,
+            constraints: vec![],
+            claims: vec![],
+            takeovers: vec![],
+            attached: None,
             started_on: None,
             updated_on: None,
             closed_on: None,

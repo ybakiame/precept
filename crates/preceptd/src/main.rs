@@ -14,6 +14,7 @@ use std::{
 };
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 mod activity;
+mod assess;
 mod evidence;
 mod importer;
 mod integration;
@@ -117,6 +118,10 @@ struct AgentContext {
     #[serde(default)]
     #[allow(dead_code)]
     client: Option<String>,
+    /// The harness's conversation id (the session-start hook passes it), so
+    /// the context can say whether this conversation records its work.
+    #[serde(default)]
+    conversation: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

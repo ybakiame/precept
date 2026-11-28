@@ -1,6 +1,8 @@
 use super::model::{
-    self, IN_CONTEXT, Item, ItemState, LegacySession, MAX_GOAL, MAX_ITEM, MAX_ITEMS, MAX_SESSIONS,
-    MAX_SUMMARY, Operation, Session, Update, invalid, required_text, valid_item_id,
+    self, Attached, Claim, ClaimStatus, IN_CONTEXT, Item, ItemState, LegacySession, MAX_CANDIDATES,
+    MAX_CHECK, MAX_CLAIMS, MAX_CONSTRAINTS, MAX_GOAL, MAX_ITEM, MAX_ITEMS, MAX_SESSIONS,
+    MAX_SUMMARY, MAX_TAKEOVERS, NewClaim, Operation, Session, Takeover, Update, invalid,
+    required_text, valid_item_id,
 };
 use crate::stamp::Stamp;
 use crate::state::StateDir;
@@ -140,8 +142,23 @@ impl Sessions {
 
     pub fn for_context(&self, state: &StateDir, project: &str) -> Vec<Session> {
         let mut sessions = self.list(state, project).unwrap_or_default();
-        sessions.sort_by_key(|s| (s.status != "open", std::cmp::Reverse(s.updated_ms)));
+        // Waiting for pickup first, then open ones, then the latest closed.
+        sessions.sort_by_key(|s| (rank(&s.status), std::cmp::Reverse(s.updated_ms)));
         sessions.truncate(IN_CONTEXT);
+        sessions
+    }
+
+    /// Sessions a new start might continue instead: those waiting for
+    /// pickup, and open ones of other conversations, newest first.
+    pub fn candidates(&self, state: &StateDir, project: &str, except: &str) -> Vec<Session> {
+        let mut sessions: Vec<Session> = self
+            .list(state, project)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|s| s.id != except && s.status != "closed")
+            .collect();
+        sessions.sort_by_key(|s| (rank(&s.status), std::cmp::Reverse(s.updated_ms)));
+        sessions.truncate(MAX_CANDIDATES);
         sessions
     }
 
@@ -158,6 +175,17 @@ impl Sessions {
         if update.summary.is_some() {
             return Err(invalid("summary", "not allowed when starting a session"));
         }
+        if update.claims.is_some() || update.outcome.is_some() {
+            return Err(invalid(
+                if update.claims.is_some() {
+                    "claims"
+                } else {
+                    "outcome"
+                },
+                "only allowed when closing a session",
+            ));
+        }
+        let constraints = constraints(update.constraints.as_deref().unwrap_or_default())?;
         let goal = required_text(update.goal.as_deref().unwrap_or(""), MAX_GOAL, "goal")?;
         let conversation = update
             .conversation
@@ -194,13 +222,35 @@ impl Sessions {
                 .iter_mut()
                 .find(|session| session.id == id)
                 .ok_or(Error::NotFound)?;
-            if session.status != "open" {
+            if session.status != "open" && session.status != "handover" {
                 return Err(Error::InvalidTransition);
             }
             if expected != session.rev {
                 return Err(Error::Conflict);
             }
+            // An explicit resume is a takeover: who continued, when, on what.
+            session.takeovers.push(Takeover {
+                by: agent.clone(),
+                at_ms: now,
+                on: stamp.clone(),
+                from: session.status.clone(),
+            });
+            if session.takeovers.len() > MAX_TAKEOVERS {
+                session.takeovers.remove(0);
+            }
+            session.status = "open".into();
             session.goal = goal;
+            for text in constraints {
+                if !session.constraints.contains(&text) {
+                    session.constraints.push(text);
+                }
+            }
+            if session.constraints.len() > MAX_CONSTRAINTS {
+                return Err(invalid(
+                    "constraints",
+                    format!("at most {MAX_CONSTRAINTS} constraints"),
+                ));
+            }
             session.updated_ms = now;
             session.updated_on = Some(stamp.clone());
             session.rev += 1;
@@ -223,6 +273,12 @@ impl Sessions {
             }
             if update.expected_rev.is_some_and(|rev| rev != session.rev) {
                 return Err(Error::Conflict);
+            }
+            if !constraints.is_empty() {
+                return Err(invalid(
+                    "constraints",
+                    "not allowed when resuming a conversation; use a constrain operation",
+                ));
             }
             session.goal = goal;
             session.updated_ms = now;
@@ -272,6 +328,10 @@ impl Sessions {
             items,
             summary: None,
             rev: 1,
+            constraints,
+            claims: vec![],
+            takeovers: vec![],
+            attached: None,
             started_on: Some(stamp.clone()),
             updated_on: Some(stamp),
             closed_on: None,
@@ -288,6 +348,7 @@ impl Sessions {
         update: Update,
         close: bool,
         stamp: Stamp,
+        attached: Option<Attached>,
     ) -> Result<Session, Error> {
         let id = update
             .id
@@ -308,6 +369,17 @@ impl Sessions {
                 "not allowed when updating a session",
             ));
         }
+        if update.constraints.is_some() {
+            return Err(invalid(
+                "constraints",
+                "only allowed when starting a session; use a constrain operation",
+            ));
+        }
+        let handover = match update.outcome.as_deref() {
+            None | Some("done") => false,
+            Some("handover") => true,
+            Some(_) => return Err(invalid("outcome", "use done or handover")),
+        };
         if close {
             if update.goal.is_some() {
                 return Err(invalid("goal", "not allowed when closing a session"));
@@ -315,8 +387,15 @@ impl Sessions {
             if update.operations.is_some() {
                 return Err(invalid("operations", "not allowed when closing a session"));
             }
-        } else if update.summary.is_some() {
-            return Err(invalid("summary", "only allowed when closing a session"));
+        } else if update.summary.is_some() || update.claims.is_some() || update.outcome.is_some() {
+            let field = if update.summary.is_some() {
+                "summary"
+            } else if update.claims.is_some() {
+                "claims"
+            } else {
+                "outcome"
+            };
+            return Err(invalid(field, "only allowed when closing a session"));
         }
         let _held = self.lock.lock().unwrap();
         let mut all = Self::load(state, project)?;
@@ -345,7 +424,50 @@ impl Sessions {
             .collect();
         if let Some(operations) = &update.operations {
             for (index, operation) in operations.iter().enumerate() {
-                apply_operation(&mut session.items, operation, agent.as_deref(), index)?;
+                let field = format!("operations[{index}]");
+                match operation {
+                    Operation::Claim { claim } => add_claim(
+                        session,
+                        claim,
+                        agent.clone(),
+                        &stamp,
+                        &format!("{field}.claim"),
+                    )?,
+                    Operation::Constrain { text } => {
+                        let text = required_text(text, MAX_ITEM, &format!("{field}.text"))?;
+                        if !session.constraints.contains(&text) {
+                            if session.constraints.len() >= MAX_CONSTRAINTS {
+                                return Err(invalid(
+                                    field,
+                                    format!("at most {MAX_CONSTRAINTS} constraints"),
+                                ));
+                            }
+                            session.constraints.push(text);
+                        }
+                    }
+                    Operation::Unconstrain { text } => {
+                        let at = session
+                            .constraints
+                            .iter()
+                            .position(|c| c == text.trim())
+                            .ok_or_else(|| {
+                                invalid(format!("{field}.text"), "constraint not found")
+                            })?;
+                        session.constraints.remove(at);
+                    }
+                    _ => apply_operation(&mut session.items, operation, agent.as_deref(), index)?,
+                }
+            }
+        }
+        if close && let Some(claims) = &update.claims {
+            for (index, claim) in claims.iter().enumerate() {
+                add_claim(
+                    session,
+                    claim,
+                    agent.clone(),
+                    &stamp,
+                    &format!("claims[{index}]"),
+                )?;
             }
         }
         if update.goal.is_none()
@@ -359,8 +481,11 @@ impl Sessions {
         session.updated_ms = now;
         session.rev += 1;
         if close {
-            session.status = "closed".into();
-            session.closed_ms = Some(now);
+            session.status = if handover { "handover" } else { "closed" }.into();
+            if !handover {
+                session.closed_ms = Some(now);
+            }
+            session.attached = attached;
             for item in &mut session.items {
                 if item.state == ItemState::Doing {
                     item.state = ItemState::Todo;
@@ -370,7 +495,9 @@ impl Sessions {
             if let Some(summary) = &update.summary {
                 session.summary = model::text(summary, MAX_SUMMARY, "summary")?;
             }
-            session.closed_on = Some(stamp.clone());
+            if !handover {
+                session.closed_on = Some(stamp.clone());
+            }
         }
         for item in &mut session.items {
             if before.get(&item.id) != Some(&item.state) {
@@ -395,6 +522,120 @@ impl Sessions {
     }
 }
 
+/// Waiting for pickup first, then open, then closed.
+fn rank(status: &str) -> u8 {
+    match status {
+        "handover" => 0,
+        "open" => 1,
+        _ => 2,
+    }
+}
+
+/// Start constraints: trimmed, distinct, bounded.
+fn constraints(raw: &[String]) -> Result<Vec<String>, Error> {
+    let mut out: Vec<String> = Vec::new();
+    for (index, text) in raw.iter().enumerate() {
+        let text = required_text(text, MAX_ITEM, &format!("constraints[{index}]"))?;
+        if !out.contains(&text) {
+            out.push(text);
+        }
+    }
+    if out.len() > MAX_CONSTRAINTS {
+        return Err(invalid(
+            "constraints",
+            format!("at most {MAX_CONSTRAINTS} constraints"),
+        ));
+    }
+    Ok(out)
+}
+
+/// Records one reported claim, stamped now. It can name an item of this
+/// session and an earlier claim (`<session id>/<claim id>`) it checks again.
+fn add_claim(
+    session: &mut Session,
+    new: &NewClaim,
+    by: Option<String>,
+    stamp: &Stamp,
+    field: &str,
+) -> Result<(), Error> {
+    if session.claims.len() >= MAX_CLAIMS {
+        return Err(invalid(field, format!("at most {MAX_CLAIMS} claims")));
+    }
+    let check = required_text(&new.check, MAX_CHECK, &format!("{field}.check"))?;
+    let reason = new
+        .reason
+        .as_deref()
+        .map(|r| model::text(r, MAX_ITEM, &format!("{field}.reason")))
+        .transpose()?
+        .flatten();
+    if matches!(new.status, ClaimStatus::Skipped | ClaimStatus::NotRun) && reason.is_none() {
+        return Err(invalid(
+            format!("{field}.reason"),
+            "required for SKIPPED and NOT_RUN",
+        ));
+    }
+    if let Some(item) = &new.item
+        && !session.items.iter().any(|i| &i.id == item)
+    {
+        return Err(invalid(format!("{field}.item"), "item not found"));
+    }
+    let scope = new
+        .scope
+        .as_deref()
+        .map(|s| model::text(s, MAX_CHECK, &format!("{field}.scope")))
+        .transpose()?
+        .flatten();
+    if let Some(target) = &new.reverifies {
+        let valid = target.split_once('/').is_some_and(|(sid, cid)| {
+            sid.len() == 16
+                && sid
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                && valid_item_id(cid)
+        });
+        if !valid {
+            return Err(invalid(
+                format!("{field}.reverifies"),
+                "use <session id>/<claim id>",
+            ));
+        }
+    }
+    let id = match new.id.as_deref() {
+        Some(id) if !valid_item_id(id) => {
+            return Err(invalid(
+                format!("{field}.id"),
+                "use at most 24 lowercase letters, digits or hyphens",
+            ));
+        }
+        Some(id) if session.claims.iter().any(|c| c.id == id) => {
+            return Err(invalid(
+                format!("{field}.id"),
+                "already used in this session",
+            ));
+        }
+        Some(id) => id.to_owned(),
+        None => loop {
+            let id = generated_id()?;
+            if !session.claims.iter().any(|c| c.id == id) {
+                break id;
+            }
+        },
+    };
+    session.claims.push(Claim {
+        id,
+        check,
+        status: new.status,
+        reason,
+        item: new.item.clone(),
+        scope,
+        reverifies: new.reverifies.clone(),
+        by,
+        at_ms: now_ms(),
+        on: stamp.clone(),
+    });
+    Ok(())
+}
+
 fn apply_operation(
     items: &mut Vec<Item>,
     operation: &Operation,
@@ -403,6 +644,10 @@ fn apply_operation(
 ) -> Result<(), Error> {
     let field = format!("operations[{index}]");
     match operation {
+        // Session-level operations are applied by the caller.
+        Operation::Claim { .. } | Operation::Constrain { .. } | Operation::Unconstrain { .. } => {
+            return Err(Error::Unavailable);
+        }
         Operation::Add { item } => {
             if items.len() >= MAX_ITEMS {
                 return Err(invalid(field, format!("at most {MAX_ITEMS} items")));

@@ -6,6 +6,7 @@ fn stamp() -> crate::stamp::Stamp {
     crate::stamp::Stamp {
         release: "0.4.10".into(),
         head: Some("0123456789abcdef0123456789abcdef01234567".into()),
+        worktree: None,
     }
 }
 
@@ -67,14 +68,14 @@ fn start_resume_update_and_close_keep_one_session() {
         item: item("implement", "Implement", ItemState::Todo, &["design"]),
     }]);
     let changed = sessions
-        .update(&state, "alpha", change, false, stamp())
+        .update(&state, "alpha", change, false, stamp(), None)
         .unwrap();
     assert_eq!(changed.rev, 3);
     assert_eq!(changed.items[1].depends_on, ["design"]);
     let mut close = update(&first.id, changed.rev);
     close.summary = Some("Design complete; implementation remains.".into());
     let closed = sessions
-        .update(&state, "alpha", close, true, stamp())
+        .update(&state, "alpha", close, true, stamp(), None)
         .unwrap();
     assert_eq!(closed.status, "closed");
     assert_eq!(
@@ -83,7 +84,8 @@ fn start_resume_update_and_close_keep_one_session() {
             "alpha",
             update(&first.id, closed.rev),
             false,
-            stamp()
+            stamp(),
+            None
         ),
         Err(Error::InvalidTransition)
     );
@@ -128,7 +130,7 @@ fn single_item_operations_allow_cross_state_dependencies_and_claims() {
         },
     ]);
     let changed = sessions
-        .update(&state, "alpha", change, false, stamp())
+        .update(&state, "alpha", change, false, stamp(), None)
         .unwrap();
     let ui = changed.items.iter().find(|item| item.id == "ui").unwrap();
     assert_eq!(ui.state, ItemState::Blocked);
@@ -165,7 +167,7 @@ fn dependencies_are_session_wide_unique_and_acyclic() {
         blocked_reason: None,
     }]);
     let error = sessions
-        .update(&state, "alpha", cycle, false, stamp())
+        .update(&state, "alpha", cycle, false, stamp(), None)
         .unwrap_err();
     match error {
         Error::InvalidWorkState { field, reason } => {
@@ -195,19 +197,19 @@ fn cas_and_bounds_refuse_without_writing() {
     let mut valid = update(&started.id, started.rev);
     valid.goal = Some("Renamed".into());
     let changed = sessions
-        .update(&state, "alpha", valid, false, stamp())
+        .update(&state, "alpha", valid, false, stamp(), None)
         .unwrap();
     let mut stale = update(&started.id, started.rev);
     stale.goal = Some("Clobber".into());
     assert_eq!(
-        sessions.update(&state, "alpha", stale, false, stamp()),
+        sessions.update(&state, "alpha", stale, false, stamp(), None),
         Err(Error::Conflict)
     );
     let mut missing_rev = update(&started.id, changed.rev);
     missing_rev.expected_rev = None;
     missing_rev.goal = Some("No revision".into());
     assert!(matches!(
-        sessions.update(&state, "alpha", missing_rev, false, stamp()),
+        sessions.update(&state, "alpha", missing_rev, false, stamp(), None),
         Err(Error::InvalidWorkState { .. })
     ));
     let mut too_long = update(&started.id, changed.rev);
@@ -218,7 +220,7 @@ fn cas_and_bounds_refuse_without_writing() {
         },
     }]);
     assert!(matches!(
-        sessions.update(&state, "alpha", too_long, false, stamp()),
+        sessions.update(&state, "alpha", too_long, false, stamp(), None),
         Err(Error::InvalidWorkState { .. })
     ));
     assert_eq!(sessions.list(&state, "alpha").unwrap()[0].goal, "Renamed");
@@ -338,13 +340,13 @@ fn method_inappropriate_fields_are_refused_instead_of_discarded() {
     let mut update_items = update(&started.id, started.rev);
     update_items.items = Some(vec![]);
     assert!(matches!(
-        sessions.update(&state, "alpha", update_items, false, stamp()),
+        sessions.update(&state, "alpha", update_items, false, stamp(), None),
         Err(Error::InvalidWorkState { .. })
     ));
     let mut update_summary = update(&started.id, started.rev);
     update_summary.summary = Some("Not closing".into());
     assert!(matches!(
-        sessions.update(&state, "alpha", update_summary, false, stamp()),
+        sessions.update(&state, "alpha", update_summary, false, stamp(), None),
         Err(Error::InvalidWorkState { .. })
     ));
     let start_summary = Update {
@@ -400,24 +402,24 @@ fn dependencies_gate_start_and_completion_and_blank_owners_are_claimed() {
     let mut early = update(&started.id, started.rev);
     early.operations = Some(vec![Operation::Start { id: "b".into() }]);
     assert!(matches!(
-        sessions.update(&state, "alpha", early, false, stamp()),
+        sessions.update(&state, "alpha", early, false, stamp(), None),
         Err(Error::InvalidWorkState { .. })
     ));
     let mut early_complete = update(&started.id, started.rev);
     early_complete.operations = Some(vec![Operation::Complete { id: "b".into() }]);
     assert!(matches!(
-        sessions.update(&state, "alpha", early_complete, false, stamp()),
+        sessions.update(&state, "alpha", early_complete, false, stamp(), None),
         Err(Error::InvalidWorkState { .. })
     ));
     let mut finish_a = update(&started.id, started.rev);
     finish_a.operations = Some(vec![Operation::Complete { id: "a".into() }]);
     let next = sessions
-        .update(&state, "alpha", finish_a, false, stamp())
+        .update(&state, "alpha", finish_a, false, stamp(), None)
         .unwrap();
     let mut start_b = update(&started.id, next.rev);
     start_b.operations = Some(vec![Operation::Start { id: "b".into() }]);
     let changed = sessions
-        .update(&state, "alpha", start_b, false, stamp())
+        .update(&state, "alpha", start_b, false, stamp(), None)
         .unwrap();
     let b = changed.items.iter().find(|item| item.id == "b").unwrap();
     assert_eq!(b.state, ItemState::Doing);
@@ -448,6 +450,10 @@ fn persisted_blank_owners_normalize_to_none() {
         }],
         summary: None,
         rev: 1,
+        constraints: vec![],
+        claims: vec![],
+        takeovers: vec![],
+        attached: None,
         started_on: None,
         updated_on: None,
         closed_on: None,
@@ -516,12 +522,13 @@ fn sessions_and_item_changes_record_the_release_and_commit() {
     let later = crate::stamp::Stamp {
         release: "0.4.11".into(),
         head: None,
+        worktree: None,
     };
     let id = first.items[0].id.clone();
     let mut change = update(&first.id, first.rev);
     change.operations = Some(vec![Operation::Start { id: id.clone() }]);
     let changed = sessions
-        .update(&state, "alpha", change, false, later.clone())
+        .update(&state, "alpha", change, false, later.clone(), None)
         .unwrap();
     // Only the item whose state changed is restamped.
     assert_eq!(changed.items[0].changed_on, Some(later.clone()));
@@ -539,6 +546,7 @@ fn sessions_and_item_changes_record_the_release_and_commit() {
             update(&first.id, changed.rev),
             true,
             later.clone(),
+            None,
         )
         .unwrap();
     assert_eq!(closed.closed_on, Some(later));
@@ -557,4 +565,335 @@ fn sessions_and_item_changes_record_the_release_and_commit() {
     let old = Sessions::new().get(&state, "alpha", &first.id).unwrap();
     assert_eq!(old.started_on, None);
     assert!(old.items.iter().all(|i| i.changed_on.is_none()));
+}
+
+fn claim(check: &str, status: ClaimStatus) -> NewClaim {
+    NewClaim {
+        id: None,
+        check: check.into(),
+        status,
+        reason: None,
+        item: None,
+        scope: None,
+        reverifies: None,
+    }
+}
+
+fn started(sessions: &Sessions, state: &crate::state::StateDir, conversation: &str) -> Session {
+    sessions
+        .start(
+            state,
+            "alpha",
+            Update {
+                goal: Some("Ship claims".into()),
+                conversation: Some(conversation.into()),
+                client: Some("agent-a 1.0".into()),
+                items: Some(vec![item("tests", "Run tests", ItemState::Todo, &[])]),
+                constraints: Some(vec![" do not push ".into(), "do not push".into()]),
+                ..Default::default()
+            },
+            stamp(),
+        )
+        .unwrap()
+}
+
+#[test]
+fn claims_are_reported_stamped_and_bounded() {
+    let (_dir, state) = state();
+    let sessions = Sessions::new();
+    let s = started(&sessions, &state, "c1");
+    assert_eq!(s.constraints, ["do not push"], "trimmed and distinct");
+    let at = crate::stamp::Stamp {
+        release: "0.4.10".into(),
+        head: Some("89abcdef0123456789abcdef0123456789abcdef".into()),
+        worktree: Some("clean".into()),
+    };
+    let mut pass = claim("cargo test --workspace", ClaimStatus::Pass);
+    pass.item = Some("tests".into());
+    pass.id = Some("unit".into());
+    let mut change = update(&s.id, s.rev);
+    change.client = Some("agent-a 1.0".into());
+    change.operations = Some(vec![Operation::Claim {
+        claim: pass.clone(),
+    }]);
+    let s = sessions
+        .update(&state, "alpha", change, false, at.clone(), None)
+        .unwrap();
+    let c = &s.claims[0];
+    assert_eq!(
+        (c.id.as_str(), c.status, c.on.clone()),
+        ("unit", ClaimStatus::Pass, at.clone())
+    );
+    assert_eq!(c.by.as_deref(), Some("agent-a 1.0"));
+    // Refusals: a skipped check needs its reason, an item must exist, an id
+    // is used once, a re-verification names <session>/<claim>.
+    let mut cases = vec![];
+    cases.push(claim("windows acceptance", ClaimStatus::NotRun));
+    let mut bad_item = claim("x", ClaimStatus::Pass);
+    bad_item.item = Some("missing".into());
+    cases.push(bad_item);
+    cases.push(pass.clone());
+    let mut bad_ref = claim("x", ClaimStatus::Pass);
+    bad_ref.reverifies = Some("not-a-ref".into());
+    cases.push(bad_ref);
+    for case in cases {
+        let mut change = update(&s.id, s.rev);
+        change.operations = Some(vec![Operation::Claim {
+            claim: case.clone(),
+        }]);
+        assert!(
+            matches!(
+                sessions.update(&state, "alpha", change, false, at.clone(), None),
+                Err(Error::InvalidWorkState { .. })
+            ),
+            "{case:?}"
+        );
+    }
+    let mut skipped = claim("windows acceptance", ClaimStatus::NotRun);
+    skipped.reason = Some("no Windows host".into());
+    skipped.reverifies = Some(format!("{}/unit", s.id));
+    let mut change = update(&s.id, s.rev);
+    change.operations = Some(vec![
+        Operation::Claim { claim: skipped },
+        Operation::Constrain {
+            text: "no schema change".into(),
+        },
+        Operation::Unconstrain {
+            text: "do not push".into(),
+        },
+    ]);
+    let s = sessions
+        .update(&state, "alpha", change, false, at, None)
+        .unwrap();
+    assert_eq!(s.claims.len(), 2);
+    assert_eq!(s.constraints, ["no schema change"]);
+    // Claims and outcome belong to close; constraints to start.
+    for field in ["claims", "outcome", "constraints"] {
+        let mut change = update(&s.id, s.rev);
+        match field {
+            "claims" => change.claims = Some(vec![claim("x", ClaimStatus::Pass)]),
+            "outcome" => change.outcome = Some("handover".into()),
+            _ => change.constraints = Some(vec!["x".into()]),
+        }
+        change.goal = Some("Ship claims".into());
+        assert!(
+            sessions
+                .update(&state, "alpha", change, false, stamp(), None)
+                .is_err(),
+            "{field}"
+        );
+    }
+}
+
+#[test]
+fn a_handover_waits_for_pickup_and_a_takeover_is_recorded() {
+    let (_dir, state) = state();
+    let sessions = Sessions::new();
+    let s = started(&sessions, &state, "c1");
+    let attached = Attached {
+        at_ms: 5,
+        on: stamp(),
+        observed: [("context".to_owned(), 3)].into(),
+        enforced: [("no-force-push".to_owned(), 1)].into(),
+        verified: vec![RuleCheck {
+            rule: "docs".into(),
+            status: "verified".into(),
+            passed: 2,
+            total: 2,
+        }],
+    };
+    let mut close = update(&s.id, s.rev);
+    close.outcome = Some("handover".into());
+    let mut last = claim("cargo test", ClaimStatus::Fail);
+    last.reason = Some("one flaky test".into());
+    close.claims = Some(vec![last]);
+    let mut bad = update(&s.id, s.rev);
+    bad.outcome = Some("later".into());
+    assert!(
+        sessions
+            .update(&state, "alpha", bad, true, stamp(), None)
+            .is_err()
+    );
+    let h = sessions
+        .update(
+            &state,
+            "alpha",
+            close,
+            true,
+            stamp(),
+            Some(attached.clone()),
+        )
+        .unwrap();
+    assert_eq!(h.status, "handover");
+    assert_eq!((h.closed_ms, h.closed_on.as_ref()), (None, None));
+    assert_eq!(h.attached, Some(attached));
+    assert_eq!(h.claims[0].status, ClaimStatus::Fail);
+    // Waiting for pickup: no updates until someone takes it over.
+    let mut change = update(&h.id, h.rev);
+    change.goal = Some("x".into());
+    assert_eq!(
+        sessions.update(&state, "alpha", change, false, stamp(), None),
+        Err(Error::InvalidTransition)
+    );
+    // Another client starting fresh sees it as a candidate.
+    let other = sessions
+        .start(
+            &state,
+            "alpha",
+            Update {
+                goal: Some("Something else".into()),
+                conversation: Some("c2".into()),
+                ..Default::default()
+            },
+            stamp(),
+        )
+        .unwrap();
+    let candidates = sessions.candidates(&state, "alpha", &other.id);
+    assert_eq!(candidates[0].id, h.id, "waiting for pickup first");
+    assert!(
+        sessions
+            .candidates(&state, "alpha", &h.id)
+            .iter()
+            .all(|c| c.id != h.id)
+    );
+    // Taking it over: open again, with who, when, on what, from where.
+    let later = crate::stamp::Stamp {
+        release: "0.4.11".into(),
+        head: None,
+        worktree: None,
+    };
+    let taken = sessions
+        .start(
+            &state,
+            "alpha",
+            Update {
+                id: Some(h.id.clone()),
+                goal: Some("Ship claims".into()),
+                expected_rev: Some(h.rev),
+                client: Some("agent-b 2.0".into()),
+                ..Default::default()
+            },
+            later.clone(),
+        )
+        .unwrap();
+    assert_eq!(taken.status, "open");
+    let t = taken.takeovers.last().unwrap();
+    assert_eq!(
+        (t.by.as_deref(), t.from.as_str(), &t.on),
+        (Some("agent-b 2.0"), "handover", &later)
+    );
+    // Done is final.
+    let done = sessions
+        .update(
+            &state,
+            "alpha",
+            update(&taken.id, taken.rev),
+            true,
+            later,
+            None,
+        )
+        .unwrap();
+    assert_eq!(done.status, "closed");
+    assert!(done.closed_ms.is_some());
+    assert_eq!(
+        sessions
+            .start(
+                &state,
+                "alpha",
+                Update {
+                    id: Some(done.id.clone()),
+                    goal: Some("Ship claims".into()),
+                    expected_rev: Some(done.rev),
+                    ..Default::default()
+                },
+                stamp(),
+            )
+            .map(|_| ()),
+        Err(Error::InvalidTransition)
+    );
+}
+
+#[test]
+fn a_claim_is_current_only_on_the_same_commit_and_worktree() {
+    let s = |head: Option<&str>, worktree: Option<&str>| crate::stamp::Stamp {
+        release: "0.4.10".into(),
+        head: head.map(str::to_owned),
+        worktree: worktree.map(str::to_owned),
+    };
+    let claim = s(Some("a"), Some("clean"));
+    assert_eq!(claim.currency(&s(Some("a"), Some("clean"))), "current");
+    assert_eq!(claim.currency(&s(Some("b"), Some("clean"))), "moved");
+    assert_eq!(
+        claim.currency(&s(Some("a"), Some("dirty:x"))),
+        "worktree_changed"
+    );
+    assert_eq!(claim.currency(&s(None, Some("clean"))), "unknown");
+    assert_eq!(
+        s(Some("a"), None).currency(&s(Some("a"), Some("clean"))),
+        "unknown"
+    );
+}
+
+#[test]
+fn a_handoff_carries_each_level_within_the_profile_bounds() {
+    let (_dir, state) = state();
+    let sessions = Sessions::new();
+    let s = started(&sessions, &state, "c1");
+    let mut close = update(&s.id, s.rev);
+    let mut not_run = claim("windows acceptance", ClaimStatus::NotRun);
+    not_run.reason = Some("no Windows host".into());
+    close.claims = Some(vec![claim("cargo test", ClaimStatus::Pass), not_run]);
+    let attached = Attached {
+        at_ms: 9,
+        on: stamp(),
+        observed: [("context".to_owned(), 4)].into(),
+        enforced: [("no-force-push".to_owned(), 2)].into(),
+        verified: vec![RuleCheck {
+            rule: "docs".into(),
+            status: "failing".into(),
+            passed: 1,
+            total: 2,
+        }],
+    };
+    let closed = sessions
+        .update(&state, "alpha", close, true, stamp(), Some(attached))
+        .unwrap();
+    let text = super::api::validation_entries(&closed);
+    assert!(precept_store::profile::validation_valid(&text), "{text}");
+    let entries: Vec<Value> = serde_json::from_str(&text).unwrap();
+    let levels: Vec<(&str, &str)> = entries
+        .iter()
+        .map(|e| (e["level"].as_str().unwrap(), e["status"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        levels,
+        [
+            ("reported", "PASS"),
+            ("reported", "NOT_RUN"),
+            ("verified", "FAIL"),
+            ("enforced", "PASS"),
+            ("observed", "PASS")
+        ]
+    );
+    assert_eq!(entries[1]["reason"], "no Windows host");
+    assert_eq!(entries[0]["head"], stamp().head.unwrap().as_str());
+    // Bounded: many long claims still fit, with the rest counted as omitted.
+    let mut big = closed.clone();
+    big.claims = (0..24)
+        .map(|i| Claim {
+            id: format!("c{i}"),
+            check: "x".repeat(120),
+            status: ClaimStatus::Pass,
+            reason: Some("y".repeat(200)),
+            item: None,
+            scope: Some("z".repeat(120)),
+            reverifies: None,
+            by: Some("w".repeat(64)),
+            at_ms: 1,
+            on: stamp(),
+        })
+        .collect();
+    let text = super::api::validation_entries(&big);
+    assert!(precept_store::profile::validation_valid(&text));
+    assert!(text.contains("more entries omitted"));
 }
