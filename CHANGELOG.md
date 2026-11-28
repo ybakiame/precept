@@ -4,7 +4,7 @@ Precept follows [semantic versioning](https://semver.org/). While the version is
 0.x, a minor release may change the Profile schema or the local interfaces; move
 data between schemas with the versioned Profile export and import.
 
-## Unreleased
+## 0.4.10
 
 - **Handover and achieved levels.** Agents record the checks they ran (or
   could not) as reported claims, stamped with the commit and worktree; closing
