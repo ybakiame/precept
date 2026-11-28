@@ -16,17 +16,20 @@ pub(crate) fn rules_tabs(model: Signal<Model>) -> impl IntoElement {
         }
     };
     ui::tabs(model)
-        .add_fn(
+        .add_fn_id(
+            "rules.effective",
             move || model.get().word(Msg::RulesTabEffective).into(),
             move || !model.get().operator.open,
             move || shell::go(model, shell::Destination::Rules),
         )
-        .add_fn(
+        .add_fn_id(
+            "rules.personal",
             move || model.get().word(Msg::ReviewTabPersonal).into(),
             records(ReviewMode::Personal),
             move || open_mode(model, ReviewMode::Personal),
         )
-        .add_fn(
+        .add_fn_id(
+            "rules.project",
             move || {
                 let m = model.get();
                 match m.selected_project.as_deref() {

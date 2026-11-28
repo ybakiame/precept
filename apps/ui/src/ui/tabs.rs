@@ -33,7 +33,7 @@ impl Tabs {
         on_press: impl Fn() + 'static,
     ) -> Self {
         let label = label.into();
-        self.add_inner(Rc::new(move || label.clone()), selected, on_press)
+        self.add_inner(None, Rc::new(move || label.clone()), selected, on_press)
     }
 
     /// Add a tab whose label stays current (a localized word).
@@ -43,11 +43,24 @@ impl Tabs {
         selected: impl Fn() -> bool + 'static,
         on_press: impl Fn() + 'static,
     ) -> Self {
-        self.add_inner(Rc::new(label), selected, on_press)
+        self.add_inner(None, Rc::new(label), selected, on_press)
+    }
+
+    /// Add a localized tab with a static automation id (never derived from
+    /// its label), for navigation tabs that tests and UIA scripts drive.
+    pub fn add_fn_id(
+        self,
+        id: &'static str,
+        label: impl Fn() -> SharedString + 'static,
+        selected: impl Fn() -> bool + 'static,
+        on_press: impl Fn() + 'static,
+    ) -> Self {
+        self.add_inner(Some(id), Rc::new(label), selected, on_press)
     }
 
     fn add_inner(
         mut self,
+        id: Option<&'static str>,
         label: LabelFn,
         selected: impl Fn() -> bool + 'static,
         on_press: impl Fn() + 'static,
@@ -74,6 +87,10 @@ impl Tabs {
             .hover(move |s| s.text_color(palette(model).text))
             .focus(move |s| s.text_color(palette(model).text))
             .child(text(move || label()));
+        let tab = match id {
+            Some(id) => tab.test_id(id),
+            None => tab,
+        };
         self.items.push(tab.into_element());
         self
     }
