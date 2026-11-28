@@ -236,14 +236,8 @@ enum Item {
 fn row(model: Signal<Model>, e: &Entry) -> AnyElement {
     let m = model.get_untracked();
     let id = e.id.clone();
-    let first: String = e
-        .body
-        .lines()
-        .next()
-        .unwrap_or("")
-        .chars()
-        .take(160)
-        .collect();
+    // The first line, ending in an ellipsis when it is cut.
+    let first = precept_ui_core::presentation::preview_line(&e.body, 160);
     view()
         .role(AccessibilityRole::Button)
         .label(m.word(Msg::MemoryOpenNamed).replace("{title}", &e.title))
@@ -278,10 +272,8 @@ fn row(model: Signal<Model>, e: &Entry) -> AnyElement {
                 .text_size(px(scale::text::BODY))
                 .text_color(move || palette(model).text),
         )
-        .child(caption(
-            model,
-            format!("{} · {}", byline(&m, e), why(m.locale, e)),
-        ))
+        // Who and when; the ranking and its reasons are in the note's sheet.
+        .child(caption(model, byline(&m, e)))
         .into_element()
 }
 

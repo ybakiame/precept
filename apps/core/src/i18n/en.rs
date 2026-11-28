@@ -769,7 +769,7 @@ text_catalog! {
     Disconnected => "Disconnected", LastRead => "Last successful read",
     NoRead => "No successful live read yet", Offline => "Offline synthetic snapshot",
     Reconnect => "Reconnect", CopyPage => "Copy visible page", Lookup => "Lookup",
-    TaskId => "Task ID", TaskHint => "Task ID · exact project-scoped lookup (max 120 characters)",
+    TaskId => "Task ID", TaskHint => "Look up a saved Handoff by its task ID",
     Filter => "Filter preferences",
     PreviousPage => "Previous page", NextPage => "Next page",
     PreferencesHeading => "Preferences agents receive",

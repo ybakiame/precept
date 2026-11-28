@@ -111,7 +111,15 @@ pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
     surface(model)
         .title_fn(word(model, Msg::IntegrationsTitle))
         .child(caption(model, |_| Some(Msg::IntegrationsHelp)))
-        .child(caption(model, |_| Some(Msg::OtherAgents)))
+        // The commands it names read as code, not as raw backticks.
+        .child({
+            let shown = computed(move || model.get().locale);
+            dynamic(move || {
+                let _ = shown.get();
+                let words = model.get_untracked().word(Msg::OtherAgents).to_owned();
+                ui::markdown_view(model, words).into_element()
+            })
+        })
         .child(refresh_banner(model))
         .child(levels(model))
         .child(group(

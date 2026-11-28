@@ -74,7 +74,7 @@ pub(crate) fn activity(model: Signal<Model>) -> impl IntoElement {
                             .page
                             .as_ref()
                             .and_then(|p| p.chain.clone());
-                        let status = match chain {
+                        match chain {
                             Some(c) if !c.ok => m
                                 .word(Msg::ChainBroken)
                                 .replace("{n}", &c.broken_at.unwrap_or(0).to_string()),
@@ -86,8 +86,7 @@ pub(crate) fn activity(model: Signal<Model>) -> impl IntoElement {
                                 })
                                 .replace("{n}", &c.entries.to_string()),
                             None => String::new(),
-                        };
-                        format!("{} {status}", m.word(Msg::ActivityHelp))
+                        }
                     })
                     .flex_1()
                     .text_size(px(scale::text::CAPTION))

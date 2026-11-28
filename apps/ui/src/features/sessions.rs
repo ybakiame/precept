@@ -769,12 +769,8 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                         .flex_row()
                         .items_start()
                         .gap_3()
-                        .child(
-                            text(word(model, Msg::SessionsIntro))
-                                .flex_1()
-                                .text_size(px(scale::text::CAPTION))
-                                .text_color(move || palette(model).muted),
-                        )
+                        // What sessions are is behind the page's info button.
+                        .child(view().flex_1())
                         .child(
                             button(model, "")
                                 .label_fn(word(model, Msg::RefreshList))

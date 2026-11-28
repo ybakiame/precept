@@ -205,11 +205,18 @@ fn agents_notes_are_shown_restored_pinned_and_deleted() {
     contains(&mut app, "Cautions · 1");
     contains(&mut app, "Node 24 via mise");
     contains(&mut app, "codex 1.0 · updated ");
-    contains(&mut app, "Weight 100: Environment 100");
+    // The list says who and when; the ranking is in the note's sheet.
+    assert!(
+        !app.screen()
+            .texts()
+            .iter()
+            .any(|t| t.contains("Weight 100"))
+    );
     // The detail keeps the earlier text; restoring it is the operator's
     // correction.
     app.presses("Open memory note Node").unwrap();
     app.sees("Earlier versions").unwrap();
+    contains(&mut app, "Weight 100: Environment 100");
     app.presses("Restore version 1").unwrap();
     let entries = |f: &Fixture| {
         f.call("memories.list", json!({"project":"alpha"})).unwrap()["entries"]

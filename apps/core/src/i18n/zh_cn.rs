@@ -603,7 +603,7 @@ text_catalog! {
     EmptyProjects => "还没有项目", InvalidTask => "任务 ID 无效", AccessRefused => "访问被拒绝",
     Disconnected => "未连接", LastRead => "上次成功读取", NoRead => "尚无成功的实时读取", Offline => "离线合成快照",
     Reconnect => "重新读取", CopyPage => "复制当前可见页", Lookup => "查询", TaskId => "任务 ID",
-    TaskHint => "任务 ID · 仅在当前项目精确查询（最多 120 字符）", Filter => "筛选偏好", PreviousPage => "上一页", NextPage => "下一页",
+    TaskHint => "按任务 ID 查找已保存的交接", Filter => "筛选偏好", PreviousPage => "上一页", NextPage => "下一页",
     PreferencesHeading => "Agent 收到的偏好", NoMatching => "没有匹配的偏好",
     EmptyPreferences => "空结果 — 没有匹配的已确认偏好", FilterRecovery => "尝试更短的筛选词；仅显示当前范围内已确认的记录。",
     SelectedPreference => "所选偏好", EarlierValue => "上一段值", LaterValue => "下一段值",
