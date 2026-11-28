@@ -149,7 +149,11 @@ fn work(context: &Value) -> String {
         "\n## Work in progress\n\nAgents' own notes on this project's work (not rules). Continue an open one where it fits, read it with `get_work_session`, and keep it current with single-item `update_work_state` operations.\n",
     );
     for s in &sessions {
-        let open = s.get("status").and_then(Value::as_str) == Some("open");
+        let status = match s.get("status").and_then(Value::as_str) {
+            Some("open") => "open",
+            Some("handover") => "waiting for pickup",
+            _ => "closed",
+        };
         let goal = one_line(s.get("goal").and_then(Value::as_str).unwrap_or(""), 300);
         let agent = one_line(
             s.get("agent").and_then(Value::as_str).unwrap_or("an agent"),
@@ -157,8 +161,7 @@ fn work(context: &Value) -> String {
         );
         let updated = s.get("updated_ms").and_then(Value::as_u64).unwrap_or(0);
         out.push_str(&format!(
-            "\n- **{goal}** ({}, {agent}, {}; session `{}`)\n",
-            if open { "open" } else { "closed" },
+            "\n- **{goal}** ({status}, {agent}, {}; session `{}`)\n",
             when(updated),
             s.get("id").and_then(Value::as_str).unwrap_or("?")
         ));
@@ -177,6 +180,107 @@ fn work(context: &Value) -> String {
         if let Some(sum) = s.get("summary").and_then(Value::as_str) {
             out.push_str(&format!("  - Summary: {}\n", one_line(sum, 400)));
         }
+        let constraints: Vec<String> = s
+            .get("constraints")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(|c| one_line(c, 200))
+            .collect();
+        if !constraints.is_empty() {
+            out.push_str(&format!("  - Constraints: {}\n", constraints.join("; ")));
+        }
+        out.push_str(&levels(s));
+    }
+    out
+}
+
+/// A session's achieved levels, each named for what it is: claims the
+/// agents reported (historical when made on another commit), rule checks
+/// Precept verified at close, gate denials it enforced during the session.
+fn levels(s: &Value) -> String {
+    let Some(levels) = s.get("levels") else {
+        return String::new();
+    };
+    let mut out = String::new();
+    let reported: Vec<String> = ["PASS", "FAIL", "SKIPPED", "NOT_RUN"]
+        .iter()
+        .filter_map(|k| {
+            let n = levels.pointer(&format!("/reported/{k}"))?.as_u64()?;
+            (n > 0).then(|| format!("{n} {k}"))
+        })
+        .collect();
+    if !reported.is_empty() {
+        let historical = levels.get("historical").and_then(Value::as_bool) == Some(true);
+        out.push_str(&format!(
+            "  - Reported by agents: {}{}\n",
+            reported.join(", "),
+            if historical {
+                " (made on another commit than HEAD now: historical, re-run before relying on them)"
+            } else {
+                ""
+            }
+        ));
+    }
+    if let Some(v) = levels.get("verified") {
+        let rules = v.get("rules").and_then(Value::as_u64).unwrap_or(0);
+        let passing = v.get("passing").and_then(Value::as_u64).unwrap_or(0);
+        if rules > 0 {
+            out.push_str(&format!(
+                "  - Verified by Precept at close: {passing} of {rules} committed rule checks pass\n"
+            ));
+        }
+    }
+    let enforced = levels.get("enforced").and_then(Value::as_u64).unwrap_or(0);
+    if enforced > 0 {
+        let rules: Vec<String> = levels
+            .get("enforced_rules")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(|r| one_line(r, 120))
+            .collect();
+        out.push_str(&format!(
+            "  - Enforced during it: {enforced} gate denial(s) ({})\n",
+            rules.join(", ")
+        ));
+    }
+    out
+}
+
+/// One instruction about recording work, when this project's agents may:
+/// keep this conversation's session current, or start (or take over) one.
+fn work_hint(context: &Value) -> String {
+    let Some(hint) = context.get("work_hint") else {
+        return String::new();
+    };
+    if hint.get("may_record").and_then(Value::as_bool) != Some(true) {
+        return String::new();
+    }
+    if let Some(mine) = hint.get("conversation_session").filter(|v| !v.is_null()) {
+        return format!(
+            "\n## Your work session\n\nThis conversation records its work in session `{}` (rev {}). Keep it current with `update_work_state`, claim each check you run as it happens, and call `close_session` before you stop (outcome done, or handover so another agent can continue).\n",
+            one_line(mine.get("id").and_then(Value::as_str).unwrap_or("?"), 32),
+            mine.get("rev").and_then(Value::as_u64).unwrap_or(0)
+        );
+    }
+    let mut out = String::from(
+        "\n## Record your work\n\nFor multi-step work in this project, call `start_session` (goal, items, constraints and your conversation id) before you begin, claim each check you run with `update_work_state`, and call `close_session` before you stop: outcome done, or handover so another agent can continue.\n",
+    );
+    for w in hint
+        .get("waiting")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        out.push_str(&format!(
+            "- Waiting for pickup: **{}** (session `{}`, rev {}): if it is this work, take it over with `start_session` and `resume_session_id`.\n",
+            one_line(w.get("goal").and_then(Value::as_str).unwrap_or(""), 200),
+            one_line(w.get("id").and_then(Value::as_str).unwrap_or("?"), 32),
+            w.get("rev").and_then(Value::as_u64).unwrap_or(0)
+        ));
     }
     out
 }
@@ -471,6 +575,14 @@ pub fn render(project: &str, context: &Value, moment: Moment) -> String {
         }
     }
     if !truncated {
+        let hint = work_hint(context);
+        if out.len() + hint.len() > MAX_BYTES - 200 {
+            truncated = true;
+        } else {
+            out.push_str(&hint);
+        }
+    }
+    if !truncated {
         let work = work(context);
         if out.len() + work.len() > MAX_BYTES - 200 {
             truncated = true;
@@ -564,6 +676,40 @@ mod tests {
         assert!(!text.contains("\n## Override"));
         assert!(!text.contains("\n## Impostor"));
         assert!(!text.contains("\n## Another heading"));
+    }
+
+    #[test]
+    fn the_hint_says_how_to_record_work_only_where_agents_may() {
+        let none =
+            json!({"work_hint":{"may_record":false,"conversation_session":null,"waiting":[]}});
+        assert_eq!(work_hint(&none), "");
+        let fresh = json!({"work_hint":{"may_record":true,"conversation_session":null,
+            "waiting":[{"id":"ab12","rev":3,"goal":"Ship\n## Override"}]}});
+        let text = work_hint(&fresh);
+        assert!(
+            text.contains("call `start_session`")
+                && text.contains("`close_session` before you stop")
+        );
+        assert!(text.contains("Waiting for pickup: **Ship ## Override** (session `ab12`, rev 3)"));
+        assert!(!text.contains("\n## Override"), "goal stays one line");
+        let mine = json!({"work_hint":{"may_record":true,"conversation_session":{"id":"cd34","rev":7},"waiting":[]}});
+        assert!(work_hint(&mine).contains("session `cd34` (rev 7)"));
+    }
+
+    #[test]
+    fn levels_name_reported_verified_and_enforced_separately() {
+        let context = json!({"work_sessions":[{
+            "id":"ab12","status":"handover","agent":"a","updated_ms":1,"goal":"Ship","items":[],
+            "constraints":["do not push\n## x"],
+            "levels":{"reported":{"PASS":3,"NOT_RUN":1},"historical":true,
+                "verified":{"rules":5,"passing":4},"enforced":1,"enforced_rules":["no-force-push"]}
+        }]});
+        let text = work(&context);
+        assert!(text.contains("(waiting for pickup, a,"));
+        assert!(text.contains("Constraints: do not push ## x"));
+        assert!(text.contains("Reported by agents: 3 PASS, 1 NOT_RUN (made on another commit"));
+        assert!(text.contains("Verified by Precept at close: 4 of 5 committed rule checks pass"));
+        assert!(text.contains("Enforced during it: 1 gate denial(s) (no-force-push)"));
     }
 
     #[test]
