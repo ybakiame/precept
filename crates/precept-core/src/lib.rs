@@ -339,6 +339,18 @@ impl<'a> ContextResolver<'a> {
             key,
         )
     }
+    /// How every key this project's agents could receive resolves, without
+    /// a request's selector (see [`contracts::resolve`]).
+    pub fn resolve(&self) -> Result<Value> {
+        let project = self.bound_project()?;
+        let snapshot = self.snapshot(&project);
+        contracts::resolve(
+            &self.project,
+            self.preferences.preferences(&self.project)?,
+            &snapshot,
+            &contracts::SelectorQuery::default(),
+        )
+    }
     pub fn handoff(&self, task_id: &str) -> Result<Value> {
         let project = self.bound_project()?;
         let handoff = self.handoffs.handoff(&self.project, task_id)?;

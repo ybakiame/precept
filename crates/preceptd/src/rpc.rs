@@ -762,6 +762,36 @@ impl Service {
                 .agent_suggest(&project, scope, key, p.value, tags, rule);
         }
         let (store, roots) = self.profiles.read()?;
+        if request.method == "context.resolve" {
+            // How every key resolves for the project (operator only): the
+            // same projection agents receive, without a request's selector.
+            let Access::Operator = access else {
+                return Err(Error::Unsupported);
+            };
+            let p: OperatorResolve = decode(params)?;
+            if !self.profiles.allowed(&p.project) {
+                return Err(Error::Unauthorized);
+            }
+            let root = store
+                .read_project(&p.project)
+                .ok()
+                .and_then(|r| r.root.canonicalize().ok());
+            if root.as_ref() != roots.get(&p.project) {
+                return Err(Error::UnsafeRuntime);
+            }
+            return ContextResolver::new(
+                &p.project,
+                &store,
+                &store,
+                &store,
+                &worktree::GitInspector,
+                &FileDocuments,
+            )
+            .map_err(|_| Error::NotFound)?
+            .with_root_identity(self.profiles.root_identity(&p.project)?)
+            .resolve()
+            .map_err(|_| Error::Unavailable);
+        }
         let explaining = request.method == "context.explain";
         let (project, include, task, selector, key, conversation) =
             match (request.method.as_str(), access) {

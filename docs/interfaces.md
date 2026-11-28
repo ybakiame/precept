@@ -477,6 +477,14 @@ with `outcome` (`delivered` or `not_delivered`), `reason` (`delivered`,
 `context.get` serves. A key on `context.get`, or documents on
 `context.explain`, is `InvalidRequest`.
 
+Operator `context.resolve {project}` answers the same question for every key
+the project's agents could receive at once, without a request's selector: each
+key that has a confirmed Profile rule in the project's scopes or a repository
+rule file, as `{key, rules}` with each rule worded as `context.explain` words it
+but without its `value`, plus `contract_status` and `complete` (false once the
+reply would describe more than 2000 rules). It is read-only and operator-only;
+an agent credential gets `Unsupported`, and any other field is `InvalidRequest`.
+
 Work sessions: `start_session {goal, conversation_id?, resume_session_id?,
 expected_rev?, items?}`, `update_work_state {session_id, expected_rev, goal?,
 operations?}`, `close_session {session_id, expected_rev, summary?}` and

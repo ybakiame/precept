@@ -228,8 +228,84 @@ pub fn explain(
     query: &SelectorQuery,
     key: &str,
 ) -> Result<Value> {
-    use crate::Status;
     let projection = self::project(project, preferences.clone(), snapshot, query)?;
+    let rules = explain_key(project, &preferences, snapshot, query, key, &projection);
+    Ok(json!({
+        "key": key,
+        "query": query,
+        "contract_status": projection.contract_resolution["status"],
+        "rules": rules,
+    }))
+}
+
+/// The most rules one `resolve` reply describes; past it the reply says it is
+/// incomplete instead of growing without bound.
+pub const RESOLVE_LIMIT: usize = 2000;
+
+/// How every key the project's agents could receive resolves: each key with a
+/// confirmed Profile rule in the project's scopes or a repository rule file,
+/// and every rule of it as [`explain`] words it, from one projection. Values
+/// are left out: the operator's lists already show them.
+pub fn resolve(
+    project: &str,
+    preferences: Vec<Preference>,
+    snapshot: &Snapshot,
+    query: &SelectorQuery,
+) -> Result<Value> {
+    let projection = self::project(project, preferences.clone(), snapshot, query)?;
+    let mut keys: BTreeSet<String> = preferences
+        .iter()
+        .filter(|p| p.status == crate::Status::Confirmed && in_scope(p, project))
+        .map(|p| p.key.clone())
+        .collect();
+    keys.extend(
+        snapshot
+            .rules()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(r, _)| r.key),
+    );
+    let mut out = Vec::new();
+    let mut described = 0;
+    let mut complete = true;
+    for key in keys {
+        let mut rules = explain_key(project, &preferences, snapshot, query, &key, &projection);
+        for r in &mut rules {
+            if let Some(o) = r.as_object_mut() {
+                o.remove("value");
+            }
+        }
+        if described + rules.len() > RESOLVE_LIMIT {
+            complete = false;
+            break;
+        }
+        described += rules.len();
+        out.push(json!({"key": key, "rules": rules}));
+    }
+    Ok(json!({
+        "contract_status": projection.contract_resolution["status"],
+        "keys": out,
+        "complete": complete,
+    }))
+}
+
+fn in_scope(p: &Preference, project: &str) -> bool {
+    match p.scope {
+        Scope::Global => p.project.is_none(),
+        Scope::Project => p.project.as_deref() == Some(project),
+    }
+}
+
+/// Every rule of `key` with its outcome, reason and detail (see [`explain`]).
+fn explain_key(
+    project: &str,
+    preferences: &[Preference],
+    snapshot: &Snapshot,
+    query: &SelectorQuery,
+    key: &str,
+    projection: &Projection,
+) -> Vec<Value> {
+    use crate::Status;
     let delivered: BTreeSet<u64> = projection.preferences.iter().map(|p| p.id).collect();
     let served: BTreeSet<String> = projection
         .repository_rules
@@ -264,13 +340,10 @@ pub fn explain(
         .find(|p| p.key == key)
         .map(|p| p.id);
     let mut rules = Vec::new();
-    for p in preferences.iter().filter(|p| {
-        p.key == key
-            && match p.scope {
-                Scope::Global => p.project.is_none(),
-                Scope::Project => p.project.as_deref() == Some(project),
-            }
-    }) {
+    for p in preferences
+        .iter()
+        .filter(|p| p.key == key && in_scope(p, project))
+    {
         let (outcome, reason, detail) = if delivered.contains(&p.id) {
             ("delivered", "delivered", String::new())
         } else if p.status != Status::Confirmed {
@@ -367,10 +440,5 @@ pub fn explain(
             "outcome": outcome, "reason": reason, "detail": detail,
         }));
     }
-    Ok(json!({
-        "key": key,
-        "query": query,
-        "contract_status": projection.contract_resolution["status"],
-        "rules": rules,
-    }))
+    rules
 }

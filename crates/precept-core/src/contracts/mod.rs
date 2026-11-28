@@ -8,7 +8,7 @@ mod lint;
 mod parser;
 mod snapshot;
 
-pub use bridge::{Projection, SelectorQuery, explain, project};
+pub use bridge::{Projection, RESOLVE_LIMIT, SelectorQuery, explain, project, resolve};
 pub use checks::{
     CheckCache, CheckIo, MAX_CHECK_BYTES, MAX_CHECK_READS, MAX_CHECKED_BYTES, evaluate,
     evaluate_cached,

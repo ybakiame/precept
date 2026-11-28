@@ -209,6 +209,38 @@ fn applies_to_priority_and_the_switch_shape_what_agents_receive() {
         Err(Error::InvalidRequest),
         "a key belongs to explain only"
     );
+    // The operator reads every key's resolution at once, without values.
+    let resolved = f
+        .daemon
+        .control("context.resolve", json!({"project":"alpha"}))
+        .unwrap();
+    assert_eq!(resolved["complete"], true);
+    let keys = resolved["keys"].as_array().unwrap();
+    let key = |k: &str| {
+        keys.iter()
+            .find(|e| e["key"] == k)
+            .unwrap_or_else(|| panic!("{k} resolved"))["rules"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    let style = key("style");
+    let by_id = |id: i64| style.iter().find(|r| r["id"] == id).unwrap().clone();
+    assert_eq!(by_id(high)["reason"], "delivered");
+    assert_eq!(by_id(low)["reason"], "not_confirmed");
+    assert!(style.iter().all(|r| r.get("value").is_none()));
+    assert_eq!(key("fmt")[0]["reason"], "switched_off");
+    assert_eq!(
+        f.daemon
+            .call(&agent, "context.resolve", json!({"project":"alpha"})),
+        Err(Error::Unsupported),
+        "agents explain one key of their own project"
+    );
+    assert_eq!(
+        f.daemon
+            .control("context.resolve", json!({"project":"alpha","key":"style"})),
+        Err(Error::InvalidRequest)
+    );
     assert_eq!(values(&context(&f, json!({"language":"rust"}))), ["high"]);
     assert_eq!(
         switch("off-again", rust, Scope::Global, false, r + 1).err(),

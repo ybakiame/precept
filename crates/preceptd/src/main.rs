@@ -80,6 +80,12 @@ struct OperatorContext {
     #[serde(default)]
     selector: precept_core::contracts::SelectorQuery,
 }
+/// `context.resolve`: the operator's project; nothing narrows it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OperatorResolve {
+    project: String,
+}
 /// An agent's rule suggestion (`preference.suggest`). The scope is relative to
 /// the agent's own project; there is no way to name another one.
 #[derive(Deserialize)]
