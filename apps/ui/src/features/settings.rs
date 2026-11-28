@@ -127,8 +127,8 @@ pub(crate) fn appearance(model: Signal<Model>) -> impl IntoElement {
                 ),
         )
         .child(
-            view()
-                .gap_4()
+            surface(model)
+                .title_fn(word(model, Msg::Appearance))
                 .child(
                     field(model, word(model, Msg::ColorMode), modes)
                         .help(word(model, Msg::SystemHelp)),
@@ -153,8 +153,7 @@ pub(crate) fn appearance(model: Signal<Model>) -> impl IntoElement {
                     field(model, word(model, Msg::Language), languages)
                         .help(word(model, Msg::PlainData)),
                 )
-                .child(note(model, Msg::SessionOnly))
-                .child(note(model, Msg::FontHelp)),
+                .child(note(model, Msg::SessionOnly)),
         )
         .child(
             surface(model)
