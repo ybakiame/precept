@@ -210,6 +210,18 @@ lists them under `gate_hooks`, with `gate`, the project's switch. Operator-only
 `project.gate {name, enabled}` turns the gate on or off (off by default; persisted
 in daemon state; a project rejoins with it off).
 
+Records carry a **stamp** so review orders them by version, not by time:
+`{release, head?}`, the daemon's release and the full commit id the project's
+HEAD names, read by the daemon from `.git` inside the pinned root (`HEAD`, then
+its loose ref or `packed-refs`; no Git process) and never supplied by a caller.
+`head` is absent when it cannot be read exactly (a linked worktree, an unborn
+branch, an unexpected ref). Evidence entries carry `stamp` (and `activity.list`
+returns it); work sessions carry `started_on`, `updated_on` and `closed_on`,
+and each item `changed_on` (its creation or last state change); memory notes
+carry `written_on` (the current body; each history entry keeps its own) and
+`confirmed_on` (the last reaffirmation). Records kept before stamps existed
+have none; old evidence entries keep their hashes.
+
 A project's name is its identity: credentials, scoped preferences, Handoffs,
 work sessions, memory and evidence are keyed by it. Operator-write
 `project.relocate {name, root}` points a listed project (served or unavailable,
