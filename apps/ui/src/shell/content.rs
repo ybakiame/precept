@@ -113,7 +113,7 @@ fn workspace_shell(
                                 .flex_1()
                                 .min_w_0()
                                 .px_6()
-                                .pt_2()
+                                .pt_4()
                                 .gap_4()
                                 .style_when(compact, |s| s.px_2().pt_2().gap_2())
                                 .child(task_input(model, task_ref))
