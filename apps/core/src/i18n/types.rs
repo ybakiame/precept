@@ -222,6 +222,8 @@ msg_keys! {
     PointerRemoveTitle, PointerRemoveBody, PointerChanged, ToastPointerAdded,
     ToastPointerRemoved, ActivityTitle, ActivityHelp, ActivityEmpty,
     ChainOk, ChainOkDropped, ChainBroken, SessionEvidence,
+    AssessDestination, AssessIntro, AssessCoverage, AssessUnknownTitle, AssessDoneWithoutClaims, AssessHistorical, AssessNothingUnknown, AssessRevisions, AssessCurrentHead, AssessUnknownHead, AssessGateAllowed, AssessEmpty, AssessRefresh,
+    SessionHandover, SessionConstraints, LevelsTitle, LevelsHelp, LevelReported, LevelVerified, LevelEnforced, LevelObserved, LevelVerifiedLine, ClaimBy, CurrencyCurrent, CurrencyMoved, CurrencyWorktree, CurrencyUnknown, SessionTakeovers, TakeoverLine,
     ActivityLastRead, ActivityNeverRead, ActivityStarted, ActivitySuggested,
     ActivitySuggestOff, ActivitySuggestWritesOff, ActivitySuggestDuplicate, ActivitySuggestLimit,
     ActivitySuggestFailed, SuggestSwitch, SuggestOn, SuggestOff,

@@ -479,6 +479,9 @@ pub struct Stamp {
     pub release: String,
     #[serde(default)]
     pub head: Option<String>,
+    /// A claimed check's worktree: `clean`, or `dirty:` and a fingerprint.
+    #[serde(default)]
+    pub worktree: Option<String>,
 }
 
 /// A stamp in a few characters: `v0.4.10 · 0123456`, or the release alone
@@ -509,6 +512,7 @@ mod stamp_tests {
         let s = |release: &str, head: Option<&str>| Stamp {
             release: release.into(),
             head: head.map(str::to_owned),
+            worktree: None,
         };
         assert_eq!(
             stamp_words(&s(

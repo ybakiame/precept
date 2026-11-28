@@ -22,6 +22,8 @@ impl Model {
             agents_page: false,
             sessions_page: false,
             memory_page: false,
+            assess_page: false,
+            assess: Default::default(),
             memory: Default::default(),
             sessions: Default::default(),
             handoff_list: None,

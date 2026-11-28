@@ -14,6 +14,7 @@ mod tests;
 
 pub mod activity;
 pub mod appearance;
+pub mod assess;
 pub mod connection;
 pub mod doctor;
 pub mod i18n;
@@ -303,6 +304,9 @@ pub struct Model {
     /// The project-scoped Memory page (agents' project memory).
     pub memory_page: bool,
     pub memory: memory::MemoryPage,
+    /// The Assess page: achieved levels by commit.
+    pub assess_page: bool,
+    pub assess: assess::AssessPage,
     /// The selected project's saved Handoffs (`profile.handoff.list`), with
     /// the project they were read for.
     pub handoff_list: Option<(String, Vec<precept_core::operator::HandoffSummary>)>,

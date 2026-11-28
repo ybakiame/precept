@@ -475,6 +475,14 @@ work is called done. "RM" is what reduced motion does.
 | Update check or install state arrives | The inline state fades in rising 4, `BASE`, once per phase; download percentages update in place without replaying motion | Appears |
 | Update actions arrive or leave | They stay in the same surface with the status; no popup, badge, layout shift or separate success toast | — |
 
+**Sessions sheet levels, Assess**
+
+| Change | Motion | RM |
+| --- | --- | --- |
+| Session sheet opens on a handed-over session | As every sheet; the "Waiting for pickup" badge and the levels appear with the sheet, no extra entrance | Appears |
+| Assess refresh runs | The Refresh button dims, holds its width and shows a turning spinner | Spinner rests |
+| Assess data arrives or changes project | The page body replaces in place; no entrance replay per revision card | — |
+
 **Connection, Profile, Workspaces page, Agents**
 
 | Change | Motion | RM |

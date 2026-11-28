@@ -1,0 +1,315 @@
+//! Assess: the current project's achieved levels by commit, the evidence
+//! chain's integrity and what remains unknown (`assess.get`). Read-only; each
+//! level keeps its own heading and look, so a reported PASS never reads as a
+//! verified one.
+use crate::*;
+use precept_ui_core::{
+    assess::{Assess, Revision, short},
+    i18n::Msg,
+};
+use tokens::palette;
+use ui::{BadgeVariant, ButtonSize, badge, button, scale, surface};
+
+fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
+    move || model.get().word(key).into()
+}
+
+/// Reads the project's Assess aggregate.
+pub(crate) fn load(model: Signal<Model>, project: String) {
+    model.update(|m| {
+        let a = &mut m.assess;
+        if a.project.as_deref() != Some(project.as_str()) {
+            a.data = None;
+        }
+        a.project = Some(project.clone());
+        a.busy = true;
+        a.error = None;
+    });
+    super::profile::call(
+        model,
+        "assess.get",
+        serde_json::json!({ "project": project }),
+        move |_, m, r| {
+            if m.assess.project.as_deref() != Some(project.as_str()) {
+                return;
+            }
+            m.assess.busy = false;
+            match r.and_then(Assess::parse) {
+                Ok(data) => m.assess.data = Some(data),
+                Err(code) => m.assess.error = Some(code.into()),
+            }
+        },
+    );
+}
+
+/// Keeps the page aligned with the sidebar's current project while shown.
+pub(crate) fn watch(model: Signal<Model>) {
+    let ready = computed(move || {
+        let m = model.get();
+        (
+            m.assess_page && m.live && m.data.is_some(),
+            m.epoch,
+            m.selected_project.clone(),
+        )
+    });
+    effect(move || {
+        let (shown, _, project) = ready.get();
+        if !shown {
+            return;
+        }
+        if let Some(project) = project {
+            untracked(|| load(model, project));
+        }
+    });
+}
+
+fn caption(model: Signal<Model>, line: String) -> AnyElement {
+    text(line)
+        .text_size(px(scale::text::CAPTION))
+        .text_color(move || palette(model).muted)
+        .into_element()
+}
+
+fn counts(map: &std::collections::BTreeMap<String, u64>, sep: &str) -> String {
+    map.iter()
+        .map(|(k, n)| format!("{} {n}", k.replace('_', " ")))
+        .collect::<Vec<_>>()
+        .join(sep)
+}
+
+/// One level as a labelled line: its heading word and what it holds.
+fn level(model: Signal<Model>, m: &Model, key: Msg, line: String) -> AnyElement {
+    view()
+        .flex_row()
+        .flex_wrap()
+        .gap_x_3()
+        .gap_y_0p5()
+        .child(
+            text(m.word(key))
+                .w(px(220.0))
+                .flex_shrink_0()
+                .text_size(px(scale::text::BODY))
+                .font_weight(FontWeight::MEDIUM),
+        )
+        .child(
+            text(line)
+                .flex_1()
+                .min_w(px(160.0))
+                .text_size(px(scale::text::BODY))
+                .text_color(move || palette(model).text),
+        )
+        .into_element()
+}
+
+fn revision(model: Signal<Model>, m: &Model, r: &Revision) -> AnyElement {
+    use precept_ui_core::activity::date_time;
+    let title = if r.head == "unknown" {
+        m.word(Msg::AssessUnknownHead).to_owned()
+    } else {
+        short(&r.head)
+    };
+    let mut head = view().flex_row().flex_wrap().items_center().gap_2().child(
+        text(title)
+            .font_family("monospace")
+            .font_weight(FontWeight::SEMIBOLD),
+    );
+    if r.current {
+        head = head.child(badge(model, m.word(Msg::AssessCurrentHead)).variant(BadgeVariant::Info));
+    }
+    let mut meta = r
+        .releases
+        .iter()
+        .map(|v| format!("v{v}"))
+        .collect::<Vec<_>>();
+    if r.last_ms > 0 {
+        meta.push(format!(
+            "{} – {}",
+            date_time(r.first_ms),
+            date_time(r.last_ms)
+        ));
+    }
+    let mut card = surface(model)
+        .child(head)
+        .child(caption(model, meta.join(" · ")));
+    if !r.reported.is_empty() {
+        card = card.child(level(
+            model,
+            m,
+            Msg::LevelReported,
+            counts(&r.reported, " · "),
+        ));
+    }
+    if let Some(v) = &r.verified {
+        let mut line = m
+            .word(Msg::LevelVerifiedLine)
+            .replace("{passing}", &v.passing.to_string())
+            .replace("{rules}", &v.rules.to_string())
+            .replace(" · {stamp}", "");
+        let failing: Vec<String> = v
+            .checks
+            .iter()
+            .filter(|c| c.status != "verified")
+            .map(|c| format!("{} ({})", c.rule, c.status))
+            .collect();
+        if !failing.is_empty() {
+            line.push_str(&format!(" · {}", failing.join(", ")));
+        }
+        card = card.child(level(model, m, Msg::LevelVerified, line));
+    }
+    if !r.enforced.is_empty() {
+        let line = r
+            .enforced
+            .iter()
+            .map(|(rule, n)| format!("{rule} ×{n}"))
+            .collect::<Vec<_>>()
+            .join(" · ");
+        card = card.child(level(model, m, Msg::LevelEnforced, line));
+    }
+    if !r.observed.is_empty() || r.gate_allowed > 0 {
+        let mut line = counts(&r.observed, " · ");
+        if r.gate_allowed > 0 {
+            if !line.is_empty() {
+                line.push_str(" · ");
+            }
+            line.push_str(
+                &m.word(Msg::AssessGateAllowed)
+                    .replace("{n}", &r.gate_allowed.to_string()),
+            );
+        }
+        card = card.child(level(model, m, Msg::LevelObserved, line));
+    }
+    for s in &r.sessions {
+        let status = m.word(match s.status.as_str() {
+            "open" => Msg::SessionOpen,
+            "handover" => Msg::SessionHandover,
+            _ => Msg::SessionClosed,
+        });
+        card = card.child(caption(
+            model,
+            format!(
+                "{} · {status} · {}",
+                s.goal,
+                s.agent.as_deref().unwrap_or("?")
+            ),
+        ));
+    }
+    card.into_element()
+}
+
+/// The Assess page (mounted by the shell, outside the per-change rebuild).
+pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
+    let state = computed(move || {
+        let m = model.get();
+        (m.assess.data.clone(), m.assess.error.clone(), m.locale)
+    });
+    let body = dynamic(move || {
+        let (data, error, _) = state.get();
+        let m = model.get_untracked();
+        if let Some(code) = error {
+            return text(code)
+                .text_size(px(scale::text::CAPTION))
+                .text_color(move || palette(model).error)
+                .into_element();
+        }
+        let Some(a) = data else {
+            return caption(model, m.word(Msg::Checking).into());
+        };
+        let chain = if a.chain.ok {
+            badge(
+                model,
+                m.word(if a.chain.dropped > 0 {
+                    Msg::ChainOkDropped
+                } else {
+                    Msg::ChainOk
+                })
+                .replace("{n}", &a.chain.entries.to_string()),
+            )
+            .variant(BadgeVariant::Success)
+        } else {
+            badge(
+                model,
+                m.word(Msg::ChainBroken)
+                    .replace("{n}", &a.chain.broken_at.unwrap_or(0).to_string()),
+            )
+            .variant(BadgeVariant::Danger)
+        };
+        let mut unknown = surface(model).title(m.word(Msg::AssessUnknownTitle));
+        let mut any = false;
+        if a.unknown.done_without_claims > 0 {
+            any = true;
+            unknown = unknown.child(caption(
+                model,
+                m.word(Msg::AssessDoneWithoutClaims)
+                    .replace("{n}", &a.unknown.done_without_claims.to_string()),
+            ));
+        }
+        if a.unknown.historical_claims > 0 {
+            any = true;
+            unknown = unknown.child(caption(
+                model,
+                m.word(Msg::AssessHistorical)
+                    .replace("{n}", &a.unknown.historical_claims.to_string()),
+            ));
+        }
+        for n in &a.unknown.not_run {
+            any = true;
+            unknown = unknown.child(caption(
+                model,
+                format!(
+                    "{} · {} · {}",
+                    n.status.replace('_', " "),
+                    n.check,
+                    n.reason.as_deref().unwrap_or("")
+                ),
+            ));
+        }
+        if !any {
+            unknown = unknown.child(caption(model, m.word(Msg::AssessNothingUnknown).into()));
+        }
+        let mut out = view()
+            .gap_4()
+            .child(
+                view()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_3()
+                    .child(chain)
+                    .child(caption(
+                        model,
+                        m.word(Msg::AssessCoverage)
+                            .replace("{connections}", &a.coverage.connections.to_string())
+                            .replace("{sessions}", &a.coverage.sessions.to_string()),
+                    )),
+            )
+            .child(unknown);
+        if a.revisions.is_empty() {
+            out = out.child(caption(model, m.word(Msg::AssessEmpty).into()));
+        } else {
+            out = out.child(text(m.word(Msg::AssessRevisions)).font_weight(FontWeight::SEMIBOLD));
+            for r in &a.revisions {
+                out = out.child(revision(model, &m, r));
+            }
+        }
+        out.into_element()
+    });
+    view()
+        .gap_4()
+        .max_w(px(scale::layout::CONTENT))
+        .child(
+            view().flex_row().child(
+                button(model, "")
+                    .test_id("assess.refresh")
+                    .label_fn(word(model, Msg::AssessRefresh))
+                    .icon(ui::icons::REFRESH)
+                    .size(ButtonSize::Small)
+                    .loading(move || model.get().assess.busy)
+                    .on_press(move || {
+                        if let Some(p) = model.get().selected_project.clone() {
+                            load(model, p);
+                        }
+                    }),
+            ),
+        )
+        .child(body)
+}

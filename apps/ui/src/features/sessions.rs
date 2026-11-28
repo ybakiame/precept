@@ -222,21 +222,12 @@ pub(crate) fn watch(model: Signal<Model>) {
 
 fn status_badge(model: Signal<Model>, s: &WorkSession) -> AnyElement {
     let m = model.get_untracked();
-    let open = s.status == "open";
-    badge(
-        model,
-        m.word(if open {
-            Msg::SessionOpen
-        } else {
-            Msg::SessionClosed
-        }),
-    )
-    .variant(if open {
-        BadgeVariant::Info
-    } else {
-        BadgeVariant::Neutral
-    })
-    .into_element()
+    let (key, variant) = match s.status.as_str() {
+        "open" => (Msg::SessionOpen, BadgeVariant::Info),
+        "handover" => (Msg::SessionHandover, BadgeVariant::Warning),
+        _ => (Msg::SessionClosed, BadgeVariant::Neutral),
+    };
+    badge(model, m.word(key)).variant(variant).into_element()
 }
 
 fn byline(m: &Model, s: &WorkSession) -> String {
@@ -373,6 +364,147 @@ fn section(model: Signal<Model>, title: Msg, items: &[WorkItem]) -> AnyElement {
         .into_element()
 }
 
+/// A claim's status as a badge: a reported PASS never shares the success
+/// look of a verified one, so it is neutral-toned with its word.
+fn claim_badge(model: Signal<Model>, status: &str) -> AnyElement {
+    let variant = match status {
+        "FAIL" => BadgeVariant::Danger,
+        "SKIPPED" | "NOT_RUN" => BadgeVariant::Warning,
+        _ => BadgeVariant::Neutral,
+    };
+    badge(model, status.replace('_', " "))
+        .variant(variant)
+        .into_element()
+}
+
+fn caption_line(model: Signal<Model>, line: String) -> AnyElement {
+    text(line)
+        .text_size(px(scale::text::CAPTION))
+        .text_color(move || palette(model).muted)
+        .into_element()
+}
+
+/// The session's achieved levels, each under its own heading: what agents
+/// reported (with currency), what Precept verified, enforced and observed at
+/// close, and who took the session over.
+fn levels_section(model: Signal<Model>, m: &Model, s: &WorkSession) -> Option<AnyElement> {
+    use precept_ui_core::presentation::stamp_words;
+    if s.claims.is_empty() && s.attached.is_none() && s.takeovers.is_empty() {
+        return None;
+    }
+    let heading = |key: Msg| {
+        text(m.word(key))
+            .font_weight(FontWeight::MEDIUM)
+            .text_size(px(scale::text::BODY))
+            .into_element()
+    };
+    let mut out = view()
+        .gap_2()
+        .child(text(m.word(Msg::LevelsTitle)).font_weight(FontWeight::SEMIBOLD))
+        .child(caption_line(model, m.word(Msg::LevelsHelp).into()));
+    if !s.claims.is_empty() {
+        out = out.child(heading(Msg::LevelReported));
+        for c in &s.claims {
+            let currency = m.word(match c.currency.as_deref() {
+                Some("current") => Msg::CurrencyCurrent,
+                Some("moved") => Msg::CurrencyMoved,
+                Some("worktree_changed") => Msg::CurrencyWorktree,
+                _ => Msg::CurrencyUnknown,
+            });
+            let mut meta = vec![stamp_words(&c.on)];
+            if let Some(w) = &c.on.worktree {
+                meta.push(if w == "clean" {
+                    "clean".into()
+                } else {
+                    "dirty".into()
+                });
+            }
+            meta.push(currency.into());
+            if let Some(by) = &c.by {
+                meta.push(m.word(Msg::ClaimBy).replace("{by}", by));
+            }
+            let mut detail = view().gap_0p5().flex_1().min_w_0().child(
+                text(match &c.scope {
+                    Some(scope) => format!("{} · {scope}", c.check),
+                    None => c.check.clone(),
+                })
+                .text_size(px(scale::text::BODY)),
+            );
+            if let Some(reason) = &c.reason {
+                detail = detail.child(caption_line(model, reason.clone()));
+            }
+            detail = detail.child(caption_line(model, meta.join(" · ")));
+            out = out.child(
+                view()
+                    .flex_row()
+                    .items_start()
+                    .gap_2()
+                    .child(claim_badge(model, &c.status))
+                    .child(detail),
+            );
+        }
+    }
+    if let Some(a) = &s.attached {
+        if !a.verified.is_empty() {
+            let passing = a.verified.iter().filter(|r| r.status == "verified").count();
+            out = out.child(heading(Msg::LevelVerified)).child(caption_line(
+                model,
+                m.word(Msg::LevelVerifiedLine)
+                    .replace("{passing}", &passing.to_string())
+                    .replace("{rules}", &a.verified.len().to_string())
+                    .replace("{stamp}", &stamp_words(&a.on)),
+            ));
+            for r in a.verified.iter().filter(|r| r.status != "verified") {
+                out = out.child(caption_line(
+                    model,
+                    format!("{} · {} ({}/{})", r.rule, r.status, r.passed, r.total),
+                ));
+            }
+        }
+        if !a.enforced.is_empty() {
+            let line = a
+                .enforced
+                .iter()
+                .map(|(rule, n)| format!("{rule} ×{n}"))
+                .collect::<Vec<_>>()
+                .join(" · ");
+            out = out
+                .child(heading(Msg::LevelEnforced))
+                .child(caption_line(model, line));
+        }
+        if !a.observed.is_empty() {
+            let line = a
+                .observed
+                .iter()
+                .map(|(kind, n)| format!("{kind} {n}"))
+                .collect::<Vec<_>>()
+                .join(" · ");
+            out = out
+                .child(heading(Msg::LevelObserved))
+                .child(caption_line(model, line));
+        }
+    }
+    if !s.takeovers.is_empty() {
+        out = out.child(heading(Msg::SessionTakeovers));
+        for t in &s.takeovers {
+            let from = if t.from == "handover" {
+                m.word(Msg::SessionHandover)
+            } else {
+                m.word(Msg::SessionOpen)
+            };
+            out = out.child(caption_line(
+                model,
+                m.word(Msg::TakeoverLine)
+                    .replace("{by}", t.by.as_deref().unwrap_or("?"))
+                    .replace("{from}", from)
+                    .replace("{time}", &date_time(t.at_ms))
+                    .replace("{stamp}", &stamp_words(&t.on)),
+            ));
+        }
+    }
+    Some(out.into_element())
+}
+
 fn summary_section(model: Signal<Model>, summary: &str) -> AnyElement {
     let m = model.get_untracked();
     view()
@@ -495,6 +627,24 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
                     .child(section(model, Msg::SessionDone, &done));
                 if let Some(sum) = &s.summary {
                     body = body.child(summary_section(model, sum));
+                }
+                if !s.constraints.is_empty() {
+                    body = body.child(
+                        view()
+                            .gap_1()
+                            .child(
+                                text(m.word(Msg::SessionConstraints))
+                                    .font_weight(FontWeight::SEMIBOLD),
+                            )
+                            .children(s.constraints.iter().map(|c| {
+                                text(format!("• {c}"))
+                                    .text_size(px(scale::text::BODY))
+                                    .into_element()
+                            })),
+                    );
+                }
+                if let Some(levels) = levels_section(model, &m, &s) {
+                    body = body.child(levels);
                 }
                 // The calls this session made, from the project's evidence.
                 let calls: Vec<precept_ui_core::activity::Event> = m

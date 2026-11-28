@@ -25,6 +25,7 @@ fn page_help(m: &Model) -> Option<String> {
         Destination::Agents => words(&[Msg::AgentsIntro]),
         Destination::Sessions => words(&[Msg::SessionsIntro]),
         Destination::Memory => words(&[Msg::MemoryIntro]),
+        Destination::Assess => words(&[Msg::AssessIntro]),
         Destination::Review | Destination::ReviewedRules => words(&[
             Msg::OperatorHelp,
             Msg::ReviewProvenanceNote,

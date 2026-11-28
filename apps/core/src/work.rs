@@ -75,6 +75,70 @@ pub struct WorkSession {
     pub started_on: Option<crate::presentation::Stamp>,
     #[serde(default)]
     pub closed_on: Option<crate::presentation::Stamp>,
+    /// What the work must not do or must keep (descriptive).
+    #[serde(default)]
+    pub constraints: Vec<String>,
+    /// Agents' own accounts of checks: always level `reported`.
+    #[serde(default)]
+    pub claims: Vec<Claim>,
+    #[serde(default)]
+    pub takeovers: Vec<Takeover>,
+    /// What the daemon recorded itself at close or handover.
+    #[serde(default)]
+    pub attached: Option<Attached>,
+}
+
+/// One reported check, with its currency against the checkout now.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct Claim {
+    pub id: String,
+    pub check: String,
+    /// PASS, FAIL, SKIPPED or NOT_RUN.
+    pub status: String,
+    #[serde(default)]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub item: Option<String>,
+    #[serde(default)]
+    pub scope: Option<String>,
+    #[serde(default)]
+    pub reverifies: Option<String>,
+    #[serde(default)]
+    pub by: Option<String>,
+    pub at_ms: u64,
+    pub on: crate::presentation::Stamp,
+    /// `current`, `moved`, `worktree_changed` or `unknown`.
+    #[serde(default)]
+    pub currency: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct Takeover {
+    #[serde(default)]
+    pub by: Option<String>,
+    pub at_ms: u64,
+    pub on: crate::presentation::Stamp,
+    pub from: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct Attached {
+    pub at_ms: u64,
+    pub on: crate::presentation::Stamp,
+    #[serde(default)]
+    pub observed: std::collections::BTreeMap<String, u64>,
+    #[serde(default)]
+    pub enforced: std::collections::BTreeMap<String, u64>,
+    #[serde(default)]
+    pub verified: Vec<RuleCheck>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct RuleCheck {
+    pub rule: String,
+    pub status: String,
+    pub passed: u64,
+    pub total: u64,
 }
 
 #[derive(Deserialize)]
@@ -119,6 +183,41 @@ pub fn parse(v: serde_json::Value) -> Result<Vec<WorkSession>, &'static str> {
                 .map(|reason| sanitize(reason, 200));
         }
         session.summary = session.summary.as_deref().map(|t| sanitize(t, 1000));
+        if session.constraints.len() > 8
+            || session.claims.len() > 24
+            || session.takeovers.len() > 16
+        {
+            return Err("Unavailable");
+        }
+        for c in &mut session.constraints {
+            *c = sanitize(c, 200);
+        }
+        for claim in &mut session.claims {
+            if !matches!(
+                claim.status.as_str(),
+                "PASS" | "FAIL" | "SKIPPED" | "NOT_RUN"
+            ) {
+                return Err("Unavailable");
+            }
+            claim.id = sanitize(&claim.id, 24);
+            claim.check = sanitize(&claim.check, 120);
+            claim.reason = claim.reason.as_deref().map(|r| sanitize(r, 200));
+            claim.scope = claim.scope.as_deref().map(|r| sanitize(r, 120));
+            claim.item = claim.item.as_deref().map(|r| sanitize(r, 24));
+            claim.by = claim.by.as_deref().map(|r| sanitize(r, 64));
+            claim.reverifies = claim.reverifies.as_deref().map(|r| sanitize(r, 64));
+        }
+        for t in &mut session.takeovers {
+            t.by = t.by.as_deref().map(|b| sanitize(b, 64));
+        }
+        if let Some(a) = &mut session.attached {
+            if a.verified.len() > 256 || a.observed.len() > 16 || a.enforced.len() > 256 {
+                return Err("Unavailable");
+            }
+            for r in &mut a.verified {
+                r.rule = sanitize(&r.rule, 120);
+            }
+        }
     }
     Ok(list)
 }
@@ -186,5 +285,25 @@ mod tests {
         assert_eq!(list[0].items[0].owner.as_deref(), Some("agent"));
         assert_eq!(list[0].items[1].kind, WorkItemKind::Milestone);
         assert!(parse(json!({"sessions":"x"})).is_err());
+    }
+
+    #[test]
+    fn claims_and_attached_levels_parse_and_unknown_statuses_refuse() {
+        let reply = json!({"sessions":[{"id":"ab","agent":null,"conversation":null,"status":"handover",
+            "started_ms":1,"updated_ms":2,"closed_ms":null,"goal":"Ship","items":[],"summary":null,
+            "constraints":["do not push\u{7}"],
+            "claims":[{"id":"unit","check":"cargo test","status":"PASS","at_ms":3,
+                "on":{"release":"0.4.10","head":"abc","worktree":"clean"},"level":"reported","currency":"moved"}],
+            "takeovers":[{"by":"agent-b","at_ms":4,"on":{"release":"0.4.10"},"from":"handover"}],
+            "attached":{"at_ms":5,"on":{"release":"0.4.10"},"observed":{"context":2},
+                "enforced":{"no-force-push":1},"verified":[{"rule":"docs","status":"verified","passed":1,"total":1}]}}]});
+        let list = parse(reply.clone()).unwrap();
+        let s = &list[0];
+        assert_eq!(s.constraints, ["do not push"]);
+        assert_eq!(s.claims[0].currency.as_deref(), Some("moved"));
+        assert_eq!(s.attached.as_ref().unwrap().verified[0].rule, "docs");
+        let mut bad = reply;
+        bad["sessions"][0]["claims"][0]["status"] = json!("OK");
+        assert!(parse(bad).is_err());
     }
 }

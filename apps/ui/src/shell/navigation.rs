@@ -15,6 +15,8 @@ pub(crate) enum Destination {
     /// Agents' project memory.
     Memory,
     Handoff,
+    /// Achieved levels by commit.
+    Assess,
     Review,
     ReviewedRules,
     RuntimeChecks,
@@ -34,6 +36,7 @@ impl Destination {
             Self::Sessions => "nav.sessions",
             Self::Memory => "nav.memory",
             Self::Handoff => "nav.handoff",
+            Self::Assess => "nav.assess",
             Self::Review => "nav.review",
             Self::ReviewedRules => "nav.reviewed-rules",
             Self::RuntimeChecks => "nav.runtime-checks",
@@ -68,6 +71,8 @@ pub(crate) fn current(m: &Model) -> Destination {
         Destination::Sessions
     } else if m.memory_page {
         Destination::Memory
+    } else if m.assess_page {
+        Destination::Assess
     } else if m.settings {
         Destination::Settings
     } else {
@@ -91,6 +96,7 @@ fn leave_workspaces(m: &mut Model) {
     m.agents_page = false;
     m.sessions_page = false;
     m.memory_page = false;
+    m.assess_page = false;
 }
 
 /// Opens Runtime checks directly on `tab` (Connection, Profile, or Workspaces).
@@ -229,6 +235,10 @@ pub(crate) fn go(model: Signal<Model>, destination: Destination) {
             leave_workspaces(m);
             m.memory_page = true;
         }),
+        Destination::Assess => model.update(|m| {
+            leave_workspaces(m);
+            m.assess_page = true;
+        }),
         Destination::Dashboard => model.update(|m| {
             leave_workspaces(m);
             m.set_section(Section::Dashboard);
@@ -257,6 +267,7 @@ pub(super) fn title_key(destination: Destination) -> Msg {
         Destination::Sessions => Msg::SessionsDestination,
         Destination::Memory => Msg::MemoryDestination,
         Destination::Handoff => Msg::Handoff,
+        Destination::Assess => Msg::AssessDestination,
         Destination::Review => Msg::ReviewHub,
         Destination::ReviewedRules => Msg::RulesDestination,
         Destination::RuntimeChecks => Msg::RuntimeChecks,
@@ -277,6 +288,7 @@ pub(crate) fn workspace_scoped(d: Destination) -> bool {
             | Destination::Sessions
             | Destination::Memory
             | Destination::Handoff
+            | Destination::Assess
     )
 }
 
@@ -305,6 +317,7 @@ mod tests {
             Destination::Sessions,
             Destination::Memory,
             Destination::Handoff,
+            Destination::Assess,
             Destination::Review,
             Destination::ReviewedRules,
             Destination::RuntimeChecks,
@@ -324,6 +337,7 @@ mod tests {
                 "nav.sessions",
                 "nav.memory",
                 "nav.handoff",
+                "nav.assess",
                 "nav.review",
                 "nav.reviewed-rules",
                 "nav.runtime-checks",

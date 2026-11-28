@@ -218,6 +218,7 @@ pub(super) fn sidebar(model: Signal<Model>) -> impl IntoElement {
         (Sessions, icons::LIST),
         (Memory, icons::MEMORY),
         (Handoff, icons::section_path(Section::Handoff)),
+        (Assess, icons::CHECK),
     ];
     // Context: pending review separately from the reviewed rule records.
     let review_items = [

@@ -6,7 +6,8 @@ use super::{
 };
 use crate::*;
 use features::{
-    agents, doctor, memory, personal_sync, profile, projects, review, sessions, settings, setup,
+    agents, assess, doctor, memory, personal_sync, profile, projects, review, sessions, settings,
+    setup,
 };
 use tokens::{compact, palette};
 
@@ -39,6 +40,7 @@ fn workspace_shell(
     agents::watch(model);
     sessions::watch(model);
     memory::watch(model);
+    assess::watch(model);
     personal_sync::watch(model);
     features::handoff::watch(model);
     let on = move |d: Destination| move || current(&model.get()) != d;
@@ -176,6 +178,13 @@ fn workspace_shell(
                                                             s.hidden()
                                                         })
                                                         .child(memory::page(model)),
+                                                )
+                                                .child(
+                                                    view()
+                                                        .style_when(on(Destination::Assess), |s| {
+                                                            s.hidden()
+                                                        })
+                                                        .child(assess::page(model)),
                                                 )
                                                 .child(
                                                     view()

@@ -271,4 +271,47 @@ fn an_agents_work_session_is_shown_and_deleted() {
     app.presses("Open handoff add-import-from-files").unwrap();
     app.sees("Before you continue").unwrap();
     contains(&mut app, "Handoff add-import-from-files · alpha");
+    // Achieved levels: an agent hands over a session with its claims.
+    let handed = tokio_runtime(|| async {
+        let credential = precept_ipc::load_credential(&f.location, &cap).unwrap();
+        let mut client = precept_ipc::Client::connect(&f.location, &credential)
+            .await
+            .unwrap();
+        let s = client
+            .request(
+                "session.start",
+                json!({"goal":"Ship claims","client":"codex 1.0","constraints":["do not push"],
+                    "items":[{"id":"tests","text":"run tests"}]}),
+            )
+            .await
+            .unwrap();
+        client
+            .request(
+                "session.close",
+                json!({"id":s["id"],"expected_rev":1,"outcome":"handover","claims":[
+                    {"check":"cargo test","status":"PASS","item":"tests"},
+                    {"check":"windows acceptance","status":"NOT_RUN","reason":"no Windows host"}
+                ]}),
+            )
+            .await
+            .unwrap()
+    });
+    assert_eq!(handed["status"], "handover");
+    app.presses("Sessions").unwrap();
+    app.presses("Refresh activity").unwrap();
+    contains(&mut app, "Ship claims");
+    app.presses("Ship claims").unwrap();
+    contains(&mut app, "Waiting for pickup");
+    contains(&mut app, "• do not push");
+    contains(&mut app, "Achieved levels");
+    contains(&mut app, "Reported by agents");
+    contains(&mut app, "windows acceptance");
+    contains(&mut app, "no Windows host");
+    app.press_key("escape").unwrap();
+    // Assess: each level on its own, and what is still unknown.
+    app.presses("Assess").unwrap();
+    contains(&mut app, "By commit");
+    contains(&mut app, "Still unknown");
+    contains(&mut app, "NOT RUN · windows acceptance · no Windows host");
+    contains(&mut app, "Reported by agents");
 }
