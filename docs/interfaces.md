@@ -523,6 +523,50 @@ deterministically, invalid legacy started dependencies deferred, duplicate
 dependency entries removed, missing legacy references dropped and cycle-closing
 edges removed deterministically. This is not a Profile schema migration.
 
+**Handover, constraints and claims.** A conversation works in one session at a
+time; a session spans conversations and clients only by explicit takeover.
+States: `open`, `handover` (waiting for pickup) and `closed`. `close_session`
+takes `outcome` `done` (default; final) or `handover`; a handed-over session
+takes no updates until an explicit resume (`resume_session_id` with
+`expected_rev`), which reopens it and appends a takeover `{by, at_ms, on, from}`
+(at most 16). A start without a resume target replies with `candidates`: up to
+five sessions waiting for pickup or open in other conversations, newest first;
+the agent chooses, nothing is merged. `constraints` (at most 8, 200 characters
+each; set at start, changed by `constrain {text}` / `unconstrain {text}`) say
+what the work must not do or must keep; they are descriptive and never
+enforced or granted. `claim {claim}` records a check as it happens, and
+`close_session` takes final `claims`: `{id?, check (120), status (PASS, FAIL,
+SKIPPED, NOT_RUN), reason? (200; required for SKIPPED and NOT_RUN), item?,
+scope? (120), reverifies? (<session id>/<claim id>)}`, at most 24 per session.
+A claim is always level `reported`; there is no argument that sets a level. The
+daemon stamps it with the release, HEAD and the worktree (`clean`, or `dirty:`
+and the bounded fingerprint) at that moment. At close (either outcome) the
+daemon attaches `attached {at_ms, on, observed, enforced, verified}`: the
+session's own requests in the evidence chain by kind (observed), the project's
+gate denials by rule since the session started (enforced; the hook names no
+session), and the committed rule checks evaluated at that commit (verified,
+`{rule, status, passed, total}`). Session answers mark every claim with
+`level` and `currency` against the checkout now: `current`, `moved` (another
+commit), `worktree_changed` or `unknown`.
+
+Agent `context.get` takes an optional `conversation` (the session-start and
+pre-compaction hooks pass the harness's conversation id) and adds `work_hint
+{may_record, conversation_session?, waiting}`: whether the project's agents may
+record work, this conversation's open session, and up to three sessions
+waiting for pickup. Each listed work session adds `levels`: reported counts by
+status, `historical` when a claim was made on another commit than HEAD, the
+verified rule count and passes at close, and enforced denials. The briefing
+renders both: one instruction to start, keep or take over a session, and each
+session's constraints and levels named separately.
+
+Operator `assess.get {project}` aggregates, read-only: the evidence chain's
+integrity, `coverage` (MCP connections started and sessions kept), and per
+commit (newest first; `unknown` for records without one) the releases seen,
+time span, reported counts, observed requests, gate allows, enforced denials by
+rule, the latest verified checks and the sessions involved; plus `unknown`:
+done items no claim supports, NOT_RUN and SKIPPED claims with their reasons,
+and claims made on another commit that no later claim re-verified.
+
 Agent and operator `context.get` add `work_sessions` (at most five: open first,
 then recently closed, newest first), which the session-start briefing groups by
 state with item ids, kind, dependencies, owners and blocked reasons.
@@ -642,7 +686,7 @@ write. On any error it prints nothing (fail-open); other vendors print nothing.
 | `explain_rule` | string `key`; optional `selector` | every rule of the key with outcome and reason | Read-only |
 | `get_handoff` | exact string `task_id` | saved task/revision and historical checks, current Git state and drift warnings | Read-only |
 | `suggest_rule` | `scope`, `key`, `value`, optional `tags`, `applies_to`, `enforcement`, `replaces` | the suggestion's id; never active until confirmed | A `suggested` record, where allowed and writes are on |
-| `start_session`, `update_work_state`, `close_session`, `get_work_session` | goal and structured `items`; ordered single-item `operations`; required `expected_rev` for update/close/explicit resume; summary; session id | full session state including `rev` | Daemon-private session record, where allowed; a stale `expected_rev` is `Conflict` |
+| `start_session`, `update_work_state`, `close_session`, `get_work_session` | goal, structured `items` and `constraints`; ordered single-item `operations` including `claim`, `constrain` and `unconstrain`; required `expected_rev` for update/close/explicit resume; close `outcome` (`done`/`handover`), `summary` and final `claims`; session id | full session state including `rev`, claims with `level` and `currency`, `attached`, takeovers; a new start adds `candidates` | Daemon-private session record, where allowed; a stale `expected_rev` is `Conflict` |
 | `remember`, `recall`, `reaffirm`, `forget` | kind, title, body; query or note id (optional index flag); note id and optional basis | the note(s) or index lines | Daemon-private project memory, where allowed (`recall` counts recalls; a fetch by id does not) |
 
 The optional `selector` contains only `agent_id`, `path`, `language`, `task_tags`.
@@ -752,6 +796,13 @@ or nullable-column upgrade at startup. Operator Handoff put requires explicit
 expected-absent or exact revision and a bounded typed file. Saved objective,
 completed work, next action, validation JSON and snapshot remain historical.
 Recognized check states are PASS/FAIL/SKIPPED/NOT_RUN; a saved PASS is not current PASS.
+`sessions.handoff` writes a session's levels as validation entries `{check,
+status, level, …stamp}`: claims (`reported`, with reason, scope, item, by and
+reverifies), rule checks at close (`verified`; PASS, FAIL or NOT_RUN when
+unavailable), gate denials (`enforced`, PASS: the rule held for the calls the
+hook mediated, with `denied`) and the daemon's session requests (`observed`,
+with `counts`), bounded to the validation size with the rest counted as
+omitted; constraints go into the next action.
 
 Fingerprint v1 detects bounded content drift alongside separate
 HEAD/branch/dirty warnings. It stores a digest rather than
