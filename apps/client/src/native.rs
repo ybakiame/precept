@@ -228,7 +228,26 @@ impl Inputs {
             return Some(status::BRIDGE_DISCONNECTED);
         }
         match client.call(Op::Health {}, std::time::Duration::from_secs(5)) {
-            Ok(_) => None,
+            // The daemon behind the bridge is another release than this
+            // Desktop: its files were replaced while the bridge kept running.
+            // Restart the bridge once per release seen, so the next request
+            // starts the installed helper (whose hello must match).
+            Ok(v) => {
+                let release = v.get("version").and_then(|r| r.as_str()).unwrap_or("");
+                if release.is_empty() || release == precept_ui_core::connection::RELEASE {
+                    return None;
+                }
+                static RESTARTED_FOR: std::sync::Mutex<Option<String>> =
+                    std::sync::Mutex::new(None);
+                let mut seen = RESTARTED_FOR.lock().unwrap();
+                if seen.as_deref() == Some(release) {
+                    return None;
+                }
+                *seen = Some(release.to_owned());
+                drop(seen);
+                crate::bridge::restart();
+                Some(status::BRIDGE_RESTARTED)
+            }
             Err(CallError::Remote("Permission denied")) => Some(status::RUNTIME_REFUSED),
             Err(CallError::Remote(_)) => Some(status::DAEMON_UNREACHABLE),
             Err(CallError::Timeout) => Some(status::BRIDGE_TIMEOUT),

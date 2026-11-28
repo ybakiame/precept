@@ -632,7 +632,29 @@ fn client_rejects_wrong_hello_mismatched_ids_and_ambiguous_replies() {
         c.args(["-c", "cat \"$0\"; exec sleep 30"]).arg(path);
         c
     };
-    let hello = json!({"version":1,"id":0,"ok":{"bridge":"precept-bridge","version":1}});
+    let release = precept_ui_core::connection::RELEASE;
+    let hello =
+        json!({"version":1,"id":0,"ok":{"bridge":"precept-bridge","version":1,"release":release}});
+    // A helper of an earlier release (which sends no release) or of another
+    // release is refused: a Desktop talks only to its own release.
+    for (name, old) in [
+        (
+            "no-release",
+            json!({"version":1,"id":0,"ok":{"bridge":"precept-bridge","version":1}}),
+        ),
+        (
+            "other-release",
+            json!({"version":1,"id":0,"ok":{"bridge":"precept-bridge","version":1,"release":"0.0.1"}}),
+        ),
+    ] {
+        assert!(
+            matches!(
+                Client::connect(script(name, vec![old]), Duration::from_secs(5)),
+                Err(precept_ui_client::bridge::ConnectFailure::Incompatible)
+            ),
+            "{name}"
+        );
+    }
     assert!(
         Client::connect(
             script(

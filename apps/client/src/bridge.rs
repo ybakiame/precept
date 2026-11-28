@@ -64,6 +64,9 @@ pub fn known_error(code: &str) -> &'static str {
 pub struct Hello {
     pub bridge: String,
     pub version: u32,
+    /// The helper's package release: a Desktop talks only to its own release
+    /// (an older helper, which sends none, is refused the same way).
+    pub release: String,
 }
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -251,6 +254,7 @@ mod native_bridge {
         let hello = Hello {
             bridge: PROTOCOL.into(),
             version: VERSION,
+            release: precept_ui_core::connection::RELEASE.into(),
         };
         // The hello is a Reply-shaped frame with id 0 so the client reads one schema.
         if tx
@@ -471,6 +475,7 @@ mod native_bridge {
                                 h == Hello {
                                     bridge: PROTOCOL.into(),
                                     version: VERSION,
+                                    release: precept_ui_core::connection::RELEASE.into(),
                                 }
                             });
                         if matches {
@@ -665,6 +670,14 @@ mod native_bridge {
         .map_err(BridgeError::Connect)?;
         *active = Some((key.clone(), client.clone()));
         Ok(client)
+    }
+    /// Closes the running bridge, if any, so the next request starts the
+    /// helper installed now (after Install / Update replaced it on disk).
+    pub fn restart() {
+        let mut active = ACTIVE.lock().unwrap();
+        if let Some((_, old)) = active.take() {
+            old.close(Duration::from_secs(3));
+        }
     }
     /// The bridge registered for `key`, without waiting on a connect in progress
     /// and without ever starting one. For the GUI's live status watcher only.

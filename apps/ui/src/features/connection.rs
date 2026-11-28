@@ -118,11 +118,23 @@ fn install(model: Signal<Model>) {
             })
             .await
             .unwrap_or(Err(wsl_status::INSTALL_FAILED));
-            if result.is_ok() {
+            let installed = result.is_ok();
+            if installed {
                 let helper = precept_ui_client::discover::user_helper(&user);
                 model.update(|m| m.connection_draft.helper = helper);
             }
             model.update(|m| m.finish_probe(epoch, result));
+            // The installer closed the old bridge; read again through the new
+            // one when this is the connection in use, so every page comes back
+            // on the installed release without the operator restarting.
+            let m = model.get_untracked();
+            if installed
+                && m.live
+                && m.connection.target == Target::Wsl
+                && m.connection.distribution == m.connection_draft.distribution
+            {
+                crate::reconnect(model);
+            }
         });
     });
 }

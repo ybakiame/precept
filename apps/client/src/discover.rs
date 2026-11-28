@@ -454,6 +454,9 @@ pub fn wsl_install_update(distribution: &str, user: &str) -> Result<Discovery, &
         &["--user", "restart", "preceptd.service"],
         45,
     )?;
+    // The running bridge is the replaced helper: close it, so the next request
+    // starts the installed one without the operator restarting anything.
+    crate::bridge::restart();
     wsl_start_daemon(distribution, user, &user_helper(user))
 }
 

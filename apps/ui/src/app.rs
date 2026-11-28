@@ -168,6 +168,14 @@ fn wsl_watch(model: Signal<Model>) {
             })
             .await
             .unwrap_or(None);
+            // The bridge was restarted for a new daemon release: read again
+            // through the new one right away, without showing a state.
+            if status == Some(precept_ui_core::connection::wsl_status::BRIDGE_RESTARTED) {
+                if model.get_untracked().connection == connection {
+                    crate::reconnect(model);
+                }
+                continue;
+            }
             if model.get_untracked().connection == connection
                 && model.get_untracked().wsl_link != status
             {

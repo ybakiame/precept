@@ -221,6 +221,9 @@ pub mod wsl_status {
     pub const HELPER_INCOMPATIBLE: &str = "Incompatible bridge helper version";
     pub const BRIDGE_TIMEOUT: &str = "WSL bridge did not respond";
     pub const BRIDGE_DISCONNECTED: &str = "WSL bridge disconnected";
+    /// The bridge was restarted because the daemon behind it changed release;
+    /// the GUI reconnects at once (never shown as a state).
+    pub const BRIDGE_RESTARTED: &str = "WSL bridge restarted for a new release";
     pub const INSTALL_FAILED: &str = "WSL daemon install or update failed";
     /// The release offers another daemon version than this Desktop's.
     pub const INSTALL_VERSION_MISMATCH: &str = "WSL daemon release does not match this Desktop";
@@ -259,7 +262,7 @@ pub mod wsl_status {
             HELPER_REFUSED => Msg::WslHelperRefused,
             HELPER_INCOMPATIBLE => Msg::WslHelperIncompatible,
             BRIDGE_TIMEOUT => Msg::WslBridgeTimeout,
-            BRIDGE_DISCONNECTED => Msg::WslBridgeDisconnected,
+            BRIDGE_DISCONNECTED | BRIDGE_RESTARTED => Msg::WslBridgeDisconnected,
             INSTALL_FAILED => Msg::InstallDaemonFailed,
             INSTALL_VERSION_MISMATCH => Msg::InstallDaemonVersionMismatch,
             DAEMON_UNREACHABLE => Msg::WslDaemonUnreachable,
