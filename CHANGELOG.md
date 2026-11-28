@@ -11,6 +11,9 @@ data between schemas with the versioned Profile export and import.
   Desktop restarts its WSL helper and reconnects by itself; a helper of another
   release is refused instead of half-working. Failures read as sentences that
   say what to do, not bare codes.
+- **Agents see a project added or moved while they run.** An agent session
+  opened before its folder was registered, or before the project was moved
+  there, is served from its next tool call instead of after a restart.
 
 ## 0.4.10
 
