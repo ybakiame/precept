@@ -702,7 +702,8 @@ async fn peer(mut stream: Stream, service: Service, permit: Arc<OwnedSemaphorePe
                     });
                 // Persisted only for a served project (a stale credential's
                 // project may be gone); best effort, never failing the call.
-                if service.profiles.allowed(project) {
+                // A gate answered while off mediated nothing: no evidence.
+                if service.profiles.allowed(project) && outcome != "off" {
                     let _ = service.evidence.append(
                         service.profiles.state_dir(),
                         project,

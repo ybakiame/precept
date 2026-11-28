@@ -405,7 +405,8 @@ fn the_gate_denies_calls_that_break_a_committed_hard_rule_only_while_switched_on
     )
     .unwrap();
     assert_eq!(run_with(&claude, &push), "");
-    // Each decision is evidence.
+    // Each decision is evidence; an answer while the gate was off mediated
+    // nothing and is not.
     let log = f
         .daemon
         .control("activity.list", json!({"project":"alpha"}))
@@ -417,7 +418,8 @@ fn the_gate_denies_calls_that_break_a_committed_hard_rule_only_while_switched_on
         .filter(|e| e["kind"] == "gate")
         .filter_map(|e| e["outcome"].as_str())
         .collect();
-    assert!(gates.contains(&"deny") && gates.contains(&"off") && gates.contains(&"allow"));
+    assert!(gates.contains(&"deny") && gates.contains(&"allow"));
+    assert!(!gates.contains(&"off"), "{gates:?}");
     assert_eq!(log["chain"]["ok"], true);
     // The next agent's context names what was blocked, and how often.
     let context = f.daemon.call(&agent, "context.get", json!({})).unwrap();

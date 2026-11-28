@@ -231,8 +231,11 @@ while the gate is off. Otherwise it reads the committed rule files and answers
 `deny` with `reason` and `rule {id, key, file}` when a hard rule's guard matches
 (a shell command containing its `deny` text, whitespace-normalized, or a written
 path equal to, or under, one of its `paths`), else `allow`. Uncommitted rules
-never deny. Each answer is a `gate` entry in the project's evidence chain with
-outcome `allow`, `deny` or `off`; a denial also records the rule's key. A denial
+never deny. Each answer while the gate is on is a `gate` entry in the project's
+evidence chain with outcome `allow` or `deny`; a denial also records the rule's
+key. An answer while it is off mediated nothing and is not evidence; the
+Desktop's Agents page and Diagnostics report a gate hook installed while the
+gate is off. A denial
 carries `repeat`, the number of this rule's denials in the project in the last
 24 hours including this one; from the second, `reason` adds that the agent should
 stop retrying variations and follow the rule or ask the developer. Agent and
