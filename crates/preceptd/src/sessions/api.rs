@@ -238,15 +238,23 @@ pub(crate) fn with_levels(session: &Session, head: Option<&str>) -> Value {
 /// `reported`, with its currency against the checkout now (Git is read only
 /// when there are claims).
 pub(crate) fn view(service: &crate::Service, project: &str, session: &Session) -> Value {
-    let mut out = serde_json::to_value(session).unwrap_or(Value::Null);
     if session.claims.is_empty() {
-        return out;
+        return view_at(session, None);
     }
     let now = crate::stamp::Stamp::with_worktree(&service.profiles, project);
+    view_at(session, Some(&now))
+}
+
+/// [`view`] against an already-read checkout stamp.
+fn view_at(session: &Session, now: Option<&crate::stamp::Stamp>) -> Value {
+    let mut out = serde_json::to_value(session).unwrap_or(Value::Null);
+    let Some(now) = now else {
+        return out;
+    };
     if let Some(claims) = out["claims"].as_array_mut() {
         for (claim, value) in session.claims.iter().zip(claims.iter_mut()) {
             value["level"] = json!("reported");
-            value["currency"] = json!(claim.on.currency(&now));
+            value["currency"] = json!(claim.on.currency(now));
         }
     }
     out
@@ -270,9 +278,17 @@ pub fn handle_operator(
     }
     let state = service.profiles.state_dir();
     match (method, p.id) {
-        ("sessions.list", None) => Ok(json!({
-            "sessions": service.sessions.list(state, &p.project)?,
-        })),
+        ("sessions.list", None) => {
+            let sessions = service.sessions.list(state, &p.project)?;
+            // One read of the checkout for every claim's currency.
+            let now = sessions
+                .iter()
+                .any(|s| !s.claims.is_empty())
+                .then(|| crate::stamp::Stamp::with_worktree(&service.profiles, &p.project));
+            Ok(json!({
+                "sessions": sessions.iter().map(|s| view_at(s, now.as_ref())).collect::<Vec<_>>(),
+            }))
+        }
         ("sessions.delete", Some(id)) => {
             service.sessions.delete(state, &p.project, &id)?;
             Ok(json!({"deleted": id}))
