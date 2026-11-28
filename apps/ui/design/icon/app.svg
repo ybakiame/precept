@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="256" height="256">
+  <title>Precept</title>
+  <desc>The app icon from 32 px up: a single-stroke P and a green full stop on a graphite tile. A stated rule, settled, reaching the agent.</desc>
+  <rect width="64" height="64" rx="14" fill="#17171c"/>
+  <rect x="0.5" y="0.5" width="63" height="63" rx="13.5" fill="none" stroke="#2c2d36"/>
+  <g transform="translate(10 10) scale(1.8333)">
+    <path d="M8 20V4h4.75a4.75 4.75 0 0 1 0 9.5H8" fill="none" stroke="#b4bcff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="17.6" cy="18.8" r="2.2" fill="#8fdcae"/>
+  </g>
+</svg>

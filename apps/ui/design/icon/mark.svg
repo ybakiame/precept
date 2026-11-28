@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+  <title>Precept mark</title>
+  <desc>The mark without its tile, for the sidebar and pages: the P takes the theme's accent, the stop its success color. One-color uses draw both in the same color.</desc>
+  <path d="M8 20V4h4.75a4.75 4.75 0 0 1 0 9.5H8" fill="none" stroke="#4446c9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="17.6" cy="18.8" r="2" fill="#1f8a55"/>
+</svg>
