@@ -192,7 +192,7 @@ pub(super) fn page_toolbar(model: Signal<Model>) -> impl IntoElement {
                     move || model.get().operator.mode == ReviewMode::Inbox,
                     |s| s.hidden(),
                 )
-                .child(ui::switch(
+                .child(ui::labeled_switch(
                     model,
                     move || model.get().word(Msg::ShowDeprecated).into(),
                     move || model.get().operator.show_deprecated,

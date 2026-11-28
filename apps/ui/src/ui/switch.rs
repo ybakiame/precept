@@ -87,6 +87,42 @@ pub fn switch(
         .rounded(px(scale::radius::PILL))
 }
 
+/// A switch with its label drawn beside it, inside the control: pressing the
+/// label toggles it too. For a switch with no row label of its own (in a
+/// toolbar); a switch in a labelled row or field uses [`switch`].
+pub fn labeled_switch(
+    model: Signal<Model>,
+    label: impl Fn() -> SharedString + 'static,
+    on: impl Fn() -> bool + 'static,
+    disabled: impl Fn() -> bool + 'static,
+    on_change: impl Fn(bool) + 'static,
+) -> impl IntoElement {
+    let label: Rc<dyn Fn() -> SharedString> = Rc::new(label);
+    let spoken = label.clone();
+    let on: Rc<dyn Fn() -> bool> = Rc::new(on);
+    let checked = on.clone();
+    nsh_base::switch()
+        .checked(move || checked())
+        .disabled(disabled)
+        .accessibility_label(move || Some(spoken()))
+        .on_change(move |next: &bool| on_change(*next))
+        .track_style(track(model))
+        .thumb_style(thumb(model))
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .focus(move |s| {
+            s.ring(px(2.0))
+                .ring_color(palette(model).primary.opacity(0.55))
+        })
+        .rounded(px(scale::radius::CONTROL))
+        .child(
+            text(move || label())
+                .text_size(px(scale::text::BODY))
+                .text_color(move || palette(model).text),
+        )
+}
+
 /// A quick-setting tile builder: the card is the switch. Create it with
 /// [`quick_tile`], then give it a title, a spoken name, a detail line and,
 /// when needed, a disabled condition.
