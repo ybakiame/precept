@@ -85,13 +85,31 @@ fn icon(step: OnboardingStep) -> &'static str {
     }
 }
 
+/// A step's state in a word, so the rail says where things stand without
+/// repeating the page's explanation.
+fn state_word(model: Signal<Model>, step: OnboardingStep) -> Msg {
+    let current = model.get().onboarding_step;
+    if current == OnboardingStep::Complete
+        || (step != OnboardingStep::Agents && required_done(model, step))
+    {
+        Msg::GuideStateDone
+    } else if step == current {
+        Msg::GuideStateCurrent
+    } else if !unlocked(model, step) {
+        Msg::GuideStateLocked
+    } else if step == OnboardingStep::Agents {
+        Msg::GuideStateOptional
+    } else {
+        Msg::GuideStateNext
+    }
+}
+
 fn rail_step(
     model: Signal<Model>,
     slide: &ui::Slide<OnboardingStep>,
     step: OnboardingStep,
     number: u8,
     label: Msg,
-    description: Msg,
 ) -> AnyElement {
     slide.row(
         step,
@@ -99,7 +117,7 @@ fn rail_step(
             model,
             number,
             move || model.get().word(label).into(),
-            move || model.get().word(description).into(),
+            move || model.get().word(state_word(model, step)).into(),
         )
         .selected(move || model.get().onboarding_step == step)
         .done(move || {
@@ -138,11 +156,10 @@ fn rail(model: Signal<Model>) -> impl IntoElement {
                 )
                 .child(
                     text(move || {
-                        format!(
-                            "{}/3 · {}",
-                            required_complete(model),
-                            model.get().word(Msg::SetupStepComplete)
-                        )
+                        model
+                            .get()
+                            .word(Msg::LaunchGuideProgress)
+                            .replace("{done}", &required_complete(model).to_string())
                     })
                     .text_size(px(scale::text::CAPTION))
                     .text_color(move || palette(model).muted),
@@ -157,7 +174,6 @@ fn rail(model: Signal<Model>) -> impl IntoElement {
                     OnboardingStep::Connection,
                     1,
                     Msg::Connection,
-                    Msg::LaunchGuideConnectionBody,
                 ))
                 .child(rail_step(
                     model,
@@ -165,7 +181,6 @@ fn rail(model: Signal<Model>) -> impl IntoElement {
                     OnboardingStep::Profile,
                     2,
                     Msg::ProfileSection,
-                    Msg::LaunchGuideProfileBody,
                 ))
                 .child(rail_step(
                     model,
@@ -173,7 +188,6 @@ fn rail(model: Signal<Model>) -> impl IntoElement {
                     OnboardingStep::Workspace,
                     3,
                     Msg::Projects,
-                    Msg::LaunchGuideWorkspaceBody,
                 ))
                 .child(rail_step(
                     model,
@@ -181,14 +195,7 @@ fn rail(model: Signal<Model>) -> impl IntoElement {
                     OnboardingStep::Agents,
                     4,
                     Msg::AgentsDestination,
-                    Msg::LaunchGuideAgentsOptional,
                 )),
-        )
-        .child(view().flex_1())
-        .child(
-            text(move || model.get().word(Msg::LaunchGuideIntro))
-                .text_size(px(scale::text::CAPTION))
-                .text_color(move || palette(model).muted),
         )
 }
 
@@ -219,6 +226,9 @@ fn top_bar(model: Signal<Model>) -> impl IntoElement {
                     move || model.get().onboarding_step == OnboardingStep::Complete,
                     |s| s.hidden(),
                 )
+                .accessibility_elements_hidden(move || {
+                    model.get().onboarding_step == OnboardingStep::Complete
+                })
                 .child(
                     ui::button(model, "")
                         .test_id("guide.skip")
@@ -360,6 +370,7 @@ fn footer(model: Signal<Model>) -> impl IntoElement {
         .child(
             view()
                 .style_when(move || back.get().is_none(), |s| s.hidden())
+                .accessibility_elements_hidden(move || back.get().is_none())
                 .child(
                     ui::button(model, "")
                         .test_id("guide.back")
@@ -460,13 +471,15 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                                 .py_2()
                                 .flex_shrink_0()
                                 .style_when(compact, |s| s.px_2())
+                                // The rail says it; only the compact layout,
+                                // which hides the rail, repeats it here.
+                                .style_when(move || !compact(), |s| s.hidden())
+                                .accessibility_elements_hidden(move || !compact())
                                 .child(
                                     text(move || {
-                                        let m = model.get();
-                                        format!(
-                                            "{}/3 · {}",
-                                            required_complete(model),
-                                            m.word(Msg::SetupStepComplete)
+                                        model.get().word(Msg::LaunchGuideProgress).replace(
+                                            "{done}",
+                                            &required_complete(model).to_string(),
                                         )
                                     })
                                     .text_size(px(scale::text::CAPTION))
@@ -615,6 +628,17 @@ mod tests {
         cfg.viewport = Size::new(px(1180.0), px(780.0));
         let mut app = nsh_testing::Headless::start(cfg).unwrap();
         app.wait_for("Connect to your daemon").unwrap();
+        // The rail names each step's state, not its explanation again.
+        app.wait_for("0 of 3 required steps done").unwrap();
+        assert!(app.screen().shows("In progress"));
+        assert!(app.screen().shows("After the step above"));
+        let body = "Pick where the daemon runs, then connect. Checks only read.";
+        assert_eq!(
+            app.screen().texts().iter().filter(|t| **t == body).count(),
+            1
+        );
+        // Back does not exist on the first step, for a screen reader either.
+        assert_eq!(app.screen().count("id:guide.back").unwrap(), 0);
         let _ = app.press("Continue");
         app.wait_for("Connect to your daemon").unwrap();
         assert!(!app.screen().shows("Choose your private Profile"));
@@ -628,7 +652,7 @@ mod tests {
         app.wait_for("Connect to your daemon").unwrap();
         let _ = app.press("Profile");
         assert!(!app.screen().shows("Choose your private Profile"));
-        app.wait_for("3/3 · Ready").unwrap();
+        app.wait_for("3 of 3 required steps done").unwrap();
         app.press("Profile").unwrap();
         app.wait_for("Choose your private Profile").unwrap();
     }

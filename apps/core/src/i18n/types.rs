@@ -41,7 +41,7 @@ msg_keys! {
     ReviewOfflineBody, ReviewNeedsProjectTitle, ReviewNeedsProjectBody, AgentsProjectStatus,
     AgentsOfflineTitle, AgentsOfflineBody, OpenAgentsPage,
     DashboardOnboardingTitle, WorkspaceSetupIncomplete, SetupStepComplete, SetupStepPending,
-    LaunchGuide, LaunchGuideIntro, LaunchGuideStepOf, LaunchGuideSkip, LaunchGuideBack,
+    LaunchGuide, LaunchGuideProgress, GuideStateDone, GuideStateCurrent, GuideStateNext, GuideStateLocked, GuideStateOptional, LaunchGuideStepOf, LaunchGuideSkip, LaunchGuideBack,
     LaunchGuideContinue, LaunchGuideFinish, LaunchGuideOpenDashboard, LaunchGuideReopen,
     LaunchGuideConnectionTitle, LaunchGuideConnectionBody, LaunchGuideProfileTitle,
     LaunchGuideProfileBody, LaunchGuideWorkspaceTitle, LaunchGuideWorkspaceBody,

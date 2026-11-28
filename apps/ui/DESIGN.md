@@ -76,7 +76,9 @@ making them learn the navigation first.
 | 4 · Agent access | No | The selected workspace is shared, or the operator continues without sharing | Existing per-project agent switch |
 | Done | — | A clear completion state before Dashboard | Open Dashboard |
 
-- A 248-point rail names the four steps, their purpose and their observed state.
+- A 248-point rail names the four steps and each one's observed state in a word
+  (Done, In progress, Next, After the step above, Optional) and how many of the
+  three required steps are done; the page explains the step once, in a sentence.
   One selection fill slides to the current step; completed steps show a check.
   A future step is disabled until the required steps before it are complete.
 - The page keeps the app's own title bar and window buttons. **Skip setup** is a

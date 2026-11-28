@@ -185,6 +185,17 @@ fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
     move || model.get().word(key).into()
 }
 
+/// Work in flight, said and shown: a turning spinner beside "Checking…".
+fn checking(model: Signal<Model>) -> impl IntoElement {
+    view()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .text_color(move || palette(model).muted)
+        .child(ui::icon::spinner(scale::icon::SM))
+        .child(caption(model, |_| Some(Msg::Checking)))
+}
+
 fn caption(
     model: Signal<Model>,
     key: impl Fn(&Model) -> Option<Msg> + 'static,
@@ -328,7 +339,7 @@ fn body(model: Signal<Model>, target: Target) -> AnyElement {
 fn distributions(model: Signal<Model>) -> impl IntoElement {
     let listed = computed(move || model.get().distributions.clone());
     let list = dynamic(move || match &listed.get() {
-        None => caption(model, |_| Some(Msg::Checking)).into_element(),
+        None => checking(model).into_element(),
         Some(Err(reason)) => {
             let reason = *reason;
             caption(model, move |_| wsl_status::message(reason)).into_element()
@@ -457,7 +468,7 @@ fn checks(model: Signal<Model>) -> impl IntoElement {
             Probe::Idle if unchosen => {
                 caption(model, |_| Some(Msg::ChooseDistribution)).into_element()
             }
-            Probe::Idle | Probe::Checking => caption(model, |_| Some(Msg::Checking)).into_element(),
+            Probe::Idle | Probe::Checking => checking(model).into_element(),
             Probe::Starting => caption(model, |_| Some(Msg::StartingDaemon)).into_element(),
             Probe::Failed(reason) => {
                 let reason = *reason;
