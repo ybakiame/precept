@@ -108,8 +108,7 @@ pub(super) fn top_bar(model: Signal<Model>) -> impl IntoElement {
         .child(
             view()
                 .style_when(move || !collapsed(), |s| s.hidden())
-                .text_color(move || palette(model).primary)
-                .child(ui::icon::glyph(icons::BRAND, ui::scale::icon::MD)),
+                .child(ui::icon::brand(model, ui::scale::icon::MD)),
         )
         .child(
             ui::icon_button(model, icons::SIDEBAR, move || {

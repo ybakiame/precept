@@ -30,8 +30,10 @@ pub(crate) const AGENT: &str =
     "M6 8H18V18H6ZM12 4V8M9.5 12.5H9.51M14.5 12.5H14.51M10 15.5H14M3 12V14M21 12V14";
 /// Re-read.
 pub(crate) const REFRESH: &str = "M20 12A8 8 0 1 1 12 4M20 4V8H16";
-/// The Precept mark: three stacked planes; context travels down to the agent.
-pub(crate) const BRAND: &str = "M12 3L21 7.5L12 12L3 7.5ZM3 12L12 16.5L21 12M3 16.5L12 21L21 16.5";
+/// The Precept mark in one color: a P and its full stop, a stated rule that
+/// reaches the agent (the stop is a ring the stroke fills).
+pub(crate) const BRAND: &str =
+    "M8 20V4h4.75a4.75 4.75 0 0 1 0 9.5H8M17.6 17.9a0.9 0.9 0 1 0 0 1.8a0.9 0.9 0 1 0 0-1.8";
 /// Personal scope: one person.
 pub(crate) const PERSON: &str = "M12 12A4 4 0 1 0 12 4A4 4 0 1 0 12 12M4 21C5 16 19 16 20 21";
 /// Copy text.

@@ -10,6 +10,29 @@ fn markup(path: &str) -> String {
     )
 }
 
+/// The Precept mark in its two colors: the P in the accent, the stop in the
+/// success color (the rule reaching the agent), in the heavier small-size
+/// drawing (`design/icon/app-small.svg`) since it shows at 16 to 20 points. The two layers are separate
+/// `currentColor` drawings, each tinted by the theme. One-color places use
+/// [`crate::ui::icons::BRAND`] through [`glyph`].
+pub fn brand(model: Signal<Model>, size: f32) -> impl IntoElement {
+    const P: &str = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M7 21V3.5h5.5a5.25 5.25 0 0 1 0 10.5H7' fill='none' stroke='currentColor' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/></svg>";
+    const STOP: &str = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><circle cx='18.5' cy='19.5' r='2.6' fill='currentColor'/></svg>";
+    let layer = move |markup: &'static str| {
+        view()
+            .absolute()
+            .inset_0()
+            .child(svg(ImageSrc::svg_markup(markup)).w(px(size)).h(px(size)))
+    };
+    view()
+        .relative()
+        .w(px(size))
+        .h(px(size))
+        .flex_shrink_0()
+        .child(layer(P).text_color(move || palette(model).primary))
+        .child(layer(STOP).text_color(move || palette(model).success))
+}
+
 /// An outline glyph at `size` points.
 pub fn glyph(path: &str, size: f32) -> impl IntoElement {
     let markup = markup(path);

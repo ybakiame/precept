@@ -344,11 +344,7 @@ pub(super) fn brand_bar(model: Signal<Model>) -> impl IntoElement {
         .flex_shrink_0()
         .window_drag(true)
         .style_when(compact, |s| s.hidden())
-        .child(
-            view()
-                .text_color(move || palette(model).primary)
-                .child(ui::icon::glyph(icons::BRAND, ui::scale::icon::LG)),
-        )
+        .child(ui::icon::brand(model, ui::scale::icon::LG))
         .child(
             text("Precept")
                 .font_weight(FontWeight::SEMIBOLD)

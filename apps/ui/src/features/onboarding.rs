@@ -202,11 +202,7 @@ fn top_bar(model: Signal<Model>) -> impl IntoElement {
         .flex_shrink_0()
         .border_b_1()
         .border_color(move || palette(model).hairline)
-        .child(
-            view()
-                .text_color(move || palette(model).primary)
-                .child(ui::icon::glyph(icons::BRAND, scale::icon::MD)),
-        )
+        .child(ui::icon::brand(model, scale::icon::MD))
         .child(
             text(move || {
                 let m = model.get();
