@@ -130,9 +130,12 @@ pub fn context_counts(result: &Value) -> Counts {
 }
 
 /// An outcome word: `ok` or the error code.
+/// `ok`, else the error's code alone: a work-state refusal's field and
+/// reason go to the caller, not into the log.
 pub fn outcome<T>(result: &Result<T, Error>) -> String {
     match result {
         Ok(_) => "ok".into(),
+        Err(Error::InvalidWorkState { .. }) => "InvalidWorkState".into(),
         Err(e) => e.to_string(),
     }
 }
@@ -261,5 +264,16 @@ mod tests {
         );
         let weird = context_counts(&json!({"contract_resolution":{"status":"<x>"}}));
         assert_eq!(weird.contract_status, "unknown");
+    }
+
+    #[test]
+    fn a_work_state_refusal_is_logged_as_its_code_only() {
+        let refused: Result<(), Error> = Err(Error::InvalidWorkState {
+            field: "conversation_id".into(),
+            reason: "cannot be combined with resume_session_id".into(),
+        });
+        assert_eq!(outcome(&refused), "InvalidWorkState");
+        assert_eq!(outcome(&Err::<(), _>(Error::NotFound)), "NotFound");
+        assert_eq!(outcome(&Ok::<_, Error>(())), "ok");
     }
 }
