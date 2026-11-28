@@ -132,9 +132,16 @@ fn handoff_dialog(model: Signal<Model>) -> impl IntoElement {
                         }),
                 ))
                 .child(
-                    text(move || model.get().sessions.error.clone().unwrap_or_default())
-                        .text_size(px(scale::text::CAPTION))
-                        .text_color(move || palette(model).error),
+                    text(move || {
+                        let m = model.get();
+                        m.sessions
+                            .error
+                            .as_deref()
+                            .map(|e| m.failure_words(e))
+                            .unwrap_or_default()
+                    })
+                    .text_size(px(scale::text::CAPTION))
+                    .text_color(move || palette(model).error),
                 )
                 .into_element()
         })
@@ -774,7 +781,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                     let (list, error, _) = state.get();
                     let m = model.get_untracked();
                     if let Some(code) = error {
-                        return text(code)
+                        return text(m.failure_words(&code))
                             .text_size(px(scale::text::CAPTION))
                             .text_color(move || palette(model).error)
                             .into_element();

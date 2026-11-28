@@ -217,3 +217,20 @@ fn input_bounds_pages_and_permission_fail_closed() {
     s.projects[0].context.preferences = vec![row; MAX_ROWS + 1];
     assert!(s.validate().is_err());
 }
+
+#[test]
+fn failures_read_in_words_and_worded_text_passes_through() {
+    let m = Model::loading();
+    assert!(
+        m.failure_words("Unsupported")
+            .contains("older release than this Desktop")
+    );
+    assert!(
+        m.failure_words("Incompatible bridge helper version")
+            .contains("Install / Update daemon")
+    );
+    assert_eq!(
+        m.failure_words("That title is taken"),
+        "That title is taken"
+    );
+}

@@ -127,7 +127,7 @@ pub(crate) fn activity(model: Signal<Model>) -> impl IntoElement {
             let (a, _) = state.get();
             let m = model.get_untracked();
             if let Some(code) = a.error {
-                return text(code)
+                return text(m.failure_words(&code))
                     .text_size(px(scale::text::CAPTION))
                     .text_color(move || palette(model).error)
                     .into_element();

@@ -299,6 +299,18 @@ impl Model {
             }
         }
     }
+    /// A failure as the operator reads it: a known request or connection
+    /// code in words; anything else (already worded) as it is.
+    pub fn failure_words(&self, code: &str) -> String {
+        use crate::connection::{discovery_status, wsl_status};
+        let key = match code {
+            "Unsupported" => Some(crate::i18n::Msg::RequestUnsupported),
+            "Unavailable" => Some(crate::i18n::Msg::RequestUnavailable),
+            "Unauthorized" => Some(crate::i18n::Msg::RequestUnauthorized),
+            other => wsl_status::message(other).or_else(|| discovery_status::message(other)),
+        };
+        key.map_or_else(|| code.to_owned(), |k| self.word(k).to_owned())
+    }
     /// How a project is shown: the operator's display name, else its name.
     pub fn display_name(&self, name: &str) -> String {
         self.data

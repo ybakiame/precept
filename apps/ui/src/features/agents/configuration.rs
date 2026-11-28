@@ -111,9 +111,16 @@ pub(super) fn configure(model: Signal<Model>) -> impl IntoElement {
                 }))
                 .child(caption(model, |_| Some(Msg::McpRestartNote)))
                 .child(
-                    text(move || model.get().agents.error.clone().unwrap_or_default())
-                        .text_size(px(scale::text::CAPTION))
-                        .text_color(move || palette(model).error),
+                    text(move || {
+                        let m = model.get();
+                        m.agents
+                            .error
+                            .as_deref()
+                            .map(|e| m.failure_words(e))
+                            .unwrap_or_default()
+                    })
+                    .text_size(px(scale::text::CAPTION))
+                    .text_color(move || palette(model).error),
                 ),
         )
 }
