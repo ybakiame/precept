@@ -199,17 +199,14 @@ pub(crate) fn handoff(model: Signal<Model>) -> impl IntoElement {
             .and_then(|s| s.as_str())
             .unwrap_or("?")
             .to_owned();
-        let variant = match status.as_str() {
-            "PASS" => ui::BadgeVariant::Success,
-            "FAIL" => ui::BadgeVariant::Danger,
-            _ => ui::BadgeVariant::Neutral,
-        };
+        // Recorded checks are agents' reports: the same badge as a
+        // session's claims, so a reported pass never looks verified.
         checks = checks.child(
             view()
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .child(ui::badge(model, sanitize(&status, 16)).variant(variant))
+                .child(super::sessions::claim_badge(model, &m, &status, None))
                 .child(text(name).flex_1().min_w_0()),
         );
     }
