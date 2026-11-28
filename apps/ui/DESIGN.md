@@ -249,14 +249,19 @@ padding, 24 between sections and as page and dialog padding, 32 around empty sta
 ## 7. Iconography
 
 One family: original outline vectors on a 24 grid, stroke 1.6, round caps and
-joins, `currentColor`, defined in `src/ui/icons.rs`. Sizes: 14 in small controls,
+joins, `currentColor`, defined in `src/ui/icons.rs`. The Precept mark is the
+exception: a P and a full stop (a stated rule, settled, reaching the agent),
+drawn heavier for its small sizes. Its sources are `design/icon/` (the app
+tile, its 16–24 px drawing and the bare mark); `tools/icons/render-app-icon.sh`
+renders `assets/precept.ico`, which `build.rs` embeds in `precept-desktop.exe`
+as icon 1 (window, taskbar, Explorer). Sizes: 14 in small controls,
 16 by default and inside the 28 tinted discs of toasts and dialog headers, 20 for
 the brand mark, 24 in empty states (inside a 48 tinted disc). Icons supplement labels; an icon-only control always has an
 accessible name and, when its meaning is not universal, a tooltip.
 
 | Icon | Meaning | Used in |
 | --- | --- | --- |
-| `BRAND` (three planes and a node) | Precept | Sidebar brand, this file |
+| `BRAND` (a P and its full stop) | Precept | One-color places (next-step card, Launch guide button); the sidebar, header and setup title use `icon::brand`, the P in `primary` and the stop in `success` |
 | `CONNECTION` (link) | Daemon connection | Set up 1 |
 | `PROFILE` (card) | The Profile | Set up 2 |
 | `WORKSPACES` (folder) | Projects (workspaces) | Set up 3 |
