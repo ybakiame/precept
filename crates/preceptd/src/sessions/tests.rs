@@ -701,6 +701,7 @@ fn a_handover_waits_for_pickup_and_a_takeover_is_recorded() {
             passed: 2,
             total: 2,
         }],
+        unread: vec![],
     };
     let mut close = update(&s.id, s.rev);
     close.outcome = Some("handover".into());
@@ -854,6 +855,7 @@ fn a_handoff_carries_each_level_within_the_profile_bounds() {
             passed: 1,
             total: 2,
         }],
+        unread: vec![],
     };
     let closed = sessions
         .update(&state, "alpha", close, true, stamp(), Some(attached))
@@ -896,4 +898,36 @@ fn a_handoff_carries_each_level_within_the_profile_bounds() {
     let text = super::api::validation_entries(&big);
     assert!(precept_store::profile::validation_valid(&text));
     assert!(text.contains("more entries omitted"));
+}
+
+#[test]
+fn a_read_that_failed_at_close_is_unknown_not_empty() {
+    let (_dir, state) = state();
+    let sessions = Sessions::new();
+    let s = started(&sessions, &state, "c1");
+    let attached = Attached {
+        at_ms: 9,
+        on: stamp(),
+        unread: vec!["evidence".into(), "rule_checks".into()],
+        ..Default::default()
+    };
+    let closed = sessions
+        .update(
+            &state,
+            "alpha",
+            update(&s.id, s.rev),
+            true,
+            stamp(),
+            Some(attached),
+        )
+        .unwrap();
+    let entries: Vec<Value> =
+        serde_json::from_str(&super::api::validation_entries(&closed)).unwrap();
+    let unknown: Vec<(&str, &str)> = entries
+        .iter()
+        .map(|e| (e["level"].as_str().unwrap(), e["status"].as_str().unwrap()))
+        .collect();
+    assert_eq!(unknown, [("observed", "NOT_RUN"), ("verified", "NOT_RUN")]);
+    let levels = super::api::with_levels(&closed, None)["levels"].clone();
+    assert_eq!(levels["unread"], json!(["evidence", "rule_checks"]));
 }

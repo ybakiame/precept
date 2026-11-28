@@ -95,6 +95,10 @@ pub struct Attached {
     pub enforced: std::collections::BTreeMap<String, u64>,
     /// Verified: the committed rule checks evaluated at that commit.
     pub verified: Vec<RuleCheck>,
+    /// Reads that failed at close (`evidence`, `rule_checks`): their levels
+    /// are unknown, not empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

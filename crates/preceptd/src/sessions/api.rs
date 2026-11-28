@@ -108,17 +108,22 @@ fn attach(
     started_ms: u64,
     stamp: &crate::stamp::Stamp,
 ) -> super::model::Attached {
-    let (observed, enforced) = service
-        .evidence
-        .session_summary(service.profiles.state_dir(), project, session, started_ms)
-        .unwrap_or_default();
-    super::model::Attached {
-        at_ms: crate::activity::now(),
-        on: stamp.clone(),
-        observed,
-        enforced,
-        verified: service
-            .rule_checks(project)
+    // A read that fails leaves its levels unknown, never empty.
+    let mut unread = Vec::new();
+    let (observed, enforced) = match service.evidence.session_summary(
+        service.profiles.state_dir(),
+        project,
+        session,
+        started_ms,
+    ) {
+        Ok(summary) => summary,
+        Err(_) => {
+            unread.push("evidence".to_owned());
+            Default::default()
+        }
+    };
+    let verified = match service.rule_checks(project) {
+        Some(checks) => checks
             .into_iter()
             .map(|(rule, status, passed, total)| super::model::RuleCheck {
                 rule,
@@ -127,6 +132,18 @@ fn attach(
                 total,
             })
             .collect(),
+        None => {
+            unread.push("rule_checks".to_owned());
+            Vec::new()
+        }
+    };
+    super::model::Attached {
+        at_ms: crate::activity::now(),
+        on: stamp.clone(),
+        observed,
+        enforced,
+        verified,
+        unread,
     }
 }
 
@@ -181,6 +198,18 @@ pub(crate) fn validation_entries(session: &Session) -> String {
             stamp(&a.on, &mut e);
             entries.push(e);
         }
+        for read in &a.unread {
+            let level = if read == "evidence" {
+                "observed"
+            } else {
+                "verified"
+            };
+            let mut e = json!({"check": format!("{read} at close"), "status": "NOT_RUN",
+                "level": level, "reason": "Precept could not read it; this level is unknown",
+                "at_ms": a.at_ms});
+            stamp(&a.on, &mut e);
+            entries.push(e);
+        }
         if !a.observed.is_empty() {
             let mut e = json!({"check": "requests the daemon saw", "status": "PASS",
                 "level": "observed", "counts": a.observed, "at_ms": a.at_ms});
@@ -229,6 +258,9 @@ pub(crate) fn with_levels(session: &Session, head: Option<&str>) -> Value {
             "head": a.on.head});
         levels["enforced"] = json!(a.enforced.values().sum::<u64>());
         levels["enforced_rules"] = json!(a.enforced.keys().collect::<Vec<_>>());
+        if !a.unread.is_empty() {
+            levels["unread"] = json!(a.unread);
+        }
     }
     out["levels"] = levels;
     out

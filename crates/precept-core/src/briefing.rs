@@ -232,6 +232,20 @@ fn levels(s: &Value) -> String {
             ));
         }
     }
+    let unread: Vec<String> = levels
+        .get("unread")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|r| one_line(r, 32))
+        .collect();
+    if !unread.is_empty() {
+        out.push_str(&format!(
+            "  - Not read at close: {} (those levels are unknown, not empty)\n",
+            unread.join(", ")
+        ));
+    }
     let enforced = levels.get("enforced").and_then(Value::as_u64).unwrap_or(0);
     if enforced > 0 {
         let rules: Vec<String> = levels
@@ -710,6 +724,12 @@ mod tests {
         assert!(text.contains("Reported by agents: 3 PASS, 1 NOT_RUN (made on another commit"));
         assert!(text.contains("Verified by Precept at close: 4 of 5 committed rule checks pass"));
         assert!(text.contains("Enforced during it: 1 gate denial(s) (no-force-push)"));
+        let unread = json!({"work_sessions":[{"id":"cd","status":"closed","agent":"a","updated_ms":1,
+            "goal":"x","items":[],"levels":{"reported":{},"historical":false,"unread":["evidence"]}}]});
+        assert!(
+            work(&unread)
+                .contains("Not read at close: evidence (those levels are unknown, not empty)")
+        );
     }
 
     #[test]

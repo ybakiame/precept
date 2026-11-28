@@ -3,15 +3,11 @@ use super::*;
 impl Service {
     /// The committed rule checks of `project` evaluated now, from the same
     /// projection agents read: `(rule key, status, passed, total)` for every
-    /// rule that has checks. Empty when the project cannot be read.
-    pub(crate) fn rule_checks(&self, project: &str) -> Vec<(String, String, u64, u64)> {
-        let Ok((store, roots)) = self.profiles.read() else {
-            return vec![];
-        };
-        let (Some(root), Ok(identity)) = (roots.get(project), self.profiles.root_identity(project))
-        else {
-            return vec![];
-        };
+    /// rule that has checks. `None` when the project could not be read.
+    pub(crate) fn rule_checks(&self, project: &str) -> Option<Vec<(String, String, u64, u64)>> {
+        let (store, roots) = self.profiles.read().ok()?;
+        let root = roots.get(project)?;
+        let identity = self.profiles.root_identity(project).ok()?;
         let Ok(resolver) = ContextResolver::new(
             project,
             &store,
@@ -20,16 +16,14 @@ impl Service {
             &worktree::GitInspector,
             &FileDocuments,
         ) else {
-            return vec![];
+            return None;
         };
         let context = resolver
             .with_root_identity(identity)
             .prepare_context(false, &Default::default())
             .and_then(|prepared| prepared.finish(root));
-        let Ok(context) = context else {
-            return vec![];
-        };
-        context["repository_rules"]
+        let context = context.ok()?;
+        let rules = context["repository_rules"]
             .as_array()
             .into_iter()
             .flatten()
@@ -48,7 +42,8 @@ impl Service {
                     )
                 })
             })
-            .collect()
+            .collect();
+        Some(rules)
     }
     pub(super) fn query(
         &self,
