@@ -6,6 +6,11 @@ data between schemas with the versioned Profile export and import.
 
 ## Unreleased
 
+- **Records say which version they happened on.** Agent activity, work
+  sessions and their items, and project memory record the Precept release and
+  the project's commit, so a review is not misled by the order of events.
+- **A gate hook left on while the gate is off is reported.** Its answers are no
+  longer kept as evidence, and Agents and Diagnostics say how to stop it.
 - **Move a project without losing it.** After moving a project's folder, choose
   its new location under Workspaces → Edit…. Its name, rules, memory, sessions
   and history stay with it; then update its agent entries on the Agents page.
