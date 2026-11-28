@@ -35,6 +35,9 @@ pub struct Event {
     /// The key of the rule a gate denial came from.
     #[serde(default)]
     pub rule: Option<String>,
+    /// The release and commit it happened on.
+    #[serde(default)]
+    pub stamp: Option<crate::presentation::Stamp>,
 }
 
 /// Whether the project's persisted evidence chain still verifies.
@@ -163,11 +166,15 @@ impl crate::Model {
     }
     /// Who asked: the client's own name, else how it arrived.
     pub fn activity_who(&self, e: &Event) -> String {
-        match (&e.client, e.via.as_str()) {
+        let who = match (&e.client, e.via.as_str()) {
             (Some(c), _) => c.clone(),
             (None, "session") => self.word(Msg::ActivityViaSession).to_owned(),
             (None, "unknown") => self.word(Msg::ActivityUnknownClient).to_owned(),
             (None, _) => self.word(Msg::ActivityViaMcp).to_owned(),
+        };
+        match &e.stamp {
+            Some(stamp) => format!("{who} · {}", crate::presentation::stamp_words(stamp)),
+            None => who,
         }
     }
 }

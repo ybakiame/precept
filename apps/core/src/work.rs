@@ -54,6 +54,9 @@ pub struct WorkItem {
     pub owner: Option<String>,
     #[serde(default)]
     pub blocked_reason: Option<String>,
+    /// The release and commit of its last state change.
+    #[serde(default)]
+    pub changed_on: Option<crate::presentation::Stamp>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -68,6 +71,10 @@ pub struct WorkSession {
     pub goal: String,
     pub items: Vec<WorkItem>,
     pub summary: Option<String>,
+    #[serde(default)]
+    pub started_on: Option<crate::presentation::Stamp>,
+    #[serde(default)]
+    pub closed_on: Option<crate::presentation::Stamp>,
 }
 
 #[derive(Deserialize)]

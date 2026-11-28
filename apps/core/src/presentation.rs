@@ -471,3 +471,54 @@ mod tests {
         assert_eq!(preview_after_title("# Release", "Release", 80), "Release");
     }
 }
+
+/// Which Precept release recorded something, and on which commit of the
+/// project (read by the daemon; absent on records kept before stamps).
+#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize, PartialEq, Eq)]
+pub struct Stamp {
+    pub release: String,
+    #[serde(default)]
+    pub head: Option<String>,
+}
+
+/// A stamp in a few characters: `v0.4.10 · 0123456`, or the release alone
+/// when the commit was not read. Only digits, dots and hex pass through.
+pub fn stamp_words(stamp: &Stamp) -> String {
+    let release: String = stamp
+        .release
+        .chars()
+        .filter(|c| c.is_ascii_digit() || *c == '.')
+        .take(24)
+        .collect();
+    let head: Option<String> = stamp
+        .head
+        .as_deref()
+        .map(|h| h.chars().filter(char::is_ascii_hexdigit).take(7).collect())
+        .filter(|h: &String| !h.is_empty());
+    match head {
+        Some(head) => format!("v{release} · {head}"),
+        None => format!("v{release}"),
+    }
+}
+
+#[cfg(test)]
+mod stamp_tests {
+    use super::*;
+    #[test]
+    fn stamps_read_in_a_few_safe_characters() {
+        let s = |release: &str, head: Option<&str>| Stamp {
+            release: release.into(),
+            head: head.map(str::to_owned),
+        };
+        assert_eq!(
+            stamp_words(&s(
+                "0.4.10",
+                Some("0123456789abcdef0123456789abcdef01234567")
+            )),
+            "v0.4.10 · 0123456"
+        );
+        assert_eq!(stamp_words(&s("0.4.10", None)), "v0.4.10");
+        // Nothing but digits, dots and hex passes from a record to the screen.
+        assert_eq!(stamp_words(&s("0.4\u{202e}.10 x", Some("zz\n"))), "v0.4.10");
+    }
+}

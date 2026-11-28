@@ -131,7 +131,7 @@ msg_keys! {
     MemoryEditTitle, MemoryEditBody, MemoryTitleField, MemoryBodyField,
     MemorySave, MemoryTitleTaken, MemoryPropose, MemoryDelete,
     MemoryDeleteTitle, MemoryDeleteBody, MemoryDeleteConfirm, MemoryClear,
-    MemoryClearTitle, MemoryClearBody, MemoryClearConfirm, MemoryHistory,
+    MemoryClearTitle, MemoryClearBody, MemoryClearConfirm, MemoryStamps, SessionStamps, SessionClosedOn, SessionChangedOn, MemoryHistory,
     MemoryEarlier, MemoryRestore, MemoryRestoreNamed, MemoryOpenNamed,
     ToastMemorySaved, ToastMemoryDeleted, ToastMemoryCleared, SessionsEmpty,
     SessionsEmptyHelp, SessionOpen, SessionClosed, SessionCounts,

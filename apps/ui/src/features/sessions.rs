@@ -359,6 +359,15 @@ fn section(model: Signal<Model>, title: Msg, items: &[WorkItem]) -> AnyElement {
                         .replace("{reason}", reason)
                 ));
             }
+            if let Some(stamp) = &item.changed_on {
+                line.push_str(&format!(
+                    " · {}",
+                    m.word(Msg::SessionChangedOn).replace(
+                        "{stamp}",
+                        &precept_ui_core::presentation::stamp_words(stamp)
+                    )
+                ));
+            }
             text(line).text_size(px(scale::text::BODY)).into_element()
         }))
         .into_element()
@@ -448,12 +457,31 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
                             .gap_2()
                             .child(status_badge(model, &s))
                             .child(
-                                text(format!(
-                                    "{} · {}",
-                                    byline(&m, &s),
-                                    m.word(Msg::SessionStarted)
-                                        .replace("{time}", &date_time(s.started_ms))
-                                ))
+                                text({
+                                    let mut line = format!(
+                                        "{} · {}",
+                                        byline(&m, &s),
+                                        m.word(Msg::SessionStarted)
+                                            .replace("{time}", &date_time(s.started_ms))
+                                    );
+                                    // Which release and commit it began and ended on.
+                                    use precept_ui_core::presentation::stamp_words;
+                                    if let Some(started) = &s.started_on {
+                                        line.push_str(" · ");
+                                        line.push_str(
+                                            &m.word(Msg::SessionStamps)
+                                                .replace("{started}", &stamp_words(started)),
+                                        );
+                                    }
+                                    if let Some(closed) = &s.closed_on {
+                                        line.push_str(" · ");
+                                        line.push_str(
+                                            &m.word(Msg::SessionClosedOn)
+                                                .replace("{closed}", &stamp_words(closed)),
+                                        );
+                                    }
+                                    line
+                                })
                                 .flex_1()
                                 .min_w(px(160.0))
                                 .text_size(px(scale::text::CAPTION))

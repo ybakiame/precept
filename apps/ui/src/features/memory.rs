@@ -206,6 +206,19 @@ fn badges(model: Signal<Model>, m: &Model, e: &Entry) -> AnyElement {
     row.into_element()
 }
 
+/// The release and commit the note was written and last confirmed on, when
+/// it was kept after stamps existed.
+fn stamps(m: &Model, e: &Entry) -> Option<String> {
+    use precept_ui_core::presentation::stamp_words;
+    let written = e.written_on.as_ref()?;
+    let confirmed = e.confirmed_on.as_ref().unwrap_or(written);
+    Some(
+        m.word(Msg::MemoryStamps)
+            .replace("{written}", &stamp_words(written))
+            .replace("{confirmed}", &stamp_words(confirmed)),
+    )
+}
+
 fn byline(m: &Model, e: &Entry) -> String {
     m.word(Msg::MemoryByline)
         .replace("{by}", &author(m.locale, e.by.as_deref()))
@@ -217,7 +230,7 @@ fn byline(m: &Model, e: &Entry) -> String {
 /// One line of the virtualized memory list.
 enum Item {
     Heading(String),
-    Note(Entry),
+    Note(Box<Entry>),
 }
 
 fn row(model: Signal<Model>, e: &Entry) -> AnyElement {
@@ -316,7 +329,8 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
                                 model,
                                 format!("{} · {}", m.word(e.kind.heading()), byline(&m, &e)),
                             ))
-                            .child(caption(model, why(m.locale, &e))),
+                            .child(caption(model, why(m.locale, &e)))
+                            .children(stamps(&m, &e).map(|line| caption(model, line))),
                     )
                     .child(ui::markdown_view(model, e.body.clone()))
                     .child(
@@ -389,9 +403,19 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
                                 .gap_1()
                                 .child(caption(
                                     model,
-                                    m.word(Msg::MemoryEarlier)
-                                        .replace("{by}", &author(m.locale, h.by.as_deref()))
-                                        .replace("{time}", &date_time(h.until_ms)),
+                                    match &h.written_on {
+                                        Some(stamp) => format!(
+                                            "{} · {}",
+                                            m.word(Msg::MemoryEarlier)
+                                                .replace("{by}", &author(m.locale, h.by.as_deref()))
+                                                .replace("{time}", &date_time(h.until_ms)),
+                                            precept_ui_core::presentation::stamp_words(stamp)
+                                        ),
+                                        None => m
+                                            .word(Msg::MemoryEarlier)
+                                            .replace("{by}", &author(m.locale, h.by.as_deref()))
+                                            .replace("{time}", &date_time(h.until_ms)),
+                                    },
                                 ))
                                 .child(ui::text_diff(model, h.body.clone(), e.body.clone()))
                                 .child(
@@ -593,7 +617,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                     m.word(kind.heading()),
                     entries.len()
                 )));
-                items.extend(entries.into_iter().map(|e| Item::Note(e.clone())));
+                items.extend(entries.into_iter().map(|e| Item::Note(Box::new(e.clone()))));
             }
             let items = std::rc::Rc::new(items);
             let count = items.len();

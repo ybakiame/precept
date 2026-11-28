@@ -46,6 +46,8 @@ pub struct Earlier {
     pub body: String,
     pub until_ms: u64,
     pub by: Option<String>,
+    #[serde(default)]
+    pub written_on: Option<crate::presentation::Stamp>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -74,6 +76,11 @@ pub struct Entry {
     /// The suggested rule this note was filed as (it kept holding).
     #[serde(default)]
     pub proposed: Option<String>,
+    /// The release and commit the body was written on, and last confirmed on.
+    #[serde(default)]
+    pub written_on: Option<crate::presentation::Stamp>,
+    #[serde(default)]
+    pub confirmed_on: Option<crate::presentation::Stamp>,
 }
 
 /// Text that keeps its line breaks: no other control or bidi characters,

@@ -221,7 +221,13 @@ fn an_agents_work_session_is_shown_and_deleted() {
     contains(&mut app, "• later follow-up");
     contains(&mut app, "• release ship [Milestone] · Depends on parser");
     let texts = app.screen().texts();
-    let at = |needle: &str| texts.iter().position(|text| *text == needle).unwrap();
+    // Item lines end with the release and commit they last changed on.
+    let at = |needle: &str| {
+        texts
+            .iter()
+            .position(|text| *text == needle || text.starts_with(&format!("{needle} · ")))
+            .unwrap()
+    };
     assert!(at("Deferred") < at("• later follow-up · Owner: claude-code 2.1"));
     assert!(at("• later follow-up · Owner: claude-code 2.1") < at("Done"));
     // The session becomes a Handoff, its task id taken from the goal.
