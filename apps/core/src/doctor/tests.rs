@@ -113,6 +113,13 @@ fn repository_rules_and_the_gate_report_what_was_observed() {
     let g = find(&checks(&m), Msg::DoctorGate).clone();
     assert_eq!(g.level, Level::Ok, "{}", g.detail);
     assert!(g.detail.contains("Codex"));
+    // The gate off with its hook still installed: every call starts the hook
+    // for nothing, so it needs attention (and points at Agents).
+    std::sync::Arc::make_mut(m.data.as_mut().unwrap()).directory[0].gate = false;
+    let g = find(&checks(&m), Msg::DoctorGate).clone();
+    assert_eq!(g.level, Level::Attention, "{}", g.detail);
+    assert!(g.detail.contains("Codex") && g.detail.contains("checks nothing"));
+    std::sync::Arc::make_mut(m.data.as_mut().unwrap()).directory[0].gate = true;
     // An invalid rule file is a problem, named.
     let data = std::sync::Arc::make_mut(m.data.as_mut().unwrap());
     data.projects

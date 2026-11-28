@@ -555,7 +555,30 @@ fn rules(m: &Model) -> Vec<Check> {
         .as_ref()
         .and_then(|d| d.directory.iter().find(|e| e.name == p.name))
         .is_some_and(|e| e.gate);
-    let gate = if guarded == 0 {
+    // Harnesses with the gate hook installed, as read for the current project.
+    let gate_hooks: Option<Vec<&str>> = m
+        .agents
+        .hooks
+        .as_ref()
+        .filter(|_| for_project(m, m.selected_project.as_deref()))
+        .map(|h| {
+            [("claude", Msg::TileClaude), ("codex", Msg::TileCodex)]
+                .iter()
+                .filter(|(v, _)| h.of(v, "pre_tool").is_some_and(|s| s.installed))
+                .map(|(_, t)| m.word(*t))
+                .collect()
+        });
+    let idle_hooks = gate_hooks.as_ref().filter(|n| !gate_on && !n.is_empty());
+    let gate = if let Some(names) = idle_hooks {
+        // Every mediated call starts a process that answers "off".
+        check(
+            Msg::DoctorGate,
+            Level::Attention,
+            m.word(Msg::DoctorGateHookIdle)
+                .replace("{hooks}", &names.join(", ")),
+            Some(Fix::Agents),
+        )
+    } else if guarded == 0 {
         check(
             Msg::DoctorGate,
             Level::Off,
@@ -571,20 +594,14 @@ fn rules(m: &Model) -> Vec<Check> {
             Some(Fix::Agents),
         )
     } else {
-        let current = for_project(m, m.selected_project.as_deref());
-        match m.agents.hooks.as_ref().filter(|_| current) {
+        match gate_hooks {
             None => check(
                 Msg::DoctorGate,
                 Level::Unknown,
                 m.word(Msg::DoctorNotRead),
                 Some(Fix::Agents),
             ),
-            Some(h) => {
-                let names: Vec<&str> = [("claude", Msg::TileClaude), ("codex", Msg::TileCodex)]
-                    .iter()
-                    .filter(|(v, _)| h.of(v, "pre_tool").is_some_and(|s| s.installed))
-                    .map(|(_, t)| m.word(*t))
-                    .collect();
+            Some(names) => {
                 if names.is_empty() {
                     check(
                         Msg::DoctorGate,

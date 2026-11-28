@@ -214,7 +214,7 @@ msg_keys! {
     DoctorLastRead, DoctorRefused, DoctorStartedNoRead, DoctorNoActivity,
     DoctorPreferences, DoctorRules, DoctorRulesNone, DoctorRulesOk,
     DoctorRulesFailing, DoctorGate, DoctorGateNoGuards, DoctorGateOff,
-    DoctorGateNoHook, DoctorGateOn, RuleGateOn, RuleGateOff,
+    DoctorGateHookIdle, DoctorGateNoHook, DoctorGateOn, RuleGateOn, RuleGateOff,
     DoctorPreferencesCount, DoctorNoPreferences, TileAgentsMd, TileOff,
     HookOn, HookOnCodex, HookOutdated, HookBroken, HookMalformed, RefreshTitle, RefreshBrokenTitle, RefreshBody, RefreshLine, RefreshMcpLine, RefreshApply, RefreshDone, RefreshChanged,
     HookUnavailable, HookChanged, PointerTileOn, PointerTileOutdated,
