@@ -4,6 +4,14 @@ Precept follows [semantic versioning](https://semver.org/). While the version is
 0.x, a minor release may change the Profile schema or the local interfaces; move
 data between schemas with the versioned Profile export and import.
 
+## Unreleased
+
+- **Updating the WSL daemon takes effect at once.** After Install / Update
+  daemon, and whenever the daemon behind the bridge changes release, the
+  Desktop restarts its WSL helper and reconnects by itself; a helper of another
+  release is refused instead of half-working. Failures read as sentences that
+  say what to do, not bare codes.
+
 ## 0.4.10
 
 - **Handover and achieved levels.** Agents record the checks they ran (or

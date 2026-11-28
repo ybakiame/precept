@@ -824,8 +824,15 @@ explicit inputs; project, task and request data never appear in argv.
 
 - **Framing:** u32 big-endian length + JSON. Client→helper frames ≤ 1 MiB;
   helper→client ≤ 5 MiB. Empty or oversized frames end the stream.
-- **Hello:** the helper's first frame is `{"version":1,"id":0,"ok":{"bridge":"precept-bridge","version":1}}`;
-  any other identity or version refuses the connection.
+- **Hello:** the helper's first frame is `{"version":1,"id":0,"ok":{"bridge":"precept-bridge","version":1,"release":"<package release>"}}`;
+  any other identity, protocol version or release (including a helper of an
+  earlier release, which sends none) refuses the connection as an
+  incompatible helper. A Desktop talks only to the helper of its own release.
+- **Restarts:** after Install / Update daemon succeeds the Desktop closes the
+  running bridge (it is the replaced helper) and reads again through a new one.
+  When the live-status health read reports a daemon release other than the
+  Desktop's (files replaced while the bridge kept running), the Desktop restarts
+  the bridge once per release seen and reads again; nothing waits for a click.
 - **Requests:** `{"version":1,"id":N,"op":{...}}`, strict fields, `id` ≥ 1, at most
   8 in flight. `op.type` is exactly one of `snapshot`, `control` (the shared
   `precept_ipc::operator::CONTROL_METHODS` Operator read/control allowlist, including
