@@ -7,8 +7,6 @@ pub(crate) fn activity_row(
     m: &Model,
     e: &precept_ui_core::activity::Event,
 ) -> AnyElement {
-    let ok = e.outcome == "ok";
-    let refused = e.kind == "refused";
     view()
         .flex_row()
         .flex_wrap()
@@ -37,29 +35,16 @@ pub(crate) fn activity_row(
                         .text_color(move || palette(model).muted),
                 ),
         )
-        .child(
-            badge(
-                model,
-                match (ok, &e.rule) {
-                    (true, _) => "OK".to_owned(),
-                    (false, Some(rule)) => format!(
-                        "{} · {}",
-                        e.outcome,
-                        precept_ui_core::presentation::sanitize(rule, 64)
-                    ),
-                    (false, None) => e.outcome.clone(),
-                },
-            )
-            // A gate's answer is a decision, not a failure: a denial is the
-            // one worth a look; allow and off are routine.
-            .variant(match (e.kind.as_str(), e.outcome.as_str()) {
-                (_, "ok") | ("gate", "allow") => BadgeVariant::Success,
-                ("gate", "off") => BadgeVariant::Neutral,
-                ("gate", "deny") => BadgeVariant::Warning,
-                _ if refused || e.outcome == "Unauthorized" => BadgeVariant::Danger,
-                _ => BadgeVariant::Warning,
-            }),
-        )
+        .child(match m.activity_outcome(e) {
+            Some((word, tone)) => badge(model, word)
+                .variant(match tone {
+                    precept_ui_core::activity::Tone::Neutral => BadgeVariant::Neutral,
+                    precept_ui_core::activity::Tone::Warning => BadgeVariant::Warning,
+                    precept_ui_core::activity::Tone::Danger => BadgeVariant::Danger,
+                })
+                .into_element(),
+            None => view().into_element(),
+        })
         .into_element()
 }
 

@@ -81,7 +81,7 @@ impl Page {
         for e in &mut page.events {
             e.client = e.client.as_deref().map(|c| sanitize(c, 64));
             e.session = e.session.as_deref().map(|s| sanitize(s, 32));
-            e.outcome = sanitize(&e.outcome, 32);
+            e.outcome = sanitize(outcome_code(&e.outcome), 32);
         }
         Ok(page)
     }
@@ -91,6 +91,23 @@ impl Page {
             .iter()
             .find(|e| e.outcome == "ok" && matches!(e.kind.as_str(), "context" | "handoff"))
     }
+}
+
+/// The code an outcome starts with: `ok`, a gate word or an IPC error
+/// code, without any fields an error's text may carry after it.
+fn outcome_code(outcome: &str) -> &str {
+    let end = outcome
+        .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .unwrap_or(outcome.len());
+    &outcome[..end]
+}
+
+/// How an outcome is marked in a list: routine results carry no mark.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    Neutral,
+    Warning,
+    Danger,
 }
 
 /// `HH:MM:SS UTC` of a Unix millisecond time.
@@ -164,6 +181,37 @@ impl crate::Model {
             _ => self.word(Msg::ActivityOther).to_owned(),
         }
     }
+    /// The mark an event's outcome earns, in words: none for a routine
+    /// success or an allowed gate; the exceptions only.
+    pub fn activity_outcome(&self, e: &Event) -> Option<(String, Tone)> {
+        let (key, tone) = match (e.kind.as_str(), e.outcome.as_str()) {
+            (_, "ok") | ("gate", "allow") => return None,
+            ("gate", "off") => (Msg::OutcomeOff, Tone::Neutral),
+            ("gate", "deny") => (Msg::OutcomeDenied, Tone::Warning),
+            ("refused", _) | (_, "Unauthorized") => (Msg::OutcomeRefused, Tone::Danger),
+            (_, "InvalidRequest" | "InvalidWorkState" | "InvalidTransition" | "TooLarge") => {
+                (Msg::OutcomeInvalid, Tone::Warning)
+            }
+            (
+                _,
+                "Conflict"
+                | "StaleGeneration"
+                | "IdempotencyConflict"
+                | "ReviewMismatch"
+                | "ScopeMismatch"
+                | "OwnerMismatch",
+            ) => (Msg::OutcomeConflict, Tone::Warning),
+            (_, "NotFound") => (Msg::OutcomeNotFound, Tone::Warning),
+            (_, "Capacity" | "StorageFull") => (Msg::OutcomeLimit, Tone::Warning),
+            (_, "Unavailable" | "Timeout" | "Busy") => (Msg::OutcomeUnavailable, Tone::Warning),
+            _ => (Msg::OutcomeFailed, Tone::Warning),
+        };
+        let word = self.word(key);
+        Some(match &e.rule {
+            Some(rule) => (format!("{word} · {}", sanitize(rule, 64)), tone),
+            None => (word.to_owned(), tone),
+        })
+    }
     /// Who asked: the client's own name, else how it arrived.
     pub fn activity_who(&self, e: &Event) -> String {
         let who = match (&e.client, e.via.as_str()) {
@@ -208,5 +256,23 @@ mod tests {
         assert_eq!(clock(page.events[0].at_ms), "12:01:01 UTC");
         assert_eq!(date_time(1_763_640_000_000), "2025-11-20 12:00 UTC");
         assert!(Page::parse(json!({"events":"x"})).is_err());
+    }
+
+    #[test]
+    fn outcomes_read_as_codes_and_only_exceptions_are_marked() {
+        let page = Page::parse(json!({"daemon_started_ms":0,"events":[
+            {"id":2,"at_ms":0,"kind":"session","via":"mcp","project":"alpha","client":null,
+             "outcome":"InvalidWorkState { field: \"conversation_id\", reason: \"x\" }","duration_ms":0},
+            {"id":1,"at_ms":0,"kind":"context","via":"mcp","project":"alpha","client":null,
+             "outcome":"ok","duration_ms":0}
+        ]}))
+        .unwrap();
+        assert_eq!(page.events[0].outcome, "InvalidWorkState");
+        let m = crate::Model::fixture();
+        assert_eq!(
+            m.activity_outcome(&page.events[0]),
+            Some(("Invalid request".to_owned(), Tone::Warning))
+        );
+        assert_eq!(m.activity_outcome(&page.events[1]), None);
     }
 }

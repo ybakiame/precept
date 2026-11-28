@@ -113,7 +113,7 @@ pub fn sanitize(value: &str, limit: usize) -> String {
     });
     let mut out: String = chars.by_ref().take(limit).collect();
     if chars.next().is_some() {
-        out.push_str("… [display truncated]");
+        out.push('…');
     }
     out
 }
