@@ -1,14 +1,17 @@
 #![allow(dead_code)] // Shared by separate integration-test binaries.
 #[path = "../support/patience.rs"]
 mod patience;
+#[path = "../support/root_bins.rs"]
+mod root_bins;
 pub use patience::Patient;
+use root_bins::bin;
 
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use precept_ipc::{Location, operator};
 use serde_json::{Value, json};
 use std::{
-    path::{Path, PathBuf},
+    path::Path,
     process::{Child, Command, Stdio},
     time::{Duration, Instant},
 };
@@ -24,12 +27,6 @@ impl Drop for Fixture {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
-}
-
-fn bin(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/debug")
-        .join(format!("{name}{}", std::env::consts::EXE_SUFFIX))
 }
 
 fn tokio_runtime<F, Fut, T>(f: F) -> T

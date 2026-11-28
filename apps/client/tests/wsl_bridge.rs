@@ -1,10 +1,12 @@
 //! Real-process bridge tests on Linux: client -> precept-bridge helper -> real
 //! preceptd over authenticated Unix IPC. The Windows `wsl.exe` hop is covered
 //! by native Windows acceptance; everything after it is exercised here.
-//! Build the root workspace binaries first (`cargo build` at the repository root).
 #![cfg(unix)]
+#[path = "../../ui/tests/support/root_bins.rs"]
+mod root_bins;
 use precept_core::operator::{Binding, Command as Op2, Expected, Mutation, Origin, Scope};
 use precept_ui_client::bridge::{self, CallError, Client, ConnectFailure, Op, Reply};
+use root_bins::bin;
 use serde_json::{Value, json};
 use std::{
     io::{Read, Write},
@@ -13,11 +15,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn bin(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/debug")
-        .join(name)
-}
 const HELPER: &str = env!("CARGO_BIN_EXE_precept-bridge");
 
 /// Private synthetic root removed on drop; never a user directory.

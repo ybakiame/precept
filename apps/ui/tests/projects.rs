@@ -3,13 +3,15 @@
 #![cfg(feature = "native")]
 #[path = "support/patience.rs"]
 mod patience;
+#[path = "support/root_bins.rs"]
+mod root_bins;
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use patience::Patient;
 use precept_ipc::{Location, operator};
+use root_bins::bin;
 use serde_json::{Value, json};
 use std::{
-    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     time::{Duration, Instant},
 };
@@ -50,11 +52,6 @@ impl Drop for Fixture {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
-}
-fn bin(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/debug")
-        .join(format!("{name}{}", std::env::consts::EXE_SUFFIX))
 }
 impl Fixture {
     fn new() -> Self {
