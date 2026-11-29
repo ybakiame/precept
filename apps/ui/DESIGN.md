@@ -156,8 +156,8 @@ page, group labels and the brand hide, the status row stays, and dialogs keep a
 ![Graphite roles](design/palette.svg)
 
 Themes change color only; geometry, type and data never vary. Every theme has
-light, dark and high-contrast forms. **Graphite** is the default. The chosen theme, color
-mode, contrast and language are saved on this computer in `settings.toml`
+light, dark and high-contrast forms. **Graphite** is the default. The chosen theme, the
+custom theme's seeds, color mode, contrast, window material and language are saved on this computer in `settings.toml`
 (owner-only, beside the saved connection), with the shortcut overrides; `--theme`,
 `--appearance` and `--locale` at launch win for that launch.
 
@@ -167,6 +167,52 @@ mode, contrast and language are saved on this computer in `settings.toml`
 | Harbor | Deep navy with a periwinkle accent |
 | Ledger | Warm paper and walnut with a terracotta accent |
 | Instrument | Green-black with a mint accent |
+| Custom | The operator's own, derived from three seed colors (below) |
+
+### Custom theme
+
+The operator picks three seeds in Settings: **accent**, **background** and
+**text**. A seed gives its role a hue and character, not an exact value; every
+role is derived in OKLCH (`appearance/custom.rs`) for light and dark:
+
+- The floor keeps the background seed's hue and at most 0.03 of its chroma, at a
+  lightness fit for the mode (0.93–0.985 light, 0.13–0.26 dark; a seed of the
+  wrong lightness for the mode gives a fixed one). `sidebar`, `panel`, `raised`,
+  `inset` and `hairline` step from it by role.
+- Text, muted, border, accent and the status colors keep their hue (status hues
+  are fixed, never taken from a seed) and move along the lightness axis until they
+  reach their ratio over every surface: text 7:1, muted 4.6:1, accent and status
+  4.5:1, border 3:1. `on_primary` and `on_danger` are a near-white or a deep ink
+  of the fill's hue, whichever reads better, and white or black when neither
+  reaches 4.5:1. A color outside sRGB keeps its lightness and hue and loses chroma.
+- So any seeds pass the same contrast test as the presets; the test also runs
+  over extreme and pseudo-random seeds. High contrast replaces the custom theme as
+  it replaces every theme.
+
+Each seed row shows the seed (`oklch()`), the color it becomes in the current
+mode, and a Change button that opens the color picker inline. Dragging previews the
+whole window without saving; a finished change saves once and chooses the custom
+theme. **Start from** copies a preset's accent, floor and text in the current mode
+as seeds; **Reset colors** returns to Graphite's. The card ends with the lowest
+contrast text, secondary text and accent reach on any surface. The seeds are kept
+in `settings.toml` (`[appearance.custom]`) whichever theme is chosen.
+
+### Window material
+
+**Solid** (the default), **Mica**, **Mica Alt** or **Acrylic**, with a background
+opacity from 50 to 100 % (80 by default). Over a material only the floor and the
+sidebar are translucent (`canvas`, `canvas_sidebar`; the sidebar 6 points more
+opaque); panels, floating layers and controls stay opaque, so every contrast
+above holds whatever is behind the window. The material is the window's system
+backdrop on Windows 11 (DWM Mica, Mica Alt (tabbed) and Acrylic (transient)).
+NSH lets a backdrop through a frameless window only while the window is
+see-through, which also drops the system shadow and rounded corners, and that is
+fixed when the window is made. So the window is made see-through only when the
+saved appearance asks for a material: switching materials and the opacity is then
+live, while switching between Solid and a material takes effect at the next start,
+and the help line says so. Elsewhere (Linux, macOS) the control is disabled with
+the reason and the window stays solid; high contrast also keeps it solid. The
+choice is kept either way.
 
 ### Roles
 
@@ -325,7 +371,7 @@ Compact layouts tighten padding, never height.
 | `input` | Medium, Large, multiline; invalid, disabled | `panel` fill, `border` edge, 12 inner padding; focus: `primary` (or `danger` when invalid) edge and a soft 3 pt ring |
 | `markdown_input` | — | A framed document: a toolbar (undo, redo, bold, italic, strikethrough, inline code, heading, bulleted and numbered lists, quote, code block; each pressed while it applies at the caret), the document styled node by node (classes for type and spacing, palette colors for markers, quotes, code and links), and a status bar with word and character counts and an Edit / Markdown switch showing the stored form. Its height yields between 96 and 280 so its dialog fits the window |
 | `field` | Label, control, help or error | Label 12 / 500; help directly under the control |
-| `tabs`, `radio_group` | Segmented; selected | One silhouette; one selected fill |
+| `tabs`, `radio_group` | Segmented; selected; tabs disabled as a whole | One silhouette; one selected fill. Disabled tabs dim to 45 % and keep showing the selection |
 | `menu`, `info` (popover), `tooltip` | — | `raised`, hairline, `CONTAINER`, `shadow_lg`; grow or fade from the trigger; tooltips also open on keyboard focus |
 | `dialog`, `alert_dialog` | Sizes S 400, M 520, L 640; optional header icon | See below |
 | `sheet` | Trailing, 440 (360 compact) | `raised`; header, scrolling body, pinned footer |
@@ -334,6 +380,7 @@ Compact layouts tighten padding, never height.
 | `tag`, `tag_list` | — | A tag chip: its color's dot and tint, `CAPTION` in `text`, `SMALL` radius; rows wrap |
 | `tag_toggle` | Selected | A small ghost button `#name · count` led by the tag's dot, which turns into a check that pops in while selected; a filter |
 | `tag_editor` | Disabled; invalid draft, at the limit | Chosen tags as chips with a remove button each (they pop in), an input that adds on Enter or a comma, the rule and `n of 10` in its help line (in `danger` when the draft is invalid or the limit is reached), and suggestion buttons (`#name`, in use here first, then a starter set) |
+| `slider` | Disabled | The base slider: a 4-high `inset` rail with a `border` edge, a `primary` range and a 16 `raised` thumb ringed in `primary` (a 2 pt ring with the keyboard focus); arrows, Page Up/Down, Home and End step it. It previews while dragging and commits once per finished change |
 | `color_picker` | — | The base ColorPicker styled: a 140-high saturation and brightness area, an OKLCH hue slider, a preview swatch beside a field that reads any CSS color and writes `oklch()`, and ten preset swatches; it previews while dragging and commits once per finished change |
 | `status_dot` | Live, Busy, Idle, Down, Attention | Filled or hollow + color + motion, always with its word beside it; hidden from screen readers |
 | `empty` | Optional icon and action | Icon in a 48 tinted disc; title 16 / 600; one action |
@@ -476,6 +523,9 @@ work is called done. "RM" is what reduced motion does.
 | --- | --- | --- |
 | Theme card chosen | Colors switch at once; the chosen card's check pops in, `BASE` | Check appears |
 | Color mode or language segment | One selection fill slides to the chosen segment (NSH tabs indicator) | Instant |
+| Custom seed dragged | The whole window recolors frame by frame from the dragged seed; nothing is saved until the drag ends | Same, no animation |
+| Seed picker opens | It grows in below its row (`arrive`) | Appears |
+| Window material or opacity changes | Between materials the system backdrop switches at once; dragging the opacity follows frame by frame and saves on release. Between Solid and a material only the help line changes until the next start | Same |
 | Update check or download starts | The invoking button dims, holds its width and shows a turning spinner; the status stays beside it | Spinner rests |
 | Update check or install state arrives | The inline state fades in rising 4, `BASE`, once per phase; download percentages update in place without replaying motion | Appears |
 | Update actions arrive or leave | They stay in the same surface with the status; no popup, badge, layout shift or separate success toast | — |
@@ -590,6 +640,8 @@ shortcut lists.
 | Concern | File |
 | --- | --- |
 | Theme values and contrast test | `apps/core/src/appearance.rs` |
+| Custom theme derivation, OKLCH and contrast math | `apps/core/src/appearance/custom.rs`, `apps/core/src/appearance/oklch.rs` |
+| Window material (system backdrop) | `src/material.rs` |
 | Semantic palette and washes | `src/ui/tokens.rs` |
 | Radii, type, sizes, layout widths | `src/ui/scale.rs` |
 | Motion tokens and helpers | `src/ui/motion.rs` |

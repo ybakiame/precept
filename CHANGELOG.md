@@ -4,6 +4,20 @@ Precept follows [semantic versioning](https://semver.org/). While the version is
 0.x, a minor release may change the Profile schema or the local interfaces; move
 data between schemas with the versioned Profile export and import.
 
+## Unreleased
+
+- **Your own theme.** Settings has a custom theme: pick an accent, a background
+  and a text color, and Precept derives every surface, text and status color from
+  them in OKLCH, adjusting each until it reads at WCAG AA contrast or better on
+  every surface. Dragging a color previews the whole window; start from any
+  theme, or reset.
+- **Window materials.** On Windows 11 the window can show Mica, Mica Alt or
+  Acrylic behind the page and sidebar, with an adjustable background opacity.
+  Cards, lists and dialogs stay opaque, so text stays as readable as before.
+  Turning a material on or off takes effect the next time Precept starts; a
+  window showing one has square corners and no shadow. High contrast keeps the
+  window solid.
+
 ## 0.4.12
 
 - **The Sessions page lists every session again.** A work session with no

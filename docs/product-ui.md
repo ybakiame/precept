@@ -14,7 +14,7 @@ Screens are composed from the app's shared `apps/ui/src/ui/` layer above NSH bas
 components. Features reuse shared controls and tokens rather than importing base
 controls or inventing local styling. Colors come from semantic tokens, geometry
 from scales and motion from motion tokens. Raw hex belongs only in theme
-definitions in `apps/core/src/appearance.rs`.
+definitions in `apps/core/src/appearance.rs` and its `appearance/` modules.
 
 ## Visual contract
 
@@ -28,8 +28,13 @@ with a small, explicit set of writes, not a web dashboard.
   regions, and strong boundaries are reserved for controls the operator types into
   and for focus. Shadows explain floating layers only.
 - Themes change color only; geometry, typography and data never vary by theme.
-  Graphite (default), Harbor, Ledger and Instrument each have light, dark and
-  high-contrast modes, and every text role meets 4.5:1 on every surface.
+  Graphite (default), Harbor, Ledger, Instrument and a custom theme derived from
+  three operator-chosen seed colors each have light, dark and high-contrast modes,
+  and every text role meets 4.5:1 on every surface, whatever the seeds.
+- A window material (Mica, Mica Alt, Acrylic; Windows 11) shows only through the
+  floor and sidebar; content surfaces stay opaque. Switching between Solid and a
+  material takes effect at the next start. Elsewhere, and in high contrast, the
+  window stays solid and Settings says why.
 - Status and meaning always include text, never color, shape or motion alone.
 - Spacing, radii, type and control sizes come from the shared scales.
 
