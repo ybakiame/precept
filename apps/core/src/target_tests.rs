@@ -76,16 +76,18 @@ fn target_switch_invalidates_delayed_scope_data_and_timestamps() {
 #[test]
 fn connecting_again_to_the_connection_in_use_keeps_the_project() {
     let mut m = Model::fixture();
+    // A local runtime must be absolute on the host running the test.
+    let runtime = std::env::temp_dir().join("precept");
     m.connection_draft.target = connection::Target::Local;
-    m.connection_draft.runtime = "/run/user/1000/precept".into();
-    m.connection_draft.endpoint = "/run/user/1000/precept/control.sock".into();
+    m.connection_draft.runtime = runtime.to_string_lossy().into_owned();
+    m.connection_draft.endpoint = runtime.join("control.sock").to_string_lossy().into_owned();
     assert!(m.apply_connection());
     m.selected_project = Some("beta".into());
     assert!(m.apply_connection());
     assert_eq!(m.selected_project.as_deref(), Some("beta"));
     let request = m.begin_read().unwrap();
     assert_eq!(request.project.as_deref(), Some("beta"));
-    m.connection_draft.endpoint = "/run/user/1000/precept/other.sock".into();
+    m.connection_draft.endpoint = runtime.join("other.sock").to_string_lossy().into_owned();
     assert!(m.apply_connection());
     assert!(m.selected_project.is_none());
 }
