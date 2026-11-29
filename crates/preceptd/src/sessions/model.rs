@@ -15,6 +15,9 @@ pub const MAX_CHECK: usize = 120;
 pub const MAX_CONSTRAINTS: usize = 8;
 pub const MAX_TAKEOVERS: usize = 16;
 pub const MAX_CANDIDATES: usize = 5;
+pub const MAX_DECISIONS: usize = 12;
+pub const MAX_DECISION_FILES: usize = 8;
+pub const MAX_PATH: usize = 200;
 
 /// What a claim says happened: the Handoff validation vocabulary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,6 +49,10 @@ pub struct Claim {
     /// `<session id>/<claim id>` of an earlier claim this one checks again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reverifies: Option<String>,
+    /// The commit the check ran on, as the agent states it (an abbreviated
+    /// or full lowercase hash) when it is recorded after HEAD moved on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ran_on: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
     pub at_ms: u64,
@@ -68,6 +75,8 @@ pub struct NewClaim {
     pub scope: Option<String>,
     #[serde(default, deserialize_with = "present")]
     pub reverifies: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    pub ran_on: Option<String>,
 }
 
 /// Someone continued the session by explicit resume.
@@ -80,6 +89,44 @@ pub struct Takeover {
     pub on: crate::stamp::Stamp,
     /// The state it was taken over from: `open` or `handover`.
     pub from: String,
+    /// The conversation that took it over, when it said so; the session is
+    /// then bound to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation: Option<String>,
+}
+
+/// A decision the developer made during the work, as the agent reports it:
+/// what was decided, why, and the contract files it changed. Level
+/// `reported`; it records a choice, it never authorizes one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Decision {
+    pub id: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    pub at_ms: u64,
+    pub on: crate::stamp::Stamp,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewDecision {
+    #[serde(default, deserialize_with = "present")]
+    pub id: Option<String>,
+    pub text: String,
+    #[serde(default, deserialize_with = "present")]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub files: Vec<String>,
+    #[serde(default, deserialize_with = "present")]
+    pub item: Option<String>,
 }
 
 /// What the daemon itself recorded about the session when it was closed or
@@ -168,6 +215,9 @@ pub struct Item {
     /// creation). Absent on items recorded before stamps existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changed_on: Option<crate::stamp::Stamp>,
+    /// `<session id>/<item id>` of another session's item this one carries on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continues: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -186,6 +236,8 @@ pub struct NewItem {
     pub owner: Option<String>,
     #[serde(default, deserialize_with = "present")]
     pub blocked_reason: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    pub continues: Option<String>,
 }
 
 impl NewItem {
@@ -203,6 +255,7 @@ impl NewItem {
                 .or(default_owner),
             blocked_reason: self.blocked_reason.map(|reason| reason.trim().to_owned()),
             changed_on: None,
+            continues: self.continues,
         }
     }
 }
@@ -249,6 +302,10 @@ pub enum Operation {
     Claim {
         claim: NewClaim,
     },
+    /// Record a decision the developer made (stamped now).
+    Decide {
+        decision: NewDecision,
+    },
     Constrain {
         text: String,
     },
@@ -280,6 +337,8 @@ pub struct Session {
     pub takeovers: Vec<Takeover>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attached: Option<Attached>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub decisions: Vec<Decision>,
     /// The release and project commit when it started, last changed and
     /// closed. Absent on sessions recorded before stamps existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -379,6 +438,7 @@ impl LegacySession {
             claims: vec![],
             takeovers: vec![],
             attached: None,
+            decisions: vec![],
             started_on: None,
             updated_on: None,
             closed_on: None,
@@ -422,6 +482,7 @@ fn convert_legacy(
             owner: None,
             blocked_reason: None,
             changed_on: None,
+            continues: None,
         });
     }
 }
@@ -532,6 +593,37 @@ pub fn owner(raw: &str, field: &str) -> Result<Option<String>, Error> {
         return Err(invalid(field, "control characters are not allowed"));
     }
     Ok((!trimmed.is_empty()).then(|| trimmed.to_owned()))
+}
+
+/// `<session id>/<id>`: a 16-hex session id and an item or claim id.
+pub fn valid_reference(value: &str) -> bool {
+    value.split_once('/').is_some_and(|(sid, id)| {
+        sid.len() == 16
+            && sid
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            && valid_item_id(id)
+    })
+}
+
+/// An abbreviated or full lowercase commit hash.
+pub fn valid_commit(value: &str) -> bool {
+    (7..=64).contains(&value.len())
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// A repository-relative path: no root, no `..`, no backslashes or controls.
+pub fn valid_repo_path(value: &str) -> bool {
+    !value.is_empty()
+        && value.chars().count() <= MAX_PATH
+        && !value.starts_with('/')
+        && !value.contains('\\')
+        && !value.chars().any(char::is_control)
+        && value
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
 pub fn valid_item_id(id: &str) -> bool {

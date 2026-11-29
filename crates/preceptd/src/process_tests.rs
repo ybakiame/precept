@@ -251,7 +251,7 @@ fn sessions_handoff_timeout_is_unknown_and_the_commit_survives() {
         .call(
             &agent,
             "session.start",
-            json!({"goal":"Handoff timeout","items":[{"id":"ship","text":"Ship"}]}),
+            json!({"goal":"Handoff timeout","items":[{"id":"ship","text":"Ship","state":"done"}]}),
         )
         .unwrap();
     daemon

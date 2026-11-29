@@ -135,9 +135,24 @@ fn work_moves_between_agents_through_their_sessions() {
     assert!(text.contains("Doing:"));
     assert!(text.contains("Implement"));
     assert!(text.contains("Next:"));
+    // Done with open work is refused; deferring it lets the session close.
+    assert!(matches!(
+        call(
+            "session.close",
+            json!({"id":id,"expected_rev":3,"summary":"Design complete; implementation and dialog remain."}),
+        ),
+        Err(Error::InvalidWorkState { field, .. }) if field == "items"
+    ));
+    call(
+        "session.update",
+        json!({"id":id,"expected_rev":3,"operations":[
+            {"op":"defer","id":"implement"},{"op":"defer","id":"dialog"}
+        ]}),
+    )
+    .unwrap();
     let closed = call(
         "session.close",
-        json!({"id":id,"expected_rev":3,"summary":"Design complete; implementation and dialog remain."}),
+        json!({"id":id,"expected_rev":4,"summary":"Design complete; implementation and dialog remain."}),
     )
     .unwrap();
     assert_eq!(closed["status"], "closed");
@@ -327,10 +342,42 @@ fn mcp_structured_session_round_trip_returns_full_state_and_precise_errors() {
             .unwrap()
             .contains("\"docs\"")
     );
-    let closed = mcp.request(
+    let early = mcp.request(
         "tools/call",
         json!({"name":"close_session","arguments":{
             "session_id":id,"expected_rev":2,"summary":"API remains in progress."
+        }}),
+    );
+    assert_eq!(early["result"]["isError"], true);
+    let text = early["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("still open: api, docs"), "{text}");
+    let deferred = mcp.request(
+        "tools/call",
+        json!({"name":"update_work_state","arguments":{
+            "session_id":id,"expected_rev":2,
+            "operations":[{"op":"defer","id":"api"},{"op":"defer","id":"docs"}]
+        }}),
+    );
+    assert_eq!(deferred["result"]["isError"], false);
+    let recorded = mcp.request(
+        "tools/call",
+        json!({"name":"update_work_state","arguments":{
+            "session_id":id,"expected_rev":3,
+            "operations":[
+                {"op":"decide","decision":{"id":"scope","text":"Ship the API later",
+                    "reason":"the developer wants docs first","files":["docs/interfaces.md"],"item":"api"}},
+                {"op":"claim","claim":{"check":"gates at the release commit","status":"FAIL","ran_on":"ef449ec"}}
+            ]
+        }}),
+    );
+    assert_eq!(recorded["result"]["isError"], false, "{recorded}");
+    let text = recorded["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("\"ran_on\":\"ef449ec\""), "{text}");
+    assert!(text.contains("Ship the API later"), "{text}");
+    let closed = mcp.request(
+        "tools/call",
+        json!({"name":"close_session","arguments":{
+            "session_id":id,"expected_rev":4,"summary":"API remains in progress."
         }}),
     );
     assert_eq!(closed["result"]["isError"], false);
@@ -416,7 +463,7 @@ fn a_closed_session_becomes_a_structured_handoff_the_next_agent_resumes() {
     let call = |method: &str, params: Value| f.daemon.call(&agent, method, params);
     let id = call(
         "session.start",
-        json!({"goal":"Add import from AGENTS.md","items":[{"id":"visual","text":"Visual check"}]}),
+        json!({"goal":"Add import from AGENTS.md","items":[{"id":"visual","text":"Visual check","state":"deferred"}]}),
     )
     .unwrap()["id"]
         .as_str()
@@ -449,7 +496,7 @@ fn a_closed_session_becomes_a_structured_handoff_the_next_agent_resumes() {
     assert!(text.contains("Add import from AGENTS.md"), "{text}");
     assert!(text.contains("Scan and dialog done."));
     assert!(
-        text.contains("- [task] visual Visual check (state: todo)"),
+        text.contains("- [task] visual Visual check (state: deferred)"),
         "{text}"
     );
     let listed = f

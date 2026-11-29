@@ -172,6 +172,7 @@ pub(crate) fn validation_entries(session: &Session) -> String {
             ("item", &c.item),
             ("by", &c.by),
             ("reverifies", &c.reverifies),
+            ("ran_on", &c.ran_on),
         ] {
             if let Some(v) = value {
                 e[key] = json!(v);
@@ -247,10 +248,7 @@ pub(crate) fn with_levels(session: &Session, head: Option<&str>) -> Value {
         let n = reported.entry(status).or_insert(json!(0));
         *n = json!(n.as_u64().unwrap_or(0) + 1);
     }
-    let historical = session
-        .claims
-        .iter()
-        .any(|c| c.on.head.as_deref() != head || head.is_none());
+    let historical = session.claims.iter().any(|c| !ran_at(c, head));
     let mut levels = json!({"reported": reported, "historical": historical});
     if let Some(a) = &session.attached {
         let passed = a.verified.iter().filter(|r| r.status == "verified").count();
@@ -266,29 +264,95 @@ pub(crate) fn with_levels(session: &Session, head: Option<&str>) -> Value {
     out
 }
 
-/// A session as agents and the operator read it: every claim marked
-/// `reported`, with its currency against the checkout now (Git is read only
-/// when there are claims).
-pub(crate) fn view(service: &crate::Service, project: &str, session: &Session) -> Value {
-    if session.claims.is_empty() {
-        return view_at(session, None);
+/// Whether a claim ran on the commit `head` names: its stated `ran_on` when
+/// it gave one, else the commit it was recorded on.
+fn ran_at(claim: &super::model::Claim, head: Option<&str>) -> bool {
+    let Some(head) = head else {
+        return false;
+    };
+    match &claim.ran_on {
+        Some(commit) => head.starts_with(commit.as_str()),
+        None => claim.on.head.as_deref() == Some(head),
     }
-    let now = crate::stamp::Stamp::with_worktree(&service.profiles, project);
-    view_at(session, Some(&now))
 }
 
-/// [`view`] against an already-read checkout stamp. Only a list the session
-/// has is annotated: indexing a missing key would add it as `null`, which
-/// readers refuse.
-pub(super) fn view_at(session: &Session, now: Option<&crate::stamp::Stamp>) -> Value {
+/// A claim's currency against the checkout now. A claim recorded after HEAD
+/// moved past the commit it ran on is `moved` once HEAD differs from that
+/// commit, and `unknown` while HEAD is that commit again (its worktree then
+/// was never read).
+fn claim_currency(claim: &super::model::Claim, now: &crate::stamp::Stamp) -> &'static str {
+    match &claim.ran_on {
+        Some(commit)
+            if !claim
+                .on
+                .head
+                .as_deref()
+                .is_some_and(|h| h.starts_with(commit.as_str())) =>
+        {
+            match &now.head {
+                Some(head) if head.starts_with(commit.as_str()) => "unknown",
+                Some(_) => "moved",
+                None => "unknown",
+            }
+        }
+        _ => claim.on.currency(now),
+    }
+}
+
+/// A session as agents and the operator read it: every claim marked
+/// `reported`, with its currency against the checkout now (Git is read only
+/// when there are claims), and each item another session carried on.
+pub(crate) fn view(service: &crate::Service, project: &str, session: &Session) -> Value {
+    let others = service
+        .sessions
+        .list(service.profiles.state_dir(), project)
+        .unwrap_or_default();
+    if session.claims.is_empty() {
+        return view_at(session, None, &others);
+    }
+    let now = crate::stamp::Stamp::with_worktree(&service.profiles, project);
+    view_at(session, Some(&now), &others)
+}
+
+/// [`view`] against an already-read checkout stamp and the project's sessions.
+/// Only lists the session has are annotated: indexing a missing key would
+/// add it as `null`, which readers refuse.
+pub(super) fn view_at(
+    session: &Session,
+    now: Option<&crate::stamp::Stamp>,
+    all: &[Session],
+) -> Value {
     let mut out = serde_json::to_value(session).unwrap_or(Value::Null);
+    if let Some(items) = out.get_mut("items").and_then(Value::as_array_mut) {
+        for (item, value) in session.items.iter().zip(items.iter_mut()) {
+            let target = format!("{}/{}", session.id, item.id);
+            let continued: Vec<Value> = all
+                .iter()
+                .filter(|s| s.id != session.id)
+                .flat_map(|s| {
+                    s.items
+                        .iter()
+                        .filter(|i| i.continues.as_deref() == Some(target.as_str()))
+                        .map(move |i| json!({"session": s.id, "item": i.id, "state": i.state}))
+                })
+                .collect();
+            if !continued.is_empty() {
+                value["continued_in"] = json!(continued);
+            }
+        }
+    }
+    if let Some(decisions) = out.get_mut("decisions").and_then(Value::as_array_mut) {
+        for value in decisions {
+            value["level"] = json!("reported");
+        }
+    }
     let Some(now) = now else {
         return out;
     };
     if let Some(claims) = out.get_mut("claims").and_then(Value::as_array_mut) {
         for (claim, value) in session.claims.iter().zip(claims.iter_mut()) {
             value["level"] = json!("reported");
-            value["currency"] = json!(claim.on.currency(now));
+            value["currency"] = json!(claim_currency(claim, now));
         }
     }
     out
@@ -320,7 +384,7 @@ pub fn handle_operator(
                 .any(|s| !s.claims.is_empty())
                 .then(|| crate::stamp::Stamp::with_worktree(&service.profiles, &p.project));
             Ok(json!({
-                "sessions": sessions.iter().map(|s| view_at(s, now.as_ref())).collect::<Vec<_>>(),
+                "sessions": sessions.iter().map(|s| view_at(s, now.as_ref(), &sessions)).collect::<Vec<_>>(),
             }))
         }
         ("sessions.delete", Some(id)) => {
@@ -401,6 +465,22 @@ pub fn handoff(
         }
         completed.push_str(summary);
     }
+    if !session.decisions.is_empty() {
+        if !completed.is_empty() {
+            completed.push_str("\n\n");
+        }
+        completed.push_str("Decisions the developer made (as the agent reported them):\n");
+        for d in &session.decisions {
+            completed.push_str(&format!("- {}", d.text));
+            if let Some(reason) = &d.reason {
+                completed.push_str(&format!(" (why: {reason})"));
+            }
+            if !d.files.is_empty() {
+                completed.push_str(&format!("; files: {}", d.files.join(", ")));
+            }
+            completed.push('\n');
+        }
+    }
     let request = json!({
         "version": 2,
         "binding": {"profile_id":profile_id,"generation":generation,"owner_epoch":owner_epoch},
@@ -461,6 +541,9 @@ fn render_item(item: &Item) -> String {
     }
     if let Some(reason) = &item.blocked_reason {
         line.push_str(&format!("; blocked: {reason}"));
+    }
+    if let Some(target) = &item.continues {
+        line.push_str(&format!("; continues: {target}"));
     }
     line
 }

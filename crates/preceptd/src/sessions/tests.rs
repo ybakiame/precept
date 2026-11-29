@@ -24,6 +24,29 @@ fn update(id: &str, rev: u64) -> Update {
     }
 }
 
+/// Defers every open item so the session can close as done.
+fn settle(sessions: &Sessions, state: &crate::state::StateDir, session: &Session) -> Session {
+    let ops: Vec<Operation> = session
+        .items
+        .iter()
+        .filter(|i| {
+            matches!(
+                i.state,
+                ItemState::Todo | ItemState::Doing | ItemState::Blocked
+            )
+        })
+        .map(|i| Operation::Defer { id: i.id.clone() })
+        .collect();
+    if ops.is_empty() {
+        return session.clone();
+    }
+    let mut change = update(&session.id, session.rev);
+    change.operations = Some(ops);
+    sessions
+        .update(state, "alpha", change, false, stamp(), None)
+        .unwrap()
+}
+
 fn item(id: &str, text: &str, state: ItemState, deps: &[&str]) -> NewItem {
     NewItem {
         id: Some(id.into()),
@@ -33,6 +56,7 @@ fn item(id: &str, text: &str, state: ItemState, deps: &[&str]) -> NewItem {
         depends_on: deps.iter().map(|d| (*d).into()).collect(),
         owner: None,
         blocked_reason: None,
+        continues: None,
     }
 }
 
@@ -72,6 +96,17 @@ fn start_resume_update_and_close_keep_one_session() {
         .unwrap();
     assert_eq!(changed.rev, 3);
     assert_eq!(changed.items[1].depends_on, ["design"]);
+    // Done with open work is refused, naming it.
+    let mut early = update(&first.id, changed.rev);
+    early.summary = Some("Design complete; implementation remains.".into());
+    match sessions.update(&state, "alpha", early, true, stamp(), None) {
+        Err(Error::InvalidWorkState { field, reason }) => {
+            assert_eq!(field, "items");
+            assert!(reason.contains("implement"), "{reason}");
+        }
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    let changed = settle(&sessions, &state, &changed);
     let mut close = update(&first.id, changed.rev);
     close.summary = Some("Design complete; implementation remains.".into());
     let closed = sessions
@@ -447,6 +482,7 @@ fn persisted_blank_owners_normalize_to_none() {
             owner: Some("   ".into()),
             blocked_reason: None,
             changed_on: None,
+            continues: None,
         }],
         summary: None,
         rev: 1,
@@ -454,6 +490,7 @@ fn persisted_blank_owners_normalize_to_none() {
         claims: vec![],
         takeovers: vec![],
         attached: None,
+        decisions: vec![],
         started_on: None,
         updated_on: None,
         closed_on: None,
@@ -539,6 +576,7 @@ fn sessions_and_item_changes_record_the_release_and_commit() {
     );
     assert_eq!(changed.updated_on, Some(later.clone()));
     assert_eq!(changed.started_on, Some(stamp()));
+    let changed = settle(&sessions, &state, &changed);
     let closed = sessions
         .update(
             &state,
@@ -576,6 +614,7 @@ fn claim(check: &str, status: ClaimStatus) -> NewClaim {
         item: None,
         scope: None,
         reverifies: None,
+        ran_on: None,
     }
 }
 
@@ -784,6 +823,7 @@ fn a_handover_waits_for_pickup_and_a_takeover_is_recorded() {
         (Some("agent-b 2.0"), "handover", &later)
     );
     // Done is final.
+    let taken = settle(&sessions, &state, &taken);
     let done = sessions
         .update(
             &state,
@@ -839,7 +879,7 @@ fn a_claim_is_current_only_on_the_same_commit_and_worktree() {
 fn a_handoff_carries_each_level_within_the_profile_bounds() {
     let (_dir, state) = state();
     let sessions = Sessions::new();
-    let s = started(&sessions, &state, "c1");
+    let s = settle(&sessions, &state, &started(&sessions, &state, "c1"));
     let mut close = update(&s.id, s.rev);
     let mut not_run = claim("windows acceptance", ClaimStatus::NotRun);
     not_run.reason = Some("no Windows host".into());
@@ -890,6 +930,7 @@ fn a_handoff_carries_each_level_within_the_profile_bounds() {
             item: None,
             scope: Some("z".repeat(120)),
             reverifies: None,
+            ran_on: None,
             by: Some("w".repeat(64)),
             at_ms: 1,
             on: stamp(),
@@ -904,7 +945,7 @@ fn a_handoff_carries_each_level_within_the_profile_bounds() {
 fn a_read_that_failed_at_close_is_unknown_not_empty() {
     let (_dir, state) = state();
     let sessions = Sessions::new();
-    let s = started(&sessions, &state, "c1");
+    let s = settle(&sessions, &state, &started(&sessions, &state, "c1"));
     let attached = Attached {
         at_ms: 9,
         on: stamp(),
@@ -932,14 +973,276 @@ fn a_read_that_failed_at_close_is_unknown_not_empty() {
     assert_eq!(levels["unread"], json!(["evidence", "rule_checks"]));
 }
 
+fn refused(result: Result<Session, Error>) -> (String, String) {
+    match result {
+        Err(Error::InvalidWorkState { field, reason }) => (field, reason),
+        other => panic!("expected InvalidWorkState, got {other:?}"),
+    }
+}
+
+fn handed_over(sessions: &Sessions, state: &crate::state::StateDir, s: &Session) -> Session {
+    let mut close = update(&s.id, s.rev);
+    close.outcome = Some("handover".into());
+    sessions
+        .update(state, "alpha", close, true, stamp(), None)
+        .unwrap()
+}
+
 #[test]
-fn a_session_without_claims_lists_no_null_claims() {
+fn a_takeover_binds_the_session_to_the_conversation_that_took_it() {
+    let (_dir, state) = state();
+    let sessions = Sessions::new();
+    let first = started(&sessions, &state, "conv-a");
+    let waiting = handed_over(&sessions, &state, &first);
+    let resume = |conversation: &str, rev: u64| Update {
+        id: Some(first.id.clone()),
+        goal: Some("Ship claims".into()),
+        conversation: Some(conversation.into()),
+        client: Some("agent-b 2.0".into()),
+        expected_rev: Some(rev),
+        ..Default::default()
+    };
+    // Another open session of conv-b refuses the takeover: one at a time.
+    let other = started(&sessions, &state, "conv-b");
+    let (field, _) =
+        refused(sessions.start(&state, "alpha", resume("conv-b", waiting.rev), stamp()));
+    assert_eq!(field, "conversation_id");
+    let other = settle(&sessions, &state, &other);
+    sessions
+        .update(
+            &state,
+            "alpha",
+            update(&other.id, other.rev),
+            true,
+            stamp(),
+            None,
+        )
+        .unwrap();
+    let taken = sessions
+        .start(&state, "alpha", resume("conv-b", waiting.rev), stamp())
+        .unwrap();
+    assert_eq!(taken.conversation.as_deref(), Some("conv-b"));
+    let t = taken.takeovers.last().unwrap();
+    assert_eq!(t.conversation.as_deref(), Some("conv-b"));
+    // The conversation that handed it over no longer finds it as its own:
+    // its next start is a new session.
+    let fresh = sessions
+        .start(
+            &state,
+            "alpha",
+            Update {
+                goal: Some("Something else".into()),
+                conversation: Some("conv-a".into()),
+                client: Some("agent-a 1.0".into()),
+                ..Default::default()
+            },
+            stamp(),
+        )
+        .unwrap();
+    assert_ne!(fresh.id, first.id);
+    // A takeover without a conversation keeps the binding.
+    let waiting = handed_over(&sessions, &state, &taken);
+    let kept = sessions
+        .start(
+            &state,
+            "alpha",
+            Update {
+                id: Some(first.id.clone()),
+                goal: Some("Ship claims".into()),
+                expected_rev: Some(waiting.rev),
+                ..Default::default()
+            },
+            stamp(),
+        )
+        .unwrap();
+    assert_eq!(kept.conversation.as_deref(), Some("conv-b"));
+    assert_eq!(kept.takeovers.last().unwrap().conversation, None);
+}
+
+#[test]
+fn done_refuses_open_items_and_handover_or_deferred_work_closes() {
+    let (_dir, state) = state();
+    let sessions = Sessions::new();
+    let s = started(&sessions, &state, "c1");
+    let mut change = update(&s.id, s.rev);
+    change.operations = Some(vec![
+        Operation::Add {
+            item: item("later", "Later", ItemState::Deferred, &[]),
+        },
+        Operation::Add {
+            item: item("stuck", "Stuck", ItemState::Todo, &[]),
+        },
+        Operation::Block {
+            id: "stuck".into(),
+            reason: "needs a host".into(),
+        },
+    ]);
+    let s = sessions
+        .update(&state, "alpha", change, false, stamp(), None)
+        .unwrap();
+    let (field, reason) =
+        refused(sessions.update(&state, "alpha", update(&s.id, s.rev), true, stamp(), None));
+    assert_eq!(field, "items");
+    assert!(
+        reason.contains("tests") && reason.contains("stuck"),
+        "{reason}"
+    );
+    assert!(
+        !reason.contains("later"),
+        "deferred work may stay: {reason}"
+    );
+    // Nothing was written by the refusal.
+    assert_eq!(sessions.get(&state, "alpha", &s.id).unwrap().rev, s.rev);
+    // Handover keeps the open work waiting for pickup.
+    assert_eq!(handed_over(&sessions, &state, &s).status, "handover");
+}
+
+#[test]
+fn an_item_continues_another_sessions_item_and_that_item_shows_it() {
+    let (_dir, state) = state();
+    let sessions = Sessions::new();
+    let a = started(&sessions, &state, "c1");
+    let a = settle(&sessions, &state, &a);
+    let a = sessions
+        .update(&state, "alpha", update(&a.id, a.rev), true, stamp(), None)
+        .unwrap();
+    let target = format!("{}/tests", a.id);
+    let mut carried = item("tests", "Run tests again", ItemState::Todo, &[]);
+    carried.continues = Some(target.clone());
+    let start = |items: Vec<NewItem>| Update {
+        goal: Some("Carry on".into()),
+        conversation: Some("c2".into()),
+        items: Some(items),
+        ..Default::default()
+    };
+    for bad in [
+        "nope",
+        &format!("{}/missing", a.id),
+        "0123456789abcdef/tests",
+    ] {
+        let mut wrong = carried.clone();
+        wrong.continues = Some(bad.to_owned());
+        let (field, _) = refused(sessions.start(&state, "alpha", start(vec![wrong]), stamp()));
+        assert_eq!(field, "items[0].continues", "{bad}");
+    }
+    let b = sessions
+        .start(&state, "alpha", start(vec![carried]), stamp())
+        .unwrap();
+    assert_eq!(b.items[0].continues.as_deref(), Some(target.as_str()));
+    // An item cannot continue one of its own session.
+    let mut own = update(&b.id, b.rev);
+    let mut looped = item("again", "Again", ItemState::Todo, &[]);
+    looped.continues = Some(format!("{}/tests", b.id));
+    own.operations = Some(vec![Operation::Add { item: looped }]);
+    let (field, _) = refused(sessions.update(&state, "alpha", own, false, stamp(), None));
+    assert_eq!(field, "operations[0].item.continues");
+    let all = sessions.list(&state, "alpha").unwrap();
+    let view = super::api::view_at(&a, None, &all);
+    assert_eq!(
+        view["items"][0]["continued_in"],
+        json!([{"session": b.id, "item": "tests", "state": "todo"}])
+    );
+}
+
+#[test]
+fn a_claim_recorded_after_head_moved_keeps_the_commit_it_ran_on() {
+    let (_dir, state) = state();
+    let sessions = Sessions::new();
+    let s = started(&sessions, &state, "c1");
+    let mut bad = claim("gates", ClaimStatus::Fail);
+    bad.ran_on = Some("EF449EC".into());
+    let mut change = update(&s.id, s.rev);
+    change.operations = Some(vec![Operation::Claim { claim: bad }]);
+    let (field, _) = refused(sessions.update(&state, "alpha", change, false, stamp(), None));
+    assert_eq!(field, "operations[0].claim.ran_on");
+    let mut earlier = claim("gates at the release commit", ClaimStatus::Fail);
+    earlier.ran_on = Some("ef449ec".into());
+    let mut change = update(&s.id, s.rev);
+    change.operations = Some(vec![
+        Operation::Claim { claim: earlier },
+        Operation::Claim {
+            claim: claim("gates now", ClaimStatus::Pass),
+        },
+    ]);
+    let s = sessions
+        .update(&state, "alpha", change, false, stamp(), None)
+        .unwrap();
+    assert_eq!(s.claims[0].ran_on.as_deref(), Some("ef449ec"));
+    let mut now = stamp();
+    now.worktree = Some("clean".into());
+    let mut recorded = s.clone();
+    for c in &mut recorded.claims {
+        c.on.worktree = Some("clean".into());
+    }
+    let view = super::api::view_at(&recorded, Some(&now), &[]);
+    assert_eq!(view["claims"][0]["currency"], "moved");
+    assert_eq!(view["claims"][1]["currency"], "current");
+    let head = stamp().head.unwrap();
+    let levels = super::api::with_levels(&recorded, Some(&head));
+    assert_eq!(levels["levels"]["historical"], true);
+    // Back on that commit, its worktree then is unknown.
+    let back = crate::stamp::Stamp {
+        head: Some("ef449ecc681756e43ea672e2cc669d8c487458be".into()),
+        ..now
+    };
+    let view = super::api::view_at(&recorded, Some(&back), &[]);
+    assert_eq!(view["claims"][0]["currency"], "unknown");
+    let entries = super::api::validation_entries(&recorded);
+    assert!(entries.contains("\"ran_on\":\"ef449ec\""), "{entries}");
+}
+
+#[test]
+fn a_decision_is_reported_stamped_and_bounded() {
+    let (_dir, state) = state();
+    let sessions = Sessions::new();
+    let s = started(&sessions, &state, "c1");
+    let decide = |files: Vec<&str>| Operation::Decide {
+        decision: NewDecision {
+            id: Some("dashboard".into()),
+            text: "Remove the Dashboard daemon card".into(),
+            reason: Some("it repeated the sidebar status".into()),
+            files: files.into_iter().map(str::to_owned).collect(),
+            item: Some("tests".into()),
+        },
+    };
+    for bad in ["../outside.md", "/abs.md", "docs//x.md", "a\\b.md"] {
+        let mut change = update(&s.id, s.rev);
+        change.operations = Some(vec![decide(vec![bad])]);
+        let (field, _) = refused(sessions.update(&state, "alpha", change, false, stamp(), None));
+        assert_eq!(field, "operations[0].decision.files[0]", "{bad}");
+    }
+    let mut change = update(&s.id, s.rev);
+    change.operations = Some(vec![decide(vec![
+        "docs/product-ui.md",
+        "apps/ui/DESIGN.md",
+        "docs/product-ui.md",
+    ])]);
+    let s = sessions
+        .update(&state, "alpha", change, false, stamp(), None)
+        .unwrap();
+    let d = &s.decisions[0];
+    assert_eq!(d.files, ["docs/product-ui.md", "apps/ui/DESIGN.md"]);
+    assert_eq!(d.by.as_deref(), None);
+    assert_eq!(d.on, stamp());
+    let mut again = update(&s.id, s.rev);
+    again.operations = Some(vec![decide(vec![])]);
+    let (field, _) = refused(sessions.update(&state, "alpha", again, false, stamp(), None));
+    assert_eq!(field, "operations[0].decision.id");
+    let view = super::api::view_at(&s, Some(&stamp()), &[]);
+    assert_eq!(view["decisions"][0]["level"], "reported");
+}
+
+#[test]
+fn a_session_without_claims_or_decisions_lists_no_null_fields() {
     let (_dir, state) = state();
     let sessions = Sessions::new();
     let s = started(&sessions, &state, "c1");
     let mut now = stamp();
     now.worktree = Some("clean".into());
     // Read as sessions.list does when another session has claims.
-    let view = super::api::view_at(&s, Some(&now));
-    assert!(!view.as_object().unwrap().contains_key("claims"), "{view}");
+    let view = super::api::view_at(&s, Some(&now), &[]);
+    let object = view.as_object().unwrap();
+    assert!(!object.contains_key("claims"), "{view}");
+    assert!(!object.contains_key("decisions"), "{view}");
+    assert!(view["items"].is_array());
 }

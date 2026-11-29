@@ -9,7 +9,8 @@ fn item_schema() -> Value {
         "state":{"type":"string","enum":["todo","doing","blocked","deferred","done"],"default":"todo"},
         "depends_on":{"type":"array","maxItems":36,"items":{"type":"string","maxLength":24},"description":"Ids of items in the same session that must finish first"},
         "owner":{"type":"string","maxLength":64},
-        "blocked_reason":{"type":"string","maxLength":200}
+        "blocked_reason":{"type":"string","maxLength":200},
+        "continues":{"type":"string","maxLength":64,"description":"<session id>/<item id> of another session's item this carries on (instead of copying it); that item then shows where it continued"}
     },"required":["text"],"additionalProperties":false})
 }
 
@@ -25,8 +26,19 @@ fn claim_schema() -> Value {
         "reason":{"type":"string","maxLength":200,"description":"Required for SKIPPED and NOT_RUN: why"},
         "item":{"type":"string","maxLength":24,"description":"The work item it supports"},
         "scope":{"type":"string","maxLength":120,"description":"What it covered"},
-        "reverifies":{"type":"string","maxLength":64,"description":"<session id>/<claim id> of an earlier claim this checks again"}
+        "reverifies":{"type":"string","maxLength":64,"description":"<session id>/<claim id> of an earlier claim this checks again"},
+        "ran_on":{"type":"string","minLength":7,"maxLength":64,"description":"The commit the check ran on (lowercase hash), when you record it after HEAD moved on; omit for a check of the current checkout"}
     },"required":["check","status"],"additionalProperties":false})
+}
+
+fn decision_schema() -> Value {
+    json!({"type":"object","properties":{
+        "id":{"type":"string","maxLength":24,"description":"Stable lowercase id; assigned when omitted"},
+        "text":{"type":"string","minLength":1,"maxLength":200,"description":"What the developer decided, e.g. remove the Dashboard daemon card"},
+        "reason":{"type":"string","maxLength":200,"description":"Why, as the developer gave it"},
+        "files":{"type":"array","maxItems":8,"items":{"type":"string","minLength":1,"maxLength":200},"description":"Repository-relative contract files the decision changed or settles"},
+        "item":{"type":"string","maxLength":24,"description":"The work item it concerns"}
+    },"required":["text"],"additionalProperties":false})
 }
 
 fn operation_schema() -> Value {
@@ -46,6 +58,7 @@ fn operation_schema() -> Value {
         {"type":"object","properties":{"op":{"const":"reopen"},"id":id},"required":["op","id"],"additionalProperties":false},
         {"type":"object","properties":{"op":{"const":"remove"},"id":id},"required":["op","id"],"additionalProperties":false},
         {"type":"object","properties":{"op":{"const":"claim"},"claim":claim_schema()},"required":["op","claim"],"additionalProperties":false},
+        {"type":"object","properties":{"op":{"const":"decide"},"decision":decision_schema()},"required":["op","decision"],"additionalProperties":false},
         {"type":"object","properties":{"op":{"const":"constrain"},"text":{"type":"string","minLength":1,"maxLength":200}},"required":["op","text"],"additionalProperties":false},
         {"type":"object","properties":{"op":{"const":"unconstrain"},"text":{"type":"string","minLength":1,"maxLength":200}},"required":["op","text"],"additionalProperties":false}
     ]})
@@ -57,7 +70,7 @@ fn operation_list_schema() -> Value {
 
 pub(super) fn tools() -> [Value; 4] {
     [
-        json!({"name":"start_session","description":"Call this before multi-step work in this project (anything beyond a quick answer), and to take over work another agent or conversation handed over. It records one goal, flat structured items and constraints (what the work must not do or must keep) so the next agent, or you after compaction, can continue. Pass your conversation_id to find your own session again. To take over a session waiting for pickup (or continue another conversation's), pass resume_session_id with its expected_rev. If the reply lists candidates, resume the one that is this work instead of keeping a duplicate. A conversation works in one session at a time. Items have kind milestone/task, state todo/doing/blocked/deferred/done, optional dependencies (acyclic, same session), owner and blocked reason.","inputSchema":{"type":"object","properties":{
+        json!({"name":"start_session","description":"Call this before multi-step work in this project (anything beyond a quick answer), and to take over work another agent or conversation handed over. It records one goal, flat structured items and constraints (what the work must not do or must keep) so the next agent, or you after compaction, can continue. Pass your conversation_id to find your own session again. To take over a session waiting for pickup (or continue another conversation's), pass resume_session_id with its expected_rev, and your conversation_id so the session becomes yours. If the reply lists candidates, resume the one that is this work instead of keeping a duplicate; to carry on an item of a closed session, give the new item continues. A conversation works in one session at a time. Items have kind milestone/task, state todo/doing/blocked/deferred/done, optional dependencies (acyclic, same session), owner and blocked reason.","inputSchema":{"type":"object","properties":{
             "goal":{"type":"string","minLength":1,"maxLength":500},
             "conversation_id":{"type":"string","maxLength":128},
             "resume_session_id":{"type":"string","maxLength":32},
@@ -65,13 +78,13 @@ pub(super) fn tools() -> [Value; 4] {
             "items":item_list_schema(),
             "constraints":{"type":"array","maxItems":8,"items":{"type":"string","minLength":1,"maxLength":200},"description":"What the work must not do or must keep, e.g. do not push; no schema change. Descriptive only."}
         },"required":["goal"],"additionalProperties":false}}),
-        json!({"name":"update_work_state","description":"Keep an open session current with single-item operations, without replacing unrelated work: add, update, start, complete, defer, block, reopen, remove; constrain/unconstrain a constraint; and claim a check you ran (tests, builds, reviews) or could not run, as it happens. A claim is stamped with the commit and worktree it ran on and stays 'reported': Precept never treats it as verified. Use expected_rev from the latest session answer; on Conflict, call get_work_session and retry against its revision.","inputSchema":{"type":"object","properties":{
+        json!({"name":"update_work_state","description":"Keep an open session current with single-item operations, without replacing unrelated work: add, update, start, complete, defer, block, reopen, remove; constrain/unconstrain a constraint; claim a check you ran (tests, builds, reviews) or could not run, as it happens; and decide: record a decision the developer made (not your own choice), with the contract files it changed. A claim is stamped with the commit and worktree when it is recorded; if HEAD has moved since it ran, give ran_on. Claims and decisions stay 'reported': Precept never treats them as verified. Use expected_rev from the latest session answer; on Conflict, call get_work_session and retry against its revision.","inputSchema":{"type":"object","properties":{
             "session_id":{"type":"string","maxLength":32},
             "goal":{"type":"string","minLength":1,"maxLength":500},
             "expected_rev":{"type":"integer","minimum":0},
             "operations":operation_list_schema()
         },"required":["session_id","expected_rev"],"additionalProperties":false}}),
-        json!({"name":"close_session","description":"Call this before you stop working on a session. outcome done: the goal is finished (final). outcome handover: another agent or conversation should continue; the session waits for pickup until someone resumes it. Add the checks you ran, or could not run, as claims (reported, stamped now). Precept itself attaches what it observed of the session, gate denials during it and the committed rule checks at this commit; the reply shows them. Doing items return to todo so unfinished work stays visible. Pass expected_rev from the latest session answer.","inputSchema":{"type":"object","properties":{
+        json!({"name":"close_session","description":"Call this before you stop working on a session. outcome done: the goal is finished (final); every item must be done, deferred or removed first. outcome handover: another agent or conversation should continue; the session waits for pickup until someone resumes it. Add the checks you ran, or could not run, as claims (reported, stamped now). Precept itself attaches what it observed of the session, gate denials during it and the committed rule checks at this commit; the reply shows them. Doing items return to todo so unfinished work stays visible. Pass expected_rev from the latest session answer.","inputSchema":{"type":"object","properties":{
             "session_id":{"type":"string","maxLength":32},
             "outcome":{"type":"string","enum":["done","handover"],"default":"done"},
             "summary":{"type":"string","maxLength":1000},
@@ -110,10 +123,14 @@ fn item(value: &Value, field: &str) -> Result<(), String> {
             "depends_on",
             "owner",
             "blocked_reason",
+            "continues",
         ]
         .contains(&key.as_str())
     }) {
         return Err(format!("{field} contains an unknown field"));
+    }
+    if let Some(target) = object.get("continues") {
+        string(target, 64, &format!("{field}.continues"))?;
     }
     string(
         object.get("text").unwrap_or(&Value::Null),
@@ -168,6 +185,7 @@ fn claim(value: &Value, field: &str) -> Result<(), String> {
         "item",
         "scope",
         "reverifies",
+        "ran_on",
     ];
     if object.keys().any(|key| !allowed.contains(&key.as_str())) {
         return Err(format!("{field} contains an unknown field"));
@@ -191,9 +209,41 @@ fn claim(value: &Value, field: &str) -> Result<(), String> {
         ("item", 24),
         ("scope", 120),
         ("reverifies", 64),
+        ("ran_on", 64),
     ] {
         if let Some(value) = object.get(key) {
             string(value, max, &format!("{field}.{key}"))?;
+        }
+    }
+    Ok(())
+}
+
+fn decision(value: &Value, field: &str) -> Result<(), String> {
+    let Some(object) = value.as_object() else {
+        return Err(format!("{field} must be an object"));
+    };
+    if object
+        .keys()
+        .any(|key| !["id", "text", "reason", "files", "item"].contains(&key.as_str()))
+    {
+        return Err(format!("{field} contains an unknown field"));
+    }
+    string(
+        object.get("text").unwrap_or(&Value::Null),
+        200,
+        &format!("{field}.text"),
+    )?;
+    for (key, max) in [("id", 24), ("reason", 200), ("item", 24)] {
+        if let Some(value) = object.get(key) {
+            string(value, max, &format!("{field}.{key}"))?;
+        }
+    }
+    if let Some(files) = object.get("files") {
+        let Some(files) = files.as_array().filter(|f| f.len() <= 8) else {
+            return Err(format!("{field}.files must be an array of at most 8 paths"));
+        };
+        for (index, file) in files.iter().enumerate() {
+            string(file, 200, &format!("{field}.files[{index}]"))?;
         }
     }
     Ok(())
@@ -233,6 +283,7 @@ fn operation(value: &Value, field: &str) -> Result<(), String> {
         "block" => &["op", "id", "reason"],
         "start" | "complete" | "defer" | "reopen" | "remove" => &["op", "id"],
         "claim" => &["op", "claim"],
+        "decide" => &["op", "decision"],
         "constrain" | "unconstrain" => &["op", "text"],
         _ => return Err(format!("{field}.op is invalid")),
     };
@@ -249,6 +300,12 @@ fn operation(value: &Value, field: &str) -> Result<(), String> {
         return claim(
             object.get("claim").unwrap_or(&Value::Null),
             &format!("{field}.claim"),
+        );
+    }
+    if op == "decide" {
+        return decision(
+            object.get("decision").unwrap_or(&Value::Null),
+            &format!("{field}.decision"),
         );
     }
     if op == "constrain" || op == "unconstrain" {
