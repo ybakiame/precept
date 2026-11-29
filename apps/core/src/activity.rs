@@ -169,6 +169,8 @@ impl crate::Model {
             .to_owned(),
             ("session", true) => self.word(Msg::ActivitySession).to_owned(),
             ("session", false) => self.word(Msg::ActivitySessionFailed).to_owned(),
+            ("memory", true) => self.word(Msg::ActivityMemory).to_owned(),
+            ("memory", false) => self.word(Msg::ActivityMemoryFailed).to_owned(),
             ("suggested", true) => self.word(Msg::ActivitySuggested).to_owned(),
             ("suggested", false) => match e.outcome.as_str() {
                 "Unauthorized" => self.word(Msg::ActivitySuggestOff),
@@ -274,5 +276,22 @@ mod tests {
             Some(("Invalid request".to_owned(), Tone::Warning))
         );
         assert_eq!(m.activity_outcome(&page.events[1]), None);
+    }
+
+    #[test]
+    fn a_memory_call_is_named_as_such() {
+        let page = Page::parse(json!({"daemon_started_ms":0,"events":[
+            {"id":2,"at_ms":0,"kind":"memory","via":"mcp","project":"alpha","client":null,
+             "outcome":"ok","duration_ms":0},
+            {"id":1,"at_ms":0,"kind":"memory","via":"mcp","project":"alpha","client":null,
+             "outcome":"NotFound","duration_ms":0}
+        ]}))
+        .unwrap();
+        let m = crate::Model::fixture();
+        assert_eq!(m.activity_summary(&page.events[0]), "Used project memory");
+        assert_eq!(
+            m.activity_summary(&page.events[1]),
+            "Project memory request failed"
+        );
     }
 }

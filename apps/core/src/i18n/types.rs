@@ -59,7 +59,7 @@ msg_keys! {
     ShowRequest, HideRequest, RecordsLoading, RecordsEmptyHelp,
     StatusConfirmed, StatusSuggested, StatusRejected, RowSuggested,
     RowConfirmed, RowRejected, RowDeprecated, AddConvention,
-    ActivitySession, ActivitySessionFailed, StatusDeprecated, ShowDeprecated,
+    ActivitySession, ActivitySessionFailed, ActivityMemory, ActivityMemoryFailed, StatusDeprecated, ShowDeprecated,
     RecordsFilteredEmpty, DeprecatedFilterHelp, ScopeThisProject, ScopePersonal,
     PreferencesSources, ContractsHeading, ContractsSource, ContractsNone,
     ExportRule, ExportTitle, ExportHelp, ExportWrite,

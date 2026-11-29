@@ -120,6 +120,7 @@ text_catalog! {
     StatusConfirmed => "已确认", StatusSuggested => "建议", StatusRejected => "已拒绝",
     RowSuggested => "建议", RowConfirmed => "已确认", RowRejected => "已拒绝", RowDeprecated => "已停用",
     AddConvention => "添加约定", ActivitySession => "记录了工作会话", ActivitySessionFailed => "记录工作会话失败",
+    ActivityMemory => "使用了项目记忆", ActivityMemoryFailed => "项目记忆请求失败",
     StatusDeprecated => "已弃用", ShowDeprecated => "显示已弃用", RecordsFilteredEmpty => "没有符合当前筛选的记录",
     DeprecatedFilterHelp => "开启“显示已弃用”后可查看已停用的偏好与约定。", ScopeThisProject => "本项目",
     ScopePersonal => "个人 · 所有项目",
