@@ -9,11 +9,14 @@ use std::rc::Rc;
 type LabelFn = Rc<dyn Fn() -> SharedString>;
 type StateFn = Rc<dyn Fn() -> bool>;
 type PressFn = Rc<dyn Fn()>;
+/// A disabled list's opacity, as for a disabled switch.
+const DISABLED_OPACITY: f32 = 0.45;
 
 /// A tab list builder; create it with [`tabs`] and add tabs in reading order.
 pub struct Tabs {
     model: Signal<Model>,
     items: Vec<AnyElement>,
+    disabled: Option<StateFn>,
 }
 
 /// An empty tab list with the app's sliding selection.
@@ -21,10 +24,18 @@ pub fn tabs(model: Signal<Model>) -> Tabs {
     Tabs {
         model,
         items: Vec::new(),
+        disabled: None,
     }
 }
 
 impl Tabs {
+    /// While `disabled` holds, no tab takes a press and the list is dimmed;
+    /// the selection still shows. Set it before adding tabs.
+    pub fn disabled(mut self, disabled: impl Fn() -> bool + 'static) -> Self {
+        self.disabled = Some(Rc::new(disabled));
+        self
+    }
+
     /// Add a tab with a static label, its selected state and its activation.
     pub fn add(
         self,
@@ -91,6 +102,10 @@ impl Tabs {
             Some(id) => tab.test_id(id),
             None => tab,
         };
+        let tab = match self.disabled.clone() {
+            Some(disabled) => tab.disabled(move || disabled()),
+            None => tab,
+        };
         self.items.push(tab.into_element());
         self
     }
@@ -99,6 +114,7 @@ impl Tabs {
 impl IntoElement for Tabs {
     fn into_element(self) -> AnyElement {
         let model = self.model;
+        let dimmed = self.disabled.clone();
         // One silhouette: a segmented container, its inner radius concentric
         // (CONTROL − 2 ≈ SMALL), and one selection background sliding to
         // the chosen tab natively.
@@ -112,6 +128,10 @@ impl IntoElement for Tabs {
             .border_1()
             .border_color(move || palette(model).hairline)
             .bg(move || palette(model).panel)
+            .style_when(
+                move || dimmed.as_ref().is_some_and(|d| d()),
+                |s| s.opacity(DISABLED_OPACITY),
+            )
             .indicator_style(move |s| {
                 s.top_0p5()
                     .bottom_0p5()

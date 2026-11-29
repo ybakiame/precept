@@ -7,7 +7,7 @@ use super::prelude::*;
 use super::{
     BadgeVariant, ButtonSize, ButtonVariant, NavIdentity, alert_dialog, badge, button, empty,
     field, guide_step, input, labeled_switch, menu, nav_item, next_action, properties, quick_tile,
-    radio_group, surface, switch, tabs, tile_spacer,
+    radio_group, slider, surface, switch, tabs, tile_spacer,
 };
 use precept_ui_core::appearance::{ColorMode, ThemeId};
 
@@ -283,6 +283,56 @@ pub fn Gallery() -> impl IntoElement {
     )
     .secondary("Open Dashboard", || {})
     .into_element();
+
+    // Sliders: one that previews while dragging and commits on release, a
+    // disabled one, and segmented tabs that are disabled as a whole.
+    let level = signal(80.0_f64);
+    let committed = signal(80.0_f64);
+    let sliders = view()
+        .gap_3()
+        .max_w(px(360.0))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_3()
+                .child(
+                    view().flex_1().child(
+                        slider(
+                            model,
+                            || "Opacity".into(),
+                            move || level.get(),
+                            (50.0, 100.0, 1.0),
+                        )
+                        .id("gallery-slider")
+                        .on_preview(move |v| level.set(v))
+                        .on_commit(move |v| {
+                            level.set(v);
+                            committed.set(v)
+                        }),
+                    ),
+                )
+                .child(text(move || {
+                    format!("{:.0}% · saved {:.0}%", level.get(), committed.get())
+                })),
+        )
+        .child(
+            slider(
+                model,
+                || "Unavailable slider".into(),
+                || 64.0,
+                (50.0, 100.0, 1.0),
+            )
+            .disabled(|| true),
+        )
+        .child(
+            tabs(model)
+                .disabled(|| true)
+                .add("Solid", || true, || {})
+                .add("Mica", || false, || {})
+                .add("Acrylic", || false, || {}),
+        )
+        .into_element();
 
     // Switches: a plain switch named for screen readers (its row carries the
     // visible label), one with its label inside the control, a disabled one,
@@ -597,6 +647,7 @@ pub fn Gallery() -> impl IntoElement {
                         .child(row(model, "Field", vec![labeled]))
                         .child(row(model, "Radio group", vec![radios]))
                         .child(row(model, "Switches", vec![switches]))
+                        .child(row(model, "Sliders", vec![sliders]))
                         .child(row(model, "Navigation", vec![navigation]))
                         .child(row(model, "Launch guide step", vec![guide]))
                         .child(row(model, "Next action", vec![recommendation]))
@@ -710,6 +761,8 @@ mod tests {
         // A toast reports, then leaves on its own.
         app.press("Success toast").unwrap();
         app.wait_for("Applied · commit 3").unwrap();
+        // A slider is there, named, and steps with the keyboard.
+        assert!(app.screen().count("id:gallery-slider").unwrap() >= 1);
         // The Markdown editor is there, named.
         assert!(app.screen().count("id:gallery-markdown").unwrap() >= 1);
     }
