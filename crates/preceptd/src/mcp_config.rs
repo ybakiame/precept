@@ -22,13 +22,16 @@ pub enum Client {
     Claude,
     /// Codex: `~/.codex/config.toml`, `[mcp_servers.<name>]`.
     Codex,
+    /// Antigravity: `~/.gemini/config/mcp_config.json`, `mcpServers`.
+    Antigravity,
 }
 impl Client {
-    pub const ALL: [Client; 2] = [Client::Claude, Client::Codex];
+    pub const ALL: [Client; 3] = [Client::Claude, Client::Codex, Client::Antigravity];
     fn file(self) -> &'static str {
         match self {
             Client::Claude => ".claude.json",
             Client::Codex => ".codex/config.toml",
+            Client::Antigravity => ".gemini/config/mcp_config.json",
         }
     }
 }
@@ -436,5 +439,67 @@ mod tests {
             Err(Error::InvalidRequest)
         );
         assert_eq!(fs::read_to_string(&file).unwrap(), inline);
+    }
+
+    #[test]
+    fn antigravity_json_config_adds_cleans_legacy_backs_up_and_removes() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        fs::create_dir_all(home.join(".gemini/config")).unwrap();
+        let file = home.join(".gemini/config/mcp_config.json");
+        let theirs = r#"{"mcpServers": {"other": {"url": "https://example.com/mcp"}, "precept-alpha": {"command": "/old/precept-mcp", "args": []}}}"#;
+        fs::write(&file, theirs).unwrap();
+        let l = launch("/r");
+        let s = status(home, Client::Antigravity, &l).unwrap();
+        assert_eq!(s["file"], "~/.gemini/config/mcp_config.json");
+        assert_eq!(s["installed"], false);
+        assert_eq!(s["legacy"], 1);
+        let on = apply(
+            home,
+            Client::Antigravity,
+            &l,
+            true,
+            digest(&file).as_deref(),
+        )
+        .unwrap();
+        assert_eq!(on["action"], "added");
+        assert_eq!(on["current"], true);
+        assert_eq!(on["legacy"], 0);
+        assert!(
+            home.join(".gemini/config/mcp_config.json.precept.bak")
+                .exists()
+        );
+        let v: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(
+            v["mcpServers"]["precept"]["command"],
+            "/usr/bin/precept-mcp"
+        );
+        assert!(v["mcpServers"]["precept"].get("type").is_none());
+        assert!(v["mcpServers"].get("precept-alpha").is_none());
+        assert_eq!(v["mcpServers"]["other"]["url"], "https://example.com/mcp");
+        let again = apply(
+            home,
+            Client::Antigravity,
+            &l,
+            true,
+            digest(&file).as_deref(),
+        )
+        .unwrap();
+        assert_eq!(again["action"], "unchanged");
+        let off = apply(
+            home,
+            Client::Antigravity,
+            &l,
+            false,
+            digest(&file).as_deref(),
+        )
+        .unwrap();
+        assert_eq!(off["action"], "removed");
+        assert_eq!(off["installed"], false);
+        let v: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(
+            v["mcpServers"],
+            json!({"other": {"url": "https://example.com/mcp"}})
+        );
     }
 }

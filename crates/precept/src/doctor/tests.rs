@@ -395,11 +395,16 @@ fn integration_layers_cover_unavailable_off_outdated_malformed_and_unknown() {
     ] {
         let value = Some(Ok(json!({"available":true,"clients":[
             {"client":"claude","installed":installed,"current":current,"malformed":malformed,"broken":false},
-            {"client":"codex","installed":false,"current":false,"malformed":false}
+            {"client":"codex","installed":false,"current":false,"malformed":false},
+            {"client":"antigravity","installed":true,"current":true,"malformed":false,"broken":false}
         ]})));
         let checks = mcp_checks(&value, Blocker::None);
         assert_eq!(find(&checks, "integration.mcp.claude").status, status);
         assert_eq!(find(&checks, "integration.mcp.claude").reason, reason);
+        assert_eq!(
+            find(&checks, "integration.mcp.antigravity").status,
+            Status::Ok
+        );
     }
     let checks = mcp_checks(
         &Some(Ok(json!({"available":true,"clients":[]}))),
@@ -414,15 +419,21 @@ fn integration_layers_cover_unavailable_off_outdated_malformed_and_unknown() {
         "available":true,
         "hooks":[
             {"vendor":"claude","installed":true,"current":true,"malformed":false},
-            {"vendor":"codex","installed":true,"current":false,"malformed":false}
+            {"vendor":"codex","installed":true,"current":false,"malformed":false},
+            {"vendor":"antigravity","installed":true,"current":true,"malformed":false}
         ],
         "gate_hooks":[
             {"vendor":"claude","installed":false,"current":false,"malformed":false},
-            {"vendor":"codex","installed":false,"current":false,"malformed":true}
+            {"vendor":"codex","installed":false,"current":false,"malformed":true},
+            {"vendor":"antigravity","installed":true,"current":true,"malformed":false}
         ]
     })));
     let checks = hook_checks(&hooks, Blocker::None);
     assert_eq!(find(&checks, "integration.hooks.claude").status, Status::Ok);
+    assert_eq!(
+        find(&checks, "integration.hooks.antigravity").status,
+        Status::Ok
+    );
     assert_eq!(
         find(&checks, "integration.hooks.codex").remediation,
         Remediation::UpdateAgentEntries
@@ -435,6 +446,10 @@ fn integration_layers_cover_unavailable_off_outdated_malformed_and_unknown() {
     assert_eq!(
         find(&checks, "integration.gate.codex").reason,
         Reason::HookMalformed
+    );
+    assert_eq!(
+        find(&checks, "integration.gate.antigravity").status,
+        Status::Ok
     );
 
     for (malformed, state, status, reason) in [

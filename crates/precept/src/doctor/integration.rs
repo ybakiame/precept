@@ -86,6 +86,7 @@ pub(super) fn mcp_checks(mcp: &Option<Result<Value>>, blocker: Blocker) -> Vec<C
     for (id, client) in [
         ("integration.mcp.claude", "claude"),
         ("integration.mcp.codex", "codex"),
+        ("integration.mcp.antigravity", "antigravity"),
     ] {
         checks.push(integration_entry_check(
             id,
@@ -116,19 +117,25 @@ pub(super) fn hook_checks(hooks: &Option<Result<Value>>, blocker: Blocker) -> Ve
         Reason::HookStateUnknown,
         Remediation::ReviewHookIntegration,
     )];
-    for (key, claude_id, codex_id) in [
+    for (key, claude_id, codex_id, antigravity_id) in [
         (
             "hooks",
             "integration.hooks.claude",
             "integration.hooks.codex",
+            "integration.hooks.antigravity",
         ),
         (
             "gate_hooks",
             "integration.gate.claude",
             "integration.gate.codex",
+            "integration.gate.antigravity",
         ),
     ] {
-        for (id, vendor) in [(claude_id, "claude"), (codex_id, "codex")] {
+        for (id, vendor) in [
+            (claude_id, "claude"),
+            (codex_id, "codex"),
+            (antigravity_id, "antigravity"),
+        ] {
             checks.push(integration_entry_check(
                 id,
                 hooks,

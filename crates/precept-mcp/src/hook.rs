@@ -19,12 +19,16 @@ enum Vendor {
     Claude,
     /// Codex: the same shape, without the compaction hook.
     Codex,
+    /// Antigravity: `~/.gemini/config/hooks.json`, `injectSteps` and
+    /// `toolCall` / `workspacePaths`.
+    Antigravity,
 }
 impl Vendor {
     fn label(self) -> &'static str {
         match self {
             Self::Claude => "claude-code hook",
             Self::Codex => "codex hook",
+            Self::Antigravity => "antigravity hook",
         }
     }
 }
@@ -81,11 +85,25 @@ enum Call {
     Write(Vec<String>),
 }
 
-/// The tool call in a PreToolUse input (`tool_name` / `tool_input`). Tools
-/// the gate does not judge are `None`.
+/// The tool call in a PreToolUse input (`tool_name` / `tool_input`, or
+/// Antigravity's `toolCall.name` / `toolCall.args`). Tools the gate does not
+/// judge are `None`.
 fn tool_call(stdin: &[u8]) -> Option<Call> {
     let v: Value = serde_json::from_slice(stdin).ok()?;
     let s = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
+    if let Some(call) = v.get("toolCall") {
+        let args = call.get("args")?;
+        return match call.get("name")?.as_str()? {
+            "run_command" => s(args, "CommandLine").map(Call::Shell),
+            "write_file" | "edit_file" => s(args, "Path").map(|p| Call::Write(vec![p])),
+            "write_to_file" | "replace_file_content" | "multi_replace_file_content" => {
+                s(args, "TargetFile")
+                    .or_else(|| s(args, "Path"))
+                    .map(|p| Call::Write(vec![p]))
+            }
+            _ => None,
+        };
+    }
     let input = v.get("tool_input")?;
     match v.get("tool_name")?.as_str()? {
         "Bash" | "shell" | "exec_command" => s(input, "command").map(Call::Shell),
@@ -197,7 +215,7 @@ fn read_output(vendor: Vendor, warning: &str) -> Option<Value> {
         Vendor::Claude => Some(json!({
             "hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": warning}
         })),
-        Vendor::Codex => None,
+        Vendor::Codex | Vendor::Antigravity => None,
     }
 }
 
@@ -238,7 +256,7 @@ fn compact_output(vendor: Vendor, note: &str) -> Option<Value> {
         Vendor::Claude => Some(json!({
             "hookSpecificOutput": {"hookEventName": "PreCompact", "additionalContext": note}
         })),
-        Vendor::Codex => None,
+        Vendor::Codex | Vendor::Antigravity => None,
     }
 }
 
@@ -294,15 +312,18 @@ fn lexical_relative(root: &std::path::Path, cwd: &std::path::Path, path: &str) -
     (!text.is_empty()).then(|| text.join("/"))
 }
 
-/// The gate's denial in the PreToolUse shape both harnesses read.
-fn deny_output(reason: &str) -> Value {
-    json!({
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": reason
-        }
-    })
+/// The gate's denial in `vendor`'s PreToolUse shape.
+fn deny_output(vendor: Vendor, reason: &str) -> Value {
+    match vendor {
+        Vendor::Claude | Vendor::Codex => json!({
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": reason
+            }
+        }),
+        Vendor::Antigravity => json!({"decision": "deny", "reason": reason}),
+    }
 }
 
 /// Asks the gate about the call in `stdin`; `Some(reason)` to deny.
@@ -346,7 +367,8 @@ async fn gate(args: &Args, stdin: &[u8]) -> precept_ipc::Result<Option<String>> 
 }
 
 /// The session's directories from the hook input: `cwd` (a leading `~/` is
-/// the home), else this process's working directory.
+/// the home) or `workspacePaths` (Antigravity), else this process's working
+/// directory.
 fn session_dirs(stdin: &[u8]) -> Vec<std::path::PathBuf> {
     let input = serde_json::from_slice::<Value>(stdin).ok();
     let home_var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
@@ -355,12 +377,28 @@ fn session_dirs(stdin: &[u8]) -> Vec<std::path::PathBuf> {
         (Some(rest), Some(home)) => home.join(rest),
         _ => std::path::PathBuf::from(s),
     };
+    let mut dirs = Vec::new();
     if let Some(cwd) = input
         .as_ref()
         .and_then(|v| v.get("cwd"))
         .and_then(Value::as_str)
     {
-        return vec![path(cwd)];
+        dirs.push(path(cwd));
+    }
+    if let Some(paths) = input
+        .as_ref()
+        .and_then(|v| v.get("workspacePaths"))
+        .and_then(Value::as_array)
+    {
+        for p in paths.iter().filter_map(Value::as_str) {
+            let pb = path(p);
+            if !dirs.contains(&pb) {
+                dirs.push(pb);
+            }
+        }
+    }
+    if !dirs.is_empty() {
+        return dirs;
     }
     std::env::current_dir().into_iter().collect()
 }
@@ -390,11 +428,16 @@ fn moment(stdin: &[u8]) -> Moment {
     }
 }
 
-/// The briefing in the SessionStart shape both harnesses read.
-fn output(briefing: &str) -> Value {
-    json!({
-        "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": briefing}
-    })
+/// The briefing in `vendor`'s SessionStart shape.
+fn output(vendor: Vendor, briefing: &str) -> Value {
+    match vendor {
+        Vendor::Claude | Vendor::Codex => json!({
+            "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": briefing}
+        }),
+        Vendor::Antigravity => json!({
+            "injectSteps": [{"systemMessage": {"systemMessage": briefing}}]
+        }),
+    }
 }
 
 async fn connect(args: &Args) -> precept_ipc::Result<Client> {
@@ -412,12 +455,12 @@ async fn connect(args: &Args) -> precept_ipc::Result<Client> {
     Client::connect(&args.location, &credential).await
 }
 
-/// The harness's conversation id (`session_id` in Claude Code's and Codex's
-/// hook input), when it is a short printable string.
+/// The harness's conversation id (`session_id` in Claude Code/Codex,
+/// `conversationId` in Antigravity), when it is a short printable string.
 fn conversation(stdin: &[u8]) -> Option<String> {
-    serde_json::from_slice::<Value>(stdin)
-        .ok()?
-        .get("session_id")?
+    let v: Value = serde_json::from_slice(stdin).ok()?;
+    v.get("session_id")
+        .or_else(|| v.get("conversationId"))?
         .as_str()
         .filter(|id| {
             !id.is_empty() && id.chars().count() <= 128 && !id.chars().any(char::is_control)
@@ -467,7 +510,7 @@ async fn main() {
             }
         };
         if let Some(reason) = denied {
-            println!("{}", deny_output(&reason));
+            println!("{}", deny_output(args.vendor, &reason));
         }
         return;
     }
@@ -513,7 +556,7 @@ async fn main() {
     )
     .await;
     match run {
-        Ok(Ok(text)) => println!("{}", output(&text)),
+        Ok(Ok(text)) => println!("{}", output(args.vendor, &text)),
         Ok(Err(e)) => eprintln!("precept-hook: no briefing ({e})"),
         Err(_) => eprintln!("precept-hook: no briefing (timeout)"),
     }
@@ -543,6 +586,27 @@ mod tests {
         assert_eq!(
             call(json!({"tool_name":"Read","tool_input":{"file_path":"a"}})),
             None
+        );
+        // Antigravity CLI and IDE toolCall shapes
+        assert_eq!(
+            call(
+                json!({"toolCall":{"name":"run_command","args":{"CommandLine":"git push --force"}}})
+            ),
+            Some(Call::Shell("git push --force".into()))
+        );
+        assert_eq!(
+            call(json!({"toolCall":{"name":"write_file","args":{"Path":"/r/Cargo.lock"}}})),
+            Some(Call::Write(vec!["/r/Cargo.lock".into()]))
+        );
+        assert_eq!(
+            call(json!({"toolCall":{"name":"edit_file","args":{"Path":"/r/src/lib.rs"}}})),
+            Some(Call::Write(vec!["/r/src/lib.rs".into()]))
+        );
+        assert_eq!(
+            call(
+                json!({"toolCall":{"name":"replace_file_content","args":{"TargetFile":"/r/Cargo.lock"}}})
+            ),
+            Some(Call::Write(vec!["/r/Cargo.lock".into()]))
         );
         assert_eq!(tool_call(b"not json"), None);
     }
@@ -627,16 +691,27 @@ mod tests {
 
     #[test]
     fn shapes_and_moments() {
-        let denied = deny_output("no");
+        let denied = deny_output(Vendor::Claude, "no");
         assert_eq!(denied["hookSpecificOutput"]["permissionDecision"], "deny");
         assert_eq!(
             denied["hookSpecificOutput"]["permissionDecisionReason"],
             "no"
         );
+        assert_eq!(
+            deny_output(Vendor::Antigravity, "no"),
+            json!({"decision": "deny", "reason": "no"})
+        );
         assert_eq!(moment(br#"{"source":"compact"}"#), Moment::Compact);
         assert_eq!(moment(br#"{"source":"startup"}"#), Moment::Start);
         assert_eq!(moment(b"not json"), Moment::Start);
-        assert_eq!(output("b")["hookSpecificOutput"]["additionalContext"], "b");
+        assert_eq!(
+            output(Vendor::Claude, "b")["hookSpecificOutput"]["additionalContext"],
+            "b"
+        );
+        assert_eq!(
+            output(Vendor::Antigravity, "b"),
+            json!({"injectSteps": [{"systemMessage": {"systemMessage": "b"}}]})
+        );
         assert_eq!(
             compact_output(Vendor::Claude, "n"),
             Some(json!({
@@ -644,7 +719,13 @@ mod tests {
             }))
         );
         assert_eq!(compact_output(Vendor::Codex, "n"), None);
+        assert_eq!(compact_output(Vendor::Antigravity, "n"), None);
         assert_eq!(read_output(Vendor::Codex, "w"), None);
+        assert_eq!(read_output(Vendor::Antigravity, "w"), None);
+        assert_eq!(
+            conversation(br#"{"conversationId":"conv-123"}"#).as_deref(),
+            Some("conv-123")
+        );
         let dir = std::env::temp_dir();
         let sub = dir.join(format!("precept-hook-{}", std::process::id()));
         std::fs::create_dir_all(&sub).unwrap();
@@ -652,6 +733,11 @@ mod tests {
             |p: &std::path::Path| format!("{{\"cwd\":{}}}", Value::from(p.to_str().unwrap()));
         assert!(inside(&dir, input(&sub).as_bytes()));
         assert!(!inside(&sub, input(&dir).as_bytes()));
+        let ws_input = format!(
+            "{{\"workspacePaths\":[{}]}}",
+            Value::from(sub.to_str().unwrap())
+        );
+        assert!(inside(&dir, ws_input.as_bytes()));
         assert!(!inside(&sub, br#"{"cwd":"/no/such/dir"}"#));
         std::fs::remove_dir(&sub).unwrap();
     }

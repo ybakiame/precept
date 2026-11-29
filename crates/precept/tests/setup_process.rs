@@ -262,12 +262,7 @@ fn guided_setup_applies_previewed_integrations_and_mcp_returns_context() {
             .unwrap()
             .success()
     );
-    let applied = fixture.setup_mode(
-        false,
-        "yes\nyes\nyes\nyes\nyes\nyes\nyes\nyes\nyes\nyes\nyes\nyes\n",
-        true,
-        true,
-    );
+    let applied = fixture.setup_mode(false, &"yes\n".repeat(14), true, true);
     assert!(
         applied.status.success(),
         "{}",
@@ -278,12 +273,14 @@ fn guided_setup_applies_previewed_integrations_and_mcp_returns_context() {
     assert_eq!(applied["write_enabled"], false);
     assert_eq!(applied["cooperative_gate"], true);
     assert_eq!(applied["enforcement_claimed"], false);
-    assert_eq!(applied["changes"].as_array().unwrap().len(), 8);
+    assert_eq!(applied["changes"].as_array().unwrap().len(), 11);
     for file in [
         ".claude.json",
         ".claude/settings.json",
         ".codex/config.toml",
         ".codex/hooks.json",
+        ".gemini/config/mcp_config.json",
+        ".gemini/config/hooks.json",
     ] {
         assert!(fixture.home.join(file).is_file(), "missing {file}");
     }
@@ -294,6 +291,11 @@ fn guided_setup_applies_previewed_integrations_and_mcp_returns_context() {
     );
     assert!(
         fs::read_to_string(fixture.home.join(".codex/hooks.json"))
+            .unwrap()
+            .contains("PreToolUse")
+    );
+    assert!(
+        fs::read_to_string(fixture.home.join(".gemini/config/hooks.json"))
             .unwrap()
             .contains("PreToolUse")
     );
@@ -320,6 +322,7 @@ fn guided_setup_applies_previewed_integrations_and_mcp_returns_context() {
     assert_eq!(check("project.state")["status"], "ok");
     assert_eq!(check("integration.gate.claude")["status"], "ok");
     assert_eq!(check("integration.gate.codex")["status"], "ok");
+    assert_eq!(check("integration.gate.antigravity")["status"], "ok");
     assert!(!doctor_text.contains("enforced"));
     assert!(!doctor_text.contains(&fixture.home.to_string_lossy().to_string()));
 

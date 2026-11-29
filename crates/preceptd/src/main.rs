@@ -376,6 +376,13 @@ impl Service {
                         integration::HookEvent::PostRead,
                         integration::HookEvent::PreCompact,
                     ] {
+                        if matches!(
+                            event,
+                            integration::HookEvent::PostRead | integration::HookEvent::PreCompact
+                        ) && vendor != integration::Vendor::Claude
+                        {
+                            continue;
+                        }
                         let cmd = integration::command(&launch, vendor, project, event);
                         let st = integration::hook_status(&home, vendor, project, &cmd, event)?;
                         hook_files.insert(vendor.name().into(), st["sha256"].clone());

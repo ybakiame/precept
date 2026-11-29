@@ -61,8 +61,8 @@ fn hooks_switch_on_brief_inside_the_project_only_and_switch_off() {
     assert_eq!(claude["file"], "~/.claude/settings.json");
     assert_eq!(
         status["hooks"].as_array().unwrap().len(),
-        2,
-        "Claude Code and Codex only"
+        3,
+        "Claude Code, Codex and Antigravity"
     );
 
     let agent = f.daemon.credential("agent-alpha.cap");
@@ -156,7 +156,14 @@ fn one_mcp_entry_per_client_serves_the_project_of_the_session_folder() {
         .iter()
         .map(|c| c["file"].as_str().unwrap())
         .collect();
-    assert_eq!(files, ["~/.claude.json", "~/.codex/config.toml"]);
+    assert_eq!(
+        files,
+        [
+            "~/.claude.json",
+            "~/.codex/config.toml",
+            "~/.gemini/config/mcp_config.json"
+        ]
+    );
     assert_eq!(status["clients"][0]["legacy"], 1);
     let agent = f.daemon.credential("agent-alpha.cap");
     assert_eq!(
@@ -169,7 +176,7 @@ fn one_mcp_entry_per_client_serves_the_project_of_the_session_folder() {
             .control("integration.mcp", json!({"project":"alpha"})),
         Err(Error::InvalidRequest)
     );
-    for (i, client) in ["claude", "codex"].iter().enumerate() {
+    for (i, client) in ["claude", "codex", "antigravity"].iter().enumerate() {
         let on = f
             .daemon
             .control(
@@ -181,6 +188,16 @@ fn one_mcp_entry_per_client_serves_the_project_of_the_session_folder() {
         assert_eq!(on["current"], true, "{client}");
         assert_eq!(on["server"], "precept");
     }
+    let ag_mcp: Value = serde_json::from_str(
+        &fs::read_to_string(f.temp.path().join(".gemini/config/mcp_config.json")).unwrap(),
+    )
+    .unwrap();
+    assert!(
+        ag_mcp["mcpServers"]["precept"]["command"]
+            .as_str()
+            .unwrap()
+            .ends_with("precept-mcp")
+    );
     let claude: Value =
         serde_json::from_str(&fs::read_to_string(f.temp.path().join(".claude.json")).unwrap())
             .unwrap();
@@ -351,6 +368,7 @@ fn the_gate_denies_calls_that_break_a_committed_hard_rule_only_while_switched_on
     git(&root, &["commit", "-q", "-m", "rules"]);
     let claude = gate_command(&f, "claude");
     let codex = gate_command(&f, "codex");
+    let antigravity = gate_command(&f, "antigravity");
     let push = json!({"hook_event_name":"PreToolUse","cwd":root,"tool_name":"Bash",
         "tool_input":{"command":"git push --force origin main"}});
     // Off by default: the hook says nothing and the call proceeds.
@@ -392,6 +410,33 @@ fn the_gate_denies_calls_that_break_a_committed_hard_rule_only_while_switched_on
             .contains("has now blocked 3 tool calls"),
         "{v}"
     );
+    // Antigravity toolCall shape: run_command, write_file, edit_file, write_to_file -> {"decision":"deny","reason":...}
+    let ag_push = json!({"workspacePaths":[root],"toolCall":{"name":"run_command","args":{"CommandLine":"git push --force origin main"}}});
+    let ag_denied: Value = serde_json::from_str(&run_with(&antigravity, &ag_push)).unwrap();
+    assert_eq!(ag_denied["decision"], "deny");
+    assert!(
+        ag_denied["reason"]
+            .as_str()
+            .unwrap()
+            .contains("Never rewrite published history.")
+    );
+    let ag_write =
+        json!({"cwd":root,"toolCall":{"name":"write_file","args":{"Path":"Cargo.lock"}}});
+    assert_eq!(
+        serde_json::from_str::<Value>(&run_with(&antigravity, &ag_write)).unwrap()["decision"],
+        "deny"
+    );
+    let ag_edit = json!({"cwd":root,"toolCall":{"name":"edit_file","args":{"Path":"Cargo.lock"}}});
+    assert_eq!(
+        serde_json::from_str::<Value>(&run_with(&antigravity, &ag_edit)).unwrap()["decision"],
+        "deny"
+    );
+    let ag_ide =
+        json!({"cwd":root,"toolCall":{"name":"write_to_file","args":{"TargetFile":"Cargo.lock"}}});
+    assert_eq!(
+        serde_json::from_str::<Value>(&run_with(&antigravity, &ag_ide)).unwrap()["decision"],
+        "deny"
+    );
     // Outside the project the hook stays silent.
     let elsewhere = json!({"cwd":f.temp.path(),"tool_name":"Bash",
         "tool_input":{"command":"git push --force"}});
@@ -425,7 +470,7 @@ fn the_gate_denies_calls_that_break_a_committed_hard_rule_only_while_switched_on
     let context = f.daemon.call(&agent, "context.get", json!({})).unwrap();
     let denials = context["gate_denials"].as_array().unwrap();
     assert_eq!(denials[0]["rule"], "release");
-    assert_eq!(denials[0]["count"], 3, "{denials:?}");
+    assert_eq!(denials[0]["count"], 7, "{denials:?}");
     assert_eq!(denials.len(), 1);
     // The edited rule file is not committed: explain says so.
     let why = f

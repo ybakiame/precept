@@ -161,19 +161,24 @@ pub enum Vendor {
     Claude,
     /// Codex: `~/.codex/hooks.json` (Codex asks to approve a new hook once).
     Codex,
+    /// Antigravity: `~/.gemini/config/hooks.json`, whose top-level keys name
+    /// hooks; Precept owns the one named `precept-<project>`.
+    Antigravity,
 }
 impl Vendor {
-    pub const ALL: [Vendor; 2] = [Vendor::Claude, Vendor::Codex];
+    pub const ALL: [Vendor; 3] = [Vendor::Claude, Vendor::Codex, Vendor::Antigravity];
     fn file(self) -> (&'static str, &'static str) {
         match self {
             Vendor::Claude => (".claude", "settings.json"),
             Vendor::Codex => (".codex", "hooks.json"),
+            Vendor::Antigravity => (".gemini/config", "hooks.json"),
         }
     }
     pub fn name(self) -> &'static str {
         match self {
             Vendor::Claude => "claude",
             Vendor::Codex => "codex",
+            Vendor::Antigravity => "antigravity",
         }
     }
 }
@@ -210,6 +215,9 @@ impl HookEvent {
             (Self::SessionStart, _) => None,
             (Self::PreTool, Vendor::Claude) => Some("Bash|Write|Edit|MultiEdit|NotebookEdit"),
             (Self::PreTool, Vendor::Codex) => Some("Bash|apply_patch"),
+            (Self::PreTool, Vendor::Antigravity) => Some(
+                "run_command|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content",
+            ),
             (Self::PostRead, _) => Some("Read"),
             (Self::PreCompact, _) => None,
         }
@@ -328,6 +336,112 @@ fn grouped_commands(config: &crate::ojson::J, vendor: Vendor, event: HookEvent) 
         .collect()
 }
 
+/// The commands of `event` handlers in Antigravity's named hooks: each
+/// top-level value's event list holds handlers directly (`SessionStart`) or,
+/// as tool events do, groups with `hooks` (`PreToolUse`).
+fn named_commands(config: &crate::ojson::J, event: HookEvent) -> Vec<String> {
+    use crate::ojson::J;
+    let J::Obj(entries) = config else {
+        return vec![];
+    };
+    let mut out = Vec::new();
+    for (_, hook) in entries {
+        let Some(J::Arr(items)) = hook.get(event.key(Vendor::Antigravity)) else {
+            continue;
+        };
+        for item in items {
+            if let Some(c) = item.get("command").and_then(J::as_str) {
+                out.push(c.to_owned());
+            }
+            if let Some(J::Arr(hs)) = item.get("hooks") {
+                out.extend(
+                    hs.iter()
+                        .filter_map(|h| h.get("command").and_then(J::as_str).map(str::to_owned)),
+                );
+            }
+        }
+    }
+    out
+}
+
+/// Removes `project`'s Precept handlers of `event` from Antigravity's named
+/// hooks (any version, under any name), drops what that empties, then adds
+/// the handler to Precept's own named hook (`precept-<project>`) when `enabled`.
+fn edit_named(
+    config: &mut crate::ojson::J,
+    project: &str,
+    cmd: &str,
+    enabled: bool,
+    event: HookEvent,
+) -> Result<(), Error> {
+    use crate::ojson::J;
+    let mine = |h: &J| {
+        h.get("command")
+            .and_then(J::as_str)
+            .is_some_and(|c| ours(c, project, event))
+    };
+    let name = format!("precept-{project}");
+    let key = event.key(Vendor::Antigravity);
+    let J::Obj(entries) = config else {
+        return Err(Error::InvalidRequest);
+    };
+    for (_, hook) in entries.iter_mut() {
+        let J::Obj(events) = hook else {
+            continue;
+        };
+        let Some((_, J::Arr(items))) = events.iter_mut().find(|(k, _)| k == key) else {
+            continue;
+        };
+        let before = items.len();
+        let mut touched = false;
+        items.retain(|i| !mine(i));
+        for i in items.iter_mut() {
+            if let J::Obj(fields) = i
+                && let Some((_, J::Arr(hs))) = fields.iter_mut().find(|(k, _)| k == "hooks")
+            {
+                let n = hs.len();
+                hs.retain(|h| !mine(h));
+                touched |= hs.len() != n;
+            }
+        }
+        if touched {
+            items.retain(|i| !matches!(i.get("hooks"), Some(J::Arr(hs)) if hs.is_empty()));
+        }
+        if (touched || items.len() != before) && items.is_empty() {
+            events.retain(|(k, _)| k != key);
+        }
+    }
+    entries.retain(|(_, hook)| !matches!(hook, J::Obj(events) if events.is_empty()));
+    if enabled {
+        let handler = J::Obj(vec![
+            ("type".into(), J::str("command")),
+            ("command".into(), J::str(cmd)),
+            ("timeout".into(), J::Num(10.into())),
+        ]);
+        let item = match event.matcher(Vendor::Antigravity) {
+            Some(m) => J::Obj(vec![
+                ("matcher".into(), J::str(m)),
+                ("hooks".into(), J::Arr(vec![handler])),
+            ]),
+            None => handler,
+        };
+        let entry = config
+            .entry(&name, J::Obj(vec![]))
+            .ok_or(Error::InvalidRequest)?;
+        if !matches!(entry, J::Obj(_)) {
+            return Err(Error::InvalidRequest);
+        }
+        let items = entry
+            .entry(key, J::Arr(vec![]))
+            .ok_or(Error::InvalidRequest)?;
+        let J::Arr(list) = items else {
+            return Err(Error::InvalidRequest);
+        };
+        list.push(item);
+    }
+    Ok(())
+}
+
 /// One harness's hook state for `project`.
 pub fn hook_status(
     home: &Path,
@@ -352,7 +466,10 @@ pub fn hook_status(
     };
     let commands = parsed
         .flatten()
-        .map(|j| grouped_commands(&j, vendor, event))
+        .map(|j| match vendor {
+            Vendor::Antigravity => named_commands(&j, event),
+            _ => grouped_commands(&j, vendor, event),
+        })
         .unwrap_or_default();
     let mine: Vec<&String> = commands
         .iter()
@@ -411,7 +528,10 @@ pub fn hook_refresh(
         return Err(Error::InvalidRequest);
     }
     for (project, event, cmd) in entries {
-        edit_grouped(&mut config, vendor, project, cmd, true, *event)?;
+        match vendor {
+            Vendor::Antigravity => edit_named(&mut config, project, cmd, true, *event)?,
+            _ => edit_grouped(&mut config, vendor, project, cmd, true, *event)?,
+        }
     }
     let next = crate::ojson::pretty(&config);
     if next == text {
@@ -527,7 +647,10 @@ pub fn hook_apply(
     if !matches!(config, J::Obj(_)) {
         return Err(Error::InvalidRequest);
     }
-    edit_grouped(&mut config, vendor, project, cmd, enabled, event)?;
+    match vendor {
+        Vendor::Antigravity => edit_named(&mut config, project, cmd, enabled, event)?,
+        _ => edit_grouped(&mut config, vendor, project, cmd, enabled, event)?,
+    }
     let next = crate::ojson::pretty(&config);
     let action = if current.as_deref() == Some(next.as_str()) || (current.is_none() && !enabled) {
         "unchanged"
@@ -839,5 +962,124 @@ mod tests {
                 true
             );
         }
+    }
+
+    #[test]
+    fn antigravity_named_hooks_keep_other_hooks_and_separate_events() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let gemini = home.join(".gemini/config");
+        fs::create_dir_all(&gemini).unwrap();
+        let file = gemini.join("hooks.json");
+        let theirs = "{\n  \"other-tool\": {\n    \"SessionStart\": [{\"type\": \"command\", \"command\": \"echo other\"}]\n  }\n}\n";
+        fs::write(&file, theirs).unwrap();
+        let l = launch(Path::new("/r"));
+        let start = command(&l, Vendor::Antigravity, "alpha", HookEvent::SessionStart);
+        let gate = command(&l, Vendor::Antigravity, "alpha", HookEvent::PreTool);
+        let d = hook_status(
+            home,
+            Vendor::Antigravity,
+            "alpha",
+            &start,
+            HookEvent::SessionStart,
+        )
+        .unwrap()["sha256"]
+            .as_str()
+            .map(str::to_owned);
+        let s1 = hook_apply(
+            home,
+            Vendor::Antigravity,
+            "alpha",
+            &start,
+            true,
+            d.as_deref(),
+            HookEvent::SessionStart,
+        )
+        .unwrap();
+        assert_eq!(s1["action"], "added");
+        assert_eq!(s1["current"], true);
+        let s2 = hook_apply(
+            home,
+            Vendor::Antigravity,
+            "alpha",
+            &gate,
+            true,
+            s1["sha256"].as_str(),
+            HookEvent::PreTool,
+        )
+        .unwrap();
+        assert_eq!(s2["action"], "added");
+        assert_eq!(s2["current"], true);
+        let parsed: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(
+            parsed["other-tool"]["SessionStart"][0]["command"],
+            "echo other"
+        );
+        assert_eq!(parsed["precept-alpha"]["SessionStart"][0]["command"], start);
+        assert_eq!(
+            parsed["precept-alpha"]["PreToolUse"][0]["matcher"],
+            HookEvent::PreTool.matcher(Vendor::Antigravity).unwrap()
+        );
+        assert_eq!(
+            parsed["precept-alpha"]["PreToolUse"][0]["hooks"][0]["command"],
+            gate
+        );
+        assert!(gemini.join("hooks.json.precept.bak").exists());
+        // Refresh rewrites outdated command to the current command.
+        let stale_start = start.replacen("/usr/bin/precept-hook", "/old/bin/precept-hook", 1);
+        let stale_text = fs::read_to_string(&file)
+            .unwrap()
+            .replace(&start, &stale_start);
+        fs::write(&file, &stale_text).unwrap();
+        let stale_sha = pointer::digest(stale_text.as_bytes());
+        let refreshed = hook_refresh(
+            home,
+            Vendor::Antigravity,
+            &[("alpha".into(), HookEvent::SessionStart, start.clone())],
+            Some(&stale_sha),
+        )
+        .unwrap();
+        assert_eq!(refreshed, 1);
+        let after_refresh = hook_status(
+            home,
+            Vendor::Antigravity,
+            "alpha",
+            &start,
+            HookEvent::SessionStart,
+        )
+        .unwrap();
+        assert_eq!(after_refresh["current"], true);
+        // Remove SessionStart keeps PreToolUse; remove PreToolUse cleans precept-alpha.
+        let s3 = hook_apply(
+            home,
+            Vendor::Antigravity,
+            "alpha",
+            &start,
+            false,
+            after_refresh["sha256"].as_str(),
+            HookEvent::SessionStart,
+        )
+        .unwrap();
+        assert_eq!(s3["installed"], false);
+        let parsed: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert!(parsed["precept-alpha"].get("SessionStart").is_none());
+        assert!(parsed["precept-alpha"].get("PreToolUse").is_some());
+        let s4 = hook_apply(
+            home,
+            Vendor::Antigravity,
+            "alpha",
+            &gate,
+            false,
+            s3["sha256"].as_str(),
+            HookEvent::PreTool,
+        )
+        .unwrap();
+        assert_eq!(s4["installed"], false);
+        let parsed: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert!(parsed.get("precept-alpha").is_none());
+        assert_eq!(
+            parsed["other-tool"]["SessionStart"][0]["command"],
+            "echo other"
+        );
     }
 }

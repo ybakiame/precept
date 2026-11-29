@@ -140,6 +140,19 @@ fn session_start_briefing_reaches_each_harness_shape_and_fails_open() {
             .contains("# Precept")
     );
 
+    // Antigravity: injectSteps + systemMessage, scoped via workspacePaths.
+    let root = f.temp.path().join("alpha");
+    let ag_stdin = json!({"workspacePaths":[root], "conversationId":"ag-conv-1"});
+    let (ok, out, _) = hook(&f, "antigravity", &cap, &ag_stdin.to_string());
+    assert!(ok);
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert!(
+        v["injectSteps"][0]["systemMessage"]["systemMessage"]
+            .as_str()
+            .unwrap()
+            .contains("# Precept: context for alpha")
+    );
+
     // The daemon's activity names each hook.
     let events = f
         .daemon
@@ -152,7 +165,15 @@ fn session_start_briefing_reaches_each_harness_shape_and_fails_open() {
         .iter()
         .filter_map(|e| e["client"].as_str())
         .collect();
-    assert_eq!(clients, ["qoder hook", "codex hook", "claude-code hook"]);
+    assert_eq!(
+        clients,
+        [
+            "antigravity hook",
+            "qoder hook",
+            "codex hook",
+            "claude-code hook"
+        ]
+    );
 
     // Unshared project: no briefing, exit 0, one stderr line, nothing on stdout.
     f.daemon
