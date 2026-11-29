@@ -57,6 +57,46 @@ pub struct WorkItem {
     /// The release and commit of its last state change.
     #[serde(default)]
     pub changed_on: Option<crate::presentation::Stamp>,
+    /// `<session id>/<item id>` of another session's item this carries on.
+    #[serde(default)]
+    pub continues: Option<String>,
+    /// Items of other sessions that carry this one on.
+    #[serde(default)]
+    pub continued_in: Vec<Continued>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct Continued {
+    pub session: String,
+    pub item: String,
+    pub state: WorkItemState,
+}
+
+/// A decision the developer made, as the agent reported it.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct Decision {
+    pub id: String,
+    pub text: String,
+    #[serde(default)]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub files: Vec<String>,
+    #[serde(default)]
+    pub item: Option<String>,
+    #[serde(default)]
+    pub by: Option<String>,
+    pub at_ms: u64,
+    pub on: crate::presentation::Stamp,
+}
+
+/// A list a reply may also send as `null` (daemons up to 0.4.11 did for
+/// claims): read as empty.
+fn list<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Ok(Option::<Vec<T>>::deserialize(deserializer)?.unwrap_or_default())
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -79,8 +119,11 @@ pub struct WorkSession {
     #[serde(default)]
     pub constraints: Vec<String>,
     /// Agents' own accounts of checks: always level `reported`.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "list")]
     pub claims: Vec<Claim>,
+    /// Developer decisions as agents reported them.
+    #[serde(default, deserialize_with = "list")]
+    pub decisions: Vec<Decision>,
     #[serde(default)]
     pub takeovers: Vec<Takeover>,
     /// What the daemon recorded itself at close or handover.
@@ -103,6 +146,9 @@ pub struct Claim {
     pub scope: Option<String>,
     #[serde(default)]
     pub reverifies: Option<String>,
+    /// The commit the agent says the check ran on.
+    #[serde(default)]
+    pub ran_on: Option<String>,
     #[serde(default)]
     pub by: Option<String>,
     pub at_ms: u64,
@@ -184,6 +230,14 @@ pub fn parse(v: serde_json::Value) -> Result<Vec<WorkSession>, &'static str> {
                 .blocked_reason
                 .as_deref()
                 .map(|reason| sanitize(reason, 200));
+            item.continues = item.continues.as_deref().map(|t| sanitize(t, 64));
+            if item.continued_in.len() > 64 {
+                return Err("Unavailable");
+            }
+            for c in &mut item.continued_in {
+                c.session = sanitize(&c.session, 32);
+                c.item = sanitize(&c.item, 24);
+            }
         }
         session.summary = session.summary.as_deref().map(|t| sanitize(t, 1000));
         if session.constraints.len() > 8
@@ -209,6 +263,23 @@ pub fn parse(v: serde_json::Value) -> Result<Vec<WorkSession>, &'static str> {
             claim.item = claim.item.as_deref().map(|r| sanitize(r, 24));
             claim.by = claim.by.as_deref().map(|r| sanitize(r, 64));
             claim.reverifies = claim.reverifies.as_deref().map(|r| sanitize(r, 64));
+            claim.ran_on = claim.ran_on.as_deref().map(|r| sanitize(r, 64));
+        }
+        if session.decisions.len() > 12 {
+            return Err("Unavailable");
+        }
+        for d in &mut session.decisions {
+            d.id = sanitize(&d.id, 24);
+            d.text = sanitize(&d.text, 200);
+            d.reason = d.reason.as_deref().map(|r| sanitize(r, 200));
+            d.item = d.item.as_deref().map(|r| sanitize(r, 24));
+            d.by = d.by.as_deref().map(|r| sanitize(r, 64));
+            if d.files.len() > 8 {
+                return Err("Unavailable");
+            }
+            for f in &mut d.files {
+                *f = sanitize(f, 200);
+            }
         }
         for t in &mut session.takeovers {
             t.by = t.by.as_deref().map(|b| sanitize(b, 64));
@@ -336,6 +407,22 @@ mod tests {
         assert_eq!(list[0].items[0].owner.as_deref(), Some("agent"));
         assert_eq!(list[0].items[1].kind, WorkItemKind::Milestone);
         assert!(parse(json!({"sessions":"x"})).is_err());
+    }
+
+    #[test]
+    fn null_claims_from_an_older_daemon_read_as_none_and_decisions_parse() {
+        let reply = json!({"sessions":[{"id":"ab","agent":null,"conversation":null,"status":"open",
+            "started_ms":1,"updated_ms":2,"closed_ms":null,"goal":"Ship","summary":null,
+            "items":[{"id":"t1","text":"tests","kind":"task","state":"todo",
+                "continues":"0123456789abcdef/t1",
+                "continued_in":[{"session":"fedcba9876543210","item":"t1","state":"done"}]}],
+            "claims":null,
+            "decisions":[{"id":"d1","text":"Drop the card\u{7}","files":["docs/product-ui.md"],
+                "at_ms":3,"on":{"release":"0.4.12"},"level":"reported"}]}]});
+        let list = parse(reply).unwrap();
+        assert!(list[0].claims.is_empty());
+        assert_eq!(list[0].decisions[0].text, "Drop the card");
+        assert_eq!(list[0].items[0].continued_in[0].state, WorkItemState::Done);
     }
 
     #[test]

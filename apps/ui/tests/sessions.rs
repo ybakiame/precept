@@ -319,4 +319,64 @@ fn an_agents_work_session_is_shown_and_deleted() {
     // Nothing committed to verify is said as such, never as a pass count.
     contains(&mut app, "No committed rule checks to verify");
     assert!(!app.screen().shows("0 of 0 committed rule checks pass"));
+    // Work carried on in another session, a decision and a claim recorded
+    // after HEAD moved; a session without claims still lists beside them.
+    let (first, second) = tokio_runtime(|| async {
+        let credential = precept_ipc::load_credential(&f.location, &cap).unwrap();
+        let mut client = precept_ipc::Client::connect(&f.location, &credential)
+            .await
+            .unwrap();
+        let a = client
+            .request(
+                "session.start",
+                json!({"goal":"Polish the shell","client":"codex 1.0",
+                    "items":[{"id":"a11y","text":"keyboard walk","state":"deferred"}]}),
+            )
+            .await
+            .unwrap();
+        client
+            .request("session.close", json!({"id":a["id"],"expected_rev":1}))
+            .await
+            .unwrap();
+        let b = client
+            .request(
+                "session.start",
+                json!({"goal":"Release the shell","client":"codex 1.0",
+                    "items":[{"id":"a11y","text":"keyboard walk",
+                        "continues":format!("{}/a11y", a["id"].as_str().unwrap())}]}),
+            )
+            .await
+            .unwrap();
+        client
+            .request(
+                "session.update",
+                json!({"id":b["id"],"expected_rev":1,"operations":[
+                    {"op":"decide","decision":{"text":"Remove the Dashboard daemon card",
+                        "reason":"it repeated the sidebar status","files":["docs/product-ui.md"]}},
+                    {"op":"claim","claim":{"check":"gates at the release commit","status":"FAIL","ran_on":"ef449ecc6"}}
+                ]}),
+            )
+            .await
+            .unwrap();
+        (
+            a["id"].as_str().unwrap().to_owned(),
+            b["id"].as_str().unwrap().to_owned(),
+        )
+    });
+    app.presses("Sessions").unwrap();
+    // The last detail opened comes back with the page; close it first.
+    contains(&mut app, "Release the shell");
+    app.presses("Close detail").unwrap();
+    app.presses("Release the shell").unwrap();
+    contains(&mut app, &format!("continues {}/a11y", &first[..8]));
+    contains(&mut app, "Developer decisions, as the agent reported them");
+    contains(&mut app, "• Remove the Dashboard daemon card");
+    contains(&mut app, "Files: docs/product-ui.md");
+    contains(&mut app, "ran on ef449ec");
+    app.presses("Close detail").unwrap();
+    app.presses("Polish the shell").unwrap();
+    contains(
+        &mut app,
+        &format!("continued in {}/a11y (Next)", &second[..8]),
+    );
 }

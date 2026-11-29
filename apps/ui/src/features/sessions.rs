@@ -392,6 +392,21 @@ fn section(model: Signal<Model>, title: Msg, items: &[WorkItem]) -> AnyElement {
                         .replace("{reason}", reason)
                 ));
             }
+            if let Some(target) = &item.continues {
+                line.push_str(&format!(
+                    " · {}",
+                    m.word(Msg::SessionContinues)
+                        .replace("{target}", &short_ref(target))
+                ));
+            }
+            for c in &item.continued_in {
+                line.push_str(&format!(
+                    " · {}",
+                    m.word(Msg::SessionContinuedIn)
+                        .replace("{target}", &short_ref(&format!("{}/{}", c.session, c.item)))
+                        .replace("{state}", m.word(item_state_word(c.state)))
+                ));
+            }
             if let Some(stamp) = &item.changed_on {
                 line.push_str(&format!(
                     " · {}",
@@ -404,6 +419,59 @@ fn section(model: Signal<Model>, title: Msg, items: &[WorkItem]) -> AnyElement {
             text(line).text_size(px(scale::text::BODY)).into_element()
         }))
         .into_element()
+}
+
+/// `<session id>/<id>` with the session id cut to eight characters.
+fn short_ref(target: &str) -> String {
+    match target.split_once('/') {
+        Some((session, id)) => format!("{}/{id}", session.chars().take(8).collect::<String>()),
+        None => target.to_owned(),
+    }
+}
+
+fn item_state_word(state: precept_ui_core::work::WorkItemState) -> Msg {
+    use precept_ui_core::work::WorkItemState::*;
+    match state {
+        Todo => Msg::SessionTodo,
+        Doing => Msg::SessionDoing,
+        Blocked => Msg::SessionBlocked,
+        Deferred => Msg::SessionDeferred,
+        Done => Msg::SessionDone,
+    }
+}
+
+/// The developer's decisions as the agent reported them: what, why, the
+/// files it changed, and when.
+fn decisions_section(model: Signal<Model>, m: &Model, s: &WorkSession) -> Option<AnyElement> {
+    use precept_ui_core::presentation::stamp_words;
+    if s.decisions.is_empty() {
+        return None;
+    }
+    let mut out = view()
+        .gap_2()
+        .child(text(m.word(Msg::SessionDecisions)).font_weight(FontWeight::SEMIBOLD));
+    for d in &s.decisions {
+        let mut detail = view()
+            .gap_0p5()
+            .child(text(format!("• {}", d.text)).text_size(px(scale::text::BODY)));
+        if let Some(reason) = &d.reason {
+            detail = detail.child(caption_line(model, reason.clone()));
+        }
+        if !d.files.is_empty() {
+            detail = detail.child(caption_line(
+                model,
+                m.word(Msg::DecisionFiles)
+                    .replace("{files}", &d.files.join(", ")),
+            ));
+        }
+        let mut meta = vec![m.word(Msg::LevelReported).to_string(), stamp_words(&d.on)];
+        if let Some(by) = &d.by {
+            meta.push(m.word(Msg::ClaimBy).replace("{by}", by));
+        }
+        detail = detail.child(caption_line(model, meta.join(" · ")));
+        out = out.child(detail);
+    }
+    Some(out.into_element())
 }
 
 /// A claim's status as a badge, in words: a reported PASS never shares the
@@ -466,7 +534,14 @@ fn levels_section(model: Signal<Model>, m: &Model, s: &WorkSession) -> Option<An
                 Some("worktree_changed") => Msg::CurrencyWorktree,
                 _ => Msg::CurrencyUnknown,
             });
-            let mut meta = vec![stamp_words(&c.on)];
+            let mut meta = Vec::new();
+            if let Some(commit) = &c.ran_on {
+                meta.push(
+                    m.word(Msg::ClaimRanOn)
+                        .replace("{commit}", &commit.chars().take(7).collect::<String>()),
+                );
+            }
+            meta.push(stamp_words(&c.on));
             if let Some(w) = &c.on.worktree {
                 meta.push(if w == "clean" {
                     "clean".into()
@@ -707,6 +782,9 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
                                     .into_element()
                             })),
                     );
+                }
+                if let Some(decisions) = decisions_section(model, &m, &s) {
+                    body = body.child(decisions);
                 }
                 if let Some(levels) = levels_section(model, &m, &s) {
                     body = body.child(levels);
