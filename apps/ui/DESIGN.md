@@ -139,7 +139,7 @@ keyboard focus shows the same tooltip, and the page header does not repeat them.
 | Task error | hollow `warning` | Needs attention / 需要处理 | none |
 
 **Page header.** Title (20 pt semibold, a header role), a calm read-only scope
-badge naming the active project on workspace-scoped pages (Dashboard, Preferences,
+badge naming the active project on workspace-scoped pages (Dashboard, Rules,
 Agents, Handoff), and an information button when the page has a longer
 explanation. Target and read details live only in the sidebar status tooltip. Page-wide
 actions sit in the same top-bar row at its trailing edge, before the version, as small

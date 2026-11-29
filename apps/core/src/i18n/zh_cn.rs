@@ -209,7 +209,7 @@ text_catalog! {
     SavedHandoffs => "已保存的交接", SavedHandoffsNone => "本项目还没有保存的交接。可在“工作会话”页把会话保存为交接。",
     OpenHandoffNamed => "打开交接 {task}", HandoffTask => "交接 {task} · {project}",
     HandoffBefore => "继续之前", HandoffChecks => "记录的检查", HandoffChecksNone => "没有记录检查。",
-    HandoffChecksHelp => "保存交接时的结果；请在当前代码上重新运行。", ConnectionDetails => "连接详情见诊断页",
+    HandoffChecksHelp => "保存交接时的结果；请在当前代码上重新运行。",
     AboutContext => "关于此上下文", WarnConfirmedOnly => "只包含已确认的偏好。",
     WarnDocuments => "文档是实时引用，并非完整的项目审计。", WarnNoAuthority => "此上下文不授权任何文件修改或外部操作。",
     ReviewNotesTitle => "关于此记录", ReviewStatus => "状态", ReviewCommit => "提交",

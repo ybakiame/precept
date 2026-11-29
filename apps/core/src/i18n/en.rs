@@ -239,7 +239,7 @@ text_catalog! {
     HandoffBefore => "Before you continue", HandoffChecks => "Recorded checks",
     HandoffChecksNone => "No checks were recorded.",
     HandoffChecksHelp => "Results from when the handoff was saved; run them again on the current code.",
-    ConnectionDetails => "Connection details in Diagnostics", AboutContext => "About this context",
+    AboutContext => "About this context",
     WarnConfirmedOnly => "Only confirmed preferences are included.",
     WarnDocuments => "Documents are live references, not a complete project audit.",
     WarnNoAuthority => "This context does not authorize filesystem edits or external actions.",

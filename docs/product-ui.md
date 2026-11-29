@@ -381,9 +381,10 @@ existing button, badge, tabs, dialog, scroll and toast motion; all status is car
 by text as well as color, and the whole flow is keyboard operable.
 
 The Dashboard keeps one line per fact: the effective context (what it promises and
-does not is behind its info button, in the operator's language), the daemon's
-target, state and last read (transport, versions and timing are in Diagnostics),
-each agent's connection level, the task to resume and the suggestions waiting. Above
+does not is behind its info button, in the operator's language) beside each
+agent's connection level, then the task to resume and the suggestions waiting.
+The daemon's state is the sidebar's status row; target, transport, versions and
+timing are in Diagnostics. Above
 these facts, one **Recommended next step** card chooses from observed state:
 incomplete setup, waiting suggestions, unshared agent access, an empty preference
 set, or the normal Handoff/Review route. It never infers success from unread data

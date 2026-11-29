@@ -1,12 +1,13 @@
-//! Overview: the daemon, agent access, the current project's effective context,
-//! the resume context of the looked-up task, and the way into review. Facts are
+//! Overview: the current project's effective context beside agent access, the
+//! resume context of the looked-up task, and the way into review (the daemon card
+//! only while no project is ready). Facts are
 //! label / value rows (`ui::properties`), never colon-joined strings.
 use crate::*;
 use precept_ui_core::presentation::sanitize;
 use precept_ui_core::{OnboardingStep, SetupTab, i18n::Msg};
 use shell::target_words;
 use tokens::{compact, palette};
-use ui::{BadgeVariant, ButtonSize, ButtonVariant, badge, button, properties, scale, surface};
+use ui::{BadgeVariant, ButtonSize, badge, button, properties, scale, surface};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Recommendation {
@@ -149,29 +150,6 @@ pub(crate) fn daemon(model: Signal<Model>) -> impl IntoElement {
         ))
 }
 
-/// The daemon at a glance: where, its state, the last read; the transport,
-/// versions and timing are in Diagnostics.
-fn connection(model: Signal<Model>) -> impl IntoElement {
-    let m = model.get();
-    surface(model)
-        .title(m.word(Msg::Daemon))
-        .child(
-            properties(model)
-                .row(m.word(Msg::TargetLabel), target_words(&m))
-                .row(m.word(Msg::StateLabel), m.read_label())
-                .row(m.word(Msg::LastReadLabel), m.read_time()),
-        )
-        .child(
-            view().items_start().child(
-                button(model, "")
-                    .label_fn(move || model.get().word(Msg::ConnectionDetails).into())
-                    .size(ButtonSize::Small)
-                    .variant(ButtonVariant::Ghost)
-                    .on_press(move || shell::go(model, shell::Destination::Diagnostics)),
-            ),
-        )
-}
-
 pub(crate) fn dashboard(model: Signal<Model>) -> impl IntoElement {
     let m = model.get();
     let p = m.project().expect("ready project");
@@ -310,21 +288,22 @@ pub(crate) fn dashboard(model: Signal<Model>) -> impl IntoElement {
         ),
     );
 
+    // The daemon's state is the sidebar's status row (details in Diagnostics):
+    // the context and agent access share the row instead.
     let top = if compact() {
-        view().gap_4().child(connection(model)).child(agent)
+        view().gap_4().child(context).child(agent)
     } else {
         view()
             .flex_row()
             .items_start()
             .gap_4()
-            .child(view().flex_1().min_w_0().child(connection(model)))
+            .child(view().flex_1().min_w_0().child(context))
             .child(view().flex_1().min_w_0().child(agent))
     };
     view()
         .flex_shrink_0()
         .gap_4()
         .child(next_step(model))
-        .child(context)
         .child(top)
         .child(resume)
         .child(review)

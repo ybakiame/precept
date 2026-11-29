@@ -100,7 +100,7 @@ msg_keys! {
     WarnHeadChanged, WarnBranchDiffers, WarnWorktreeChanges, WarnNoFingerprint,
     WarnFingerprintUnavailable, WarnFingerprintChanged, WarnValidationScoped, SavedHandoffs,
     SavedHandoffsNone, OpenHandoffNamed, HandoffTask, HandoffBefore,
-    HandoffChecks, HandoffChecksNone, HandoffChecksHelp, ConnectionDetails,
+    HandoffChecks, HandoffChecksNone, HandoffChecksHelp,
     AboutContext, WarnConfirmedOnly, WarnDocuments, WarnNoAuthority,
     ReviewNotesTitle, ReviewStatus, ReviewCommit, ReviewProvenanceNote,
     ReviewContractNote, ReviewInspect, ReviewNoSelection, ReviewDigest,
