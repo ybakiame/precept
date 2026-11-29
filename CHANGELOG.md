@@ -4,6 +4,30 @@ Precept follows [semantic versioning](https://semver.org/). While the version is
 0.x, a minor release may change the Profile schema or the local interfaces; move
 data between schemas with the versioned Profile export and import.
 
+## 0.4.12
+
+- **The Sessions page lists every session again.** A work session with no
+  recorded checks, shown beside one that had some, made the whole page read
+  "Precept could not answer".
+- **Taking over a session makes it yours.** An agent that takes over a session
+  waiting for pickup can name its conversation; the session moves to it, and
+  the conversation that handed it over no longer finds it as its own.
+- **Finished means finished.** An agent can no longer close a session as done
+  while items are still to do, in progress or blocked: it finishes, defers or
+  removes them, or hands the session over.
+- **Carried-over work is linked, not copied.** An item can name the item of
+  an earlier session it carries on; the earlier session shows where its item
+  continued and how far it got.
+- **Checks keep the commit they ran on.** An agent recording a check after
+  the code moved on can state the commit it ran on, so the check reads as
+  historical instead of current.
+- **Your decisions are recorded.** When you decide something during the work
+  (for example, removing a screen element), the agent can record it with its
+  reason and the files it changed. The session sheet and Handoffs show it as
+  reported by the agent; it never grants anything.
+- **Project memory in the activity list.** An agent's memory calls read as
+  "Used project memory" instead of "Other request".
+
 ## 0.4.11
 
 - **One place for rules.** Preferences & contracts and Rules are now one
