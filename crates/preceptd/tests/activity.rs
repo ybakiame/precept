@@ -105,6 +105,9 @@ fn mcp_starts_reads_and_refusals_are_logged_by_count_for_the_operator_only() {
     drop(mcp);
 
     // A stale credential is refused at the handshake and logged without a project.
+    // Events of one millisecond have no knowable order (the list sorts by
+    // time); let the refusal land in a later one.
+    std::thread::sleep(std::time::Duration::from_millis(5));
     let stale: Credential = {
         let mut c = serde_json::to_value(f.daemon.credential("agent-beta.cap")).unwrap();
         c["token"] = match &c["token"] {
