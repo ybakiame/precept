@@ -277,13 +277,15 @@ pub(crate) fn view(service: &crate::Service, project: &str, session: &Session) -
     view_at(session, Some(&now))
 }
 
-/// [`view`] against an already-read checkout stamp.
-fn view_at(session: &Session, now: Option<&crate::stamp::Stamp>) -> Value {
+/// [`view`] against an already-read checkout stamp. Only a list the session
+/// has is annotated: indexing a missing key would add it as `null`, which
+/// readers refuse.
+pub(super) fn view_at(session: &Session, now: Option<&crate::stamp::Stamp>) -> Value {
     let mut out = serde_json::to_value(session).unwrap_or(Value::Null);
     let Some(now) = now else {
         return out;
     };
-    if let Some(claims) = out["claims"].as_array_mut() {
+    if let Some(claims) = out.get_mut("claims").and_then(Value::as_array_mut) {
         for (claim, value) in session.claims.iter().zip(claims.iter_mut()) {
             value["level"] = json!("reported");
             value["currency"] = json!(claim.on.currency(now));

@@ -931,3 +931,15 @@ fn a_read_that_failed_at_close_is_unknown_not_empty() {
     let levels = super::api::with_levels(&closed, None)["levels"].clone();
     assert_eq!(levels["unread"], json!(["evidence", "rule_checks"]));
 }
+
+#[test]
+fn a_session_without_claims_lists_no_null_claims() {
+    let (_dir, state) = state();
+    let sessions = Sessions::new();
+    let s = started(&sessions, &state, "c1");
+    let mut now = stamp();
+    now.worktree = Some("clean".into());
+    // Read as sessions.list does when another session has claims.
+    let view = super::api::view_at(&s, Some(&now));
+    assert!(!view.as_object().unwrap().contains_key("claims"), "{view}");
+}
