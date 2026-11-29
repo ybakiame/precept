@@ -940,3 +940,84 @@ fn an_agent_session_started_before_its_project_existed_is_served_once_it_does() 
         serde_json::from_str(reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(context["project"], "gamma");
 }
+
+#[test]
+fn a_profile_left_at_a_moved_projects_old_root_is_selected_and_moved_by_the_operator() {
+    let mut f = Fixture::created();
+    let base = f.temp.path().to_path_buf();
+    let gamma = repository(&base, "gamma");
+    f.daemon.enable();
+    add(&f, "gamma", &gamma).unwrap();
+    // A second Profile records gamma at the same (old) root.
+    let second = base.join("state/second.sqlite3");
+    f.daemon.kill();
+    f.daemon = Daemon::relaunch(&base, "run-b");
+    f.daemon.ready();
+    f.daemon
+        .control("profile.create", json!({"path":second}))
+        .unwrap();
+    let b = f.daemon.enable();
+    f.register(&b, "gamma");
+    // The folder moves; the first Profile and the daemon follow it.
+    f.daemon.kill();
+    fs::rename(base.join("gamma"), base.join("gamma-moved")).unwrap();
+    let moved = base
+        .join("gamma-moved")
+        .canonicalize()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
+    f.daemon = Daemon::relaunch(&base, "run-c");
+    f.daemon.ready();
+    f.daemon
+        .control("profile.select", json!({"path":f.db}))
+        .unwrap();
+    f.daemon.enable();
+    relocate(&f, "operator-write.cap", "gamma", &moved).unwrap();
+    // The second Profile still names the old folder: selecting it works, and
+    // gamma is listed as moved, unserved for it.
+    f.daemon.kill();
+    f.daemon = Daemon::relaunch(&base, "run-d");
+    f.daemon.ready();
+    f.daemon
+        .control("profile.select", json!({"path":second}))
+        .unwrap();
+    assert_eq!(listed(&f, "gamma")["state"], "moved");
+    assert_eq!(listed(&f, "gamma")["root"], moved.as_str());
+    assert!(names(&f).contains(&("alpha".into(), "unregistered".into())));
+    assert!(
+        f.daemon
+            .control("context.get", json!({"project":"gamma"}))
+            .is_err(),
+        "a moved project is not served for this Profile"
+    );
+    // Only the operator's write moves this Profile's record to the daemon's root.
+    let register = |cap: &str| {
+        f.daemon.call(
+            &f.daemon.credential(cap),
+            "project.register",
+            json!({"name":"gamma"}),
+        )
+    };
+    assert_eq!(register("operator.cap"), Err(Error::Unauthorized));
+    f.daemon.enable();
+    let done = register("operator-write.cap").unwrap();
+    assert_eq!(done["registered"], "gamma");
+    assert!(done["receipt"]["commit_sequence"].is_number());
+    assert_eq!(listed(&f, "gamma")["state"], "ready");
+    assert!(
+        f.daemon
+            .control("context.get", json!({"project":"gamma"}))
+            .is_ok()
+    );
+    assert_eq!(register("operator-write.cap"), Err(Error::Conflict));
+    // It survives a restart.
+    f.daemon.kill();
+    f.daemon = Daemon::relaunch(&base, "run-e");
+    f.daemon.ready();
+    f.daemon
+        .control("profile.select", json!({"path":second}))
+        .unwrap();
+    assert_eq!(listed(&f, "gamma")["state"], "ready");
+}

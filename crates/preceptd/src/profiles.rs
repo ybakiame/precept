@@ -19,7 +19,7 @@ use precept_write::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::PathBuf,
     sync::{Arc, Mutex},
 };
@@ -30,6 +30,10 @@ struct State {
     selected: Option<Arc<Selected>>,
     /// Roots registered in the selected Profile, for projects in the set.
     roots: Roots,
+    /// Projects in the set that the selected Profile records at another root
+    /// (moved while another Profile was selected): unserved until the
+    /// operator's `project.register` moves the record.
+    moved: BTreeSet<String>,
     owner: Option<Owner>,
     grant: Option<Arc<Grant>>,
     /// The daemon-owned project set (`projects.json`): name → canonical root.
@@ -219,6 +223,7 @@ impl Profiles {
             state: Mutex::new(State {
                 selected: None,
                 roots: Roots::new(),
+                moved: BTreeSet::new(),
                 owner: None,
                 grant: None,
                 projects,
@@ -353,12 +358,13 @@ impl Profiles {
     }
     /// The project set for `project.list`: name, root and state.
     pub fn list(&self) -> Value {
-        let (projects, unavailable, roots, identities, switches) = {
+        let (projects, unavailable, roots, moved, identities, switches) = {
             let s = self.state.lock().unwrap();
             (
                 s.projects.clone(),
                 s.unavailable.clone(),
                 s.roots.clone(),
+                s.moved.clone(),
                 s.identities.clone(),
                 s.switches.clone(),
             )
@@ -379,6 +385,8 @@ impl Profiles {
                     "unavailable"
                 } else if roots.contains_key(name) {
                     "ready"
+                } else if moved.contains(name) {
+                    "moved"
                 } else {
                     "unregistered"
                 };

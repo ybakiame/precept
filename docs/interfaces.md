@@ -229,7 +229,11 @@ typically after its folder moved) at another root, which must be the canonical
 root `project.check` returned and must not overlap another project. The selected
 Profile's record moves with it (`relocate_project`, CAS on the project's
 revision; `profile.mutate` refuses that command), then the daemon's set; an
-unavailable project is served again. Switches, the name and every scoped record
+unavailable project is served again. Another Profile keeps the old root: when it
+is selected later, selection succeeds and `project.list` reports that project as
+`moved`, unserved for this Profile, until operator-write `project.register
+{name}` moves the record to the daemon's pinned root (the same CAS command;
+`project.register` otherwise records a project the Profile does not name). Switches, the name and every scoped record
 stay. Integration entries still carry the old `--root`: `integration.refresh`
 reports them outdated until the operator applies it. Operator-only
 `project.label {name, label}` sets the display name `project.list` reports as

@@ -195,6 +195,7 @@ impl Profiles {
             s.unavailable = gone;
             s.switches = switches;
             s.roots.remove(&p.name);
+            s.moved.remove(&p.name);
             drop(s);
             hooks.removed(&p.name);
             return Ok(json!({"removed":p.name}));

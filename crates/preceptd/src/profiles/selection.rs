@@ -2,6 +2,7 @@ use super::*;
 use crate::scope;
 use precept_ipc::Access;
 use precept_store::SqliteStore;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 pub(super) struct ScopeSnapshot {
@@ -60,18 +61,26 @@ impl Profiles {
         }
         Ok(())
     }
+    /// The roots the selected Profile serves, and the projects it records at
+    /// another root than the daemon's (`moved`): a project relocated while
+    /// another Profile was selected. Those stay unserved for this Profile;
+    /// selection never fails on them and never rewrites them on its own.
     pub(super) fn selected_roots(
         &self,
         selected: &Selected,
         projects: &Roots,
         identities: &Identities,
-    ) -> Result<Roots> {
+    ) -> Result<(Roots, BTreeSet<String>)> {
         let store = selected.reader().map_err(storage_error)?;
         let mut roots = Roots::new();
+        let mut moved = BTreeSet::new();
         for (name, expected) in projects {
             match store.read_project(name) {
                 Ok(p) => {
-                    let root = p.root.canonicalize().map_err(|_| Error::UnsafeRuntime)?;
+                    let Some(root) = p.root.canonicalize().ok().filter(|r| r == expected) else {
+                        moved.insert(name.clone());
+                        continue;
+                    };
                     let identity = identities.get(name).ok_or(Error::UnsafeRuntime)?;
                     let repository =
                         precept_core::repo_fs::Repository::open_expected(&root, identity)
@@ -86,7 +95,7 @@ impl Profiles {
             }
         }
         self.validate_paths(Some(selected.path()), projects)?;
-        Ok(roots)
+        Ok((roots, moved))
     }
     pub fn read(&self) -> Result<(SqliteStore, Roots)> {
         let s = self.state.lock().unwrap();
@@ -230,12 +239,11 @@ impl Profiles {
         let projects = s.projects.clone();
         let publish_selection = (|| {
             let selected = Arc::new(Selected::select(path).map_err(storage_error)?);
-            let roots = self.selected_roots(&selected, &projects, &s.identities)?;
-            let mut all = projects.clone();
-            all.extend(roots.clone());
+            let (roots, moved) = self.selected_roots(&selected, &projects, &s.identities)?;
             selected.reader().map_err(storage_error)?;
             s.selected = Some(selected);
             s.roots = roots;
+            s.moved = moved;
             Ok(())
         })();
         if create {

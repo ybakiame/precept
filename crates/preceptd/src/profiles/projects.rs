@@ -75,8 +75,11 @@ impl Profiles {
     }
     /// `project.register`: an operator write. A project already in the daemon's
     /// set but not in the selected Profile (a new Profile, or one made before
-    /// the project was added) is recorded there at its pinned root. Nothing
-    /// else changes: the set, sharing and credentials stay as they are.
+    /// the project was added) is recorded there at its pinned root; one the
+    /// Profile records at another root (`moved`: relocated while another
+    /// Profile was selected) has that record moved to the pinned root, CAS on
+    /// its revision. Nothing else changes: the set, sharing and credentials
+    /// stay as they are.
     pub(super) fn register(&self, authority: &Peer, params: Value) -> Result<Value> {
         let access = authority.access();
         if !matches!(access, Access::OperatorWrite { .. }) {
@@ -104,13 +107,22 @@ impl Profiles {
             .ok_or(Error::Unavailable)?
             .reader()
             .map_err(storage_error)?;
-        // A Profile that names this project at another root keeps it unserved.
-        match reader.read_project(&p.name) {
-            Ok(_) => return Err(Error::Conflict),
-            Err(precept_store::Error::UnknownProject) => {}
+        // A Profile that names this project at another root keeps it unserved
+        // until this explicit write moves the record.
+        let receipt = match reader.read_project(&p.name) {
+            Ok(_) if !s.moved.contains(&p.name) => return Err(Error::Conflict),
+            Ok(_) => {
+                let revision = reader
+                    .project_revision(&p.name)
+                    .map_err(|_| Error::Unavailable)?;
+                Self::relocate_root(&s, &grant, &access, &p.name, &root, identity, revision)?
+            }
+            Err(precept_store::Error::UnknownProject) => {
+                Self::register_root(&s, &grant, &access, &p.name, &root, identity)?
+            }
             Err(_) => return Err(Error::Unavailable),
-        }
-        let receipt = Self::register_root(&s, &grant, &access, &p.name, &root, identity)?;
+        };
+        s.moved.remove(&p.name);
         s.roots.insert(p.name.clone(), root.clone());
         Ok(json!({"registered":p.name,"root":root,"receipt":receipt}))
     }
@@ -338,6 +350,7 @@ impl Profiles {
         s.identities = identities;
         if registered {
             s.roots.insert(p.name.clone(), root.clone());
+            s.moved.remove(&p.name);
         }
         let shared = !s.switches.withheld.contains(&p.name);
         drop(s);
