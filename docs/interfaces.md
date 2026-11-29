@@ -497,11 +497,16 @@ operations?}`, `close_session {session_id, expected_rev, summary?}` and
 the project's agents to write (`project.propose`), need no write grant and never
 touch the Profile. A start with a conversation id returns the agent's open session
 for it; `resume_session_id` explicitly resumes any open session in the same
-project and requires its `expected_rev`. Optional fields may be omitted, not
+project and requires its `expected_rev`; with a conversation id it also binds the
+session to that conversation. Optional fields may be omitted, not
 explicitly `null`. The session's `goal` is the large objective; work is a flat
 list of at most 36 items, not a parent/child tree.
 
-A work item is `{id, text, kind, state, depends_on?, owner?, blocked_reason?}`.
+A work item is `{id, text, kind, state, depends_on?, owner?, blocked_reason?,
+continues?}`. `continues` (`<session id>/<item id>`) names an item of another
+session in the project that this one carries on, instead of a copy; that item's
+answers then list it under `continued_in` (`[{session, item, state}]`). An
+unknown or own-session target is refused.
 `kind` is `milestone` or `task` (default `task`); `state` is `todo`, `doing`,
 `blocked`, `deferred` or `done` (default `todo`). Ids are stable lowercase labels
 (letters, digits and hyphens, at most 24 characters; assigned when omitted),
@@ -518,8 +523,10 @@ blocked or deferred items; `complete` accepts any non-done item; `defer` and
 `block` reject done items until reopened; `reopen` accepts done, blocked or
 deferred items. Initial and added items inherit the calling client as owner when
 one is known and no owner is supplied; an explicit owner is preserved. Starting
-an unowned item also claims it for the calling client. Closing returns doing
-items to todo and keeps unfinished work.
+an unowned item also claims it for the calling client. Outcome `done` is refused
+while any item is todo, doing or blocked (`InvalidWorkState` at `items`, naming
+their ids): finish, defer or remove them, or hand over. A handover returns doing
+items to todo and keeps the unfinished work waiting.
 
 Updates, closes and explicit resumes require `expected_rev`; a mismatch is
 `Conflict`, never a silent overwrite. Work-state validation failures are
@@ -540,8 +547,11 @@ time; a session spans conversations and clients only by explicit takeover.
 States: `open`, `handover` (waiting for pickup) and `closed`. `close_session`
 takes `outcome` `done` (default; final) or `handover`; a handed-over session
 takes no updates until an explicit resume (`resume_session_id` with
-`expected_rev`), which reopens it and appends a takeover `{by, at_ms, on, from}`
-(at most 16). A start without a resume target replies with `candidates`: up to
+`expected_rev`), which reopens it and appends a takeover `{by, at_ms, on, from,
+conversation?}` (at most 16). A resume with a conversation id rebinds the session
+to that conversation, so the one that handed it over no longer finds it as its
+own; it is refused while that conversation has another open session. A resume
+without one keeps the binding. A start without a resume target replies with `candidates`: up to
 five sessions waiting for pickup or open in other conversations, newest first;
 the agent chooses, nothing is merged. `constraints` (at most 8, 200 characters
 each; set at start, changed by `constrain {text}` / `unconstrain {text}`) say
@@ -549,17 +559,29 @@ what the work must not do or must keep; they are descriptive and never
 enforced or granted. `claim {claim}` records a check as it happens, and
 `close_session` takes final `claims`: `{id?, check (120), status (PASS, FAIL,
 SKIPPED, NOT_RUN), reason? (200; required for SKIPPED and NOT_RUN), item?,
-scope? (120), reverifies? (<session id>/<claim id>)}`, at most 24 per session.
+scope? (120), reverifies? (<session id>/<claim id>), ran_on? (lowercase commit
+hash, 7 to 64 characters)}`, at most 24 per session.
 A claim is always level `reported`; there is no argument that sets a level. The
 daemon stamps it with the release, HEAD and the worktree (`clean`, or `dirty:`
-and the bounded fingerprint) at that moment. At close (either outcome) the
+and the bounded fingerprint) at that moment. `ran_on` is the agent's statement
+of the commit the check ran on, for a check recorded after HEAD moved; it is not
+checked against Git. `decide {decision}` records a decision the developer made
+during the work: `{id?, text (200), reason? (200), files? (at most 8
+repository-relative paths, no `..`), item?}`, at most 12 per session, stamped
+with the release and HEAD. A decision is the agent's report, level `reported`:
+it records a choice and authorizes nothing; the contract files it names are
+where the decision actually lands. At close (either outcome) the
 daemon attaches `attached {at_ms, on, observed, enforced, verified}`: the
 session's own requests in the evidence chain by kind (observed), the project's
 gate denials by rule since the session started (enforced; the hook names no
 session), and the committed rule checks evaluated at that commit (verified,
 `{rule, status, passed, total}`). Session answers mark every claim with
 `level` and `currency` against the checkout now: `current`, `moved` (another
-commit), `worktree_changed` or `unknown`.
+commit), `worktree_changed` or `unknown`. A claim whose `ran_on` differs from the
+commit it was recorded on is `moved` while HEAD differs from `ran_on` and
+`unknown` when HEAD is that commit again (its worktree then was never read);
+`historical` in `levels` uses `ran_on` the same way. Decisions are marked
+`level: reported`.
 
 Agent `context.get` takes an optional `conversation` (the session-start and
 pre-compaction hooks pass the harness's conversation id) and adds `work_hint
@@ -587,10 +609,10 @@ recovery and cross-conversation resume. Operator `sessions.list {project}`
 returns every session and `sessions.delete {project, id}` removes one.
 Operator-write `sessions.handoff {project, id, task_id}` saves a session as a new
 Handoff through the ordinary reviewed write (`put_handoff`, expected absent, so
-a taken task id is `Conflict`): goal as objective, done items and summary as
-completed, and non-done items as next action. Handoff text preserves each item's
-id, kind, state, dependencies, owner and blocked reason; validation entries stay
-empty. The repository's revision, branch, state and worktree fingerprint are
+a taken task id is `Conflict`): goal as objective, done items, summary and the
+reported decisions as completed, and non-done items as next action. Handoff text
+preserves each item's id, kind, state, dependencies, owner, blocked reason and
+`continues` target; validation entries carry the session's levels (below). The repository's revision, branch, state and worktree fingerprint are
 read by the daemon at that moment, never supplied by the caller. Like
 `profile.mutate`, a Handoff timeout is `OutcomeUnknown` because the write may
 already have committed; inspect the task id before retrying. Agent session calls
@@ -704,7 +726,7 @@ write. On any error it prints nothing (fail-open); other vendors print nothing.
 | `explain_rule` | string `key`; optional `selector` | every rule of the key with outcome and reason | Read-only |
 | `get_handoff` | exact string `task_id` | saved task/revision and historical checks, current Git state and drift warnings | Read-only |
 | `suggest_rule` | `scope`, `key`, `value`, optional `tags`, `applies_to`, `enforcement`, `replaces` | the suggestion's id; never active until confirmed | A `suggested` record, where allowed and writes are on |
-| `start_session`, `update_work_state`, `close_session`, `get_work_session` | goal, structured `items` and `constraints`; ordered single-item `operations` including `claim`, `constrain` and `unconstrain`; required `expected_rev` for update/close/explicit resume; close `outcome` (`done`/`handover`), `summary` and final `claims`; session id | full session state including `rev`, claims with `level` and `currency`, `attached`, takeovers; a new start adds `candidates` | Daemon-private session record, where allowed; a stale `expected_rev` is `Conflict` |
+| `start_session`, `update_work_state`, `close_session`, `get_work_session` | goal, structured `items` (with `continues`) and `constraints`; ordered single-item `operations` including `claim`, `decide`, `constrain` and `unconstrain`; required `expected_rev` for update/close/explicit resume; close `outcome` (`done`/`handover`), `summary` and final `claims`; session id | full session state including `rev`, claims with `level` and `currency`, `attached`, takeovers; a new start adds `candidates` | Daemon-private session record, where allowed; a stale `expected_rev` is `Conflict` |
 | `remember`, `recall`, `reaffirm`, `forget` | kind, title, body and the attempt a lesson resolves; query or note id (optional index flag); note id and optional basis | the note(s) or index lines | Daemon-private project memory, where allowed (`recall` counts recalls; a fetch by id does not) |
 
 The optional `selector` contains only `agent_id`, `path`, `language`, `task_tags`.
@@ -815,8 +837,8 @@ expected-absent or exact revision and a bounded typed file. Saved objective,
 completed work, next action, validation JSON and snapshot remain historical.
 Recognized check states are PASS/FAIL/SKIPPED/NOT_RUN; a saved PASS is not current PASS.
 `sessions.handoff` writes a session's levels as validation entries `{check,
-status, level, …stamp}`: claims (`reported`, with reason, scope, item, by and
-reverifies), rule checks at close (`verified`; PASS, FAIL or NOT_RUN when
+status, level, …stamp}`: claims (`reported`, with reason, scope, item, by,
+reverifies and ran_on), rule checks at close (`verified`; PASS, FAIL or NOT_RUN when
 unavailable), gate denials (`enforced`, PASS: the rule held for the calls the
 hook mediated, with `denied`) and the daemon's session requests (`observed`,
 with `counts`), bounded to the validation size with the rest counted as
