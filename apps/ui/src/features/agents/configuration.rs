@@ -321,11 +321,15 @@ pub(super) fn levels(model: Signal<Model>) -> impl IntoElement {
 /// Dashboard's agent card).
 pub(crate) fn level_rows(model: Signal<Model>, heading: bool) -> View {
     use precept_ui_core::mcp::Level;
+    // A narrow card (the Dashboard's half row) wraps the level under the name
+    // instead of clipping it.
     let row = move |agent: &'static str, name: Msg| {
         view()
             .flex_row()
+            .flex_wrap()
             .items_center()
-            .gap_3()
+            .gap_x_3()
+            .gap_y_1()
             .child(
                 text(word(model, name))
                     .font_weight(FontWeight::MEDIUM)
