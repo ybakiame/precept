@@ -14,6 +14,7 @@ use nsh_core::prelude::*;
 fn DesktopApp() -> impl IntoElement {
     nsh_core::element::desktop::window()
         .id("main")
+        .attributes(precept_ui::material::window_attributes)
         .content(precept_ui::app)
         .into_element()
 }
@@ -24,6 +25,16 @@ fn DesktopPreview() -> impl IntoElement {
         .id("main")
         .content(precept_ui::brand_preview::brand_preview)
         .into_element()
+}
+
+/// The saved appearance asks for a window material (read before the window
+/// is made, which decides whether one can show; see `precept_ui::material`).
+fn saved_material() -> bool {
+    precept_ui_client::settings::load_settings().is_some_and(|saved| {
+        let mut m = precept_ui_core::Model::loading();
+        saved.apply(&mut m, Default::default());
+        m.translucency().is_some()
+    })
 }
 
 fn main() -> impl std::process::Termination {
@@ -58,8 +69,10 @@ fn main() -> impl std::process::Termination {
             platform::Root::of::<DesktopPreview>()
                 .main_window(precept_ui::brand_preview::window_options())
         } else {
-            platform::Root::of::<DesktopApp>()
-                .main_window(precept_ui::brand_preview::window_options())
+            platform::Root::of::<DesktopApp>().main_window(precept_ui::material::main_window(
+                precept_ui::brand_preview::window_options(),
+                saved_material(),
+            ))
         }),
         platform::AppOptions {
             title,

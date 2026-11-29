@@ -163,7 +163,7 @@ mod tests {
     }
     #[test]
     fn settings_save_as_private_toml_beside_the_connection_and_refuse_shared_files() {
-        use precept_ui_core::settings::Appearance;
+        use precept_ui_core::settings::{Appearance, CustomSeeds};
         let root = scratch("settings");
         let dir = root.join("precept");
         let settings = Settings {
@@ -174,6 +174,13 @@ mod tests {
                 high_contrast: Some(false),
                 language: Some("zh-CN".into()),
                 sidebar_collapsed: Some(true),
+                custom: Some(CustomSeeds {
+                    accent: "#d0457a".into(),
+                    background: "#10141c".into(),
+                    text: "#e6e9f0".into(),
+                }),
+                material: Some("mica-alt".into()),
+                opacity: Some(72),
             },
             shortcuts: [("reconnect".to_owned(), "mod+e".to_owned())].into(),
             tag_colors: [
@@ -187,6 +194,7 @@ mod tests {
         let text = std::fs::read_to_string(dir.join(SETTINGS_FILE)).unwrap();
         assert!(
             text.contains("[appearance]")
+                && text.contains("[appearance.custom]")
                 && text.contains("[shortcuts]")
                 && text.contains("[tag_colors]"),
             "{text}"

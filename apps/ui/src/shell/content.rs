@@ -75,16 +75,16 @@ fn workspace_shell(
             page_rise.timing(0.0, ui::motion::FAST, Easing::EaseOut);
         }
     });
+    // The sidebar and the page column each draw their own floor (`canvas`),
+    // so over a window material neither is layered on another.
     view()
         .flex_1()
-        .bg(move || palette(model).background)
         .child(
             view()
                 .flex_1()
                 .flex_row()
                 .style_when(compact, |s| s.flex_col())
                 .font_family("sans-serif")
-                .bg(move || palette(model).background)
                 .text_color(move || palette(model).text)
                 .text_size(px(ui::scale::text::BODY))
                 // The sidebar runs from the window's top edge to its bottom:
@@ -92,7 +92,7 @@ fn workspace_shell(
                 .child(
                     view()
                         .flex_shrink_0()
-                        .bg(move || palette(model).sidebar)
+                        .bg(move || palette(model).canvas_sidebar)
                         .border_color(move || palette(model).hairline)
                         .style_when(move || !compact(), |s| s.border_r_1())
                         .style_when(compact, |s| s.border_b_1())
@@ -107,6 +107,7 @@ fn workspace_shell(
                     view()
                         .flex_1()
                         .min_w_0()
+                        .bg(move || palette(model).canvas)
                         .child(view().child(top_bar(model)))
                         .child(
                             view()

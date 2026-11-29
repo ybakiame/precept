@@ -5,6 +5,7 @@ use precept_ui_core::{Model, Phase};
 mod app;
 mod data;
 mod features;
+pub mod material;
 mod shell;
 mod shortcuts;
 mod ui;

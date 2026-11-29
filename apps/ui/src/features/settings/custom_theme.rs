@@ -1,0 +1,297 @@
+//! Settings: the custom theme's three seed colors, each with an inline OKLCH
+//! picker, the color each becomes in the current mode, and the lowest
+//! contrast the derived theme reaches. Dragging previews the whole window;
+//! a finished change saves once and chooses the custom theme.
+use crate::*;
+use precept_ui_core::{
+    appearance::{Colors, CustomTheme, ThemeId, oklch},
+    i18n::Msg,
+};
+use tokens::palette;
+use ui::{ButtonSize, ButtonVariant, button, scale, surface};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Seed {
+    Accent,
+    Background,
+    Text,
+}
+impl Seed {
+    const ALL: [Self; 3] = [Self::Accent, Self::Background, Self::Text];
+    fn word(self) -> Msg {
+        match self {
+            Self::Accent => Msg::SeedAccent,
+            Self::Background => Msg::SeedBackground,
+            Self::Text => Msg::SeedText,
+        }
+    }
+    fn id(self) -> &'static str {
+        match self {
+            Self::Accent => "custom-seed-accent",
+            Self::Background => "custom-seed-background",
+            Self::Text => "custom-seed-text",
+        }
+    }
+    fn get(self, t: &CustomTheme) -> u32 {
+        match self {
+            Self::Accent => t.accent,
+            Self::Background => t.background,
+            Self::Text => t.text,
+        }
+    }
+    fn set(self, t: &mut CustomTheme, rgb: u32) {
+        match self {
+            Self::Accent => t.accent = rgb,
+            Self::Background => t.background = rgb,
+            Self::Text => t.text = rgb,
+        }
+    }
+    /// The role the seed becomes.
+    fn shown(self, c: &Colors) -> u32 {
+        match self {
+            Self::Accent => c.accent,
+            Self::Background => c.background,
+            Self::Text => c.text,
+        }
+    }
+}
+
+/// The seeds shown now: the ones being dragged, else the saved ones.
+fn seeds(m: &Model) -> CustomTheme {
+    m.custom_preview.unwrap_or(m.custom_theme)
+}
+/// The custom theme's colors in the mode the window shows.
+fn derived(m: &Model) -> Colors {
+    ThemeId::Custom.colors(&seeds(m), tokens::is_dark(m), false)
+}
+fn rgb(v: u32) -> AdaptiveColor {
+    AdaptiveColor::rgb(v, v)
+}
+fn oklch_text(v: u32) -> String {
+    let c = oklch::oklch(v);
+    format!("oklch({:.0}% {:.3} {:.0})", c.l * 100.0, c.c, c.h)
+}
+
+fn seed_row(model: Signal<Model>, open: Signal<Option<Seed>>, seed: Seed) -> impl IntoElement {
+    // The exact text the picker reported while dragging (hex would round it).
+    let dragged = signal(None::<String>);
+    let is_open = move || open.get() == Some(seed);
+    let row = view()
+        .flex_row()
+        .items_center()
+        .gap_3()
+        // Ringed in `border`: a background seed is close to the floor.
+        .child(
+            view()
+                .p_0p5()
+                .rounded(px(scale::radius::PILL))
+                .border_1()
+                .border_color(move || palette(model).border)
+                .child(ui::color_dot(
+                    move || rgb(seed.get(&seeds(&model.get()))),
+                    22.0,
+                )),
+        )
+        .child(
+            view()
+                .flex_1()
+                .min_w_0()
+                .gap_0p5()
+                .child(
+                    text(move || model.get().word(seed.word()))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(move || palette(model).text),
+                )
+                .child(
+                    text(move || oklch_text(seed.get(&seeds(&model.get()))))
+                        .font_family("monospace")
+                        .text_size(px(scale::text::CAPTION))
+                        .text_color(move || palette(model).muted),
+                ),
+        )
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_1p5()
+                .child(ui::color_dot(
+                    move || rgb(seed.shown(&derived(&model.get()))),
+                    scale::disc::DOT,
+                ))
+                .child(
+                    text(move || {
+                        let m = model.get();
+                        m.word(Msg::SeedShownAs)
+                            .replace("{color}", &oklch::hex(seed.shown(&derived(&m))))
+                    })
+                    .text_size(px(scale::text::CAPTION))
+                    .text_color(move || palette(model).muted),
+                ),
+        )
+        .child(
+            button(model, "")
+                .test_id(seed.id())
+                .label_fn(move || {
+                    model
+                        .get()
+                        .word(if is_open() {
+                            Msg::TagColorDone
+                        } else {
+                            Msg::TagColorChange
+                        })
+                        .into()
+                })
+                .spoken(move || {
+                    let m = model.get();
+                    m.word(Msg::SeedChangeOf)
+                        .replace("{role}", m.word(seed.word()))
+                        .into()
+                })
+                .size(ButtonSize::Small)
+                .selected(is_open)
+                .on_press(move || {
+                    dragged.set(None);
+                    open.set(if open.get_untracked() == Some(seed) {
+                        None
+                    } else {
+                        Some(seed)
+                    })
+                }),
+        );
+    let picker = move || {
+        let grow = ui::motion::arrive(0.0);
+        view()
+            .p_3()
+            .rounded(px(scale::radius::CONTAINER))
+            .bg(move || palette(model).inset)
+            .bind_motion(&grow)
+            .child(ui::color_picker(
+                model,
+                move || model.get().word(seed.word()).into(),
+                move || {
+                    dragged
+                        .get()
+                        .unwrap_or_else(|| oklch::hex(seed.get(&seeds(&model.get()))))
+                },
+                move |css| {
+                    let Some(value) = ui::css_rgb(&css) else {
+                        return;
+                    };
+                    dragged.set(Some(css));
+                    model.update(|m| {
+                        let mut next = seeds(m);
+                        seed.set(&mut next, value);
+                        m.custom_preview = Some(next);
+                    });
+                },
+                move |css| {
+                    dragged.set(None);
+                    let Some(value) = ui::css_rgb(&css) else {
+                        return;
+                    };
+                    model.update(|m| {
+                        let mut next = seeds(m);
+                        seed.set(&mut next, value);
+                        m.custom_theme = next;
+                        m.custom_preview = None;
+                        m.theme = ThemeId::Custom;
+                    });
+                },
+            ))
+    };
+    view().gap_2().child(row).child(when(is_open, picker))
+}
+
+/// The lowest contrast of text, secondary text and accent over the surfaces.
+fn readability(model: Signal<Model>) -> impl IntoElement {
+    text(move || {
+        let m = model.get();
+        let c = derived(&m);
+        let surfaces = [c.background, c.sidebar, c.panel, c.raised, c.inset];
+        let least = |fg| format!("{:.1}", oklch::least(fg, &surfaces));
+        m.word(Msg::CustomReadability)
+            .replace("{text}", &least(c.text))
+            .replace("{muted}", &least(c.muted))
+            .replace("{accent}", &least(c.accent))
+    })
+    .test_id("custom-readability")
+    .text_size(px(scale::text::CAPTION))
+    .text_color(move || palette(model).muted)
+}
+
+/// Seeds from a preset as the window shows it now: its accent, floor and text.
+fn start_from(model: Signal<Model>, preset: ThemeId) {
+    model.update(|m| {
+        let c = preset.colors(&m.custom_theme, tokens::is_dark(m), false);
+        m.custom_theme = CustomTheme {
+            accent: c.accent,
+            background: c.background,
+            text: c.text,
+        };
+        m.custom_preview = None;
+        m.theme = ThemeId::Custom;
+    });
+}
+
+pub(super) fn custom_theme(model: Signal<Model>) -> impl IntoElement {
+    let open = signal(None::<Seed>);
+    let presets = ThemeId::PRESETS.into_iter().fold(
+        view().flex_row().flex_wrap().items_center().gap_2().child(
+            text(move || model.get().word(Msg::CustomStartFrom))
+                .text_size(px(scale::text::CAPTION))
+                .text_color(move || palette(model).muted),
+        ),
+        |row, preset| {
+            row.child(
+                button(model, preset.name())
+                    .spoken(move || {
+                        format!(
+                            "{} {}",
+                            model.get().word(Msg::CustomStartFrom),
+                            preset.name()
+                        )
+                        .into()
+                    })
+                    .size(ButtonSize::Small)
+                    .on_press(move || start_from(model, preset)),
+            )
+        },
+    );
+    surface(model)
+        .title_fn(move || model.get().word(Msg::CustomTheme).into())
+        .child(
+            text(move || model.get().word(Msg::CustomThemeHelp))
+                .text_size(px(scale::text::CAPTION))
+                .text_color(move || palette(model).muted),
+        )
+        .child(
+            view()
+                .gap_3()
+                .children(Seed::ALL.map(|seed| seed_row(model, open, seed))),
+        )
+        .child(readability(model))
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(presets)
+                .child(
+                    button(model, "")
+                        .label_fn(move || model.get().word(Msg::CustomReset).into())
+                        .size(ButtonSize::Small)
+                        .variant(ButtonVariant::Ghost)
+                        .icon(ui::icons::RESET)
+                        .disabled(move || model.get().custom_theme == CustomTheme::default())
+                        .on_press(move || {
+                            open.set(None);
+                            model.update(|m| {
+                                m.custom_theme = CustomTheme::default();
+                                m.custom_preview = None;
+                            })
+                        }),
+                ),
+        )
+}

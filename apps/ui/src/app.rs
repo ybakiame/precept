@@ -116,6 +116,7 @@ pub fn App() -> impl IntoElement {
         _ => Appearance::Dark,
     });
     let model = signal(initial);
+    crate::material::follow(model);
     features::updates::provide_state();
     // Save the settings (appearance, language, shortcuts) when they change,
     // never the values the app started with.

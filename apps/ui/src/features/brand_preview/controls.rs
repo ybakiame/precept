@@ -22,6 +22,7 @@ impl Ui {
     }
     pub(super) fn colors(self) -> Colors {
         self.config.theme.colors(
+            &precept_ui_core::appearance::CustomTheme::default(),
             match self.config.mode {
                 ColorMode::System => dark(),
                 ColorMode::Dark => true,

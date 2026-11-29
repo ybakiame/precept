@@ -1,4 +1,8 @@
 //! Presentation-only theme collection. Geometry, typography and data never vary by theme.
+mod custom;
+pub mod oklch;
+pub use custom::CustomTheme;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ThemeId {
     /// Neutral graphite with an iris accent: the quietest, and the default.
@@ -7,15 +11,26 @@ pub enum ThemeId {
     Harbor,
     Ledger,
     Instrument,
+    /// The operator's own: every role derived from three seed colors.
+    Custom,
 }
 impl ThemeId {
-    pub const ALL: [Self; 4] = [Self::Graphite, Self::Harbor, Self::Ledger, Self::Instrument];
+    /// The curated themes, each a fixed palette.
+    pub const PRESETS: [Self; 4] = [Self::Graphite, Self::Harbor, Self::Ledger, Self::Instrument];
+    pub const ALL: [Self; 5] = [
+        Self::Graphite,
+        Self::Harbor,
+        Self::Ledger,
+        Self::Instrument,
+        Self::Custom,
+    ];
     pub fn name(self) -> &'static str {
         match self {
             Self::Graphite => "Graphite",
             Self::Instrument => "Instrument",
             Self::Ledger => "Ledger",
             Self::Harbor => "Harbor",
+            Self::Custom => "Custom",
         }
     }
     /// The stable id used by `--theme` and the saved appearance.
@@ -25,12 +40,14 @@ impl ThemeId {
             Self::Harbor => "harbor",
             Self::Ledger => "ledger",
             Self::Instrument => "instrument",
+            Self::Custom => "custom",
         }
     }
     pub fn from_id(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|t| t.id() == id)
     }
-    pub fn colors(self, dark: bool, contrast: bool) -> Colors {
+    /// This theme's colors; `custom` holds the seeds [`ThemeId::Custom`] derives from.
+    pub fn colors(self, custom: &CustomTheme, dark: bool, contrast: bool) -> Colors {
         if contrast {
             return Colors {
                 background: 0,
@@ -52,6 +69,7 @@ impl ThemeId {
             };
         }
         match (self, dark) {
+            (Self::Custom, dark) => custom.colors(dark),
             (Self::Graphite, true) => Colors {
                 background: 0x111113,
                 sidebar: 0x161618,
@@ -251,59 +269,167 @@ impl ColorMode {
     }
 }
 
+/// The window's background: opaque, or a system material showing through a
+/// translucent floor and sidebar. Content surfaces (panels, floating layers,
+/// controls) stay opaque, so text contrast never depends on what is behind
+/// the window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Material {
+    #[default]
+    Solid,
+    /// Windows 11 Mica: tinted by the desktop wallpaper.
+    Mica,
+    /// Mica Alt (tabbed): a stronger wallpaper tint.
+    MicaAlt,
+    /// Acrylic: frosted glass over what is behind the window.
+    Acrylic,
+}
+impl Material {
+    pub const ALL: [Self; 4] = [Self::Solid, Self::Mica, Self::MicaAlt, Self::Acrylic];
+    /// The stable id used in the saved appearance.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Solid => "solid",
+            Self::Mica => "mica",
+            Self::MicaAlt => "mica-alt",
+            Self::Acrylic => "acrylic",
+        }
+    }
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|m| m.id() == id)
+    }
+}
+/// How opaque the floor and sidebar are over a material, in percent.
+pub mod opacity {
+    pub const MIN: u8 = 50;
+    pub const MAX: u8 = 100;
+    pub const DEFAULT: u8 = 80;
+    pub fn clamp(percent: u8) -> u8 {
+        percent.clamp(MIN, MAX)
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::oklch::ratio;
     use super::*;
-    fn luminance(rgb: u32) -> f64 {
-        [16, 8, 0]
-            .into_iter()
-            .zip([0.2126, 0.7152, 0.0722])
-            .map(|(shift, weight)| {
-                let x = f64::from((rgb >> shift) & 255) / 255.0;
-                weight
-                    * if x <= 0.04045 {
-                        x / 12.92
-                    } else {
-                        ((x + 0.055) / 1.055).powf(2.4)
-                    }
-            })
-            .sum()
+
+    fn assert_legible(p: &Colors, label: &str, hc: bool) {
+        for bg in [p.background, p.sidebar, p.panel, p.raised, p.inset] {
+            for fg in [
+                p.text, p.muted, p.accent, p.warning, p.error, p.success, p.danger,
+            ] {
+                assert!(ratio(fg, bg) >= 4.5, "{label} text {fg:06x}/{bg:06x}");
+            }
+            assert!(ratio(p.border, bg) >= 3.0, "{label} boundary {bg:06x}");
+        }
+        assert!(ratio(p.on_accent, p.accent) >= 4.5, "{label} on_accent");
+        // A hairline is visible but quieter than an interactive boundary.
+        if !hc {
+            assert!(ratio(p.hairline, p.panel) >= 1.15, "{label} hairline");
+            assert!(
+                ratio(p.hairline, p.panel) < ratio(p.border, p.panel),
+                "{label} hairline/border"
+            );
+        }
+        assert!(
+            ratio(p.danger_foreground, p.danger) >= 4.5,
+            "{label} danger_foreground {:06x}/danger {:06x}",
+            p.danger_foreground,
+            p.danger
+        );
     }
-    fn ratio(a: u32, b: u32) -> f64 {
-        let (a, b) = (luminance(a), luminance(b));
-        (a.max(b) + 0.05) / (a.min(b) + 0.05)
-    }
+
     #[test]
     fn every_theme_mode_and_contrast_has_legible_semantic_pairs() {
+        let custom = CustomTheme::default();
         for theme in ThemeId::ALL {
             for dark in [false, true] {
                 for hc in [false, true] {
-                    let p = theme.colors(dark, hc);
-                    for bg in [p.background, p.sidebar, p.panel, p.raised, p.inset] {
-                        for fg in [
-                            p.text, p.muted, p.accent, p.warning, p.error, p.success, p.danger,
-                        ] {
-                            assert!(
-                                ratio(fg, bg) >= 4.5,
-                                "{theme:?} dark={dark} hc={hc} text {fg:x}/{bg:x}"
-                            );
-                        }
-                        assert!(ratio(p.border, bg) >= 3.0, "{theme:?} boundary {bg:x}");
-                    }
-                    assert!(ratio(p.on_accent, p.accent) >= 4.5);
-                    // A hairline is visible but quieter than an interactive boundary.
-                    if !hc {
-                        assert!(ratio(p.hairline, p.panel) >= 1.15, "{theme:?} hairline");
-                        assert!(ratio(p.hairline, p.panel) < ratio(p.border, p.panel));
-                    }
-                    assert!(
-                        ratio(p.danger_foreground, p.danger) >= 4.5,
-                        "{theme:?} dark={dark} hc={hc} danger_foreground {:x}/danger {:x}",
-                        p.danger_foreground,
-                        p.danger
-                    );
+                    let p = theme.colors(&custom, dark, hc);
+                    assert_legible(&p, &format!("{theme:?} dark={dark} hc={hc}"), hc);
                 }
             }
         }
+    }
+
+    /// Any seeds at all, however extreme, give a legible theme.
+    #[test]
+    fn any_custom_seeds_give_legible_roles_in_both_modes() {
+        let mut state = 0x9e37_79b9_u32;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state & 0xffffff
+        };
+        let mut seeds: Vec<CustomTheme> = [0, 0xffffff, 0xff0000, 0x00ff00, 0x0000ff, 0xffff00]
+            .into_iter()
+            .flat_map(|a| {
+                [0, 0xffffff, 0x808080, 0xffff00]
+                    .into_iter()
+                    .flat_map(move |b| {
+                        [0, 0xffffff, 0x808080].map(|t| CustomTheme {
+                            accent: a,
+                            background: b,
+                            text: t,
+                        })
+                    })
+            })
+            .collect();
+        seeds.extend((0..600).map(|_| CustomTheme {
+            accent: next(),
+            background: next(),
+            text: next(),
+        }));
+        for seed in seeds {
+            for dark in [false, true] {
+                let p = seed.colors(dark);
+                assert_legible(&p, &format!("{seed:06x?} dark={dark}"), false);
+                // Surfaces keep the mode: a light theme never has a dark floor.
+                let floor = super::oklch::oklch(p.background).l;
+                assert!(
+                    if dark { floor < 0.3 } else { floor > 0.9 },
+                    "{seed:x?} floor"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn custom_seeds_keep_their_hue() {
+        let seed = CustomTheme {
+            accent: 0xd0457a,
+            background: 0xf2f6ee,
+            text: 0x1d2a44,
+        };
+        for dark in [false, true] {
+            let p = seed.colors(dark);
+            let hue = |c: u32| super::oklch::oklch(c).h;
+            let near = |a: f64, b: f64| (a - b).abs().min(360.0 - (a - b).abs()) < 12.0;
+            assert!(near(hue(p.accent), hue(seed.accent)), "accent dark={dark}");
+            assert!(
+                near(hue(p.background), hue(seed.background)),
+                "floor dark={dark}"
+            );
+            assert!(near(hue(p.text), hue(seed.text)), "text dark={dark}");
+        }
+        let [a, b, t] = seed.to_hex();
+        assert_eq!(CustomTheme::from_hex(&a, &b, &t), seed);
+        assert_eq!(
+            CustomTheme::from_hex("nope", &b, &t).accent,
+            CustomTheme::default().accent
+        );
+    }
+
+    #[test]
+    fn materials_and_opacity_have_stable_ids_and_bounds() {
+        for m in Material::ALL {
+            assert_eq!(Material::from_id(m.id()), Some(m));
+        }
+        assert_eq!(Material::from_id("glass"), None);
+        assert_eq!(opacity::clamp(0), opacity::MIN);
+        assert_eq!(opacity::clamp(255), opacity::MAX);
+        assert_eq!(ThemeId::from_id("custom"), Some(ThemeId::Custom));
     }
 }

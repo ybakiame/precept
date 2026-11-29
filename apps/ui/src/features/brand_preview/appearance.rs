@@ -10,6 +10,7 @@ use precept_ui_core::{
 fn theme_card(ui: Signal<Ui>, theme: ThemeId) -> impl IntoElement {
     let s = ui.get();
     let p = theme.colors(
+        &precept_ui_core::appearance::CustomTheme::default(),
         match s.config.mode {
             ColorMode::Dark => true,
             ColorMode::Light => false,
@@ -76,7 +77,7 @@ pub(super) fn appearance(ui: Signal<Ui>) -> impl IntoElement {
         .child(muted(ui, s.word(Msg::ThemeHelp)))
         .child(
             view().flex_row().flex_wrap().gap_2().children(
-                ThemeId::ALL
+                ThemeId::PRESETS
                     .into_iter()
                     .map(move |theme| theme_card(ui, theme)),
             ),

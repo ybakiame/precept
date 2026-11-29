@@ -353,6 +353,15 @@ pub struct Model {
     pub last_read_ms: Option<u64>,
     pub section: Section,
     pub high_contrast: bool,
+    /// The seeds [`appearance::ThemeId::Custom`] derives its roles from.
+    pub custom_theme: appearance::CustomTheme,
+    /// The window's background material and how opaque the floor is over it.
+    pub material: appearance::Material,
+    pub opacity: u8,
+    /// Seeds and opacity being dragged in Settings, shown before they are
+    /// committed (never saved).
+    pub custom_preview: Option<appearance::CustomTheme>,
+    pub opacity_preview: Option<u8>,
     /// The sidebar is hidden (desktop; the operator's choice, saved).
     pub sidebar_collapsed: bool,
     pub selected_preference: Option<usize>,

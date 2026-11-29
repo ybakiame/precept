@@ -141,7 +141,7 @@ fn rail(model: Signal<Model>) -> impl IntoElement {
         .flex_shrink_0()
         .p_3()
         .gap_6()
-        .bg(move || palette(model).sidebar)
+        .bg(move || palette(model).canvas_sidebar)
         .border_r_1()
         .border_color(move || palette(model).hairline)
         .child(indicator)
@@ -366,7 +366,6 @@ fn footer(model: Signal<Model>) -> impl IntoElement {
         .flex_shrink_0()
         .border_t_1()
         .border_color(move || palette(model).hairline)
-        .bg(move || palette(model).background)
         .child(
             view()
                 .style_when(move || back.get().is_none(), |s| s.hidden())
@@ -443,9 +442,10 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
             page_rise.timing(0.0, ui::motion::FAST, Easing::EaseOut);
         }
     });
+    // The rail and the column each draw their own floor, so over a window
+    // material neither is layered on another.
     view()
         .flex_1()
-        .bg(move || palette(model).background)
         .text_color(move || palette(model).text)
         .text_size(px(scale::text::BODY))
         .font_family("sans-serif")
@@ -464,6 +464,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                     view()
                         .flex_1()
                         .min_w_0()
+                        .bg(move || palette(model).canvas)
                         .child(top_bar(model))
                         .child(
                             view()

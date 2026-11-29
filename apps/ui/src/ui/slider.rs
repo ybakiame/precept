@@ -82,25 +82,25 @@ impl IntoElement for Slider {
                 s.w_full()
                     .h(px(4.0))
                     .rounded(px(scale::radius::PILL))
-                    .bg(palette(model).inset)
+                    .bg(move || palette(model).inset)
                     .border_1()
-                    .border_color(palette(model).border)
+                    .border_color(move || palette(model).border)
             })
             .range_style(move |s| {
                 s.h_full()
                     .rounded(px(scale::radius::PILL))
-                    .bg(palette(model).primary)
+                    .bg(move || palette(model).primary)
             })
             .thumb_style(move |s| {
                 s.size(px(16.0))
                     .rounded(px(scale::radius::PILL))
-                    .bg(palette(model).raised)
+                    .bg(move || palette(model).raised)
                     .border_2()
-                    .border_color(palette(model).primary)
+                    .border_color(move || palette(model).primary)
                     .shadow_sm()
                     // The ring's color here; its width only with the
                     // keyboard focus (the class below).
-                    .ring_color(palette(model).primary.opacity(0.55))
+                    .ring_color(move || palette(model).primary.opacity(0.55))
             })
             .thumb_class("focus-visible:ring-2");
         match self.id {

@@ -31,6 +31,60 @@ fn the_top_bar_shows_the_version_and_hides_the_sidebar() {
 }
 
 #[test]
+fn settings_derive_a_custom_theme_and_offer_window_materials_where_they_exist() {
+    let mut app = nsh_testing::Headless::start(EngineConfig::new(Root::of::<App>())).unwrap();
+    let within = std::time::Duration::from_secs(5);
+    let having = |part: &'static str, at_least: usize| {
+        move |s: &nsh_testing::Screen| {
+            s.texts().iter().filter(|t| t.contains(part)).count() >= at_least
+        }
+    };
+    app.wait_for("Project: alpha").unwrap();
+    app.press("Settings").unwrap();
+    app.wait_for("Custom theme").unwrap();
+    app.wait_until(
+        "contrast readout",
+        within,
+        having("Lowest contrast on any surface", 1),
+    )
+    .unwrap();
+    // Starting from a preset takes its colors as seeds; each shows the
+    // color it becomes in this mode.
+    app.press("Start from Harbor").unwrap();
+    app.wait_until(
+        "seeds shown as derived colors",
+        within,
+        having("Shown as #", 3),
+    )
+    .unwrap();
+    // A seed's picker opens inline and closes again.
+    app.press("id:custom-seed-accent").unwrap();
+    app.wait_for("Done").unwrap();
+    app.press("id:custom-seed-accent").unwrap();
+    app.wait_until("picker closed", within, |s| !s.shows("Done"))
+        .unwrap();
+    // Window materials: offered where the platform draws them, otherwise
+    // the reason is shown and the window stays solid.
+    assert_eq!(app.screen().count("id:material-mica").unwrap(), 1);
+    assert_eq!(app.screen().count("id:material-opacity").unwrap(), 1);
+    if crate::material::supported() {
+        // A window made opaque shows a material from the next start.
+        app.wait_until("material help", within, having("Acrylic frosts", 1))
+            .unwrap();
+        app.press("id:material-mica").unwrap();
+        app.wait_until(
+            "restart note",
+            within,
+            having("next time Precept starts", 1),
+        )
+        .unwrap();
+    } else {
+        app.wait_until("unavailable", within, having("need Windows 11 or macOS", 1))
+            .unwrap();
+    }
+}
+
+#[test]
 fn repository_rules_show_their_checks_and_open_in_the_dialog() {
     let mut app = nsh_testing::Headless::start(EngineConfig::new(Root::of::<App>())).unwrap();
     app.wait_for("Project: alpha").unwrap();

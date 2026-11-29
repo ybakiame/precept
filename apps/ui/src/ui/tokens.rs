@@ -25,16 +25,33 @@ pub struct Palette {
     pub success: AdaptiveColor,
     pub danger: AdaptiveColor,
     pub on_danger: AdaptiveColor,
+    /// The window floor behind the page: `background`, translucent over a
+    /// window material. Only the shell draws it; content stays opaque.
+    pub canvas: AdaptiveColor,
+    /// The sidebar region over a window material: a little more opaque than
+    /// the floor so navigation keeps its edge.
+    pub canvas_sidebar: AdaptiveColor,
 }
-pub fn palette(model: Signal<Model>) -> Palette {
-    let m = model.get();
-    let is_dark = match m.color_mode {
+/// Whether the window shows the dark form of its theme now.
+pub fn is_dark(m: &Model) -> bool {
+    match m.color_mode {
         precept_ui_core::appearance::ColorMode::System => dark(),
         precept_ui_core::appearance::ColorMode::Dark => true,
         precept_ui_core::appearance::ColorMode::Light => false,
-    };
-    let p = m.theme.colors(is_dark, m.high_contrast);
+    }
+}
+pub fn palette(model: Signal<Model>) -> Palette {
+    let m = model.get();
+    let p = m.colors(is_dark(&m));
     let c = |v| AdaptiveColor::rgb(v, v);
+    let shows_material = crate::material::shows_materials();
+    let (canvas, canvas_sidebar) = match m.translucency().filter(|_| shows_material) {
+        Some(alpha) => (
+            c(p.background).opacity(alpha),
+            c(p.sidebar).opacity((alpha + SIDEBAR_LIFT).min(1.0)),
+        ),
+        None => (c(p.background), c(p.sidebar)),
+    };
     Palette {
         background: c(p.background),
         sidebar: c(p.sidebar),
@@ -52,8 +69,12 @@ pub fn palette(model: Signal<Model>) -> Palette {
         success: c(p.success),
         danger: c(p.danger),
         on_danger: c(p.danger_foreground),
+        canvas,
+        canvas_sidebar,
     }
 }
+/// How much more opaque the sidebar is than the floor over a material.
+const SIDEBAR_LIFT: f32 = 0.06;
 /// Neutral washes over a surface, as shares of the text color (DESIGN.md §4).
 pub mod wash {
     /// A hovered row or default control.

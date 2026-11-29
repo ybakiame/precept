@@ -301,4 +301,5 @@ msg_keys! {
     WslDistributionNotFound, WslUserUnavailable, WslLaunchFailed, WslHelperMissing,
     WslHelperRefused, WslHelperIncompatible, WslBridgeTimeout, WslBridgeDisconnected,
     WslDaemonUnreachable, WslRuntimeRefused, WslQueryTimedOut, ReviewErrorUnavailableWsl,
+    CustomTheme, CustomThemeHelp, SeedAccent, SeedBackground, SeedText, SeedShownAs, SeedChangeOf, CustomReadability, CustomStartFrom, CustomReset, WindowMaterial, MaterialSolid, MaterialMica, MaterialMicaAlt, MaterialAcrylic, MaterialHelp, MaterialUnavailable, MaterialHighContrast, MaterialRestart, BackgroundOpacity,
 }

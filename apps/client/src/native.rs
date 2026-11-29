@@ -14,7 +14,7 @@ pub struct Inputs {
     #[arg(long, value_parser=["system","light","dark"])]
     pub appearance: Option<String>,
     /// Explicit wins over the saved appearance; absent: saved, else graphite.
-    #[arg(long, value_parser=["graphite","instrument","ledger","harbor"])]
+    #[arg(long, value_parser=["graphite","instrument","ledger","harbor","custom"])]
     pub theme: Option<String>,
     #[arg(long, value_parser=["dashboard","projects","preferences","handoff","diagnostics"], default_value="dashboard")]
     pub section: String,

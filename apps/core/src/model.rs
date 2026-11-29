@@ -51,6 +51,11 @@ impl Model {
             last_read_ms: None,
             section: Section::Dashboard,
             high_contrast: false,
+            custom_theme: Default::default(),
+            material: Default::default(),
+            opacity: appearance::opacity::DEFAULT,
+            custom_preview: None,
+            opacity_preview: None,
             sidebar_collapsed: false,
             selected_preference: None,
             selected_rule: None,
@@ -96,6 +101,20 @@ impl Model {
     }
     pub fn word(&self, key: i18n::Msg) -> &'static str {
         i18n::tr(self.locale, key)
+    }
+    /// The chosen theme's colors in `dark` or light, with contrast applied.
+    pub fn colors(&self, dark: bool) -> appearance::Colors {
+        let custom = self.custom_preview.as_ref().unwrap_or(&self.custom_theme);
+        self.theme.colors(custom, dark, self.high_contrast)
+    }
+    /// How opaque the floor and sidebar are, when a material shows through
+    /// them. `None`: an opaque window (Solid, or high contrast, which never
+    /// lets the desktop through).
+    pub fn translucency(&self) -> Option<f32> {
+        (self.material != appearance::Material::Solid && !self.high_contrast).then(|| {
+            let percent = self.opacity_preview.unwrap_or(self.opacity);
+            f32::from(appearance::opacity::clamp(percent)) / 100.0
+        })
     }
     /// Starts a discovery check (or the explicit daemon start) for the current
     /// draft; returns the epoch its result must carry.

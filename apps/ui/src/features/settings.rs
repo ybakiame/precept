@@ -2,6 +2,8 @@
 //! Composed only from the `ui` layer; theme swatches show each theme's own
 //! colors as data.
 use crate::*;
+mod custom_theme;
+mod material;
 use precept_ui_core::{
     appearance::{ColorMode, ThemeId},
     i18n::{Locale, Msg},
@@ -32,14 +34,14 @@ fn set_mode(model: Signal<Model>, mode: ColorMode) {
 /// One theme: a card previewing the theme's own floor, text, accent and
 /// status colors (data, in the current light or dark mode), and its name.
 fn theme_choice(model: Signal<Model>, theme: ThemeId) -> impl IntoElement {
-    let preview = dynamic(move || {
+    // Only what the preview shows: the mode and (for Custom) the seeds.
+    let shown = computed(move || {
         let m = model.get();
-        let dark = match m.color_mode {
-            ColorMode::System => dark(),
-            ColorMode::Dark => true,
-            ColorMode::Light => false,
-        };
-        let p = theme.colors(dark, false);
+        let custom = m.custom_preview.unwrap_or(m.custom_theme);
+        theme.colors(&custom, tokens::is_dark(&m), false)
+    });
+    let preview = dynamic(move || {
+        let p = shown.get();
         let c = |v: u32| AdaptiveColor::rgb(v, v);
         let dot = move |v: u32| {
             view()
@@ -73,9 +75,14 @@ fn theme_choice(model: Signal<Model>, theme: ThemeId) -> impl IntoElement {
             )
             .into_element()
     });
+    let name = if theme == ThemeId::Custom {
+        model.get_untracked().word(Msg::CustomTheme)
+    } else {
+        theme.name()
+    };
     ui::choice_card(
         model,
-        theme.name(),
+        name,
         preview,
         move || model.get().theme == theme,
         move || model.update(|m| m.theme = theme),
@@ -126,6 +133,7 @@ pub(crate) fn appearance(model: Signal<Model>) -> impl IntoElement {
                     ),
                 ),
         )
+        .child(custom_theme::custom_theme(model))
         .child(
             surface(model)
                 .title_fn(word(model, Msg::Appearance))
@@ -155,6 +163,7 @@ pub(crate) fn appearance(model: Signal<Model>) -> impl IntoElement {
                 )
                 .child(note(model, Msg::SessionOnly)),
         )
+        .child(material::window_material(model))
         .child(
             surface(model)
                 .title_fn(word(model, Msg::Keyboard))

@@ -24,6 +24,13 @@ pub fn data_color(text: &str) -> Option<AdaptiveColor> {
     Some(AdaptiveColor::new(c, c))
 }
 
+/// `text` (any CSS color) as `0xRRGGBB`, opaque.
+pub fn css_rgb(text: &str) -> Option<u32> {
+    let c = Rgba::from_str(text.trim()).ok()?;
+    let channel = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+    Some((channel(c.r) << 16) | (channel(c.g) << 8) | channel(c.b))
+}
+
 /// The color `tag` shows now (its chosen color, else its generated one).
 pub fn tag_color(model: Signal<Model>, tag: &str) -> AdaptiveColor {
     let chosen = model.get().tag_color(tag);
