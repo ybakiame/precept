@@ -361,7 +361,7 @@ pub fn handoff(
         .ok_or(Error::NotFound)?;
     let (_, roots) = service.profiles.read()?;
     let root = roots.get(&p.project).ok_or(Error::NotFound)?.clone();
-    let tree = worktree::GitInspector
+    let tree = worktree::GitInspector::default()
         .inspect(
             &precept_core::Project {
                 name: p.project.clone(),

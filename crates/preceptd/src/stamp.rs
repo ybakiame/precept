@@ -41,7 +41,7 @@ impl Stamp {
         stamp.worktree = profiles.read().ok().and_then(|(_, roots)| {
             let root = roots.get(project)?.clone();
             use precept_core::WorktreeInspector;
-            let tree = crate::worktree::GitInspector
+            let tree = crate::worktree::GitInspector::default()
                 .inspect(
                     &precept_core::Project {
                         name: project.to_owned(),

@@ -8,14 +8,10 @@ impl Service {
         let (store, roots) = self.profiles.read().ok()?;
         let root = roots.get(project)?;
         let identity = self.profiles.root_identity(project).ok()?;
-        let Ok(resolver) = ContextResolver::new(
-            project,
-            &store,
-            &store,
-            &store,
-            &worktree::GitInspector,
-            &FileDocuments,
-        ) else {
+        let git = worktree::GitInspector::default();
+        let Ok(resolver) =
+            ContextResolver::new(project, &store, &store, &store, &git, &FileDocuments)
+        else {
             return None;
         };
         let context = resolver
@@ -633,7 +629,7 @@ impl Service {
             };
             let snapshot = self.profiles.snapshot(&project)?.with_reviewed(
                 precept_core::WorktreeInspector::reviewed(
-                    &worktree::GitInspector,
+                    &worktree::GitInspector::default(),
                     &bound,
                     precept_core::contracts::DIR,
                 ),
@@ -701,7 +697,7 @@ impl Service {
             };
             let snapshot = self.profiles.snapshot(&project)?.with_reviewed(
                 precept_core::WorktreeInspector::reviewed(
-                    &worktree::GitInspector,
+                    &worktree::GitInspector::default(),
                     &bound,
                     precept_core::contracts::DIR,
                 ),
@@ -784,7 +780,7 @@ impl Service {
                 &store,
                 &store,
                 &store,
-                &worktree::GitInspector,
+                &worktree::GitInspector::default(),
                 &FileDocuments,
             )
             .map_err(|_| Error::NotFound)?
@@ -864,16 +860,10 @@ impl Service {
         if root.as_ref() != roots.get(&project) {
             return Err(Error::UnsafeRuntime);
         }
-        let resolver = ContextResolver::new(
-            &project,
-            &store,
-            &store,
-            &store,
-            &worktree::GitInspector,
-            &FileDocuments,
-        )
-        .map_err(|_| Error::NotFound)?
-        .with_root_identity(self.profiles.root_identity(&project)?);
+        let git = worktree::GitInspector::default();
+        let resolver = ContextResolver::new(&project, &store, &store, &store, &git, &FileDocuments)
+            .map_err(|_| Error::NotFound)?
+            .with_root_identity(self.profiles.root_identity(&project)?);
         let result = if let Some(task) = task {
             resolver.handoff(&task)
         } else if let Some(key) = key {
