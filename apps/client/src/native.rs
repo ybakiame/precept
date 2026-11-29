@@ -150,10 +150,8 @@ impl Inputs {
             runtime_dir: runtime.clone(),
             endpoint: self.endpoint.clone().ok_or("Explicit endpoint required")?,
         };
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|_| "Client unavailable")?
+        crate::operator::shared_runtime()
+            .ok_or("Client unavailable")?
             .block_on(snapshot_at(&location, project, task))
     }
     /// Validated identity of the explicitly selected WSL connection.

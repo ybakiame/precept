@@ -97,10 +97,7 @@ impl crate::native::Inputs {
             runtime_dir,
             endpoint: self.endpoint.clone().ok_or("Unauthorized")?,
         };
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|_| "Unavailable")?;
+        let runtime = shared_runtime().ok_or("Unavailable")?;
         if write {
             runtime.block_on(project_write_at(&location, method, params))
         } else {
@@ -158,17 +155,29 @@ impl crate::native::Inputs {
             runtime_dir,
             endpoint: self.endpoint.clone().ok_or("Unauthorized")?,
         };
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|_| "Unavailable")?
-            .block_on(operator_at(
-                &location,
-                &request.method,
-                request.params.clone(),
-                request.mutation.as_ref(),
-            ))
+        shared_runtime().ok_or("Unavailable")?.block_on(operator_at(
+            &location,
+            &request.method,
+            request.params.clone(),
+            request.mutation.as_ref(),
+        ))
     }
+}
+
+/// Shared multi-thread Tokio runtime reused across UI client IPC calls so
+/// page switches and operator mutations do not spawn a runtime per call.
+pub(crate) fn shared_runtime() -> Option<&'static tokio::runtime::Runtime> {
+    static RUNTIME: std::sync::OnceLock<Option<tokio::runtime::Runtime>> =
+        std::sync::OnceLock::new();
+    RUNTIME
+        .get_or_init(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .build()
+                .ok()
+        })
+        .as_ref()
 }
 
 pub fn operation_id() -> precept_ipc::Result<String> {
