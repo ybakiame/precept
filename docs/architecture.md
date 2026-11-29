@@ -17,7 +17,7 @@ flowchart LR
     Store["precept-store<br/>read-only"]
     Profile[("Explicit local<br/>Rust-native Profile v1")]
     Agent["Trusted agent"]
-    MCP["precept-mcp<br/>read tools + suggest_rule"]
+    MCP["precept-mcp<br/>reads + permitted agent writes"]
 
     Operator --> Clients
     Clients -->|"Operator IPC"| Daemon
@@ -41,14 +41,13 @@ resolution.
 | `crates/precept-core` | Preference/Handoff resolution, typed context and conflict resolution, bounded repository document and fingerprint adapters | SQLite connections, UI, process execution, protocol transport or authorization grants |
 | `crates/precept-store` | Explicit-path, strict read-only access to fresh Rust-native Profile v1 | Writes, schema migration or legacy compatibility |
 | `crates/precept-ipc`, `preceptd` | Local transport, peer/capability checks, scoped reads, project state, leases and daemon-owned writes | TCP listener or caller-selected wider scope |
-| `crates/precept-mcp` | Read-only stdio bridge to project-bound IPC | Profile or task mutation |
+| `crates/precept-mcp` | Project-bound stdio bridge for context reads and permitted rule proposals, work sessions and memory | Direct Profile writes, operator decisions or caller-selected scope |
 | `crates/precept-write` | Private Profile v1 creation and typed transactions with lease/epoch fencing, CAS and receipts | Direct UI/CLI access, arbitrary existing-path writers or generic SQL |
 | `crates/precept` | Native operator reads and typed writes through authenticated daemon IPC | Direct database access or a second writer |
 | `apps/core`, `apps/client`, `apps/ui` | Pure operator state/presentation; native IPC and Windows→WSL2 bridge; NSH desktop surface | Direct database access, duplicate resolution logic or independent authority |
 
 The root product crates and operator app are separate Cargo workspaces with separate
-lockfiles. NSH dependencies do not enter the daemon's dependency closure. The Web
-UI is an offline synthetic target without native IPC.
+lockfiles. NSH dependencies do not enter the daemon's dependency closure.
 
 ## Windows GUI → WSL2
 

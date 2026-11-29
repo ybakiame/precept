@@ -4,9 +4,9 @@ The Precept Operator is the NSH desktop app for the local Precept daemon. It use
 the same operator authority and scoped data as the native CLI; it never opens a
 Profile directly or creates a second write owner.
 
-Navigation is grouped into **Workspace** (Dashboard, Preferences & contracts,
-Sessions, Memory and Handoff for the selected project), **Context** (Review for
-pending suggestions and Rules for reviewed records) and **Set up** (Runtime checks:
+Navigation is grouped into **Workspace** (Dashboard, Sessions, Memory, Handoff and
+Assess for the selected project), **Context** (Review for pending suggestions and
+Rules for effective resolution and reviewed records) and **Set up** (Runtime checks:
 Connection and Profile, then Workspaces, Agents and Personal sync), with Diagnostics
 and Settings at the navigation foot. See the [UI standards](../docs/product-ui.md)
 for interaction, scope and presentation contracts, and the
@@ -31,7 +31,8 @@ credentials and app settings are not included.
 These are the default keys; every shortcut can be changed in the Shortcuts panel
 (`Ctrl+/` or `F1`), and changes are kept in the private `settings.toml`.
 
-Alt+O opens the review workspace; Alt+Left/Right switches Queue, Detail and History.
+Alt+O opens Review, which uses a record list and a detail sheet rather than
+Queue/Detail/History tabs. Alt+Left/Right pages the read-only preference rows.
 Load the scoped suggested queue, select a row and inspect the exact revision,
 proposal fields, digest and peer-demotion disclosure before deciding.
 

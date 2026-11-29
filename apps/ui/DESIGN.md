@@ -195,8 +195,7 @@ hue a hash of its name, and a tag a suggestion first brings keeps that generated
 color. The operator changes it in the Tag colors sheet with the color picker, which
 writes `oklch()`. A tag color only ever draws a dot and a light tint behind `text`
 (`mix(inset, color, 0.16)`, edge `mix(hairline, color, 0.45)`), so every theme keeps
-its contrast and the name carries the meaning. A terminal writes `#name` in the
-color.
+its contrast and the name carries the meaning.
 
 Rules:
 
@@ -324,7 +323,7 @@ Compact layouts tighten padding, never height.
 | `keycaps` | — | A keystroke as caps (`Ctrl` `Shift` `L`), as NSH labels it for the platform; mono `CAPTION` on `inset` with a hairline |
 | `Slide` | — | One selection indicator for rows across groups: measures the current row (again whenever a row or group moves) and slides to it; the rows draw no fill of their own (`quiet_selection`) except in the compact wrapped layout |
 | `input` | Medium, Large, multiline; invalid, disabled | `panel` fill, `border` edge, 12 inner padding; focus: `primary` (or `danger` when invalid) edge and a soft 3 pt ring |
-| `markdown_input` | — | A framed document: a toolbar (undo, redo, bold, italic, strikethrough, inline code, heading, bulleted and numbered lists, quote, code block; each pressed while it applies at the caret), the document styled node by node (classes for type and spacing, palette colors for markers, quotes, code and links), and a status bar with word and character counts and an Edit / Markdown switch showing the stored form. Its height yields between 96 and 280 so its dialog fits the window. A terminal gets a multi-line input over the same Markdown |
+| `markdown_input` | — | A framed document: a toolbar (undo, redo, bold, italic, strikethrough, inline code, heading, bulleted and numbered lists, quote, code block; each pressed while it applies at the caret), the document styled node by node (classes for type and spacing, palette colors for markers, quotes, code and links), and a status bar with word and character counts and an Edit / Markdown switch showing the stored form. Its height yields between 96 and 280 so its dialog fits the window |
 | `field` | Label, control, help or error | Label 12 / 500; help directly under the control |
 | `tabs`, `radio_group` | Segmented; selected | One silhouette; one selected fill |
 | `menu`, `info` (popover), `tooltip` | — | `raised`, hairline, `CONTAINER`, `shadow_lg`; grow or fade from the trigger; tooltips also open on keyboard focus |

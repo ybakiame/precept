@@ -682,8 +682,9 @@ connect MCP only. Precept does not report or manage such connections.
 `get_effective_context` before planning or editing and again after compaction,
 and that repository files and contracts outrank preferences.
 
-`precept-hook --vendor claude|codex [--client NAME]` (same location, project and
-capability arguments as `precept-mcp`) is the read-only session-start hook. It
+`precept-hook --vendor claude|codex --project NAME --capability-file FILE
+[--root DIR] [--client NAME]` takes the same `--runtime-dir` and `--endpoint`
+location arguments as `precept-mcp` and is the read-only session-start hook. It
 reads the harness's hook input (only `source`; `compact` adds a resume note),
 calls agent `context.get` with the client label `<vendor> hook` (`<NAME> hook`
 with `--client`, for a harness that reads Claude Code's hook shape), and prints a
@@ -824,8 +825,10 @@ their own server logs. Stdout stays protocol-only.
 
 Implemented protocol subsets include initialize/initialized, ping, tools/list and
 tools/call for 2025-11-25, plus the 2026-07-28 stateless per-request metadata mode.
-This is not universal MCP certification. There are no write tools, resources,
-prompts, HTTP API, subscriptions, batching or task augmentation. Independent Rust
+This is not universal MCP certification. There are no operator or administration
+tools, resources, prompts, HTTP API, subscriptions, batching or task augmentation.
+The suggestion, work-session and project-memory mutations above remain bound to the
+project and its granted agent capability. Independent Rust
 process tests cover both supported versions, malformed calls, notifications and
 project-bound negative cases. Historical client/model trials are separate evidence.
 

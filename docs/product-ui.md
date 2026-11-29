@@ -143,8 +143,7 @@ and its empty space moves the window. The sidebar status button's tooltip holds 
 last read result and successful-read time, also shown on keyboard focus; page content
 does not repeat them. The sidebar hides and shows from that toggle or
 `Ctrl+B`, and the choice is saved; hidden, the brand mark leads the top bar. The
-terminal layout has no top bar: the title stays in the page header and a wrapped
-destination row replaces the sidebar. The active workspace owns one primary scroll region.
+active workspace owns one primary scroll region.
 Project/target switches clear stale task and record detail and invalidate
 late completions. Draft connection settings remain distinct from the applied
 target.
@@ -236,7 +235,7 @@ made in that session. Refresh is explicit.
 **Personal sync** is Profile-scoped. Its default page has two persistent forms:
 **Export encrypted preferences** and **Import and merge preferences**, followed by
 the import comparison and the latest operation outcome. Devices may initialize
-independently; the default password-file workflow never requires an invitation,
+independently; the default password-based workflow never requires an invitation,
 matching owner identity, key rotation or identity reset. Advanced recipient-key
 pairing and recovery remain available through the native CLI.
 
@@ -304,10 +303,10 @@ history, with "replaced by #N" for edits. A confirmed rule that is on has
 effect at once and the old record keeps the earlier text. Agents cannot edit: an
 agent's correction is a suggestion. When a suggestion would replace a confirmed
 rule of its key, its sheet starts with **Updates #N** and the change: the rule's
-text against the suggestion's in a unified diff (changed words marked, long lines
-wrapped; plain − / + lines in the terminal), plus changed tags or options.
+text against the suggestion's in a unified diff (changed words marked and long
+lines wrapped), plus changed tags or options.
 
-Suggested rows (in To review and in a scope's list) have a checkbox. While any are
+Suggested rows (in Review and in a scope's list) have a checkbox. While any are
 picked, a bar above the list shows the count, an optional note and **Confirm N…**
 / **Reject N…** / **Clear**; the prepared operation lists every picked record (id,
 key, digest prefix) before one write decides them all, each as its own decision.
@@ -359,16 +358,16 @@ are named below them. In Rules → Project conventions, a confirmed record offer
 when the file exists and differs it shows the change as a diff and **Update file**
 keeps the checks, guards and allowed values written in the file. The operator
 reviews and commits it. A row's **Details** opens a dialog that renders the rule's
-Markdown, with where it applies and its tags, **Copy text** and **Close** (the
-terminal keeps the paged inline detail). Review rows put the origin icon in its own
+Markdown, with where it applies and its tags, **Copy text** and **Close**.
+Review rows put the origin icon in its own
 column, then the title (key, number and revision; it wraps, and its accessible name
 is the full record label), the value's first line and the tags beneath it, with the
 status on the right. Tag filters above it narrow to rows carrying every selected tag; the filter
 text matches key, value, scope or tag, and a leading `#` matches tags only. Review
 lists (the queue and a scope's records) use segmented scope selectors and align
 list footers to the content's leading edge. They load further batches as the list nears its
-end, with a visible Load more control for keyboard and terminal use. The queue
-loads when To review opens, like the record lists, and the page's Refresh reads it
+end, with a visible Load more control for keyboard use. The queue
+loads when Review opens, like the record lists, and the page's Refresh reads it
 again; a Profile change since it loaded is named ("The Profile changed N time(s)…").
 
 **Check rules** runs the Operator-only, read-only lint report for the selected
