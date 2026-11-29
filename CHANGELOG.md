@@ -4,8 +4,18 @@ Precept follows [semantic versioning](https://semver.org/). While the version is
 0.x, a minor release may change the Profile schema or the local interfaces; move
 data between schemas with the versioned Profile export and import.
 
-## Unreleased
+## 0.4.13
 
+- **Antigravity is a supported agent.** Agents and the CLI set up its MCP
+  server, session-start briefing and pre-tool gate hook from a preview, as for
+  Claude Code and Codex, and Doctor reports its connection.
+- **Agents is organized by agent.** Each agent has its own card with its
+  connection level and only the switches it supports; project sharing,
+  agent suggestions and the pre-tool gate sit together in one Project access
+  card.
+- **Faster page switches.** Only the page you are on is drawn, pages you
+  return to show their last data while they read again, and local calls reuse
+  one connection runtime. Layout and text across the app are tighter.
 - **Your own theme.** Settings has a custom theme: pick an accent, a background
   and a text color, and Precept derives every surface, text and status color from
   them in OKLCH, adjusting each until it reads at WCAG AA contrast or better on
@@ -17,6 +27,12 @@ data between schemas with the versioned Profile export and import.
   Turning a material on or off takes effect the next time Precept starts; a
   window showing one has square corners and no shadow. High contrast keeps the
   window solid.
+- **Switching projects over WSL stays connected.** Switching from the Agents
+  page could send more requests at once than the WSL bridge accepts, and the
+  Desktop then showed the daemon as unreachable. Requests now wait for a free
+  slot.
+- **Connecting again keeps your project.** Connect on Runtime checks, pressed
+  for the connection already in use, no longer returns to the first project.
 
 ## 0.4.12
 
