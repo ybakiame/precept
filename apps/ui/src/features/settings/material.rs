@@ -10,7 +10,7 @@ use tokens::palette;
 use ui::{field, scale, surface, tabs};
 
 fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
-    move || model.get().word(key).into()
+    move || model.with(|m| m.word(key)).into()
 }
 fn label(material: Material) -> Msg {
     match material {
@@ -40,22 +40,23 @@ fn held_solid(m: &Model) -> Option<Msg> {
 }
 
 pub(super) fn window_material(model: Signal<Model>) -> impl IntoElement {
-    let held = move || held_solid(&model.get()).is_some();
+    let held = move || model.with(|m| held_solid(m).is_some());
     let choices = Material::ALL
         .into_iter()
         .fold(tabs(model).disabled(held), |list, material| {
             list.add_fn_id(
                 id(material),
                 word(model, label(material)),
-                move || model.get().material == material,
-                move || model.update(|m| m.material = material),
+                move || model.with(|m| m.material == material),
+                move || {
+                    if model.get_untracked().material != material {
+                        model.update(|m| m.material = material);
+                    }
+                },
             )
         });
-    let percent = move || {
-        let m = model.get();
-        m.opacity_preview.unwrap_or(m.opacity)
-    };
-    let opacity_off = move || held() || model.get().material == Material::Solid;
+    let percent = move || crate::material::effective_opacity(model);
+    let opacity_off = move || held() || model.with(|m| m.material == Material::Solid);
     let opacity_control = view()
         .flex_row()
         .items_center()
@@ -71,12 +72,17 @@ pub(super) fn window_material(model: Signal<Model>) -> impl IntoElement {
                 )
                 .id("material-opacity")
                 .disabled(opacity_off)
-                .on_preview(move |v| model.update(|m| m.opacity_preview = Some(v.round() as u8)))
+                .on_preview(move |v| crate::material::set_preview_opacity(Some(v.round() as u8)))
                 .on_commit(move |v| {
-                    model.update(|m| {
-                        m.opacity = opacity::clamp(v.round() as u8);
-                        m.opacity_preview = None;
-                    })
+                    let next = opacity::clamp(v.round() as u8);
+                    let current = model.get_untracked();
+                    if current.opacity != next || current.opacity_preview.is_some() {
+                        model.update(|m| {
+                            m.opacity = next;
+                            m.opacity_preview = None;
+                        });
+                    }
+                    crate::material::set_preview_opacity(None);
                 }),
             ),
         )
@@ -96,13 +102,16 @@ pub(super) fn window_material(model: Signal<Model>) -> impl IntoElement {
         .title_fn(word(model, Msg::WindowMaterial))
         .child(
             field(model, word(model, Msg::WindowMaterial), choices).help(move || {
-                let m = model.get();
-                let help = held_solid(&m).unwrap_or(if crate::material::needs_restart(&m) {
-                    Msg::MaterialRestart
-                } else {
-                    Msg::MaterialHelp
-                });
-                m.word(help).into()
+                model
+                    .with(|m| {
+                        let help = held_solid(m).unwrap_or(if crate::material::needs_restart(m) {
+                            Msg::MaterialRestart
+                        } else {
+                            Msg::MaterialHelp
+                        });
+                        m.word(help)
+                    })
+                    .into()
             }),
         )
         .child(field(

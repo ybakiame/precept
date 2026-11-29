@@ -134,3 +134,94 @@ fn unrelated_updates_do_not_rebuild_dashboard() {
     app.wait_for("3 waiting").unwrap();
     assert!(builds(&DASHBOARD_THREAD) > built);
 }
+
+static OPACITY_PALETTE_READS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+static OPACITY_PREVIEW_READS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+#[component]
+fn MaterialOpacityPreview() -> impl IntoElement {
+    use std::sync::atomic::Ordering;
+    let mut initial = Model::fixture();
+    initial.material = precept_ui_core::appearance::Material::Mica;
+    initial.opacity = 72;
+    let model = signal(initial);
+    crate::material::follow(model);
+    let palette_reads = computed(move || {
+        let _ = crate::tokens::palette(model);
+        OPACITY_PALETTE_READS.fetch_add(1, Ordering::Relaxed) + 1
+    });
+    let preview_reads = computed(move || {
+        let pct = crate::material::effective_opacity(model);
+        OPACITY_PREVIEW_READS.fetch_add(1, Ordering::Relaxed);
+        format!("{pct}%")
+    });
+    nsh_core::element::desktop::window()
+        .id("main")
+        .content(move || {
+            view()
+                .flex_1()
+                .child(text(move || format!("palette={}", palette_reads.get())))
+                .child(text(move || {
+                    format!(
+                        "preview-active={}",
+                        crate::material::preview_opacity().is_some()
+                    )
+                }))
+                .child(text(move || preview_reads.get()))
+                .child(ui::button(model, "Preview 62").on_press(move || {
+                    crate::material::set_preview_opacity(Some(62));
+                }))
+                .child(ui::button(model, "Commit 62").on_press(move || {
+                    let next = precept_ui_core::appearance::opacity::clamp(62);
+                    let current = model.get_untracked();
+                    if current.opacity != next || current.opacity_preview.is_some() {
+                        model.update(|m| {
+                            m.opacity = next;
+                            m.opacity_preview = None;
+                        });
+                    }
+                    crate::material::set_preview_opacity(None);
+                }))
+                .into_element()
+        })
+        .into_element()
+}
+
+#[test]
+fn opacity_preview_updates_percentage_without_invalidating_palette() {
+    use std::sync::atomic::Ordering;
+    let mut app =
+        nsh_testing::Headless::start(EngineConfig::new(Root::of::<MaterialOpacityPreview>()))
+            .unwrap();
+    app.wait_for("72%").unwrap();
+    app.wait_for("preview-active=false").unwrap();
+    let palette_before = OPACITY_PALETTE_READS.load(Ordering::Relaxed);
+    let preview_before = OPACITY_PREVIEW_READS.load(Ordering::Relaxed);
+
+    app.press("Preview 62").unwrap();
+    app.wait_for("62%").unwrap();
+    app.wait_for("preview-active=true").unwrap();
+    // Repeated identical preview writes must be deduplicated cleanly.
+    app.press("Preview 62").unwrap();
+    app.press("Preview 62").unwrap();
+    assert_eq!(
+        OPACITY_PREVIEW_READS.load(Ordering::Relaxed),
+        preview_before + 1,
+        "identical preview values should not re-trigger observers"
+    );
+    assert_eq!(
+        OPACITY_PALETTE_READS.load(Ordering::Relaxed),
+        palette_before,
+        "live opacity preview must not invalidate palette(model) subscribers"
+    );
+
+    app.press("Commit 62").unwrap();
+    app.wait_for("preview-active=false").unwrap();
+    assert!(app.screen().shows("62%"));
+    assert!(
+        OPACITY_PALETTE_READS.load(Ordering::Relaxed) > palette_before,
+        "committing opacity should update model subscribers once"
+    );
+}

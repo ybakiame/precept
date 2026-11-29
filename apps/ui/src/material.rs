@@ -1,7 +1,7 @@
 //! The main window's system material, following the operator's appearance.
 //!
 //! The material shows through the translucent floor and sidebar
-//! (`palette().canvas`, `canvas_sidebar`); everything the operator reads sits
+//! (`tokens::canvas`, `tokens::canvas_sidebar`); everything the operator reads sits
 //! on opaque surfaces above it. Where the platform has no window materials,
 //! or in high contrast, the window stays opaque and the choice is kept.
 //!
@@ -61,6 +61,47 @@ pub fn backdrop(m: &Model) -> Backdrop {
     }
 }
 
+/// The live background-opacity drag preview (app-wide, kept out of `Model` so
+/// dragging the slider only updates the canvas fills, slider, and percentage).
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct OpacityPreview(Option<u8>);
+
+/// Current live opacity drag preview, if any.
+pub fn preview_opacity() -> Option<u8> {
+    global::<OpacityPreview>().get().0
+}
+
+/// Updates the live opacity drag preview only when the clamped percentage changes.
+pub fn set_preview_opacity(next: Option<u8>) {
+    let clamped = next.map(precept_ui_core::appearance::opacity::clamp);
+    let sig = global::<OpacityPreview>();
+    if sig.get_untracked().0 != clamped {
+        sig.set(OpacityPreview(clamped));
+    }
+}
+
+/// Effective background-opacity percentage, preferring the live drag preview.
+pub fn effective_opacity(model: Signal<Model>) -> u8 {
+    preview_opacity().unwrap_or_else(|| {
+        model.with(|m| {
+            precept_ui_core::appearance::opacity::clamp(m.opacity_preview.unwrap_or(m.opacity))
+        })
+    })
+}
+
+/// Effective canvas opacity (`0.0..=1.0`), or `None` when the window is solid.
+pub fn effective_translucency(model: Signal<Model>) -> Option<f32> {
+    if !shows_materials() {
+        return None;
+    }
+    let base = model.with(|m| {
+        (m.material != Material::Solid && !m.high_contrast)
+            .then(|| m.opacity_preview.unwrap_or(m.opacity))
+    })?;
+    let percent = preview_opacity().unwrap_or(base);
+    Some(f32::from(precept_ui_core::appearance::opacity::clamp(percent)) / 100.0)
+}
+
 /// The material the main window shows now (app-wide, so the window element
 /// above the app's model can read it).
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -68,11 +109,20 @@ struct Shown(Backdrop);
 
 /// Keeps the main window's material in step with `model`.
 pub fn follow(model: Signal<Model>) {
+    set_preview_opacity(None);
     effect(move || {
-        let next = Shown(backdrop(&model.get()));
+        let (next, solid_or_hc) = model.with(|m| {
+            (
+                Shown(backdrop(m)),
+                m.material == Material::Solid || m.high_contrast,
+            )
+        });
         let shown = global::<Shown>();
         if shown.get_untracked() != next {
             shown.set(next);
+        }
+        if solid_or_hc {
+            set_preview_opacity(None);
         }
     });
 }

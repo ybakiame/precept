@@ -141,7 +141,7 @@ fn rail(model: Signal<Model>) -> impl IntoElement {
         .flex_shrink_0()
         .p_3()
         .gap_6()
-        .bg(move || palette(model).canvas_sidebar)
+        .bg(move || tokens::canvas_sidebar(model))
         .border_r_1()
         .border_color(move || palette(model).hairline)
         .child(indicator)
@@ -464,7 +464,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                     view()
                         .flex_1()
                         .min_w_0()
-                        .bg(move || palette(model).canvas)
+                        .bg(move || tokens::canvas(model))
                         .child(top_bar(model))
                         .child(
                             view()

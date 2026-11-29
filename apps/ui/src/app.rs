@@ -122,7 +122,7 @@ pub fn App() -> impl IntoElement {
     // never the values the app started with.
     #[cfg(all(feature = "ipc", not(test)))]
     if persist_settings() {
-        let chosen = computed(move || precept_ui_core::settings::Settings::of(&model.get()));
+        let chosen = computed(move || model.with(precept_ui_core::settings::Settings::of));
         let first = std::cell::Cell::new(true);
         effect(move || {
             let settings = chosen.get();

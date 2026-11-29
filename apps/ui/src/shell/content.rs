@@ -81,7 +81,7 @@ fn workspace_shell(
                 .child(
                     view()
                         .flex_shrink_0()
-                        .bg(move || palette(model).canvas_sidebar)
+                        .bg(move || tokens::canvas_sidebar(model))
                         .border_color(move || palette(model).hairline)
                         .style_when(move || !compact(), |s| s.border_r_1())
                         .style_when(compact, |s| s.border_b_1())
@@ -96,7 +96,7 @@ fn workspace_shell(
                     view()
                         .flex_1()
                         .min_w_0()
-                        .bg(move || palette(model).canvas)
+                        .bg(move || tokens::canvas(model))
                         .child(view().child(top_bar(model)))
                         .child(
                             view()

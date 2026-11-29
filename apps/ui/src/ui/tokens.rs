@@ -25,12 +25,17 @@ pub struct Palette {
     pub success: AdaptiveColor,
     pub danger: AdaptiveColor,
     pub on_danger: AdaptiveColor,
-    /// The window floor behind the page: `background`, translucent over a
-    /// window material. Only the shell draws it; content stays opaque.
-    pub canvas: AdaptiveColor,
-    /// The sidebar region over a window material: a little more opaque than
-    /// the floor so navigation keeps its edge.
-    pub canvas_sidebar: AdaptiveColor,
+}
+type ColorKey = (
+    precept_ui_core::appearance::ThemeId,
+    precept_ui_core::appearance::CustomTheme,
+    Option<precept_ui_core::appearance::CustomTheme>,
+    bool,
+    bool,
+);
+thread_local! {
+    static COLOR_CACHE: std::cell::Cell<Option<(ColorKey, precept_ui_core::appearance::Colors)>> =
+        const { std::cell::Cell::new(None) };
 }
 /// Whether the window shows the dark form of its theme now.
 pub fn is_dark(m: &Model) -> bool {
@@ -40,18 +45,29 @@ pub fn is_dark(m: &Model) -> bool {
         precept_ui_core::appearance::ColorMode::Light => false,
     }
 }
+fn base_colors(model: Signal<Model>) -> precept_ui_core::appearance::Colors {
+    model.with(|m| {
+        let dark_mode = is_dark(m);
+        let key = (
+            m.theme,
+            m.custom_theme,
+            m.custom_preview,
+            dark_mode,
+            m.high_contrast,
+        );
+        if let Some((cached_key, colors)) = COLOR_CACHE.get()
+            && cached_key == key
+        {
+            return colors;
+        }
+        let colors = m.colors(dark_mode);
+        COLOR_CACHE.set(Some((key, colors)));
+        colors
+    })
+}
 pub fn palette(model: Signal<Model>) -> Palette {
-    let m = model.get();
-    let p = m.colors(is_dark(&m));
+    let p = base_colors(model);
     let c = |v| AdaptiveColor::rgb(v, v);
-    let shows_material = crate::material::shows_materials();
-    let (canvas, canvas_sidebar) = match m.translucency().filter(|_| shows_material) {
-        Some(alpha) => (
-            c(p.background).opacity(alpha),
-            c(p.sidebar).opacity((alpha + SIDEBAR_LIFT).min(1.0)),
-        ),
-        None => (c(p.background), c(p.sidebar)),
-    };
     Palette {
         background: c(p.background),
         sidebar: c(p.sidebar),
@@ -69,8 +85,26 @@ pub fn palette(model: Signal<Model>) -> Palette {
         success: c(p.success),
         danger: c(p.danger),
         on_danger: c(p.danger_foreground),
-        canvas,
-        canvas_sidebar,
+    }
+}
+/// The window floor behind the page: `background`, translucent over a window
+/// material using the live drag preview opacity when active. Only the shell draws it.
+pub fn canvas(model: Signal<Model>) -> AdaptiveColor {
+    let background = base_colors(model).background;
+    let base = AdaptiveColor::rgb(background, background);
+    match crate::material::effective_translucency(model) {
+        Some(alpha) => base.opacity(alpha),
+        None => base,
+    }
+}
+/// The sidebar region over a window material: a little more opaque than the
+/// floor so navigation keeps its edge.
+pub fn canvas_sidebar(model: Signal<Model>) -> AdaptiveColor {
+    let sidebar = base_colors(model).sidebar;
+    let base = AdaptiveColor::rgb(sidebar, sidebar);
+    match crate::material::effective_translucency(model) {
+        Some(alpha) => base.opacity((alpha + SIDEBAR_LIFT).min(1.0)),
+        None => base,
     }
 }
 /// How much more opaque the sidebar is than the floor over a material.
