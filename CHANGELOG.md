@@ -4,8 +4,36 @@ Precept follows [semantic versioning](https://semver.org/). While the version is
 0.x, a minor release may change the Profile schema or the local interfaces; move
 data between schemas with the versioned Profile export and import.
 
-## Unreleased
+## 0.4.11
 
+- **One place for rules.** Preferences & contracts and Rules are now one
+  **Rules** page. Its **Effective** view shows, for every rule, whether it
+  reaches agents and why not (switched off, outranked by another rule,
+  replaced by a repository rule, a value not allowed, not committed), and
+  lists what needs your decision first. Personal and project rules keep their
+  own tabs.
+- **Levels read honestly everywhere.** Assess, Handoff and Sessions show an
+  agent's reported result the same way, never as verified; a check that ran
+  nothing no longer reads as a pass.
+- **Stale and duplicate work sessions stand out.** A session not updated for
+  a day, or one with the same goal as another open session, is marked with what
+  to do about it. Precept never closes or merges them for you.
+- **A shorter first run.** The launch guide's steps show only their state and
+  the progress says how many required steps are done.
+- **Faster context reads on Windows.** Reading a project's context starts far
+  fewer Git processes: about three times faster on Windows.
+- **Moved projects and other Profiles.** A Profile that still has a project's
+  old folder (the project moved while another Profile was selected) can be
+  selected again; Workspaces shows the project as moved and **Use current
+  folder** updates that Profile.
+- **Memory links lessons to attempts.** An agent can record that a lesson
+  resolved an attempt; the attempt leaves the briefing and the Memory page
+  links the two. Each note shows how often it was reaffirmed and recalled, so
+  unused notes are easy to prune.
+- **A calmer Dashboard and screen.** The Dashboard sets the context and agent
+  access side by side (the daemon's state is in the sidebar). Screen readers
+  no longer reach hidden pages, page actions sit in the top bar, raw error
+  names are gone, and switches dim when disabled and follow a color-mode change.
 - **Updating the WSL daemon takes effect at once.** After Install / Update
   daemon, and whenever the daemon behind the bridge changes release, the
   Desktop restarts its WSL helper and reconnects by itself; a helper of another
