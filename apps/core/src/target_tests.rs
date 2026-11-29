@@ -48,6 +48,7 @@ fn target_switch_invalidates_delayed_scope_data_and_timestamps() {
     m.last_duration_ms = Some(8);
     m.task_id = "shared".into();
     m.selected_project = Some("alpha".into());
+    m.connection.target = connection::Target::Local;
     let old = m.begin_read().unwrap();
     m.connection_draft = connection::Connection::default();
     assert!(m.apply_connection());
@@ -71,6 +72,22 @@ fn target_switch_invalidates_delayed_scope_data_and_timestamps() {
     assert!(!m.apply_connection());
     assert_eq!(m.epoch, epoch);
     assert!(m.data.is_some());
+}
+#[test]
+fn connecting_again_to_the_connection_in_use_keeps_the_project() {
+    let mut m = Model::fixture();
+    m.connection_draft.target = connection::Target::Local;
+    m.connection_draft.runtime = "/run/user/1000/precept".into();
+    m.connection_draft.endpoint = "/run/user/1000/precept/control.sock".into();
+    assert!(m.apply_connection());
+    m.selected_project = Some("beta".into());
+    assert!(m.apply_connection());
+    assert_eq!(m.selected_project.as_deref(), Some("beta"));
+    let request = m.begin_read().unwrap();
+    assert_eq!(request.project.as_deref(), Some("beta"));
+    m.connection_draft.endpoint = "/run/user/1000/precept/other.sock".into();
+    assert!(m.apply_connection());
+    assert!(m.selected_project.is_none());
 }
 #[test]
 fn first_read_binds_project_and_empty_allowlist_still_records_success() {

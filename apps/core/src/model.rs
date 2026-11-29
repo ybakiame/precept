@@ -179,12 +179,17 @@ impl Model {
         self.profile_setup.error = None;
         self.project_add.write_enabled = None;
         self.project_add.profile_selected = None;
+        // Connecting again to the connection in use keeps the chosen project:
+        // only another target or daemon starts from its first project.
+        let same = self.live && self.connection == self.connection_draft;
         self.connection = self.connection_draft.clone();
         self.connection_invalid = false;
         self.live = self.connection.target != connection::Target::Synthetic;
         self.data = None;
         self.project_names.clear();
-        self.selected_project = None;
+        if !same {
+            self.selected_project = None;
+        }
         self.selected = 0;
         self.task_id.clear();
         self.queried_task.clear();
