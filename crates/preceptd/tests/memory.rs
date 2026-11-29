@@ -202,3 +202,59 @@ fn a_note_that_keeps_holding_is_filed_once_as_a_suggested_rule() {
     }
     assert_eq!(suggested().len(), 1);
 }
+
+#[test]
+fn a_lesson_marks_the_attempt_it_resolves_and_recall_shows_the_counts() {
+    let f = Fixture::created();
+    let b = f.daemon.enable();
+    f.register(&b, "alpha");
+    f.daemon
+        .control("project.propose", json!({"name":"alpha","enabled":true}))
+        .unwrap();
+    let agent = f.daemon.credential("agent-alpha.cap");
+    let call = |method: &str, params: Value| f.daemon.call(&agent, method, params);
+    let attempt = call(
+        "memory.remember",
+        json!({"kind":"attempt","title":"Linux screenshots","body":"Blocked by the dev host"}),
+    )
+    .unwrap()["entry"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // Only remember names what a lesson resolves.
+    assert_eq!(
+        call("memory.reaffirm", json!({"id":attempt,"resolves":attempt})),
+        Err(Error::InvalidRequest)
+    );
+    let lesson = call(
+        "memory.remember",
+        json!({"kind":"lesson","title":"Screenshots through Windows","body":"Use PrintWindow","resolves":attempt}),
+    )
+    .unwrap()["entry"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    call("memory.reaffirm", json!({"id":lesson})).unwrap();
+    let lines =
+        call("memory.recall", json!({"query":"screenshots","index":true})).unwrap()["entries"]
+            .clone();
+    let line = |id: &str| {
+        lines
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["id"] == id)
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(line(&attempt)["resolved_by"], lesson.as_str());
+    assert_eq!(line(&lesson)["confirmations"], 1);
+    assert_eq!(line(&lesson)["recalls"], 1, "this read counts");
+    // The context carries the lesson, not the resolved attempt.
+    let context = f
+        .daemon
+        .control("context.get", json!({"project":"alpha"}))
+        .unwrap();
+    let relevant = context["memory"]["relevant"].to_string();
+    assert!(relevant.contains(&lesson) && !relevant.contains(&attempt));
+}

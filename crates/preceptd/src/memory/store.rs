@@ -19,6 +19,23 @@ struct File {
     entries: Vec<Entry>,
 }
 
+/// An attempt whose resolving lesson is gone is open again.
+fn unlink_missing(all: &mut [Entry]) {
+    let lessons: std::collections::BTreeSet<String> = all
+        .iter()
+        .filter(|e| e.kind == Kind::Lesson)
+        .map(|e| e.id.clone())
+        .collect();
+    for e in all.iter_mut() {
+        if e.resolved_by
+            .as_ref()
+            .is_some_and(|id| !lessons.contains(id))
+        {
+            e.resolved_by = None;
+        }
+    }
+}
+
 pub fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -78,10 +95,37 @@ impl Memory {
         session: Option<String>,
         stamp: &Stamp,
     ) -> Result<(Entry, Remembered), Error> {
+        self.remember_resolving(state, project, kind, title, body, by, session, stamp, None)
+    }
+    /// [`Memory::remember`], where a lesson may name the attempt it
+    /// `resolves` (an attempt's id): that attempt records the lesson.
+    #[allow(clippy::too_many_arguments)]
+    pub fn remember_resolving(
+        &self,
+        state: &StateDir,
+        project: &str,
+        kind: Kind,
+        title: &str,
+        body: &str,
+        by: Option<String>,
+        session: Option<String>,
+        stamp: &Stamp,
+        resolves: Option<&str>,
+    ) -> Result<(Entry, Remembered), Error> {
         let title = text(title, MAX_TITLE)?;
         let body = text(body, MAX_BODY)?;
+        if resolves.is_some_and(|id| kind != Kind::Lesson || !valid_id(id)) {
+            return Err(Error::InvalidRequest);
+        }
         let _held = self.lock.lock().unwrap();
         let mut all = Self::load(state, project)?;
+        if let Some(id) = resolves {
+            match all.iter().find(|e| e.id == id) {
+                Some(e) if e.kind == Kind::Attempt => {}
+                Some(_) => return Err(Error::InvalidRequest),
+                None => return Err(Error::NotFound),
+            }
+        }
         let now = now_ms();
         let key = normal(&title);
         let (entry, what) = match all
@@ -120,6 +164,7 @@ impl Memory {
                     basis: None,
                     written_on: Some(stamp.clone()),
                     confirmed_on: Some(stamp.clone()),
+                    resolved_by: None,
                 };
                 all.push(e.clone());
                 (e, Remembered::Added)
@@ -135,6 +180,10 @@ impl Memory {
                 .ok_or(Error::Capacity)?;
             all.remove(lightest);
         }
+        if let Some(attempt) = resolves.and_then(|id| all.iter_mut().find(|e| e.id == id)) {
+            attempt.resolved_by = Some(entry.id.clone());
+        }
+        unlink_missing(&mut all);
         Self::save(state, project, all)?;
         Ok((entry, what))
     }
@@ -200,6 +249,7 @@ impl Memory {
         if all.len() == before {
             return Err(Error::NotFound);
         }
+        unlink_missing(&mut all);
         Self::save(state, project, all)
     }
     /// Removes every entry (the operator's clear).
@@ -384,7 +434,7 @@ impl Memory {
             .collect();
         let relevant: Vec<_> = all
             .iter()
-            .filter(|e| e.kind != Kind::Environment && !e.fading(now))
+            .filter(|e| e.kind != Kind::Environment && !e.fading(now) && e.resolved_by.is_none())
             .take(BRIEF_RELEVANT)
             .filter_map(&mut take)
             .collect();

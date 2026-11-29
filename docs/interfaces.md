@@ -596,7 +596,7 @@ read by the daemon at that moment, never supplied by the caller. Like
 already have committed; inspect the task id before retrying. Agent session calls
 are in the activity log as `session`.
 
-Project memory: `remember {kind, title, body}`, `recall {query?, kind?, limit?,
+Project memory: `remember {kind, title, body, resolves?}`, `recall {query?, kind?, limit?,
 index?}` (or `recall {id}` alone, which fetches one note's full text through
 agent `memory.get {id}` without counting a recall), `reaffirm {id, basis?}` and
 `forget {id}` call agent `memory.remember` / `memory.recall` / `memory.get` /
@@ -610,6 +610,11 @@ lightest unpinned note goes). `remember` with a kind and title (compared without
 case or repeated spaces) already kept updates that note: the same body
 reaffirms it (one more confirmation), another body corrects it (the earlier
 body joins its history, at most five; confirmations restart; a pin stays).
+A `lesson` may name the `attempt` it `resolves` (that attempt's id; another
+kind or target is `InvalidRequest`, a missing one `NotFound`): the attempt
+records it as `resolved_by`, leaves the context's memory (its lesson carries
+what was learned) and stays findable by `recall`; when the lesson is forgotten
+or deleted, the attempt is open again.
 Weight: environment 100, caution 60, lesson 40, attempt 20; pinned +1000; +4
 per confirmation (at most 10); +1 per recall (at most 20); +10 while the last
 correction is the operator's; after 60 days without confirmation, −0.5 per day
@@ -619,7 +624,8 @@ more than two CJK characters also gives its overlapping pairs; at most 32),
 returns notes matching at least one term, ranked by matched terms (a title match
 counting double) and then weight, at most 20, and counts a recall for each
 returned note. With `index: true` the matches come back as one-line summaries
-(`id`, `kind`, `title`, `weight`, no body) for the agent to pick from before
+(`id`, `kind`, `title`, `weight`, `confirmations`, `recalls` with this read
+counted, and `resolved_by` on a resolved attempt; no body) for the agent to pick from before
 fetching full text by id. Every read carries `unverified_days` (days since the
 last confirmation); from 7 days it also carries a `notice` telling the agent
 to verify the note against the current code before relying on it. `reaffirm`
@@ -630,7 +636,7 @@ title, its text as the value, tags `<kind>` and `memory`; only where agents may
 suggest and writes are on; never confirmed); the note records it as `proposed`.
 Agent and operator `context.get` add `memory`: counts by kind, every
 environment note (at most 8) and the five heaviest others that are not fading,
-at most 2.5 KiB of text; the session-start briefing renders it as **Project
+at most 2.5 KiB of text, resolved attempts left out; the session-start briefing renders it as **Project
 memory** in its own budget of at most 3 KiB after the rules. Operator
 `memories.list {project}` returns every note with its weight and flags;
 `memories.edit {project, id, title?, body?, pinned?}` (a body change is the
@@ -699,7 +705,7 @@ write. On any error it prints nothing (fail-open); other vendors print nothing.
 | `get_handoff` | exact string `task_id` | saved task/revision and historical checks, current Git state and drift warnings | Read-only |
 | `suggest_rule` | `scope`, `key`, `value`, optional `tags`, `applies_to`, `enforcement`, `replaces` | the suggestion's id; never active until confirmed | A `suggested` record, where allowed and writes are on |
 | `start_session`, `update_work_state`, `close_session`, `get_work_session` | goal, structured `items` and `constraints`; ordered single-item `operations` including `claim`, `constrain` and `unconstrain`; required `expected_rev` for update/close/explicit resume; close `outcome` (`done`/`handover`), `summary` and final `claims`; session id | full session state including `rev`, claims with `level` and `currency`, `attached`, takeovers; a new start adds `candidates` | Daemon-private session record, where allowed; a stale `expected_rev` is `Conflict` |
-| `remember`, `recall`, `reaffirm`, `forget` | kind, title, body; query or note id (optional index flag); note id and optional basis | the note(s) or index lines | Daemon-private project memory, where allowed (`recall` counts recalls; a fetch by id does not) |
+| `remember`, `recall`, `reaffirm`, `forget` | kind, title, body and the attempt a lesson resolves; query or note id (optional index flag); note id and optional basis | the note(s) or index lines | Daemon-private project memory, where allowed (`recall` counts recalls; a fetch by id does not) |
 
 The optional `selector` contains only `agent_id`, `path`, `language`, `task_tags`.
 These are caller-supplied applicability labels, never authentication or permission

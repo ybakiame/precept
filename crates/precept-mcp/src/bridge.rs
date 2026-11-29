@@ -139,7 +139,10 @@ impl Bridge {
             }
             Some(tool @ ("remember" | "recall" | "reaffirm" | "forget")) => {
                 let (allowed, required): (&[&str], &[&str]) = match tool {
-                    "remember" => (&["kind", "title", "body"], &["kind", "title", "body"]),
+                    "remember" => (
+                        &["kind", "title", "body", "resolves"],
+                        &["kind", "title", "body"],
+                    ),
                     "recall" => (&["query", "kind", "limit", "index", "id"], &[]),
                     "reaffirm" => (&["id", "basis"], &["id"]),
                     _ => (&["id"], &["id"]),

@@ -396,10 +396,15 @@ impl Service {
                 basis: Option<String>,
                 #[serde(default)]
                 client: Option<String>,
+                #[serde(default)]
+                resolves: Option<String>,
             }
             let p: P = decode(params)?;
             let state = self.profiles.state_dir();
             let now = memory::now_ms();
+            if p.resolves.is_some() && request.method != "memory.remember" {
+                return Err(Error::InvalidRequest);
+            }
             return match request.method.as_str() {
                 "memory.remember" => {
                     let (kind, title, body) = match (p.kind, p.title, p.body) {
@@ -408,9 +413,17 @@ impl Service {
                     };
                     let by = p.client.as_deref().and_then(activity::client_label);
                     let stamp = crate::stamp::Stamp::now(&self.profiles, &project);
-                    let (entry, what) = self
-                        .memory
-                        .remember(state, &project, kind, &title, &body, by, None, &stamp)?;
+                    let (entry, what) = self.memory.remember_resolving(
+                        state,
+                        &project,
+                        kind,
+                        &title,
+                        &body,
+                        by,
+                        None,
+                        &stamp,
+                        p.resolves.as_deref(),
+                    )?;
                     let entry = self.promote(&project, entry);
                     Ok(json!({"status": what.as_str(), "entry": entry.view(now)}))
                 }
@@ -443,10 +456,15 @@ impl Service {
                         let lines: Vec<_> = entries
                             .iter()
                             .map(|e| {
-                                json!({
+                                let mut line = json!({
                                     "id": e.id, "kind": e.kind, "title": e.title,
                                     "weight": (e.weight(now) * 10.0).round() / 10.0,
-                                })
+                                    "confirmations": e.confirmations, "recalls": e.recalls,
+                                });
+                                if let Some(lesson) = &e.resolved_by {
+                                    line["resolved_by"] = json!(lesson);
+                                }
+                                line
                             })
                             .collect();
                         Ok(json!({"entries": lines, "index": true}))

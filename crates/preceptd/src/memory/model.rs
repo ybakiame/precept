@@ -107,6 +107,10 @@ pub struct Entry {
     pub written_on: Option<Stamp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirmed_on: Option<Stamp>,
+    /// On an attempt: the lesson (its id) that resolved it. A resolved
+    /// attempt leaves the context brief; its lesson carries what was learned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_by: Option<String>,
 }
 
 impl Entry {

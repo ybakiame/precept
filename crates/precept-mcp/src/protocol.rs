@@ -45,12 +45,13 @@ pub(super) fn tools() -> Value {
         update_work_state,
         close_session,
         get_work_session,
-        {"name":"remember","description":"Keep a note in this project's memory so the next agent, harness or model knows it: kind environment (a fact about this machine: toolchain, path, service), caution (a pitfall or a step that must come first), lesson (a way of working that proved right) or attempt (what you tried and how it went, failures included). Notes are yours to keep current, not reviewed rules: rules and the current code win. Writing the same kind and title again updates that note (the same text reaffirms it). Keep notes short and specific; no secrets or personal data.","inputSchema":{"type":"object","properties":{
+        {"name":"remember","description":"Keep a note in this project's memory so the next agent, harness or model knows it: kind environment (a fact about this machine: toolchain, path, service), caution (a pitfall or a step that must come first), lesson (a way of working that proved right) or attempt (what you tried and how it went, failures included). Notes are yours to keep current, not reviewed rules: rules and the current code win. Writing the same kind and title again updates that note (the same text reaffirms it). Keep notes short and specific; no secrets or personal data. When a lesson resolves an attempt you or another agent recorded, pass resolves with that attempt's id: the attempt is then marked resolved and leaves the briefing.","inputSchema":{"type":"object","properties":{
             "kind":{"type":"string","enum":["environment","caution","lesson","attempt"]},
             "title":{"type":"string","maxLength":120},
-            "body":{"type":"string","maxLength":2000}
+            "body":{"type":"string","maxLength":2000},
+            "resolves":{"type":"string","description":"With kind lesson only: the id of the attempt this lesson resolves"}
         },"required":["kind","title","body"],"additionalProperties":false}},
-        {"name":"recall","description":"Search this project's memory (notes agents kept): by words in the title or text and/or by kind. With index=true, matches come back as one-line summaries (id, kind, title, weight) instead of full text; pass a note's id alone to fetch its full text. Your briefing lists the environment and the most relevant notes; recall the rest when a task touches them, before trying something that may have been tried.","inputSchema":{"type":"object","properties":{
+        {"name":"recall","description":"Search this project's memory (notes agents kept): by words in the title or text and/or by kind. With index=true, matches come back as one-line summaries (id, kind, title, weight, how often reaffirmed and recalled, and the resolving lesson of a resolved attempt) instead of full text; pass a note's id alone to fetch its full text. Your briefing lists the environment and the most relevant notes; recall the rest when a task touches them, before trying something that may have been tried.","inputSchema":{"type":"object","properties":{
             "query":{"type":"string","maxLength":200},
             "kind":{"type":"string","enum":["environment","caution","lesson","attempt"]},
             "limit":{"type":"integer","minimum":1,"maximum":20},

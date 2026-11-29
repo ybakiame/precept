@@ -113,6 +113,7 @@ fn weight_follows_kind_pin_confirmations_and_fades() {
         basis: None,
         written_on: None,
         confirmed_on: None,
+        resolved_by: None,
     };
     let env = entry(Kind::Environment, 0);
     let lesson = entry(Kind::Lesson, 0);
@@ -282,6 +283,7 @@ fn reads_carry_a_verify_notice_after_a_week_without_confirmation() {
         basis: None,
         written_on: None,
         confirmed_on: None,
+        resolved_by: None,
     };
     let v = e.view(now);
     assert_eq!(v["unverified_days"], 8);
@@ -387,4 +389,52 @@ fn a_note_records_the_release_and_commit_it_was_written_and_confirmed_on() {
         )
         .unwrap();
     assert_eq!(pinned.written_on, e.written_on);
+}
+
+#[test]
+fn a_lesson_resolves_an_attempt_which_leaves_the_brief_until_the_lesson_goes() {
+    let (_t, s) = state();
+    let m = Memory::new();
+    let note = |kind, title: &str, resolves: Option<&str>| {
+        m.remember_resolving(
+            &s,
+            "alpha",
+            kind,
+            title,
+            "body",
+            None,
+            None,
+            &stamp(),
+            resolves,
+        )
+    };
+    let (attempt, _) = note(Kind::Attempt, "Tried the fork cargo", None).unwrap();
+    let (caution, _) = note(Kind::Caution, "Check PATH first", None).unwrap();
+    let brief = |m: &Memory| m.for_context(&s, "alpha")["relevant"].to_string();
+    assert!(brief(&m).contains(&attempt.id));
+    // Only a lesson resolves, and only an attempt.
+    assert_eq!(
+        note(Kind::Caution, "Not a lesson", Some(&attempt.id)).err(),
+        Some(Error::InvalidRequest)
+    );
+    assert_eq!(
+        note(Kind::Lesson, "Wrong target", Some(&caution.id)).err(),
+        Some(Error::InvalidRequest)
+    );
+    assert_eq!(
+        note(Kind::Lesson, "Missing target", Some("0123456789abcdef")).err(),
+        Some(Error::NotFound)
+    );
+    let (lesson, _) = note(Kind::Lesson, "Use the stock cargo", Some(&attempt.id)).unwrap();
+    let resolved = m.get(&s, "alpha", &attempt.id).unwrap();
+    assert_eq!(resolved.resolved_by.as_deref(), Some(lesson.id.as_str()));
+    assert!(!brief(&m).contains(&attempt.id), "the lesson carries it");
+    assert!(brief(&m).contains(&lesson.id));
+    // Recall still finds it, marked.
+    let found = m.recall(&s, "alpha", Some("fork"), None, 5).unwrap();
+    assert_eq!(found[0].resolved_by.as_deref(), Some(lesson.id.as_str()));
+    // Without its lesson the attempt is open again.
+    m.forget(&s, "alpha", &lesson.id).unwrap();
+    assert_eq!(m.get(&s, "alpha", &attempt.id).unwrap().resolved_by, None);
+    assert!(brief(&m).contains(&attempt.id));
 }
