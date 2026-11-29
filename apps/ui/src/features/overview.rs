@@ -6,7 +6,7 @@ use crate::*;
 use precept_ui_core::presentation::sanitize;
 use precept_ui_core::{OnboardingStep, SetupTab, i18n::Msg};
 use shell::target_words;
-use tokens::{compact, palette};
+use tokens::palette;
 use ui::{BadgeVariant, ButtonSize, badge, button, properties, scale, surface};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -150,6 +150,9 @@ pub(crate) fn daemon(model: Signal<Model>) -> impl IntoElement {
         ))
 }
 
+/// The narrowest window that sets the context and agent access side by side.
+const PAIR_MIN_WIDTH: f32 = 1100.0;
+
 pub(crate) fn dashboard(model: Signal<Model>) -> impl IntoElement {
     let m = model.get();
     let p = m.project().expect("ready project");
@@ -289,8 +292,9 @@ pub(crate) fn dashboard(model: Signal<Model>) -> impl IntoElement {
     );
 
     // The daemon's state is the sidebar's status row (details in Diagnostics):
-    // the context and agent access share the row instead.
-    let top = if compact() {
+    // the context and agent access share the row instead, when each half still
+    // leaves its values room beside the label lane.
+    let top = if window().width.0 < PAIR_MIN_WIDTH {
         view().gap_4().child(context).child(agent)
     } else {
         view()
