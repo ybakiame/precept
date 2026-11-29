@@ -2,14 +2,16 @@ use super::presentation::{Check, Fix, Level, check};
 use crate::{Model, Phase, i18n::Msg};
 
 /// The harnesses with a one-switch session-start hook, in page order.
-pub const HOOKS: [(&str, Msg); 2] = [
+pub const HOOKS: [(&str, Msg); 3] = [
     ("claude", Msg::DoctorHookClaude),
     ("codex", Msg::DoctorHookCodex),
+    ("antigravity", Msg::DoctorHookAntigravity),
 ];
 /// The clients with a one-switch MCP entry, in page order.
-pub const MCP: [(&str, Msg); 2] = [
+pub const MCP: [(&str, Msg); 3] = [
     ("claude", Msg::DoctorMcpClaude),
     ("codex", Msg::DoctorMcpCodex),
+    ("antigravity", Msg::DoctorMcpAntigravity),
 ];
 
 fn daemon(m: &Model) -> Check {
@@ -568,11 +570,15 @@ fn rules(m: &Model) -> Vec<Check> {
         .as_ref()
         .filter(|_| for_project(m, m.selected_project.as_deref()))
         .map(|h| {
-            [("claude", Msg::TileClaude), ("codex", Msg::TileCodex)]
-                .iter()
-                .filter(|(v, _)| h.of(v, "pre_tool").is_some_and(|s| s.installed))
-                .map(|(_, t)| m.word(*t))
-                .collect()
+            [
+                ("claude", Msg::TileClaude),
+                ("codex", Msg::TileCodex),
+                ("antigravity", Msg::TileAntigravity),
+            ]
+            .iter()
+            .filter(|(v, _)| h.of(v, "pre_tool").is_some_and(|s| s.installed))
+            .map(|(_, t)| m.word(*t))
+            .collect()
         });
     let idle_hooks = gate_hooks.as_ref().filter(|n| !gate_on && !n.is_empty());
     let gate = if let Some(names) = idle_hooks {
@@ -646,7 +652,7 @@ fn level(m: &Model) -> Check {
     if !for_project(m, m.selected_project.as_deref()) {
         return unread(m);
     }
-    let names = [Msg::TileClaude, Msg::TileCodex];
+    let names = [Msg::TileClaude, Msg::TileCodex, Msg::TileAntigravity];
     let mut parts = vec![];
     let mut levels = vec![];
     for (agent, name) in AGENTS.iter().zip(names) {

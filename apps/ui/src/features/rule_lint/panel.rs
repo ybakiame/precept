@@ -317,11 +317,6 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
     surface(model)
         .title_fn(word(model, Msg::RuleLintHeading))
         .child(
-            text(move || -> SharedString { model.get().word(Msg::RuleLintIntro).into() })
-                .text_size(px(scale::text::CAPTION))
-                .text_color(move || palette(model).muted),
-        )
-        .child(
             view()
                 .flex_row()
                 .flex_wrap()
@@ -343,7 +338,12 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
                         .size(ButtonSize::Small)
                         .variant(ButtonVariant::Ghost)
                         .on_press(move || model.update(|m| m.rule_lint.open_templates())),
-                ),
+                )
+                .child(ui::info(
+                    model,
+                    word(model, Msg::RuleLintHeading),
+                    word(model, Msg::RuleLintIntro),
+                )),
         )
         .child(dynamic(move || state_view(model, state.get())))
 }

@@ -151,7 +151,7 @@ pub(crate) fn daemon(model: Signal<Model>) -> impl IntoElement {
 }
 
 /// The narrowest window that sets the context and agent access side by side.
-const PAIR_MIN_WIDTH: f32 = 1100.0;
+const PAIR_MIN_WIDTH: f32 = 960.0;
 
 pub(crate) fn dashboard(model: Signal<Model>) -> impl IntoElement {
     let m = model.get();

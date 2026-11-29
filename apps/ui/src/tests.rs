@@ -195,7 +195,8 @@ fn component_inputs_selection_empty_scope_and_explicit_copy() {
         app.wait_for(label).unwrap();
     }
     app.set_viewport(Size::new(px(640.0), px(480.0))).unwrap();
-    app.wait_for("Project: beta").unwrap();
+    app.wait_for("beta").unwrap();
+    app.wait_for("Doctor").unwrap();
     app.set_viewport(Size::new(px(1080.0), px(760.0))).unwrap();
 }
 #[test]

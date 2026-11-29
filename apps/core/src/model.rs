@@ -28,6 +28,7 @@ impl Model {
             memory: Default::default(),
             sessions: Default::default(),
             handoff_list: None,
+            handoff_list_epoch: None,
             agents: Default::default(),
             distributions: None,
             probe: Probe::Idle,
@@ -193,6 +194,15 @@ impl Model {
             .expect("Profile read epoch exhausted");
         self.operator.invalidate();
         self.sync.clear();
+        self.handoff_list = None;
+        self.handoff_list_epoch = None;
+        self.agents.levels_key = None;
+        self.agents.integrations_key = None;
+        self.agents.activity_key = None;
+        self.sessions.loaded_key = None;
+        self.memory.loaded_key = None;
+        self.assess.loaded_key = None;
+        self.resolution.loaded_key = None;
         self.profile_info = Default::default();
         self.profile_setup.busy = false;
         self.profile_setup.error = None;

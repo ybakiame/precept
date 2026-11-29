@@ -52,11 +52,13 @@ pub mod control {
 /// Region widths (points): how wide a column may grow before it stops helping.
 pub mod layout {
     /// The shared content column for setup, workspace utilities and review.
-    pub const CONTENT: f32 = 800.0;
+    pub const CONTENT: f32 = 960.0;
+    /// Wide multi-column workspace content width (Agents, Dashboard, Personal sync, Runtime checks).
+    pub const CONTENT_WIDE: f32 = 1080.0;
     /// The narrowest anchored popup (menus, selects).
     pub const POPUP: f32 = 192.0;
     /// The sidebar: wide enough for stable labels, subordinate to the page.
-    pub const SIDEBAR: f32 = 232.0;
+    pub const SIDEBAR: f32 = 220.0;
     /// The first-launch guide rail: numbered steps with one-line explanations.
     pub const GUIDE_RAIL: f32 = 248.0;
     /// Dialog widths by decision: confirm, short form, form with a rich value.

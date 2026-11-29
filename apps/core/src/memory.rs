@@ -246,6 +246,8 @@ pub struct MemoryPage {
     /// The entry armed for deletion; the clear-all confirmation.
     pub delete: Option<String>,
     pub clear: bool,
+    /// Cache key `(epoch, project)` for `list`.
+    pub loaded_key: Option<(u64, String)>,
 }
 impl MemoryPage {
     pub fn opened(&self) -> Option<&Entry> {

@@ -8,6 +8,7 @@ pub(super) fn configure(model: Signal<Model>) -> impl IntoElement {
         let key = match client {
             Client::ClaudeCode => Msg::ClientClaude,
             Client::Codex => Msg::ClientCodex,
+            Client::Antigravity => Msg::ClientAntigravity,
             Client::Json => Msg::ClientJson,
         };
         client_tabs = client_tabs.add_fn(
@@ -63,6 +64,7 @@ pub(super) fn configure(model: Signal<Model>) -> impl IntoElement {
                     Some(match m.agents.client {
                         Client::ClaudeCode => Msg::HowClaude,
                         Client::Codex => Msg::HowCodex,
+                        Client::Antigravity => Msg::HowAntigravity,
                         Client::Json => Msg::HowJson,
                     })
                 }))
@@ -166,7 +168,8 @@ pub(super) fn hook_tile(
     model: Signal<Model>,
     vendor: &'static str,
     event: &'static str,
-    title: Msg,
+    feature_title: Msg,
+    agent_title: Msg,
 ) -> impl IntoElement {
     let installed = move || {
         model
@@ -186,10 +189,10 @@ pub(super) fn hook_tile(
     ui::quick_tile(model, icons::AGENT, installed, move |on| {
         apply_hook(model, vendor, event, on)
     })
-    .title_fn(word(model, title))
+    .title_fn(word(model, feature_title))
     .spoken(move || {
         let m = model.get();
-        m.word(spoken).replace("{name}", m.word(title)).into()
+        m.word(spoken).replace("{name}", m.word(agent_title)).into()
     })
     .detail(move || hook_detail(&model.get(), vendor, event).into())
     .disabled(move || {
@@ -204,7 +207,7 @@ pub(super) fn hook_tile(
 
 /// Whether the pre-tool gate answers for the project (`project.gate`).
 pub(super) fn gate_row(model: Signal<Model>) -> impl IntoElement {
-    let m = model.get();
+    let m = model.get_untracked();
     let Some(entry) = active_entry(&m) else {
         return view().into_element();
     };
@@ -216,11 +219,20 @@ pub(super) fn gate_row(model: Signal<Model>) -> impl IntoElement {
         .flex_wrap()
         .items_center()
         .gap_3()
+        .pt_2()
+        .border_t_1()
+        .border_color(move || palette(model).hairline)
         .child(
-            text(m.word(if on { Msg::GateOn } else { Msg::GateOff }))
-                .font_weight(FontWeight::MEDIUM)
+            view()
                 .flex_1()
-                .min_w(px(160.0)),
+                .min_w(px(160.0))
+                .gap_0p5()
+                .child(text(word(model, Msg::GateRowTitle)).font_weight(FontWeight::MEDIUM))
+                .child(
+                    text(m.word(if on { Msg::GateOn } else { Msg::GateOff }))
+                        .text_size(px(scale::text::CAPTION))
+                        .text_color(move || palette(model).muted),
+                ),
         )
         .child(ui::switch(
             model,
@@ -260,7 +272,7 @@ pub(super) fn pointer_tile(model: Signal<Model>) -> impl IntoElement {
             }
         },
     )
-    .title_fn(word(model, Msg::TileAgentsMd))
+    .title_fn(word(model, Msg::FeatureAgentsMd))
     .spoken(word(model, Msg::PointerSpoken))
     .detail(move || {
         let m = model.get();
@@ -278,49 +290,25 @@ pub(super) fn pointer_tile(model: Signal<Model>) -> impl IntoElement {
     })
 }
 
-/// One group of integration switches: what the mechanism is, what it can do
-/// and where it reaches, then its tiles.
-pub(super) fn group(
-    model: Signal<Model>,
-    title: Msg,
-    summary: Msg,
-    scope: Msg,
-    tiles: impl IntoElement,
-) -> impl IntoElement {
-    view()
-        .gap_2()
-        .pt_2()
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap_1()
-                .child(text(word(model, title)).font_weight(FontWeight::SEMIBOLD))
-                // The full scope and limits, behind the info button.
-                .child(ui::info(
-                    model,
-                    move || {
-                        let m = model.get();
-                        m.word(Msg::AboutGroup)
-                            .replace("{name}", m.word(title))
-                            .into()
-                    },
-                    move || model.get().word(scope).into(),
-                )),
-        )
-        .child(caption(model, move |_| Some(summary)))
-        .child(tiles)
+/// Live connection level badge for one agent harness.
+pub(super) fn level_badge(model: Signal<Model>, agent: &'static str) -> impl IntoElement {
+    use precept_ui_core::mcp::Level;
+    dynamic(move || {
+        let m = model.get();
+        let (msg, variant) = match m.agents.level(agent) {
+            Some(Level::Full) => (Msg::LevelFull, BadgeVariant::Success),
+            Some(Level::Hooks) => (Msg::LevelHooks, BadgeVariant::Info),
+            Some(Level::Mcp) => (Msg::LevelMcp, BadgeVariant::Info),
+            Some(Level::None) => (Msg::LevelNone, BadgeVariant::Neutral),
+            None => (Msg::LevelUnknown, BadgeVariant::Neutral),
+        };
+        badge(model, m.word(msg)).variant(variant).into_element()
+    })
 }
 
-/// Each agent's connection level (hooks, MCP, both) with what it means;
-/// the recommended setup and the add-ons in one line under it.
-pub(super) fn levels(model: Signal<Model>) -> impl IntoElement {
-    level_rows(model, true).child(caption(model, |_| Some(Msg::LevelHelp)))
-}
 /// The heading and one row per agent with its level badge (also the
 /// Dashboard's agent card).
 pub(crate) fn level_rows(model: Signal<Model>, heading: bool) -> View {
-    use precept_ui_core::mcp::Level;
     // A narrow card (the Dashboard's half row) wraps the level under the name
     // instead of clipping it.
     let row = move |agent: &'static str, name: Msg| {
@@ -335,17 +323,7 @@ pub(crate) fn level_rows(model: Signal<Model>, heading: bool) -> View {
                     .font_weight(FontWeight::MEDIUM)
                     .w(px(120.0)),
             )
-            .child(dynamic(move || {
-                let m = model.get();
-                let (msg, variant) = match m.agents.level(agent) {
-                    Some(Level::Full) => (Msg::LevelFull, BadgeVariant::Success),
-                    Some(Level::Hooks) => (Msg::LevelHooks, BadgeVariant::Info),
-                    Some(Level::Mcp) => (Msg::LevelMcp, BadgeVariant::Info),
-                    Some(Level::None) => (Msg::LevelNone, BadgeVariant::Neutral),
-                    None => (Msg::LevelUnknown, BadgeVariant::Neutral),
-                };
-                badge(model, m.word(msg)).variant(variant).into_element()
-            }))
+            .child(level_badge(model, agent))
     };
     view()
         .gap_2()
@@ -357,4 +335,5 @@ pub(crate) fn level_rows(model: Signal<Model>, heading: bool) -> View {
         )
         .child(row("claude", Msg::TileClaude))
         .child(row("codex", Msg::TileCodex))
+        .child(row("antigravity", Msg::TileAntigravity))
 }

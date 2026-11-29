@@ -57,6 +57,7 @@ pub(super) fn current_snippet(m: &Model) -> Option<String> {
 /// Reads the project's session-start hook states.
 /// (A refusal shown by `apply_hook` stays until the next switch.)
 pub(super) fn load_hooks(model: Signal<Model>, name: String) {
+    let epoch = model.get_untracked().epoch;
     crate::features::profile::call(
         model,
         "integration.hooks",
@@ -66,9 +67,15 @@ pub(super) fn load_hooks(model: Signal<Model>, name: String) {
                 return;
             }
             match r.and_then(|v| serde_json::from_value::<Hooks>(v).map_err(|_| "Unavailable")) {
-                Ok(h) => m.agents.hooks = Some(h),
+                Ok(h) => {
+                    m.agents.hooks = Some(h);
+                    if m.agents.mcp.is_some() && m.epoch == epoch {
+                        m.agents.levels_key = Some((epoch, name));
+                    }
+                }
                 Err(code) => {
                     m.agents.hooks = None;
+                    m.agents.levels_key = None;
                     m.agents.hooks_error = Some(code.into());
                 }
             }
@@ -97,6 +104,8 @@ pub(super) fn apply_hook(
     model.update(|m| {
         m.agents.hook_busy = Some(vendor.into());
         m.agents.hooks_error = None;
+        m.agents.levels_key = None;
+        m.agents.integrations_key = None;
     });
     crate::features::profile::call(
         model,
@@ -119,6 +128,7 @@ pub(super) fn apply_hook(
 
 /// Reads the project's MCP entry in each client's user configuration.
 pub(super) fn load_mcp(model: Signal<Model>, name: String) {
+    let epoch = model.get_untracked().epoch;
     crate::features::profile::call(
         model,
         "integration.mcp",
@@ -132,10 +142,14 @@ pub(super) fn load_mcp(model: Signal<Model>, name: String) {
                 Ok(e) => {
                     m.agents.mcp = Some(e);
                     m.agents.mcp_error = None;
+                    if m.agents.hooks.is_some() && m.epoch == epoch {
+                        m.agents.levels_key = Some((epoch, name));
+                    }
                 }
                 // Shown on the tiles, in words: never a bare code.
                 Err(code) => {
                     m.agents.mcp = None;
+                    m.agents.levels_key = None;
                     m.agents.mcp_error = Some(code.into());
                 }
             }
@@ -158,6 +172,8 @@ pub(super) fn apply_mcp(model: Signal<Model>, client: &'static str, enabled: boo
     model.update(|m| {
         m.agents.mcp_busy = Some(client.into());
         m.agents.hooks_error = None;
+        m.agents.levels_key = None;
+        m.agents.integrations_key = None;
     });
     crate::features::profile::call(
         model,
@@ -212,7 +228,7 @@ pub(super) fn mcp_tile(model: Signal<Model>, client: &'static str, title: Msg) -
     ui::quick_tile(model, icons::AGENTS, installed, move |on| {
         apply_mcp(model, client, on)
     })
-    .title_fn(word(model, title))
+    .title_fn(word(model, Msg::FeatureMcp))
     .spoken(move || {
         let m = model.get();
         m.word(Msg::McpSpoken)
@@ -235,6 +251,7 @@ pub(super) fn load_pointer(model: Signal<Model>, name: String) {
     model.update(|m| {
         m.agents.pointer_busy = true;
         m.agents.pointer_error = None;
+        m.agents.integrations_key = None;
     });
     crate::features::profile::call(
         model,
@@ -265,6 +282,7 @@ pub(super) fn apply_pointer(model: Signal<Model>, add: bool) {
     model.update(|m| {
         m.agents.pointer_busy = true;
         m.agents.pointer_error = None;
+        m.agents.integrations_key = None;
     });
     crate::features::profile::call(
         model,
@@ -329,6 +347,8 @@ pub(super) fn apply_refresh(model: Signal<Model>) {
     model.update(|m| {
         m.agents.refresh_busy = true;
         m.agents.refresh_error = None;
+        m.agents.levels_key = None;
+        m.agents.integrations_key = None;
     });
     crate::features::profile::call(
         model,
@@ -359,29 +379,57 @@ pub(super) fn apply_refresh(model: Signal<Model>) {
     );
 }
 
+/// Lightweight fetch for Dashboard: only reads hooks + MCP connection levels
+/// when `(epoch, name)` is not already cached.
+pub(crate) fn fetch_levels(model: Signal<Model>, name: String) {
+    let m = model.get_untracked();
+    if m.agents.levels_key.as_ref() == Some(&(m.epoch, name.clone())) {
+        return;
+    }
+    model.update(|m| {
+        m.agents.project = Some(name.clone());
+        m.agents.hooks_error = None;
+        m.agents.mcp_error = None;
+    });
+    load_hooks(model, name.clone());
+    load_mcp(model, name);
+}
+
 pub(crate) fn fetch(model: Signal<Model>, name: String) {
+    let epoch = model.get_untracked().epoch;
     model.update(|m| {
         m.agents.project = Some(name.clone());
         m.agents.busy = true;
         m.agents.error = None;
         m.agents.copied = false;
+        m.agents.levels_key = None;
+        m.agents.integrations_key = None;
     });
-    load_activity(model, name.clone());
+    ensure_activity(model, name.clone());
     load_pointer(model, name.clone());
     model.update(|m| m.agents.hooks_error = None);
     load_hooks(model, name.clone());
     load_mcp(model, name.clone());
     load_refresh(model);
+    let project_name = name.clone();
     crate::features::profile::call(
         model,
         "project.mcp",
         serde_json::json!({ "name": name }),
-        |_, m, r| {
+        move |_, m, r| {
             m.agents.busy = false;
             match r.and_then(|v| serde_json::from_value::<Launch>(v).map_err(|_| "Unavailable")) {
-                Ok(launch) => m.agents.launch = Some(launch),
+                Ok(launch) => {
+                    m.agents.launch = Some(launch);
+                    if m.epoch == epoch
+                        && m.agents.project.as_deref() == Some(project_name.as_str())
+                    {
+                        m.agents.integrations_key = Some((epoch, project_name));
+                    }
+                }
                 Err(code) => {
                     m.agents.launch = None;
+                    m.agents.integrations_key = None;
                     m.agents.error = Some(code.into());
                 }
             }
@@ -389,9 +437,18 @@ pub(crate) fn fetch(model: Signal<Model>, name: String) {
     );
 }
 
+pub(crate) fn ensure_activity(model: Signal<Model>, name: String) {
+    let m = model.get_untracked();
+    if m.agents.activity_key.as_ref() == Some(&(m.epoch, name.clone())) {
+        return;
+    }
+    load_activity(model, name);
+}
+
 /// Reads the recent agent activity of `name` (the daemon's memory since it
 /// started; counts and outcomes only).
 pub(crate) fn load_activity(model: Signal<Model>, name: String) {
+    let epoch = model.get_untracked().epoch;
     model.update(|m| {
         let a = &mut m.agents.activity;
         if a.project.as_deref() != Some(name.as_str()) {
@@ -400,20 +457,30 @@ pub(crate) fn load_activity(model: Signal<Model>, name: String) {
         a.project = Some(name.clone());
         a.busy = true;
         a.error = None;
+        m.agents.activity_key = None;
     });
+    let project_name = name.clone();
     crate::features::profile::call(
         model,
         "activity.list",
         serde_json::json!({ "project": name }),
         move |_, m, r| {
             let a = &mut m.agents.activity;
-            if a.project.as_deref() != Some(name.as_str()) {
+            if a.project.as_deref() != Some(project_name.as_str()) {
                 return;
             }
             a.busy = false;
             match r.and_then(precept_ui_core::activity::Page::parse) {
-                Ok(page) => a.page = Some(page),
-                Err(code) => a.error = Some(code.into()),
+                Ok(page) => {
+                    a.page = Some(page);
+                    if m.epoch == epoch {
+                        m.agents.activity_key = Some((epoch, project_name));
+                    }
+                }
+                Err(code) => {
+                    m.agents.activity_key = None;
+                    a.error = Some(code.into());
+                }
             }
         },
     );
@@ -470,7 +537,11 @@ pub(super) fn set_propose(model: Signal<Model>, name: String, enabled: bool) {
 }
 
 pub(super) fn set_shared(model: Signal<Model>, name: String, enabled: bool) {
-    model.update(|m| m.agents.busy = true);
+    model.update(|m| {
+        m.agents.busy = true;
+        m.agents.levels_key = None;
+        m.agents.integrations_key = None;
+    });
     crate::features::profile::call(
         model,
         "project.agents",
@@ -497,32 +568,40 @@ pub(super) fn set_shared(model: Signal<Model>, name: String, enabled: bool) {
     );
 }
 
-/// Keeps this page (and Doctor, which reads the same integrations and
-/// activity) aligned with the one current project chosen in the sidebar.
+/// Keeps this page (and Doctor / Dashboard, which share integrations or
+/// levels) aligned with the active workspace without refetching cached epochs.
 pub(crate) fn watch(model: Signal<Model>) {
     let ready = computed(move || {
         let m = model.get();
-        let shown = matches!(
-            shell::current(&m),
-            shell::Destination::Agents
-                | shell::Destination::Diagnostics
-                | shell::Destination::Dashboard
+        let dest = shell::current(&m);
+        let full = matches!(
+            dest,
+            shell::Destination::Agents | shell::Destination::Diagnostics
         ) || (m.onboarding_open
             && m.onboarding_step == precept_ui_core::OnboardingStep::Agents);
+        let levels = dest == shell::Destination::Dashboard;
         (
-            shown && m.live && m.data.is_some(),
+            (full || levels) && m.live && m.data.is_some(),
+            full,
             m.epoch,
             m.selected_project.clone(),
         )
     });
     effect(move || {
-        if !ready.get().0 {
+        let (shown, full, epoch, _) = ready.get();
+        if !shown {
             return;
         }
         untracked(|| {
             let m = model.get();
             if let Some(entry) = active_entry(&m) {
-                fetch(model, entry.name);
+                if full {
+                    if m.agents.integrations_key.as_ref() != Some(&(epoch, entry.name.clone())) {
+                        fetch(model, entry.name);
+                    }
+                } else {
+                    fetch_levels(model, entry.name);
+                }
             }
         });
     });

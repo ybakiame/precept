@@ -23,9 +23,11 @@ fn many_rules(n: usize) -> Model {
 }
 
 /// The engine thread the test app renders on.
-static UI_THREAD: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-fn builds() -> usize {
-    let thread = UI_THREAD.lock().unwrap().clone().unwrap_or_default();
+static RULES_THREAD: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+static DASHBOARD_THREAD: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+fn builds(slot: &std::sync::Mutex<Option<String>>) -> usize {
+    let thread = slot.lock().unwrap().clone().unwrap_or_default();
     PAGE_BUILDS
         .lock()
         .unwrap()
@@ -36,7 +38,7 @@ fn builds() -> usize {
 
 #[component]
 fn LongRules() -> impl IntoElement {
-    *UI_THREAD.lock().unwrap() = Some(format!("{:?}", std::thread::current().id()));
+    *RULES_THREAD.lock().unwrap() = Some(format!("{:?}", std::thread::current().id()));
     let model = signal(many_rules(500));
     nsh_core::element::desktop::window()
         .id("main")
@@ -61,20 +63,74 @@ fn LongRules() -> impl IntoElement {
         .into_element()
 }
 
+#[component]
+fn DashboardPage() -> impl IntoElement {
+    *DASHBOARD_THREAD.lock().unwrap() = Some(format!("{:?}", std::thread::current().id()));
+    let mut initial = Model::fixture();
+    initial.section = Section::Dashboard;
+    let model = signal(initial);
+    nsh_core::element::desktop::window()
+        .id("main")
+        .content(move || {
+            view()
+                .flex_1()
+                .child(ui::button(model, "Unrelated update").on_press(move || {
+                    model.update(|m| {
+                        m.agents.busy = !m.agents.busy;
+                        m.filter = format!("ignored-{}", m.agents.busy);
+                    })
+                }))
+                .child(
+                    ui::button(model, "Update review")
+                        .on_press(move || model.update(|m| m.review_count = Some(3))),
+                )
+                .child(
+                    view()
+                        .h(px(600.0))
+                        .child(scroll().child(section_page(model))),
+                )
+                .into_element()
+        })
+        .into_element()
+}
+
 #[test]
 fn unrelated_updates_do_not_rebuild_a_long_rules_page() {
     let mut app = nsh_testing::Headless::start(EngineConfig::new(Root::of::<LongRules>())).unwrap();
     app.wait_for("rule-0000").unwrap();
-    let built = builds();
+    let built = builds(&RULES_THREAD);
     for _ in 0..20 {
         app.press("Unrelated update").unwrap();
     }
-    assert_eq!(builds(), built, "an unrelated update rebuilt the page");
+    assert_eq!(
+        builds(&RULES_THREAD),
+        built,
+        "an unrelated update rebuilt the page"
+    );
     // What the page shows still rebuilds it.
     app.press("Filter").unwrap();
     app.wait_until("filtered", std::time::Duration::from_secs(5), |s| {
         !s.texts().contains(&"rule-0000")
     })
     .unwrap();
-    assert!(builds() > built);
+    assert!(builds(&RULES_THREAD) > built);
+}
+
+#[test]
+fn unrelated_updates_do_not_rebuild_dashboard() {
+    let mut app =
+        nsh_testing::Headless::start(EngineConfig::new(Root::of::<DashboardPage>())).unwrap();
+    app.wait_for("Effective context").unwrap();
+    let built = builds(&DASHBOARD_THREAD);
+    for _ in 0..20 {
+        app.press("Unrelated update").unwrap();
+    }
+    assert_eq!(
+        builds(&DASHBOARD_THREAD),
+        built,
+        "an unrelated update rebuilt Dashboard"
+    );
+    app.press("Update review").unwrap();
+    app.wait_for("3 waiting").unwrap();
+    assert!(builds(&DASHBOARD_THREAD) > built);
 }

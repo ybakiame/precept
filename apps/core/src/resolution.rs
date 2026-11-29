@@ -207,6 +207,8 @@ pub struct Resolution {
     pub busy: bool,
     /// The last refusal (a fixed code).
     pub error: Option<String>,
+    /// Cache key `(data_ptr, project, commit_seq)` for `data`.
+    pub loaded_key: Option<(usize, String, Option<i64>)>,
 }
 
 impl crate::Model {

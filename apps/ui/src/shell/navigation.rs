@@ -211,11 +211,14 @@ pub(crate) fn go(model: Signal<Model>, destination: Destination) {
         }
         Destination::Workspaces => go_setup(model, SetupTab::Workspaces),
         Destination::PersonalSync => {
+            let need_read = model.get_untracked().profile_info.is_none();
             model.update(|m| {
                 leave_workspaces(m);
                 m.sync_open = true;
             });
-            profile::read(model);
+            if need_read {
+                profile::read(model);
+            }
         }
         Destination::Settings => model.update(|m| {
             leave_workspaces(m);
@@ -290,7 +293,7 @@ pub(crate) fn workspace_scoped(d: Destination) -> bool {
 }
 
 /// Whether the current destination has a copyable read-only snapshot page.
-pub(super) fn copyable_destination(d: Destination) -> bool {
+pub(crate) fn copyable_destination(d: Destination) -> bool {
     matches!(
         d,
         Destination::Dashboard

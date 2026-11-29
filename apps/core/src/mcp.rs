@@ -28,10 +28,11 @@ pub enum Client {
     #[default]
     ClaudeCode,
     Codex,
+    Antigravity,
     Json,
 }
 impl Client {
-    pub const ALL: [Self; 3] = [Self::ClaudeCode, Self::Codex, Self::Json];
+    pub const ALL: [Self; 4] = [Self::ClaudeCode, Self::Codex, Self::Antigravity, Self::Json];
 }
 
 /// Where the MCP client runs relative to the daemon.
@@ -109,6 +110,13 @@ pub fn snippet(client: Client, launch: &Launch, host: &Host) -> Option<String> {
                 toml_string(&cmd)
             )
         }
+        Client::Antigravity => {
+            let json = serde_json::to_string_pretty(&serde_json::json!({
+                "mcpServers": { name: { "command": cmd, "args": args } }
+            }))
+            .unwrap_or_default();
+            format!("# ~/.gemini/config/mcp_config.json\n{json}")
+        }
         Client::Json => serde_json::to_string_pretty(&serde_json::json!({
             "mcpServers": { name: { "command": cmd, "args": args } }
         }))
@@ -116,13 +124,13 @@ pub fn snippet(client: Client, launch: &Launch, host: &Host) -> Option<String> {
     })
 }
 
-/// The session-start hook configuration for `client` (Claude Code and Codex
-/// read the same shape), or `None` when the daemon reported no hook or the
-/// client has no session-start hook (other clients read the AGENTS.md pointer).
+/// The session-start hook configuration for `client`, or `None` when the
+/// daemon reported no hook or the client has no session-start hook.
 pub fn hook_snippet(client: Client, launch: &Launch, host: &Host) -> Option<String> {
     let (vendor, file) = match client {
         Client::ClaudeCode => ("claude", "~/.claude/settings.json"),
         Client::Codex => ("codex", "~/.codex/hooks.json"),
+        Client::Antigravity => ("antigravity", "~/.gemini/config/hooks.json"),
         Client::Json => return None,
     };
     let hook = Launch {
@@ -140,10 +148,17 @@ pub fn hook_snippet(client: Client, launch: &Launch, host: &Host) -> Option<Stri
         .map(word)
         .collect::<Vec<_>>()
         .join(" ");
-    let json = serde_json::to_string_pretty(&serde_json::json!({
-        "hooks": { "SessionStart": [ { "hooks": [ { "type": "command", "command": line } ] } ] }
-    }))
-    .unwrap_or_default();
+    let body = match client {
+        Client::Antigravity => serde_json::json!({
+            format!("precept-{}", launch.name): {
+                "SessionStart": [ { "type": "command", "command": line, "timeout": 10 } ]
+            }
+        }),
+        _ => serde_json::json!({
+            "hooks": { "SessionStart": [ { "hooks": [ { "type": "command", "command": line } ] } ] }
+        }),
+    };
+    let json = serde_json::to_string_pretty(&body).unwrap_or_default();
     Some(format!("// {file}: merge into its \"hooks\"\n{json}"))
 }
 
@@ -315,7 +330,7 @@ pub enum Level {
     None,
 }
 /// The agents a level is shown for: (hook vendor and MCP client name).
-pub const AGENTS: [&str; 2] = ["claude", "codex"];
+pub const AGENTS: [&str; 3] = ["claude", "codex", "antigravity"];
 impl AgentsPage {
     /// `agent`'s level from its session-start hook and MCP entry; `None`
     /// until both were read (never guessed).
@@ -347,6 +362,8 @@ pub struct AgentsPage {
     pub error: Option<String>,
     /// Which snippet was copied last (feedback only).
     pub copied: bool,
+    /// Whether the manual setup disclosure is expanded on the Agents page.
+    pub advanced_open: bool,
     /// The project's session-start hooks (`integration.hooks`).
     pub hooks: Option<Hooks>,
     /// The harness whose hook is being switched.
@@ -370,6 +387,10 @@ pub struct AgentsPage {
     pub pointer_error: Option<String>,
     /// Recent agent activity for `project` (`activity.list`).
     pub activity: crate::activity::Activity,
+    /// Cache keys `(epoch, project)` to avoid redundant reloads on page switches.
+    pub levels_key: Option<(u64, String)>,
+    pub integrations_key: Option<(u64, String)>,
+    pub activity_key: Option<(u64, String)>,
 }
 
 #[cfg(test)]
@@ -458,6 +479,12 @@ mod tests {
             json["mcpServers"]["precept"]["command"],
             "/usr/bin/precept-mcp"
         );
+        let ag = snippet(Client::Antigravity, &launch(), &Host::Same).unwrap();
+        assert!(ag.starts_with("# ~/.gemini/config/mcp_config.json\n"));
+        assert!(ag.contains("\"precept\""));
+        let ag_hook = hook_snippet(Client::Antigravity, &launch(), &Host::Same).unwrap();
+        assert!(ag_hook.starts_with("// ~/.gemini/config/hooks.json"));
+        assert!(ag_hook.contains("precept-alpha"));
         assert_eq!(
             json["mcpServers"]["precept"]["args"]
                 .as_array()

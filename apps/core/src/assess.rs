@@ -177,6 +177,8 @@ pub struct AssessPage {
     pub data: Option<Assess>,
     pub busy: bool,
     pub error: Option<String>,
+    /// Cache key `(epoch, project)` for `data`.
+    pub loaded_key: Option<(u64, String)>,
 }
 
 #[cfg(test)]

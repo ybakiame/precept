@@ -431,7 +431,13 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
         let next = entry.get();
         let previous = untracked(|| last_entry.get());
         last_entry.set(Some(next.clone()));
-        let first_unread = previous.is_none() && untracked(|| model.get().operator.info.is_none());
+        let first_unread = previous.is_none()
+            && untracked(|| {
+                let m = model.get();
+                m.operator.info.is_none()
+                    || (m.operator.mode == ReviewMode::Inbox && m.operator.queue.is_none())
+                    || (m.operator.mode != ReviewMode::Inbox && m.operator.page.is_none())
+            });
         if next.0 && (first_unread || previous.is_some_and(|p| p != next)) {
             pending.set(true);
         }

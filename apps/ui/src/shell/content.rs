@@ -1,7 +1,7 @@
 use super::{
     chrome,
     header::{preference_input, task_input, top_bar},
-    navigation::{Destination, copyable_destination, current},
+    navigation::{Destination, current},
     sidebar::{brand_bar, sidebar},
 };
 use crate::*;
@@ -45,20 +45,9 @@ fn workspace_shell(
     features::preferences::watch(model);
     personal_sync::watch(model);
     features::handoff::watch(model);
-    // An inactive page stays mounted (inputs keep their state) but leaves
-    // layout and the accessibility tree: `hidden` alone still lets Windows
-    // UI Automation read and reach it.
-    let page_slot = move |d: Destination, page: AnyElement| {
-        let off = move || current(&model.get()) != d;
-        view()
-            .style_when(off, |s| s.hidden())
-            .accessibility_elements_hidden(off)
-            .child(page)
-    };
-    // A new destination starts at its top and its content settles in with a
-    // short rise (`fast`); nothing remounts, so inputs keep state. Movement
-    // only: an opacity cross-fade left content that changed mid-fade drawn
-    // dimmed on Windows until the next fade.
+    // A new destination starts at its top and settles in with a snappy 4 pt rise.
+    // Only the active page is mounted inside the scroll viewport so hidden tabs
+    // never consume layout, reactive signals, or accessibility work.
     // The Rules page's Effective view (the record views draw their own tabs).
     let effective_off = move || {
         let m = model.get();
@@ -71,8 +60,8 @@ fn workspace_shell(
         let _ = destination.get();
         page_scroll.scroll_to_offset(Points(0.0), false);
         if !reduce_motion() {
-            page_rise.set(ui::motion::RISE);
-            page_rise.timing(0.0, ui::motion::FAST, Easing::EaseOut);
+            page_rise.set(4.0);
+            page_rise.timing(0.0, ui::motion::INSTANT, Easing::EaseOut);
         }
     });
     // The sidebar and the page column each draw their own floor (`canvas`),
@@ -150,59 +139,52 @@ fn workspace_shell(
                                                 .gap_4()
                                                 .pb_6()
                                                 .flex_shrink_0()
-                                                .child(page_slot(
-                                                    Destination::Settings,
-                                                    settings::appearance(model).into_element(),
-                                                ))
-                                                .child(page_slot(
-                                                    Destination::RuntimeChecks,
-                                                    setup::page(model).into_element(),
-                                                ))
-                                                .child(page_slot(
-                                                    Destination::Workspaces,
-                                                    projects::page(model).into_element(),
-                                                ))
-                                                .child(page_slot(
-                                                    Destination::PersonalSync,
-                                                    personal_sync::page(model).into_element(),
-                                                ))
-                                                .child(page_slot(
-                                                    Destination::Agents,
-                                                    agents::page(model).into_element(),
-                                                ))
-                                                .child(page_slot(
-                                                    Destination::Sessions,
-                                                    sessions::page(model).into_element(),
-                                                ))
-                                                .child(page_slot(
-                                                    Destination::Memory,
-                                                    memory::page(model).into_element(),
-                                                ))
-                                                .child(page_slot(
-                                                    Destination::Assess,
-                                                    assess::page(model).into_element(),
-                                                ))
-                                                .child(
-                                                    view()
-                                                        .style_when(
-                                                            move || {
-                                                                !copyable_destination(current(
-                                                                    &model.get(),
-                                                                ))
-                                                            },
-                                                            |s| s.hidden(),
-                                                        )
-                                                        .accessibility_elements_hidden(move || {
-                                                            !copyable_destination(current(
-                                                                &model.get(),
-                                                            ))
-                                                        })
-                                                        .child(features::section_page(model)),
-                                                )
-                                                .child(page_slot(
-                                                    Destination::Diagnostics,
-                                                    doctor::panel(model).into_element(),
-                                                )),
+                                                .child(dynamic(move || {
+                                                    let dest = destination.get();
+                                                    untracked(|| match dest {
+                                                        Destination::Settings => {
+                                                            settings::appearance(model)
+                                                                .into_element()
+                                                        }
+                                                        Destination::RuntimeChecks => {
+                                                            setup::page(model).into_element()
+                                                        }
+                                                        Destination::Workspaces => {
+                                                            projects::page(model).into_element()
+                                                        }
+                                                        Destination::PersonalSync => {
+                                                            personal_sync::page(model)
+                                                                .into_element()
+                                                        }
+                                                        Destination::Agents => {
+                                                            agents::page(model).into_element()
+                                                        }
+                                                        Destination::Sessions => {
+                                                            sessions::page(model).into_element()
+                                                        }
+                                                        Destination::Memory => {
+                                                            memory::page(model).into_element()
+                                                        }
+                                                        Destination::Assess => {
+                                                            assess::page(model).into_element()
+                                                        }
+                                                        Destination::Dashboard
+                                                        | Destination::Rules
+                                                        | Destination::Handoff => {
+                                                            features::section_page(model)
+                                                                .into_element()
+                                                        }
+                                                        Destination::Diagnostics => view()
+                                                            .gap_4()
+                                                            .child(features::section_page(model))
+                                                            .child(doctor::panel(model))
+                                                            .into_element(),
+                                                        Destination::Onboarding
+                                                        | Destination::Review => {
+                                                            view().into_element()
+                                                        }
+                                                    })
+                                                })),
                                         ),
                                 ),
                         ),

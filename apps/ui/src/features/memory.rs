@@ -26,19 +26,28 @@ pub(crate) fn load(model: Signal<Model>, project: String) {
         s.project = Some(project.clone());
         s.busy = true;
         s.error = None;
+        s.loaded_key = None;
     });
+    let epoch = model.get().epoch;
+    let project_name = project.clone();
     super::profile::call(
         model,
         "memories.list",
         serde_json::json!({ "project": project }),
         move |_, m, r| {
-            if m.memory.project.as_deref() != Some(project.as_str()) {
+            if m.epoch != epoch || m.memory.project.as_deref() != Some(project_name.as_str()) {
                 return;
             }
             m.memory.busy = false;
             match r.and_then(precept_ui_core::memory::parse) {
-                Ok(list) => m.memory.list = Some(list),
-                Err(code) => m.memory.error = Some(code.into()),
+                Ok(list) => {
+                    m.memory.list = Some(list);
+                    m.memory.loaded_key = Some((epoch, project_name));
+                }
+                Err(code) => {
+                    m.memory.loaded_key = None;
+                    m.memory.error = Some(code.into());
+                }
             }
         },
     );
@@ -55,12 +64,19 @@ pub(crate) fn watch(model: Signal<Model>) {
         )
     });
     effect(move || {
-        let (shown, _, project) = ready.get();
+        let (shown, epoch, project) = ready.get();
         if !shown {
+            untracked(|| model.update(|m| m.memory.loaded_key = None));
             return;
         }
         if let Some(project) = project {
-            untracked(|| load(model, project));
+            untracked(|| {
+                if model.get_untracked().memory.loaded_key.as_ref()
+                    != Some(&(epoch, project.clone()))
+                {
+                    load(model, project);
+                }
+            });
         }
     });
 }
@@ -568,7 +584,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
         (m.memory.list.clone(), m.memory.error.clone(), m.locale)
     });
     view()
-        .gap_6()
+        .gap_4()
         .max_w(px(scale::layout::CONTENT))
         .child(
             view()

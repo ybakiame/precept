@@ -29,8 +29,25 @@ use preferences::preferences;
 use shell::*;
 use tokens::compact;
 
-/// What the Rules and Handoff pages show: each is rebuilt only when one of
-/// these changes. Other sections keep rebuilding on any change (no long list).
+/// What each section page displays: rebuilt only when one of these fields
+/// changes so unrelated updates never rebuild lists or cards.
+#[derive(Clone, PartialEq, Eq)]
+struct AgentLevelsKey {
+    project: Option<String>,
+    hooks: Option<precept_ui_core::mcp::Hooks>,
+    mcp: Option<precept_ui_core::mcp::McpEntries>,
+    hooks_error: Option<String>,
+    mcp_error: Option<String>,
+}
+
+type StatusKey = (
+    Option<u64>,
+    Option<u64>,
+    Option<&'static str>,
+    bool,
+    Option<&'static str>,
+);
+
 #[derive(Clone, PartialEq)]
 enum PageKey {
     Rules {
@@ -58,15 +75,38 @@ enum PageKey {
         locale: precept_ui_core::i18n::Locale,
         live: bool,
         epoch: u64,
-        status: (
-            Option<u64>,
-            Option<u64>,
-            Option<&'static str>,
-            bool,
-            Option<&'static str>,
-        ),
+        status: StatusKey,
     },
-    Other(u64),
+    Dashboard {
+        phase: Phase,
+        data: usize,
+        project: Option<String>,
+        locale: precept_ui_core::i18n::Locale,
+        live: bool,
+        target: precept_ui_core::connection::Target,
+        queried: String,
+        review_count: Option<i64>,
+        onboarding: (bool, precept_ui_core::OnboardingStep),
+        agents_levels: AgentLevelsKey,
+        status: StatusKey,
+    },
+    Diagnostics {
+        phase: Phase,
+        data: usize,
+        project: Option<String>,
+        locale: precept_ui_core::i18n::Locale,
+        live: bool,
+        epoch: u64,
+        status: StatusKey,
+    },
+    Fallback {
+        section: Section,
+        phase: Phase,
+        locale: precept_ui_core::i18n::Locale,
+        live: bool,
+        status: StatusKey,
+    },
+    Hidden,
 }
 
 #[cfg(test)]
@@ -78,19 +118,29 @@ pub(crate) static PAGE_BUILDS: std::sync::Mutex<std::collections::BTreeMap<Strin
     std::sync::Mutex::new(std::collections::BTreeMap::new());
 
 /// The current section's page, rebuilt only when what it shows changes. On
-/// the Rules page a status, a read finishing or any other unrelated update
-/// no longer rebuilds the page and its long, virtualized list.
+/// Rules, Dashboard, Handoff, and Diagnostics, unrelated updates (e.g. a busy
+/// flag or background read on another tab) never rebuild the page.
 pub(crate) fn section_page(model: Signal<Model>) -> impl IntoElement {
-    let other = std::cell::Cell::new(0u64);
     let key = computed(move || {
         let m = model.get();
+        if !crate::shell::copyable_destination(crate::shell::current(&m)) {
+            return PageKey::Hidden;
+        }
+        let status = (
+            m.last_read_ms,
+            m.last_duration_ms,
+            m.read_failure,
+            m.permission_denied,
+            m.wsl_link,
+        );
+        let data = m
+            .data
+            .as_ref()
+            .map_or(0, |d| std::sync::Arc::as_ptr(d) as usize);
         if m.section == Section::Rules && m.phase == Phase::Ready {
             PageKey::Rules {
                 phase: m.phase.clone(),
-                data: m
-                    .data
-                    .as_ref()
-                    .map_or(0, |d| std::sync::Arc::as_ptr(d) as usize),
+                data,
                 project: m.selected_project.clone(),
                 filter: m.filter.clone(),
                 tags: m.tag_filter.clone(),
@@ -101,10 +151,7 @@ pub(crate) fn section_page(model: Signal<Model>) -> impl IntoElement {
         } else if m.section == Section::Handoff && m.phase == Phase::Ready {
             PageKey::Handoff {
                 phase: m.phase.clone(),
-                data: m
-                    .data
-                    .as_ref()
-                    .map_or(0, |d| std::sync::Arc::as_ptr(d) as usize),
+                data,
                 project: m.selected_project.clone(),
                 task: m.task_id.clone(),
                 queried: m.queried_task.clone(),
@@ -112,22 +159,51 @@ pub(crate) fn section_page(model: Signal<Model>) -> impl IntoElement {
                 locale: m.locale,
                 live: m.live,
                 epoch: m.epoch,
-                status: (
-                    m.last_read_ms,
-                    m.last_duration_ms,
-                    m.read_failure,
-                    m.permission_denied,
-                    m.wsl_link,
-                ),
+                status,
+            }
+        } else if m.section == Section::Dashboard {
+            PageKey::Dashboard {
+                phase: m.phase.clone(),
+                data,
+                project: m.selected_project.clone(),
+                locale: m.locale,
+                live: m.live,
+                target: m.connection.target,
+                queried: m.queried_task.clone(),
+                review_count: m.review_count,
+                onboarding: (m.onboarding_open, m.onboarding_step),
+                agents_levels: AgentLevelsKey {
+                    project: m.agents.project.clone(),
+                    hooks: m.agents.hooks.clone(),
+                    mcp: m.agents.mcp.clone(),
+                    hooks_error: m.agents.hooks_error.clone(),
+                    mcp_error: m.agents.mcp_error.clone(),
+                },
+                status,
+            }
+        } else if m.section == Section::Diagnostics {
+            PageKey::Diagnostics {
+                phase: m.phase.clone(),
+                data,
+                project: m.selected_project.clone(),
+                locale: m.locale,
+                live: m.live,
+                epoch: m.epoch,
+                status,
             }
         } else {
-            other.set(other.get() + 1);
-            PageKey::Other(other.get())
+            PageKey::Fallback {
+                section: m.section,
+                phase: m.phase.clone(),
+                locale: m.locale,
+                live: m.live,
+                status,
+            }
         }
     });
-    dynamic(move || {
-        let _ = key.get();
-        untracked(|| page(model).into_element())
+    dynamic(move || match key.get() {
+        PageKey::Hidden => view().into_element(),
+        _ => untracked(|| page(model).into_element()),
     })
 }
 

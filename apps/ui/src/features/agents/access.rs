@@ -1,3 +1,4 @@
+use super::configuration::gate_row;
 use super::state::{active_entry, set_propose, set_shared, word};
 use super::*;
 
@@ -64,6 +65,7 @@ pub(super) fn project_access(model: Signal<Model>) -> impl IntoElement {
                     )),
             )
             .child(suggest_row(model, &entry))
+            .child(gate_row(model))
             .into_element()
     })
 }
@@ -79,7 +81,7 @@ pub(super) fn suggest_row(model: Signal<Model>, entry: &ProjectEntry) -> impl In
         .flex_wrap()
         .items_center()
         .gap_3()
-        .pt_3()
+        .pt_2()
         .border_t_1()
         .border_color(move || palette(model).hairline)
         .child(
@@ -88,11 +90,21 @@ pub(super) fn suggest_row(model: Signal<Model>, entry: &ProjectEntry) -> impl In
                 .min_w(px(160.0))
                 .gap_0p5()
                 .child(
-                    text(m.word(if on { Msg::SuggestOn } else { Msg::SuggestOff }))
-                        .font_weight(FontWeight::MEDIUM),
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            text(word(model, Msg::SuggestRowTitle)).font_weight(FontWeight::MEDIUM),
+                        )
+                        .child(ui::info(
+                            model,
+                            word(model, Msg::SuggestRowTitle),
+                            word(model, Msg::SuggestHelp),
+                        )),
                 )
                 .child(
-                    text(m.word(Msg::SuggestHelp))
+                    text(m.word(if on { Msg::SuggestOn } else { Msg::SuggestOff }))
                         .text_size(px(scale::text::CAPTION))
                         .text_color(move || palette(model).muted),
                 ),

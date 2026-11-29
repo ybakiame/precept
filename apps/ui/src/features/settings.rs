@@ -119,7 +119,7 @@ pub(crate) fn appearance(model: Signal<Model>) -> impl IntoElement {
             move || model.update(|m| m.locale = Locale::ZhCn),
         );
     view()
-        .gap_6()
+        .gap_4()
         .max_w(px(scale::layout::CONTENT))
         .child(
             surface(model)

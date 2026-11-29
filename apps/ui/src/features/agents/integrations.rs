@@ -1,4 +1,4 @@
-use super::configuration::{configure, gate_row, group, hook_tile, levels, pointer_tile};
+use super::configuration::{configure, hook_tile, level_badge, pointer_tile};
 use super::state::{apply_pointer, apply_refresh, caption, mcp_tile, word};
 use super::*;
 
@@ -13,16 +13,17 @@ fn refresh_banner(model: Signal<Model>) -> impl IntoElement {
         let agent = |v: &str| {
             m.word(match v {
                 "codex" => Msg::TileCodex,
+                "antigravity" => Msg::TileAntigravity,
                 _ => Msg::TileClaude,
             })
             .to_owned()
         };
         let event = |e: &str| {
             m.word(match e {
-                "pre_tool" => Msg::GateGroup,
-                "post_read" => Msg::ReadGroup,
-                "pre_compact" => Msg::CompactGroup,
-                _ => Msg::HookGroup,
+                "pre_tool" => Msg::FeaturePreToolGate,
+                "post_read" => Msg::FeaturePostRead,
+                "pre_compact" => Msg::FeaturePreCompact,
+                _ => Msg::FeatureSessionStart,
             })
             .to_owned()
         };
@@ -104,81 +105,125 @@ fn refresh_banner(model: Signal<Model>) -> impl IntoElement {
     })
 }
 
-/// The integrations, by mechanism: MCP tools, the session-start briefing and
-/// the AGENTS.md pointer. One switch per agent each.
-pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
-    let row = || view().flex_row().flex_wrap().gap_2();
+fn agent_card_header(model: Signal<Model>, agent: &'static str, title: Msg) -> impl IntoElement {
+    view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .child(
+            text(word(model, title))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(px(scale::text::SUBTITLE)),
+        )
+        .child(level_badge(model, agent))
+}
+
+fn claude_card(model: Signal<Model>) -> impl IntoElement {
     surface(model)
-        .title_fn(word(model, Msg::IntegrationsTitle))
-        .child(caption(model, |_| Some(Msg::IntegrationsHelp)))
-        // The commands it names read as code, not as raw backticks.
+        .child(agent_card_header(model, "claude", Msg::TileClaude))
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .child(mcp_tile(model, "claude", Msg::TileClaude))
+                .child(hook_tile(
+                    model,
+                    "claude",
+                    "session_start",
+                    Msg::FeatureSessionStart,
+                    Msg::TileClaude,
+                ))
+                .child(hook_tile(
+                    model,
+                    "claude",
+                    "pre_tool",
+                    Msg::FeaturePreToolGate,
+                    Msg::TileClaude,
+                ))
+                .child(hook_tile(
+                    model,
+                    "claude",
+                    "post_read",
+                    Msg::FeaturePostRead,
+                    Msg::TileClaude,
+                ))
+                .child(hook_tile(
+                    model,
+                    "claude",
+                    "pre_compact",
+                    Msg::FeaturePreCompact,
+                    Msg::TileClaude,
+                )),
+        )
+}
+
+fn standard_agent_card(model: Signal<Model>, vendor: &'static str, title: Msg) -> impl IntoElement {
+    surface(model)
+        .child(agent_card_header(model, vendor, title))
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .child(mcp_tile(model, vendor, title))
+                .child(hook_tile(
+                    model,
+                    vendor,
+                    "session_start",
+                    Msg::FeatureSessionStart,
+                    title,
+                ))
+                .child(hook_tile(
+                    model,
+                    vendor,
+                    "pre_tool",
+                    Msg::FeaturePreToolGate,
+                    title,
+                )),
+        )
+}
+
+/// Per-agent integrations grouped by agent card, followed by shared repository
+/// integration and concise instructions for other agents.
+pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
+    let pair = view()
+        .flex_row()
+        .flex_wrap()
+        .items_start()
+        .gap_4()
+        .child(view().flex_1().min_w(px(340.0)).child(standard_agent_card(
+            model,
+            "codex",
+            Msg::TileCodex,
+        )))
+        .child(view().flex_1().min_w(px(340.0)).child(standard_agent_card(
+            model,
+            "antigravity",
+            Msg::TileAntigravity,
+        )));
+    let shared = surface(model)
+        .title_fn(word(model, Msg::SharedIntegrationsTitle))
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .child(pointer_tile(model)),
+        )
         .child({
             let shown = computed(move || model.get().locale);
             dynamic(move || {
                 let _ = shown.get();
-                let words = model.get_untracked().word(Msg::OtherAgents).to_owned();
+                let words = model.get_untracked().word(Msg::OtherAgentsShort).to_owned();
                 ui::markdown_view(model, words).into_element()
             })
-        })
+        });
+    view()
+        .gap_4()
         .child(refresh_banner(model))
-        .child(levels(model))
-        .child(group(
-            model,
-            Msg::McpGroup,
-            Msg::McpSummary,
-            Msg::McpScope,
-            row()
-                .child(mcp_tile(model, "claude", Msg::TileClaude))
-                .child(mcp_tile(model, "codex", Msg::TileCodex)),
-        ))
-        .child(group(
-            model,
-            Msg::HookGroup,
-            Msg::HookSummary,
-            Msg::HookScope,
-            row()
-                .child(hook_tile(model, "claude", "session_start", Msg::TileClaude))
-                .child(hook_tile(model, "codex", "session_start", Msg::TileCodex)),
-        ))
-        .child(group(
-            model,
-            Msg::GateGroup,
-            Msg::GateSummary,
-            Msg::GateScope,
-            view()
-                .gap_2()
-                .child(dynamic(move || gate_row(model)))
-                .child(
-                    row()
-                        .child(hook_tile(model, "claude", "pre_tool", Msg::TileClaude))
-                        .child(hook_tile(model, "codex", "pre_tool", Msg::TileCodex)),
-                ),
-        ))
-        .child(group(
-            model,
-            Msg::ReadGroup,
-            Msg::ReadSummary,
-            Msg::ReadScope,
-            row().child(hook_tile(model, "claude", "post_read", Msg::TileClaude)),
-        ))
-        .child(group(
-            model,
-            Msg::CompactGroup,
-            Msg::CompactSummary,
-            Msg::CompactScope,
-            row().child(hook_tile(model, "claude", "pre_compact", Msg::TileClaude)),
-        ))
-        .child(group(
-            model,
-            Msg::PointerGroup,
-            Msg::PointerSummary,
-            Msg::PointerScope,
-            // One tile wide, like the tiles of the groups above.
-            row()
-                .child(pointer_tile(model))
-                .child(ui::tile_spacer())
-                .child(ui::tile_spacer()),
-        ))
         .child(
             text(move || {
                 let m = model.get();
@@ -191,6 +236,9 @@ pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
             .text_size(px(scale::text::CAPTION))
             .text_color(move || palette(model).error),
         )
+        .child(claude_card(model))
+        .child(pair)
+        .child(shared)
 }
 
 /// The exact hook command, for setting a hook up by hand.
@@ -220,7 +268,7 @@ pub(super) fn hook_command(model: Signal<Model>) -> impl IntoElement {
                     .and_then(|h| h.get("claude"))
                     .map(|h| {
                         h.command
-                            .replace("--vendor claude", "--vendor <claude|codex>")
+                            .replace("--vendor claude", "--vendor <claude|codex|antigravity>")
                     })
                     .unwrap_or_default()
             })
@@ -233,12 +281,14 @@ pub(super) fn hook_command(model: Signal<Model>) -> impl IntoElement {
 /// Manual setup, folded away: the MCP configuration to paste (for agents on
 /// Windows or other clients) and the hook command.
 pub(super) fn advanced(model: Signal<Model>) -> impl IntoElement {
-    ui::disclosure(
+    ui::disclosure_state(
         model,
         word(model, Msg::AdvancedSetup),
         word(model, Msg::AdvancedHint),
+        model.get_untracked().agents.advanced_open,
+        move |open| model.update(|m| m.agents.advanced_open = open),
         view()
-            .gap_6()
+            .gap_4()
             .child(configure(model))
             .child(surface(model).child(hook_command(model))),
     )

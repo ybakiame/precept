@@ -619,7 +619,7 @@ pub(crate) fn preferences(model: Signal<Model>) -> impl IntoElement {
     let current = model.get();
     let rows: Rc<Vec<Preference>> = Rc::new(current.rows().into_iter().cloned().collect());
     let mut body = view()
-        .gap_6()
+        .gap_4()
         .child(summary(model, &current))
         .child(resolved_section(
             model,
@@ -694,7 +694,11 @@ pub(crate) fn preferences(model: Signal<Model>) -> impl IntoElement {
 }
 
 /// Reads how every rule of `project` resolves (`context.resolve`).
-pub(crate) fn load_resolution(model: Signal<Model>, project: String) {
+pub(crate) fn load_resolution(
+    model: Signal<Model>,
+    project: String,
+    key: Option<(usize, String, Option<i64>)>,
+) {
     model.update(|m| {
         let r = &mut m.resolution;
         if r.project.as_deref() != Some(project.as_str()) {
@@ -703,6 +707,7 @@ pub(crate) fn load_resolution(model: Signal<Model>, project: String) {
         r.project = Some(project.clone());
         r.busy = true;
         r.error = None;
+        r.loaded_key = None;
     });
     super::profile::call(
         model,
@@ -714,8 +719,14 @@ pub(crate) fn load_resolution(model: Signal<Model>, project: String) {
             }
             m.resolution.busy = false;
             match r.and_then(precept_ui_core::resolution::Resolved::parse) {
-                Ok(data) => m.resolution.data = Some(data),
-                Err(code) => m.resolution.error = Some(code.into()),
+                Ok(data) => {
+                    m.resolution.data = Some(data);
+                    m.resolution.loaded_key = key;
+                }
+                Err(code) => {
+                    m.resolution.loaded_key = None;
+                    m.resolution.error = Some(code.into());
+                }
             }
         },
     );
@@ -735,12 +746,18 @@ pub(crate) fn watch(model: Signal<Model>) {
         )
     });
     effect(move || {
-        let (shown, data, project, _) = ready.get();
-        if !shown || data.is_none() {
+        let (shown, data, project, commit_seq) = ready.get();
+        if !shown {
             return;
         }
-        if let Some(project) = project {
-            untracked(|| load_resolution(model, project));
-        }
+        let (Some(data_ptr), Some(project)) = (data, project) else {
+            return;
+        };
+        let key = (data_ptr, project.clone(), commit_seq);
+        untracked(|| {
+            if model.get_untracked().resolution.loaded_key.as_ref() != Some(&key) {
+                load_resolution(model, project, Some(key));
+            }
+        });
     });
 }

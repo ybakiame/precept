@@ -38,6 +38,7 @@ pub(crate) fn open(model: Signal<Model>) {
 /// Opens Context on the pending queue or one of the reviewed scopes:
 /// Personal (global records) or Project (the selected workspace).
 pub(crate) fn open_mode(model: Signal<Model>, mode: ReviewMode) {
+    let mut initial_method: Option<&'static str> = None;
     model.update(|m| {
         let global = match mode {
             // The inbox keeps its scope, but a project scope needs a project.
@@ -56,11 +57,15 @@ pub(crate) fn open_mode(model: Signal<Model>, mode: ReviewMode) {
         if mode != ReviewMode::Inbox {
             m.operator.pane = Pane::Preferences;
         }
-        // Entering the workspace re-reads the Profile (writes may have changed
-        // in Runtime checks while it was closed). Cleared here, before that read
-        // is built: clearing it later would make the read's reply stale.
-        if !m.operator.open {
-            m.operator.info = None;
+        // Reuse already-observed profile_info when idle so opening Review goes
+        // straight to profile.review.queue (or profile.preferences.list) in one
+        // roundtrip without invalidating an in-flight operator guard.
+        if !m.operator.busy {
+            if let Some(info) = m.profile_info.as_ref().cloned() {
+                m.operator.info = Some(info);
+            } else if !m.operator.open {
+                m.operator.info = None;
+            }
         }
         if m.operator.mode != mode {
             m.operator.batch.clear();
@@ -74,15 +79,22 @@ pub(crate) fn open_mode(model: Signal<Model>, mode: ReviewMode) {
         m.memory_page = false;
         m.operator.review = None;
         m.operator.delete_arm = None;
-        // The pending queue loads with the page, as the record lists do; the
-        // page's Refresh reads it again.
-        if mode == ReviewMode::Inbox && m.operator.queue.is_none() {
-            m.operator.follow_up = Some("profile.review.queue");
+        if m.operator.info.is_none() {
+            if mode == ReviewMode::Inbox && m.operator.queue.is_none() {
+                m.operator.follow_up = Some("profile.review.queue");
+            }
+            initial_method = Some("profile.info");
+        } else if mode == ReviewMode::Inbox && m.operator.queue.is_none() {
+            initial_method = Some("profile.review.queue");
+        } else if mode != ReviewMode::Inbox && m.operator.page.is_none() {
+            initial_method = Some("profile.preferences.list");
         }
     });
     // A snapshot completion changes the read guard. Starting an Operator read
     // before it settles would fence that reply and leave the workspace busy.
-    if model.get().phase != precept_ui_core::Phase::Loading {
-        refresh(model, "profile.info");
+    if model.get().phase != precept_ui_core::Phase::Loading
+        && let Some(method) = initial_method
+    {
+        refresh(model, method);
     }
 }

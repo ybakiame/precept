@@ -101,11 +101,21 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
         }
     };
     surface(model)
-        .title_fn(word(model, Msg::DoctorTitle))
         .child(
-            text(word(model, Msg::DoctorIntro))
-                .text_size(px(scale::text::CAPTION))
-                .text_color(move || palette(model).muted),
+            view()
+                .flex_row()
+                .items_center()
+                .gap_1()
+                .child(
+                    text(word(model, Msg::DoctorTitle))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(px(scale::text::SUBTITLE)),
+                )
+                .child(ui::info(
+                    model,
+                    word(model, Msg::DoctorTitle),
+                    word(model, Msg::DoctorIntro),
+                )),
         )
         .child(
             view()

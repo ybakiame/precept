@@ -1,6 +1,6 @@
-//! Agents (MCP): per-project external agent sharing, the exact configuration
-//! to paste into Claude Code, Codex or any MCP client, and recent agent
-//! activity for the currently selected workspace.
+//! Agents (MCP): per-project external agent sharing, per-agent integrations
+//! for Claude Code, Codex, and Antigravity, manual configuration snippets,
+//! and recent agent activity for the currently selected workspace.
 //!
 //! `precept-mcp` is a stdio program the client starts itself (no port, no
 //! listener). The daemon supplies the launch line (`project.mcp`); the page only
@@ -29,7 +29,7 @@ use integrations::{advanced, integrations};
 pub(crate) use recent::{activity, activity_row};
 pub(crate) use state::active_entry;
 use state::{directory, word};
-pub(crate) use state::{fetch, load_activity, watch};
+pub(crate) use state::{ensure_activity, fetch, load_activity, watch};
 
 /// The optional agent step in the first-launch guide. It reuses the same
 /// per-project switch and daemon guards as the Agents page.
@@ -94,12 +94,12 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
         view().into_element()
     });
     view()
-        .gap_6()
-        .max_w(px(scale::layout::CONTENT))
+        .gap_4()
+        .max_w(px(scale::layout::CONTENT_WIDE))
         .child(empty_state)
         .child(
             view()
-                .gap_6()
+                .gap_4()
                 .style_when(
                     move || {
                         let m = model.get();

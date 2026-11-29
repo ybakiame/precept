@@ -8,14 +8,17 @@ use super::prelude::*;
 const CHEVRON: &str = "M9 6L15 12L9 18";
 
 /// A collapsed-by-default region under a header that reads `label`, with
-/// `hint` beside it while closed.
-pub fn disclosure(
+/// `hint` beside it while closed, initialized from `initial` and calling
+/// `on_toggle` so callers can persist open state in `Model`.
+pub fn disclosure_state(
     model: Signal<Model>,
     label: impl Fn() -> SharedString + 'static,
     hint: impl Fn() -> SharedString + 'static,
+    initial: bool,
+    on_toggle: impl Fn(bool) + 'static,
     content: impl IntoElement,
 ) -> impl IntoElement {
-    let open = signal(false);
+    let open = signal(initial);
     let label = std::rc::Rc::new(label);
     let spoken = label.clone();
     let header = view()
@@ -25,7 +28,11 @@ pub fn disclosure(
             expanded: Some(open.get()),
             ..Default::default()
         })
-        .on_press(move || open.update(|o| *o = !*o))
+        .on_press(move || {
+            let next = !open.get_untracked();
+            open.set(next);
+            on_toggle(next);
+        })
         .flex_row()
         .items_center()
         .gap_2()

@@ -41,7 +41,11 @@ fn connection_level_needs_both_reads_and_names_each_agent() {
     };
     m.agents.hooks = Some(Hooks {
         available: true,
-        hooks: vec![hook("claude", true), hook("codex", false)],
+        hooks: vec![
+            hook("claude", true),
+            hook("codex", false),
+            hook("antigravity", false),
+        ],
         ..Default::default()
     });
     // Hooks read, MCP entries not yet: still not guessed.
@@ -53,17 +57,25 @@ fn connection_level_needs_both_reads_and_names_each_agent() {
     };
     m.agents.mcp = Some(McpEntries {
         available: true,
-        clients: vec![entry("claude", true), entry("codex", true)],
+        clients: vec![
+            entry("claude", true),
+            entry("codex", true),
+            entry("antigravity", true),
+        ],
     });
     let c = find(&checks(&m), Msg::DoctorLevel).clone();
     assert_eq!(c.level, Level::Ok);
     assert_eq!(
         c.detail,
-        "Claude Code: Hooks + MCP · recommended; Codex: MCP only · only when the agent calls it"
+        "Claude Code: Hooks + MCP; Codex: MCP only; Antigravity: MCP only"
     );
     m.agents.mcp = Some(McpEntries {
         available: true,
-        clients: vec![entry("claude", false), entry("codex", false)],
+        clients: vec![
+            entry("claude", false),
+            entry("codex", false),
+            entry("antigravity", false),
+        ],
     });
     assert_eq!(find(&checks(&m), Msg::DoctorLevel).level, Level::Attention);
 }
@@ -174,6 +186,12 @@ fn unread_is_never_a_pass_and_each_state_has_its_fix() {
                 current: false,
                 ..Default::default()
             },
+            HookState {
+                vendor: "antigravity".into(),
+                installed: true,
+                current: true,
+                ..Default::default()
+            },
         ],
         ..Default::default()
     });
@@ -196,11 +214,19 @@ fn unread_is_never_a_pass_and_each_state_has_its_fix() {
                 client: "codex".into(),
                 ..Default::default()
             },
+            crate::mcp::McpEntry {
+                client: "antigravity".into(),
+                file: "~/.gemini/config/mcp_config.json".into(),
+                installed: true,
+                current: true,
+                ..Default::default()
+            },
         ],
     });
     let cs = checks(&m);
     assert_eq!(find(&cs, Msg::DoctorMcpClaude).level, Level::Ok);
     assert_eq!(find(&cs, Msg::DoctorMcpCodex).level, Level::Off);
+    assert_eq!(find(&cs, Msg::DoctorMcpAntigravity).level, Level::Ok);
     let profile = find(&cs, Msg::DoctorProfile);
     assert_eq!(
         (profile.level, profile.fix),
@@ -209,6 +235,7 @@ fn unread_is_never_a_pass_and_each_state_has_its_fix() {
     assert_eq!(find(&cs, Msg::DoctorWrites).level, Level::Off);
     assert_eq!(find(&cs, Msg::DoctorHookClaude).level, Level::Ok);
     assert_eq!(find(&cs, Msg::DoctorHookCodex).level, Level::Attention);
+    assert_eq!(find(&cs, Msg::DoctorHookAntigravity).level, Level::Ok);
     assert_eq!(find(&cs, Msg::TileAgentsMd).level, Level::Off);
     let prefs = find(&cs, Msg::DoctorPreferences);
     assert_eq!(

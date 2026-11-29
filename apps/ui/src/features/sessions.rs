@@ -29,20 +29,28 @@ pub(crate) fn load(model: Signal<Model>, project: String) {
         s.project = Some(project.clone());
         s.busy = true;
         s.error = None;
+        s.loaded_key = None;
     });
     let epoch = model.get().epoch;
+    let project_name = project.clone();
     super::profile::call(
         model,
         "sessions.list",
         serde_json::json!({ "project": project }),
         move |_, m, r| {
-            if m.epoch != epoch || m.sessions.project.as_deref() != Some(project.as_str()) {
+            if m.epoch != epoch || m.sessions.project.as_deref() != Some(project_name.as_str()) {
                 return;
             }
             m.sessions.busy = false;
             match r.and_then(precept_ui_core::work::parse) {
-                Ok(list) => m.sessions.list = Some(list),
-                Err(code) => m.sessions.error = Some(code.into()),
+                Ok(list) => {
+                    m.sessions.list = Some(list);
+                    m.sessions.loaded_key = Some((epoch, project_name));
+                }
+                Err(code) => {
+                    m.sessions.loaded_key = None;
+                    m.sessions.error = Some(code.into());
+                }
             }
         },
     );
@@ -215,14 +223,19 @@ pub(crate) fn watch(model: Signal<Model>) {
         )
     });
     effect(move || {
-        let (shown, _, project) = ready.get();
+        let (shown, epoch, project) = ready.get();
         if !shown {
+            untracked(|| model.update(|m| m.sessions.loaded_key = None));
             return;
         }
         if let Some(project) = project {
             untracked(|| {
-                load(model, project.clone());
-                super::agents::load_activity(model, project);
+                if model.get_untracked().sessions.loaded_key.as_ref()
+                    != Some(&(epoch, project.clone()))
+                {
+                    load(model, project.clone());
+                }
+                super::agents::ensure_activity(model, project);
             });
         }
     });
@@ -873,7 +886,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
         (m.sessions.list.clone(), m.sessions.error.clone(), m.locale)
     });
     view()
-        .gap_6()
+        .gap_4()
         .max_w(px(scale::layout::CONTENT))
         .child(
             surface(model)

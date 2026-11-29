@@ -317,6 +317,8 @@ pub struct SessionsPage {
     /// The session being saved as a Handoff, and the task id typed for it.
     pub handoff: Option<String>,
     pub task: String,
+    /// Cache key `(epoch, project)` for `list`.
+    pub loaded_key: Option<(u64, String)>,
 }
 
 /// A Handoff task id from a goal: lowercase ASCII words joined by hyphens.

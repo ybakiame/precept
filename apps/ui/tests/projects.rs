@@ -264,11 +264,13 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
         listed["ok"], false,
         "gamma is now a project: it overlaps itself"
     );
-    // Agents (under Workspace): the switches by mechanism come first; the
+    // Agents: per-agent cards show each agent's supported switches; the
     // manual launch line per client is folded under Advanced.
     app.presses("Agents").unwrap();
-    app.sees("MCP tools · on demand").unwrap();
-    contains(&mut app, "Session-start briefing · automatic");
+    app.sees("Claude Code").unwrap();
+    app.sees("Codex").unwrap();
+    app.sees("Antigravity").unwrap();
+    contains(&mut app, "SessionStart hook");
     assert!(!app.screen().shows("Configure · precept"), "folded");
     app.presses("Advanced: manual setup").unwrap();
     app.sees("Configure · precept").unwrap();
@@ -481,7 +483,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     let settings = f.root.path().join(".claude/settings.json");
     std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
     std::fs::write(&settings, "{\n  \"model\": \"keep-me\"\n}\n").unwrap();
-    contains(&mut app, "The hooks run:");
+    contains(&mut app, "Hook command:");
     // The page read the file before it existed: the first switch is refused
     // and says so; the file is read again, and the second one applies.
     app.presses("Claude Code session-start hook").unwrap();
@@ -527,6 +529,23 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
         assert!(start.elapsed() < patience::PATIENCE);
         std::thread::sleep(Duration::from_millis(20));
     }
+    // Antigravity MCP + SessionStart switches create Precept entries under ~/.gemini/config/.
+    let agy_mcp = f.root.path().join(".gemini/config/mcp_config.json");
+    app.presses("Antigravity MCP server").unwrap();
+    contains(
+        &mut app,
+        "Listed in every session · ~/.gemini/config/mcp_config.json",
+    );
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(&agy_mcp).unwrap()).unwrap();
+    assert!(v["mcpServers"]["precept"]["command"].is_string());
+    let agy_hooks = f.root.path().join(".gemini/config/hooks.json");
+    app.presses("Antigravity session-start hook").unwrap();
+    contains(
+        &mut app,
+        "Briefs each session · ~/.gemini/config/hooks.json",
+    );
+    let hook_text = std::fs::read_to_string(&agy_hooks).unwrap();
+    assert!(hook_text.contains("--vendor antigravity --project delta"));
     // The AGENTS.md switch: previewed before writing, removed at once.
     let agents_md = f.root.path().join("delta/AGENTS.md");
     assert!(!agents_md.exists());

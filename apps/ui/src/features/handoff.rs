@@ -16,19 +16,30 @@ pub(crate) fn watch(model: Signal<Model>) {
         )
     });
     effect(move || {
-        let (shown, _, project) = ready.get();
-        if let (true, Some(project)) = (shown, project) {
-            untracked(|| load(model, project));
+        let (shown, epoch, project) = ready.get();
+        if !shown {
+            untracked(|| model.update(|m| m.handoff_list_epoch = None));
+            return;
+        }
+        if let Some(project) = project {
+            untracked(|| {
+                let m = model.get_untracked();
+                let cached = m.handoff_list_epoch == Some(epoch)
+                    && m.handoff_list.as_ref().is_some_and(|(p, _)| p == &project);
+                if !cached {
+                    load(model, project, epoch);
+                }
+            });
         }
     });
 }
-fn load(model: Signal<Model>, project: String) {
+fn load(model: Signal<Model>, project: String, epoch: u64) {
     super::profile::call(
         model,
         "profile.handoff.list",
         serde_json::json!({ "project": project }),
         move |_, m, r| {
-            if m.selected_project.as_deref() != Some(project.as_str()) {
+            if m.epoch != epoch || m.selected_project.as_deref() != Some(project.as_str()) {
                 return;
             }
             if let Ok(list) = r.and_then(|v| {
@@ -36,6 +47,7 @@ fn load(model: Signal<Model>, project: String) {
                     .map_err(|_| "Unavailable")
             }) {
                 m.handoff_list = Some((project.clone(), list.handoffs));
+                m.handoff_list_epoch = Some(epoch);
             }
         },
     );

@@ -52,7 +52,7 @@ pub use checkbox::{CHECKBOX_SIZE, checkbox};
 pub use choice::choice_card;
 pub use color::{color_dot, color_picker, css_rgb, tag_color};
 pub use diff::text_diff;
-pub use disclosure::disclosure;
+pub use disclosure::disclosure_state;
 pub use empty::empty;
 pub use field::field;
 pub use guidance::{guide_step, next_action};

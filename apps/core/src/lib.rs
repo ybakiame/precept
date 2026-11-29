@@ -317,6 +317,8 @@ pub struct Model {
     /// The selected project's saved Handoffs (`profile.handoff.list`), with
     /// the project they were read for.
     pub handoff_list: Option<(String, Vec<precept_core::operator::HandoffSummary>)>,
+    /// Request epoch when `handoff_list` was last loaded.
+    pub handoff_list_epoch: Option<u64>,
     /// Registered WSL distributions (`None` until listed on this page).
     pub distributions: Option<Result<Vec<String>, &'static str>>,
     pub probe: Probe,

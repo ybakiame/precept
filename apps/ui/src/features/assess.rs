@@ -25,19 +25,28 @@ pub(crate) fn load(model: Signal<Model>, project: String) {
         a.project = Some(project.clone());
         a.busy = true;
         a.error = None;
+        a.loaded_key = None;
     });
+    let epoch = model.get().epoch;
+    let project_name = project.clone();
     super::profile::call(
         model,
         "assess.get",
         serde_json::json!({ "project": project }),
         move |_, m, r| {
-            if m.assess.project.as_deref() != Some(project.as_str()) {
+            if m.epoch != epoch || m.assess.project.as_deref() != Some(project_name.as_str()) {
                 return;
             }
             m.assess.busy = false;
             match r.and_then(Assess::parse) {
-                Ok(data) => m.assess.data = Some(data),
-                Err(code) => m.assess.error = Some(code.into()),
+                Ok(data) => {
+                    m.assess.data = Some(data);
+                    m.assess.loaded_key = Some((epoch, project_name));
+                }
+                Err(code) => {
+                    m.assess.loaded_key = None;
+                    m.assess.error = Some(code.into());
+                }
             }
         },
     );
@@ -54,12 +63,19 @@ pub(crate) fn watch(model: Signal<Model>) {
         )
     });
     effect(move || {
-        let (shown, _, project) = ready.get();
+        let (shown, epoch, project) = ready.get();
         if !shown {
+            untracked(|| model.update(|m| m.assess.loaded_key = None));
             return;
         }
         if let Some(project) = project {
-            untracked(|| load(model, project));
+            untracked(|| {
+                if model.get_untracked().assess.loaded_key.as_ref()
+                    != Some(&(epoch, project.clone()))
+                {
+                    load(model, project);
+                }
+            });
         }
     });
 }

@@ -481,7 +481,7 @@ fn outcome(model: Signal<Model>) -> impl IntoElement {
 
 pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
     view()
-        .max_w(px(scale::layout::CONTENT))
+        .max_w(px(scale::layout::CONTENT_WIDE))
         .gap_4()
         .child(caption(model, move || {
             model.get().word(Msg::SyncIntro).into()
@@ -541,8 +541,25 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
             }
             view().into_element()
         }))
-        .child(super::forms::export_form(model))
-        .child(super::forms::import_form(model))
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_start()
+                .gap_4()
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(360.0))
+                        .child(super::forms::export_form(model)),
+                )
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(360.0))
+                        .child(super::forms::import_form(model)),
+                ),
+        )
         .child(
             view()
                 .style_when(move || model.get().sync.preview.is_none(), |s| s.hidden())

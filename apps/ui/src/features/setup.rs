@@ -87,7 +87,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
         );
 
     view()
-        .gap_6()
+        .gap_4()
         .child(
             view()
                 .flex_row()

@@ -238,7 +238,7 @@ pub(crate) fn connection(model: Signal<Model>, show_next: bool) -> impl IntoElem
             move || select(model, Target::Synthetic, None),
         );
     view()
-        .gap_6()
+        .gap_4()
         .max_w(px(scale::layout::CONTENT))
         .child(targets)
         .child({
