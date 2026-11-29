@@ -167,37 +167,42 @@ Agent sharing is a separate per-project operator switch. Configuration text can 
 copied, but Precept never writes another tool's configuration automatically. Credentials
 are never displayed.
 
-Project sharing is a switch. **Agent integrations** open with **Connection by
-agent**: each harness's level from its session-start hook and MCP entry (Hooks +
-MCP · recommended, Hooks only, MCP only, Not connected, or Not read yet), then one
-line naming the recommended setup and the add-ons. The integrations are grouped by mechanism, each
-group headed by what it does and where it reaches, with one quick-setting tile per
-agent: **MCP tools** (on demand; the one `precept` server entry, for every
-registered project, in Claude
-Code's and Codex's user configuration), **Session-start briefing**
-(automatic; their session-start hooks), the **Stale-document warning** (Claude
-Code's read hook: after a read, a note when committed claims about that file
-fail), the **Pre-tool gate** (opt-in: the
-project's gate switch, then one gate-hook tile per agent; a tile installed while
-the gate is off says it asks nothing yet) and the **Repository pointer** (the
-project's AGENTS.md section, whose switch opens a dialog previewing the exact text
-before anything is written). When entries in the agents' configuration still name an older Precept
-installation, a banner above the groups lists each one (agent, project, event and
-the old and new program) and offers **Update all**, which rewrites exactly that
-list; entries whose program is gone are marked as broken there and in Doctor.
-Below the groups, one line says that other agents
-connect themselves with the `precept-connect` skill (`precept skill`). Settings
-with only two states use switches, not
-button pairs. Manual setup, the configuration to paste for agents on Windows or
-other MCP clients and the exact hook command, is folded under **Advanced: manual
-setup**, a disclosure that is closed by default and springs open (at once under
-reduced motion).
+**Project access** groups the workspace's three operator switches in one card:
+project sharing, agent suggestions/sessions (`suggest_rule`, disabled while
+unshared), and the commit-scoped pre-tool gate (`project.gate`). Integrations are
+grouped into **per-agent cards**, with each card showing only that agent's
+live connection badge (`Hooks + MCP`, `Hooks only`, `MCP only`, `Not connected`,
+or `Not checked`) and supported switches:
 
-Below project sharing, a switch lets the project's agents suggest rules (off by
-default, disabled while the project is not shared); its help says suggestions need
-writes on and stay inactive until confirmed in Review, where they carry the agent
-origin badge. Doctor reports the switch, and warns when it is on while writes are
-off.
+- **Claude Code** (full-width card): MCP server (`~/.claude.json`), SessionStart
+  hook, PreTool gate hook, PostRead stale-document warning hook, and PreCompact
+  reminder hook (`~/.claude/settings.json`).
+- **Codex** (`~/.codex/config.toml`, `~/.codex/hooks.json`) and **Antigravity**
+  (`~/.gemini/config/mcp_config.json`, `~/.gemini/config/hooks.json`), placed
+  side-by-side when wide: each offers its MCP server, SessionStart hook, and
+  PreTool gate hook.
+- **Repository & other agents**: the repository's fixed `AGENTS.md` pointer
+  switch (whose enable action opens a preview dialog before writing) and a
+  concise `precept skill --out <skills>/precept-connect` hint for other harnesses.
+
+When entries in the agents' configuration still name an older Precept
+installation, a banner above the agent cards lists each outdated or broken entry
+(agent, project, event, old and new program) and offers **Update all**. Manual
+setup — JSON/TOML snippets for Windows or other MCP clients and the exact
+hook command (`--vendor <claude|codex|antigravity>`) — is folded under
+**Advanced: manual setup**, whose open state persists across tab switches.
+Settings with only two states use switches, not button pairs.
+
+Destination switching mounts only the active page inside the primary scroll
+region (preserving overlays/Review outside the scroll view) and uses
+stale-while-revalidate caching keyed by epoch and active project. Doctor's and
+Rule lint's secondary explanatory copy lives in info popovers rather than
+dense banners.
+
+Below project sharing, the suggestion switch's info popover notes that
+suggestions need writes on and stay inactive until confirmed in Review (where
+they carry the `agent` origin badge); Doctor reports the switch and warns when
+writes are off.
 
 **Sessions** (in the Workspace group) lists the selected project's work sessions
 as agents recorded them: the goal, open or closed, which agent and when, and how

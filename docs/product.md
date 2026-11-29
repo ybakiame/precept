@@ -21,7 +21,7 @@ permits is not implemented until those documents describe it.
 ## User and problem
 
 The primary user is a developer working in local Git checkouts with one or more
-coding agents (Claude Code, Codex and others). Rules live in
+coding agents (Claude Code, Codex, Antigravity and others). Rules live in
 per-tool files and memories that drift apart; agents do not reliably ask for
 context; documentation rots; switching agents loses the goal, the to-do list and
 the constraints; an old test claim turns into a false current PASS. The developer
@@ -96,7 +96,7 @@ Two channels carry rules to an agent; use both where the harness allows it.
 | What the agent reads | Confirmed preferences, a bounded index entry for every applicable repository rule (key, title, enforcement, check state and full-text pointer), open work sessions (at most 12 KiB, then cut), and project memory in its own 3 KiB | Everything, narrowed by path, language or task; documents on request; Handoffs | Both |
 | Can the agent give back | No (read-only) | Yes: rule suggestions and updates, its work session, project memory | Yes |
 | Continuity across agents and compaction | Sees work others left, cannot record its own | Records its work, may not read others' | The full loop |
-| Harnesses | Claude Code and Codex, set up by Precept; others with Claude Code's hook format connect themselves through the `precept-connect` skill | Any MCP client | Claude Code and Codex |
+| Harnesses | Claude Code, Codex and Antigravity, set up by Precept; others with Claude Code's hook format connect themselves through the `precept-connect` skill | Any MCP client | Claude Code, Codex and Antigravity |
 
 A work session keeps one large `goal` and a flat list of milestone/task items.
 Items carry explicit state, dependencies, optional owner and blocked reason;
@@ -105,7 +105,7 @@ of replacing whole lists. Another conversation can read the full session, resume
 it explicitly, or append work without deleting unrelated items. Briefings group
 items by state, and an operator-saved Handoff preserves their metadata.
 
-Precept sets up and supports Claude Code and Codex. Any other agent connects
+Precept sets up and supports Claude Code, Codex and Antigravity. Any other agent connects
 itself: `precept skill` prints the `precept-connect` skill with this machine's
 MCP command and hook commands, and the agent follows it with the developer's
 approval. Such connections are the developer's own configuration; Precept does

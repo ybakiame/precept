@@ -181,7 +181,8 @@ commits or writes any other file. `precept project pointer` exposes both.
 ### Session-start hooks in the agents' configuration
 
 Operator-only `integration.hooks {project}` reports, for Claude Code
-(`~/.claude/settings.json`) and Codex (`~/.codex/hooks.json`), the two harnesses
+(`~/.claude/settings.json`), Codex (`~/.codex/hooks.json`), and Antigravity
+(`~/.gemini/config/hooks.json`), the harnesses
 Precept sets up itself, in the daemon user's home: `file`, `exists`, `sha256`, `malformed` (not a JSON object), `installed`,
 `current` (installed exactly as written now) and the exact `command`, or
 `available: false` when no `precept-hook` ships beside `precept-mcp`.
@@ -198,7 +199,8 @@ approve a new hook once.
 The same methods take `event: "pre_tool"` (default `session_start`) for the
 pre-tool gate entry: its command adds `--event pre-tool`, and it sits under
 `PreToolUse` in a group with a tool matcher (Claude Code
-`Bash|Write|Edit|MultiEdit|NotebookEdit`, Codex `Bash|apply_patch`).
+`Bash|Write|Edit|MultiEdit|NotebookEdit`, Codex `Bash|apply_patch`,
+Antigravity `run_command|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content`).
 `event: "post_read"` (Claude Code only; other vendors are `Unsupported`) adds the
 stale-document warning: `--event post-read` under `PostToolUse` with matcher
 `Read`, listed under `read_hooks`. `event: "pre_compact"` (Claude Code only;
@@ -274,7 +276,8 @@ agent-entries [--update]`.
 
 Operator-only `integration.mcp {}` reports, for Claude Code
 (`~/.claude.json`, `mcpServers`), Codex (`~/.codex/config.toml`,
-`[mcp_servers."precept"]`) in the daemon user's home:
+`[mcp_servers."precept"]`), and Antigravity
+(`~/.gemini/config/mcp_config.json`, `mcpServers`) in the daemon user's home:
 `file`, `server`, `exists`, `sha256`, `malformed`, `installed` and `current` (the
 entry starts this daemon's `precept-mcp` exactly) and `legacy` (older per-project
 `precept-<name>` entries launching `precept-mcp`), or `available: false` without
@@ -682,25 +685,27 @@ connect MCP only. Precept does not report or manage such connections.
 `get_effective_context` before planning or editing and again after compaction,
 and that repository files and contracts outrank preferences.
 
-`precept-hook --vendor claude|codex --project NAME --capability-file FILE
+`precept-hook --vendor claude|codex|antigravity --project NAME --capability-file FILE
 [--root DIR] [--client NAME]` takes the same `--runtime-dir` and `--endpoint`
 location arguments as `precept-mcp` and is the read-only session-start hook. It
-reads the harness's hook input (only `source`; `compact` adds a resume note),
-calls agent `context.get` with the client label `<vendor> hook` (`<NAME> hook`
-with `--client`, for a harness that reads Claude Code's hook shape), and prints a
-bounded (12 KiB) Markdown briefing of the effective contracts and confirmed
-preferences as `hookSpecificOutput.additionalContext`. With `--root`, a session
-whose working directory (the input's `cwd`, else the hook's) is outside that root
-gets nothing at all. Any
-refusal or a 4 s timeout prints nothing on stdout, exits 0 and writes one
-sanitized line to stderr (fail-open).
+reads the harness's hook input (`source`, or Antigravity `workspacePaths` /
+`conversationId`; `compact` adds a resume note), calls agent `context.get`
+with the client label `<vendor> hook` (`<NAME> hook` with `--client`, for a
+harness that reads Claude Code's hook shape), and prints a bounded (12 KiB)
+Markdown briefing of the effective contracts and confirmed preferences (in
+`hookSpecificOutput.additionalContext`, or Antigravity `injectSteps`). With
+`--root`, a session whose working directory (the input's `cwd`/`workspacePaths`,
+else the hook's) is outside that root gets nothing at all. Any refusal or a 4 s
+timeout prints nothing on stdout, exits 0 and writes one sanitized line to
+stderr (fail-open).
 
 `precept-hook --event pre-tool` reads the PreToolUse input (`tool_name` /
 `tool_input` with `Bash` `command`, `Write`/`Edit`/`MultiEdit` `file_path`,
-`NotebookEdit` `notebook_path`, Codex `apply_patch` file headers), makes written
-paths relative to the project root (dropping paths outside it) and asks
-`gate.check`. A denial prints `hookSpecificOutput.permissionDecision: "deny"`
-with the reason; anything else prints nothing (fail-open).
+`NotebookEdit` `notebook_path`, Codex `apply_patch` file headers, or
+Antigravity `toolCall.name` / `args`), makes written paths relative to the
+project root (dropping paths outside it) and asks `gate.check`. A denial prints
+`hookSpecificOutput.permissionDecision: "deny"` (or Antigravity
+`decision: "deny"`) with the reason; anything else prints nothing (fail-open).
 
 `precept-hook --event post-read` reads a PostToolUse input for `Read`
 (`tool_input.file_path`), makes the path relative to the project root (dropping

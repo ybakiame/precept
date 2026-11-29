@@ -101,8 +101,8 @@ making them learn the navigation first.
 | Region | Size | Surface | Contents |
 | --- | --- | --- | --- |
 | Title bar | 36 high | `sidebar` above the sidebar, `background` above the page | Drag region, window caption buttons; the close button washes `danger` on hover |
-| Sidebar | 232 wide, the window's full height (a wrapped row below 900) | `sidebar`, trailing hairline | Brand mark and name; **Workspace** (with the app's single workspace switcher above Dashboard, Sessions, Memory, Handoff, Assess), **Context** (`Review` with waiting count pill, then `Rules`: how each rule resolves and the reviewed records), **Set up** (`Runtime checks` with `✓` or `n/2` progress, then `Workspaces`, `Agents`, `Personal sync`); foot destinations; the status row and the keyboard button |
-| Page | the rest, inset 24 (8 when compact); utility/review content at most 800 | `background` | Header, page toolbar, one scroll region |
+| Sidebar | 220 wide, the window's full height (a wrapped row below 900) | `sidebar`, trailing hairline | Brand mark and name; **Workspace** (with the app's single workspace switcher above Dashboard, Sessions, Memory, Handoff, Assess), **Context** (`Review` with waiting count pill, then `Rules`: how each rule resolves and the reviewed records), **Set up** (`Runtime checks` with `✓` or `n/2` progress, then `Workspaces`, `Agents`, `Personal sync`); foot destinations; the status row and the keyboard button |
+| Page | the rest, inset 24 (8 when compact); content at most 960, wide multi-column layouts at most 1080 | `background` | Header, page toolbar, one scroll region (active page mounted only) |
 | Overlay layer | the window | — | Toasts (bottom-right, 16 from the edges), menus, popovers, dialogs, sheets |
 
 **Sidebar rows.** 32 high, icon 16 in a fixed lane, label, and a trailing lane
