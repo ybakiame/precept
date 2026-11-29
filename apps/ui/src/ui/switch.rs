@@ -26,23 +26,26 @@ pub fn tile_spacer() -> impl IntoElement {
 }
 
 /// The track's look; `checked:` follows the switch's own state (NSH projects
-/// it onto the parts), so the look never lags the value.
+/// it onto the parts), so the look never lags the value. Colors are read
+/// reactively, so a live theme or color-mode change repaints the parts.
 fn track(
     model: Signal<Model>,
 ) -> impl Fn(nsh_core::element::StyleRefinement) -> nsh_core::element::StyleRefinement {
     move |s| {
-        let p = palette(model);
         s.w(px(TRACK_W))
             .h(px(TRACK_H))
             .flex_shrink_0()
             .rounded(px(scale::radius::PILL))
             .border_1()
-            .border_color(p.border)
-            .bg(p.inset)
+            .border_color(move || palette(model).border)
+            .bg(move || palette(model).inset)
             .justify_center()
             .transition_colors()
             .duration(motion::ms(motion::FAST)())
-            .checked(|s| s.border_color(p.primary).bg(p.primary))
+            .checked(move |s| {
+                s.border_color(move || palette(model).primary)
+                    .bg(move || palette(model).primary)
+            })
     }
 }
 
@@ -50,16 +53,18 @@ fn thumb(
     model: Signal<Model>,
 ) -> impl Fn(nsh_core::element::StyleRefinement) -> nsh_core::element::StyleRefinement {
     move |s| {
-        let p = palette(model);
         s.size(px(THUMB))
             .rounded(px(scale::radius::PILL))
-            .bg(p.muted)
+            .bg(move || palette(model).muted)
             .ml(px(2.0))
             .shadow_sm()
             .transition()
             .duration(motion::ms(motion::FAST)())
             .ease_out()
-            .checked(|s| s.bg(p.on_primary).ml(px(TRACK_W - THUMB - 4.0)))
+            .checked(move |s| {
+                s.bg(move || palette(model).on_primary)
+                    .ml(px(TRACK_W - THUMB - 4.0))
+            })
     }
 }
 
@@ -85,6 +90,7 @@ pub fn switch(
                 .ring_color(palette(model).primary.opacity(0.55))
         })
         .rounded(px(scale::radius::PILL))
+        .disabled_style(|s| s.opacity(0.45))
 }
 
 /// A switch with its label drawn beside it, inside the control: pressing the
@@ -116,6 +122,7 @@ pub fn labeled_switch(
                 .ring_color(palette(model).primary.opacity(0.55))
         })
         .rounded(px(scale::radius::CONTROL))
+        .disabled_style(|s| s.opacity(0.45))
         .child(
             text(move || label())
                 .text_size(px(scale::text::BODY))
