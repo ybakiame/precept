@@ -284,8 +284,9 @@ pub enum Project {
     Check { root: PathBuf },
     /// Add a project (a Git repository root inside your home).
     Add { name: String, root: PathBuf },
-    /// Record a listed project in the selected Profile (one that is listed as
-    /// not in this Profile, e.g. after creating a new Profile).
+    /// Record a listed project in the selected Profile at its current folder:
+    /// one listed as unregistered (e.g. after creating a new Profile) or as
+    /// moved (this Profile still has the folder it had before a relocate).
     Register { name: String },
     /// Remove a project from the set; its Profile records are kept.
     Remove { name: String },
