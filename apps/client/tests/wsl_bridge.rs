@@ -698,6 +698,51 @@ fn client_rejects_wrong_hello_mismatched_ids_and_ambiguous_replies() {
 }
 
 #[test]
+fn calls_past_the_helpers_in_flight_limit_wait_for_a_slot_instead_of_being_refused() {
+    let root = Root::new();
+    let release = precept_ui_core::connection::RELEASE;
+    let hello = serde_json::to_vec(
+        &json!({"version":1,"id":0,"ok":{"bridge":"precept-bridge","version":1,"release":release}}),
+    )
+    .unwrap();
+    let mut frame = (hello.len() as u32).to_be_bytes().to_vec();
+    frame.extend(hello);
+    let path = root.0.join("silent");
+    std::fs::write(&path, frame).unwrap();
+    // Test fixture only: a helper that greets and then never answers, so every
+    // request it is sent stays in flight until its caller gives up.
+    let mut helper = Command::new("sh");
+    helper.args(["-c", "cat \"$0\"; exec sleep 30"]).arg(path);
+    let c = Client::connect(helper, Duration::from_secs(5)).unwrap();
+    let health = |c: &Client, timeout| c.call(Op::Health {}, timeout);
+    let held: Vec<_> = (0..bridge::MAX_IN_FLIGHT)
+        .map(|_| {
+            let c = c.clone();
+            std::thread::spawn(move || health(&c, Duration::from_secs(2)))
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(300));
+    // Every slot is taken: the next call waits and is never sent, rather than
+    // drawing the helper's Busy refusal (shown as an unreachable daemon).
+    let start = Instant::now();
+    assert_eq!(
+        health(&c, Duration::from_millis(400)),
+        Err(CallError::Remote("Busy"))
+    );
+    assert!(start.elapsed() >= Duration::from_millis(400));
+    // A call that outlives a held one gets its slot and is sent.
+    let waited = {
+        let c = c.clone();
+        std::thread::spawn(move || health(&c, Duration::from_secs(4)))
+    };
+    for h in held {
+        assert_eq!(h.join().unwrap(), Err(CallError::Timeout));
+    }
+    assert_eq!(waited.join().unwrap(), Err(CallError::Timeout));
+    c.close(Duration::from_secs(1));
+}
+
+#[test]
 fn launch_failures_are_typed_from_the_launcher_exit_status() {
     let sh = |script: &str| {
         let mut c = Command::new("sh");

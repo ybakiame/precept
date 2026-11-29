@@ -212,7 +212,7 @@ mod native_bridge {
         collections::{HashMap, HashSet},
         process::{Child, ChildStdin, Command, Stdio},
         sync::{
-            Arc, Mutex,
+            Arc, Condvar, Mutex,
             atomic::{AtomicBool, AtomicU64, Ordering},
             mpsc,
         },
@@ -434,6 +434,18 @@ mod native_bridge {
         abandoned: Mutex<HashSet<u64>>,
         next: AtomicU64,
         alive: AtomicBool,
+        /// Requests sent and not yet answered, at most [`MAX_IN_FLIGHT`]: the
+        /// helper refuses more with `Busy`, so a call waits for a slot instead.
+        in_flight: Mutex<usize>,
+        freed: Condvar,
+    }
+    /// One of the helper's request slots, given back when the call ends.
+    struct Slot<'a>(&'a Inner);
+    impl Drop for Slot<'_> {
+        fn drop(&mut self) {
+            *self.0.in_flight.lock().unwrap() -= 1;
+            self.0.freed.notify_one();
+        }
     }
     #[derive(Clone)]
     pub struct Client {
@@ -459,6 +471,8 @@ mod native_bridge {
                 abandoned: Mutex::default(),
                 next: AtomicU64::new(1),
                 alive: AtomicBool::new(true),
+                in_flight: Mutex::new(0),
+                freed: Condvar::new(),
             });
             let (hello_tx, hello_rx) = mpsc::sync_channel::<Hello2>(1);
             let reader = inner.clone();
@@ -534,11 +548,14 @@ mod native_bridge {
         pub fn alive(&self) -> bool {
             self.inner.alive.load(Ordering::SeqCst)
         }
-        /// One typed request. Never retried here.
+        /// One typed request. Never retried here. It waits for a free request
+        /// slot within `timeout`, which covers the wait and the answer.
         pub fn call(&self, op: Op, timeout: Duration) -> Result<Value, CallError> {
             if !self.alive() {
                 return Err(CallError::NotSent);
             }
+            let deadline = std::time::Instant::now() + timeout;
+            let _slot = self.slot(deadline)?;
             let id = self.inner.next.fetch_add(1, Ordering::SeqCst);
             let body = serde_json::to_vec(&Request {
                 version: VERSION,
@@ -568,7 +585,7 @@ mod native_bridge {
                     return Err(CallError::Lost);
                 }
             }
-            match rx.recv_timeout(timeout) {
+            match rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())) {
                 Ok(reply) => match (reply.ok, reply.error) {
                     (Some(value), None) => Ok(value),
                     (None, Some(code)) => Err(CallError::Remote(known_error(&code))),
@@ -583,6 +600,28 @@ mod native_bridge {
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => Err(CallError::Lost),
             }
+        }
+        /// Waits until fewer than [`MAX_IN_FLIGHT`] requests are unanswered. A
+        /// cancelled request frees its slot at once: the helper reads frames in
+        /// order, so it drops the cancelled task before any later request.
+        fn slot(&self, deadline: std::time::Instant) -> Result<Slot<'_>, CallError> {
+            let mut in_flight = self.inner.in_flight.lock().unwrap();
+            while *in_flight >= MAX_IN_FLIGHT {
+                if !self.alive() {
+                    return Err(CallError::NotSent);
+                }
+                let left = deadline.saturating_duration_since(std::time::Instant::now());
+                if left.is_zero() {
+                    // Never sent: the same answer the helper gives when full.
+                    return Err(CallError::Remote("Busy"));
+                }
+                in_flight = self.inner.freed.wait_timeout(in_flight, left).unwrap().0;
+            }
+            if !self.alive() {
+                return Err(CallError::NotSent);
+            }
+            *in_flight += 1;
+            Ok(Slot(&self.inner))
         }
         fn send_cancel(&self, target: u64) -> std::io::Result<()> {
             let id = self.inner.next.fetch_add(1, Ordering::SeqCst);
@@ -636,6 +675,8 @@ mod native_bridge {
             let _ = self.child.lock().unwrap().kill();
             // Dropping senders wakes every waiter with `Lost`.
             self.pending.lock().unwrap().clear();
+            // And every call still waiting for a slot gives up unsent.
+            self.freed.notify_all();
         }
     }
 
