@@ -6,7 +6,7 @@ use crate::*;
 use precept_ui_core::{
     activity::date_time,
     i18n::Msg,
-    memory::{Entry, Kind, author, why},
+    memory::{Entry, Kind, author, links, usage, why},
 };
 use tokens::palette;
 use ui::{BadgeVariant, ButtonSize, ButtonVariant, badge, button, scale, surface};
@@ -198,6 +198,11 @@ fn badges(model: Signal<Model>, m: &Model, e: &Entry) -> AnyElement {
             Msg::MemoryProposed,
             BadgeVariant::Info,
         ),
+        (
+            e.resolved_by.is_some(),
+            Msg::MemoryResolved,
+            BadgeVariant::Success,
+        ),
     ] {
         if on {
             row = row.child(badge(model, m.word(msg)).variant(variant));
@@ -219,10 +224,15 @@ fn stamps(m: &Model, e: &Entry) -> Option<String> {
     )
 }
 
+/// Who and when, and how much the note was used (what to prune).
 fn byline(m: &Model, e: &Entry) -> String {
-    m.word(Msg::MemoryByline)
-        .replace("{by}", &author(m.locale, e.by.as_deref()))
-        .replace("{time}", &date_time(e.updated_ms))
+    format!(
+        "{} · {}",
+        m.word(Msg::MemoryByline)
+            .replace("{by}", &author(m.locale, e.by.as_deref()))
+            .replace("{time}", &date_time(e.updated_ms)),
+        usage(m.locale, e)
+    )
 }
 
 /// One note, the whole row pressable (it opens the detail): its title, its
@@ -323,6 +333,38 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
                             ))
                             .child(caption(model, why(m.locale, &e)))
                             .children(stamps(&m, &e).map(|line| caption(model, line))),
+                    )
+                    // The lesson that resolved this attempt, or the attempts
+                    // this lesson resolved; each opens in this sheet.
+                    .children(
+                        m.memory
+                            .list
+                            .as_deref()
+                            .map(|list| links(list, &e))
+                            .unwrap_or_default()
+                            .into_iter()
+                            .map(|(other, msg)| {
+                                let id = other.id.clone();
+                                let line = m.word(msg).replace("{title}", &other.title);
+                                view()
+                                    .flex_row()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(text(line.clone()).text_size(px(scale::text::BODY)))
+                                    .child(
+                                        button(model, "")
+                                            .label_fn(word(model, Msg::MemoryOpenLinked))
+                                            .spoken(move || line.clone().into())
+                                            .size(ButtonSize::Small)
+                                            .variant(ButtonVariant::Ghost)
+                                            .on_press(move || {
+                                                model.update(|m| m.memory.open = Some(id.clone()))
+                                            }),
+                                    )
+                                    .into_element()
+                            })
+                            .collect::<Vec<_>>(),
                     )
                     .child(ui::markdown_view(model, e.body.clone()))
                     .child(

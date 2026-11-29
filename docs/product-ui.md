@@ -209,10 +209,13 @@ notes, not rules, and that agents write them only where agent writes are allowed
 **Memory** (in the Workspace group, after Sessions) shows the selected project's
 memory: a counts line by kind with Refresh and **Clear all…** (confirmed), then
 one card per kind (Environment, Cautions, Lessons, Attempts), heaviest first.
-Each note shows its title, first line, who wrote it and when, its weight with
-the reasons (kind, pin, confirmations, recalls, your edit, fading) and badges
-for pinned, changed often lately, fading and edited by you. A note opens a sheet
-with its text, a **Pinned** switch, **Edit…** (title and text; kept as your
+Each note shows its title, first line, who wrote it and when, how often it was
+reaffirmed and recalled (or that it never was, so unused notes can be pruned),
+and badges for pinned, changed often lately, fading, edited by you and
+resolved (an attempt a lesson resolved). A note opens a sheet with its weight
+and the reasons (kind, pin, confirmations, recalls, your edit, fading), the
+lesson that resolved it or the attempts it resolved (each opens in the sheet),
+its text, a **Pinned** switch, **Edit…** (title and text; kept as your
 correction), **Delete…** (confirmed) and its earlier versions, each as a diff
 against the current text with **Restore**, and **Propose as a rule…**, which
 opens Review on the project's conventions with a new draft from the note (its

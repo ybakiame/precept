@@ -81,6 +81,9 @@ pub struct Entry {
     pub written_on: Option<crate::presentation::Stamp>,
     #[serde(default)]
     pub confirmed_on: Option<crate::presentation::Stamp>,
+    /// On an attempt: the lesson that resolved it.
+    #[serde(default)]
+    pub resolved_by: Option<String>,
 }
 
 /// Text that keeps its line breaks: no other control or bidi characters,
@@ -114,6 +117,7 @@ pub fn parse(v: serde_json::Value) -> Result<Vec<Entry>, &'static str> {
         e.title = sanitize(&e.title, 120);
         e.body = block(&e.body, 2000);
         e.by = e.by.as_deref().map(|b| sanitize(b, 64));
+        e.resolved_by = e.resolved_by.as_deref().map(|id| sanitize(id, 16));
         e.history.truncate(5);
         for h in &mut e.history {
             h.body = block(&h.body, 2000);
@@ -198,6 +202,33 @@ pub fn why(locale: Locale, e: &Entry) -> String {
         .replace("{parts}", &parts.join(" · "))
 }
 
+/// How much the note was used: reaffirmed and recalled, in words.
+pub fn usage(locale: Locale, e: &Entry) -> String {
+    if e.confirmations == 0 && e.recalls == 0 {
+        return tr(locale, Msg::MemoryUnused).to_owned();
+    }
+    tr(locale, Msg::MemoryUsage)
+        .replace("{c}", &e.confirmations.to_string())
+        .replace("{r}", &e.recalls.to_string())
+}
+
+/// The note linked to `e` in `list`: the lesson that resolved an attempt, or
+/// the attempts a lesson resolved; each with the words that name the link.
+pub fn links<'a>(list: &'a [Entry], e: &Entry) -> Vec<(&'a Entry, Msg)> {
+    match &e.resolved_by {
+        Some(id) => list
+            .iter()
+            .filter(|l| &l.id == id)
+            .map(|l| (l, Msg::MemoryResolvedBy))
+            .collect(),
+        None => list
+            .iter()
+            .filter(|a| a.resolved_by.as_deref() == Some(e.id.as_str()))
+            .map(|a| (a, Msg::MemoryResolves))
+            .collect(),
+    }
+}
+
 /// The Memory page's state.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MemoryPage {
@@ -228,6 +259,29 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    #[test]
+    fn usage_in_words_and_links_both_ways() {
+        let list = parse(json!({"entries":[
+            {"id":"aaaaaaaaaaaaaaaa","kind":"attempt","title":"Tried","body":"b","updated_ms":1,
+             "by":null,"weight":20.0,"resolved_by":"bbbbbbbbbbbbbbbb"},
+            {"id":"bbbbbbbbbbbbbbbb","kind":"lesson","title":"Learned","body":"b","updated_ms":1,
+             "by":null,"weight":48.0,"confirmations":2,"recalls":5}
+        ]}))
+        .unwrap();
+        let (attempt, lesson) = (&list[0], &list[1]);
+        assert_eq!(usage(Locale::En, attempt), "never reaffirmed or recalled");
+        assert_eq!(usage(Locale::En, lesson), "reaffirmed 2 · recalled 5");
+        let up = links(&list, attempt);
+        assert_eq!(
+            (up[0].0.title.as_str(), up[0].1),
+            ("Learned", Msg::MemoryResolvedBy)
+        );
+        let down = links(&list, lesson);
+        assert_eq!(
+            (down[0].0.title.as_str(), down[0].1),
+            ("Tried", Msg::MemoryResolves)
+        );
+    }
     #[test]
     fn parses_bounds_and_explains_weight() {
         let list = parse(json!({"entries":[{
