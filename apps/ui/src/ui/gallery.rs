@@ -6,7 +6,8 @@
 use super::prelude::*;
 use super::{
     BadgeVariant, ButtonSize, ButtonVariant, NavIdentity, alert_dialog, badge, button, empty,
-    field, guide_step, input, menu, nav_item, next_action, properties, radio_group, surface, tabs,
+    field, guide_step, input, labeled_switch, menu, nav_item, next_action, properties, quick_tile,
+    radio_group, surface, switch, tabs, tile_spacer,
 };
 use precept_ui_core::appearance::{ColorMode, ThemeId};
 
@@ -283,6 +284,87 @@ pub fn Gallery() -> impl IntoElement {
     .secondary("Open Dashboard", || {})
     .into_element();
 
+    // Switches: a plain switch named for screen readers (its row carries the
+    // visible label), one with its label inside the control, a disabled one,
+    // and quick tiles sharing a row with a spacer.
+    let plain = signal(true);
+    let deprecated = signal(false);
+    let tile_a = signal(true);
+    let tile_b = signal(false);
+    let switches = view()
+        .gap_3()
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_4()
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(text("Reduce motion"))
+                        .child(switch(
+                            model,
+                            || "Reduce motion".into(),
+                            move || plain.get(),
+                            || false,
+                            move |on| plain.set(on),
+                        )),
+                )
+                .child(labeled_switch(
+                    model,
+                    || "Show deprecated".into(),
+                    move || deprecated.get(),
+                    || false,
+                    move |on| deprecated.set(on),
+                ))
+                .child(labeled_switch(
+                    model,
+                    || "Unavailable switch".into(),
+                    || true,
+                    || true,
+                    |_| {},
+                ))
+                .child(text(move || {
+                    format!(
+                        "Reduce motion {} · Show deprecated {}",
+                        if plain.get() { "on" } else { "off" },
+                        if deprecated.get() { "on" } else { "off" }
+                    )
+                })),
+        )
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .gap_3()
+                .child(
+                    quick_tile(model, INBOX, move || tile_a.get(), move |on| tile_a.set(on))
+                        .title_fn(|| "Agent access".into())
+                        .detail(|| "Agents read this project's context.".into()),
+                )
+                .child(
+                    quick_tile(
+                        model,
+                        REFRESH,
+                        move || tile_b.get(),
+                        move |on| tile_b.set(on),
+                    )
+                    .title_fn(|| "Suggestions".into())
+                    .detail(|| "Agents may file suggestions for review.".into()),
+                )
+                .child(
+                    quick_tile(model, INBOX, || false, |_| {})
+                        .title_fn(|| "Gate".into())
+                        .detail(|| "Turn on agent access first.".into())
+                        .disabled(|| true),
+                )
+                .child(tile_spacer()),
+        )
+        .into_element();
+
     let destructive = view()
         .flex_row()
         .flex_wrap()
@@ -514,6 +596,7 @@ pub fn Gallery() -> impl IntoElement {
                         .child(row(model, "Inputs", vec![fields]))
                         .child(row(model, "Field", vec![labeled]))
                         .child(row(model, "Radio group", vec![radios]))
+                        .child(row(model, "Switches", vec![switches]))
                         .child(row(model, "Navigation", vec![navigation]))
                         .child(row(model, "Launch guide step", vec![guide]))
                         .child(row(model, "Next action", vec![recommendation]))
@@ -576,6 +659,20 @@ mod tests {
         // A destination press selects it; facts read as one element each.
         app.press("Preferences").unwrap();
         app.wait_for("Branch: master").unwrap();
+        // A switch press flips the value the app owns; the label inside the
+        // control toggles it too.
+        app.press("Reduce motion").unwrap();
+        app.wait_for("Reduce motion off · Show deprecated off")
+            .unwrap();
+        app.press("Show deprecated").unwrap();
+        app.wait_for("Reduce motion off · Show deprecated on")
+            .unwrap();
+        assert!(
+            app.screen()
+                .texts()
+                .iter()
+                .any(|t| t.contains("Turn on agent access first."))
+        );
         // Tabs move the selection by keyboard activation.
         app.press("Detail").unwrap();
         app.wait_for("Selected tab: Detail").unwrap();
