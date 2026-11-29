@@ -142,7 +142,8 @@ pub struct Snapshot {
     pub health: Health,
     pub projects: Vec<Project>,
     /// The daemon's whole project set (`project.list`), including projects
-    /// not served yet (`unregistered`) or any more (`unavailable`).
+    /// not served yet (`unregistered`), recorded by this Profile at an old root
+    /// (`moved`), or not any more (`unavailable`).
     #[serde(default)]
     pub directory: Vec<ProjectEntry>,
 }

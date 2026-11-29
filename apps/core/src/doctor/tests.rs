@@ -239,6 +239,14 @@ fn workspace_sharing_and_activity_name_the_break() {
     assert_eq!(find(&cs, Msg::DoctorActivity).level, Level::Off);
     let (problems, _) = tally(&cs);
     assert_eq!(problems, 2);
+    // A Profile left at a moved project's old folder says so, not "gone".
+    let mut moved = (**m.data.as_ref().unwrap()).clone();
+    moved.directory[0].state = "moved".into();
+    m.data = Some(std::sync::Arc::new(moved));
+    let cs = checks(&m);
+    let ws = find(&cs, Msg::DoctorWorkspace);
+    assert_eq!((ws.level, ws.fix), (Level::Problem, Some(Fix::Workspaces)));
+    assert_eq!(ws.detail, m.word(Msg::DoctorMoved));
 
     let event = |kind: &str, outcome: &str, at_ms| crate::activity::Event {
         id: at_ms,

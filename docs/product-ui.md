@@ -99,7 +99,9 @@ Organize navigation around three clear operational paths plus utilities:
 - **Set up:** **Runtime checks** unites **Connection** and **Profile** as two step
   tabs with live completion indicators (`✓` or `n/2`). **Workspaces**
   is a separate management page directly below it, strictly for registration,
-  editing (a display name, and the new folder of a moved project) and removal;
+  editing (a display name, and the new folder of a moved project) and removal; a
+  project this Profile records at its old folder (moved while another Profile was
+  selected) is listed as such, with **Use current folder** to move the record;
   clicking a workspace row never switches the active project. A display name
   leads wherever a project is shown; the row keeps the name beside its folder.
   **Agents** follows Workspaces and keeps the launch-guide order: its first section

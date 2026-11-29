@@ -406,6 +406,7 @@ fn state_badge(model: Signal<Model>, state: &str) -> impl IntoElement {
     let (key, variant) = match state {
         "ready" => (Msg::ProjectReady, BadgeVariant::Success),
         "unregistered" => (Msg::ProjectUnregistered, BadgeVariant::Neutral),
+        "moved" => (Msg::ProjectMoved, BadgeVariant::Warning),
         _ => (Msg::ProjectUnavailable, BadgeVariant::Warning),
     };
     badge(model, model.get_untracked().word(key)).variant(variant)
@@ -498,18 +499,22 @@ fn list(model: Signal<Model>) -> impl IntoElement {
                             info
                         })
                         .child(state_badge(model, &entry.state));
-                    if live && entry.state == "unregistered" {
+                    if live && matches!(entry.state.as_str(), "unregistered" | "moved") {
                         let name = entry.name.clone();
+                        // A moved record takes the same write: the Profile's
+                        // record moves to the folder the daemon serves.
+                        let moved = entry.state == "moved";
                         row = row.child(
                             button(model, "")
                                 // Like Add, says when the press also turns writes on.
                                 .label_fn(move || {
                                     model
                                         .get()
-                                        .word(if writes_on(model) {
-                                            Msg::RegisterProject
-                                        } else {
-                                            Msg::EnableAndRegister
+                                        .word(match (moved, writes_on(model)) {
+                                            (true, true) => Msg::UseCurrentFolder,
+                                            (true, false) => Msg::EnableAndUseCurrentFolder,
+                                            (false, true) => Msg::RegisterProject,
+                                            (false, false) => Msg::EnableAndRegister,
                                         })
                                         .into()
                                 })
@@ -517,7 +522,9 @@ fn list(model: Signal<Model>) -> impl IntoElement {
                                     let name = entry.name.clone();
                                     move || {
                                         let m = model.get();
-                                        let action = if writes_on(model) {
+                                        let action = if moved {
+                                            m.word(Msg::UseCurrentFolderSpoken)
+                                        } else if writes_on(model) {
                                             m.word(Msg::RegisterProjectSpoken)
                                         } else {
                                             m.word(Msg::EnableAndRegisterSpoken)

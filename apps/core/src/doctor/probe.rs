@@ -142,6 +142,12 @@ fn workspace(m: &Model) -> Vec<Check> {
             m.word(Msg::DoctorUnregistered),
             Some(Fix::Workspaces),
         ),
+        "moved" => check(
+            Msg::DoctorWorkspace,
+            Level::Problem,
+            m.word(Msg::DoctorMoved),
+            Some(Fix::Workspaces),
+        ),
         _ => check(
             Msg::DoctorWorkspace,
             Level::Problem,
