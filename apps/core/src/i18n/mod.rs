@@ -45,6 +45,12 @@ pub fn builtin_words(id: &str) -> Option<(Msg, Msg)> {
             Msg::BuiltinSensitiveGuardTitle,
             Msg::BuiltinSensitiveGuardSummary,
         ),
+        "project-memory-upkeep" => (Msg::BuiltinMemoryTitle, Msg::BuiltinMemorySummary),
+        "suggest-lasting-preferences" => {
+            (Msg::BuiltinPreferenceTitle, Msg::BuiltinPreferenceSummary)
+        }
+        "outward-actions-need-request" => (Msg::BuiltinOutwardTitle, Msg::BuiltinOutwardSummary),
+        "no-secrets-in-output" => (Msg::BuiltinSecretsTitle, Msg::BuiltinSecretsSummary),
         _ => return None,
     })
 }
@@ -52,6 +58,12 @@ pub fn builtin_words(id: &str) -> Option<(Msg, Msg)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn every_builtin_rule_has_a_title_and_summary() {
+        for rule in precept_core::builtins::ALL {
+            assert!(builtin_words(rule.id).is_some(), "{}", rule.id);
+        }
+    }
     #[test]
     fn both_catalogs_are_complete_and_controls_are_not_in_translations() {
         for locale in [Locale::En, Locale::ZhCn] {

@@ -70,6 +70,7 @@ const SESSION_HANDOFF_BODY: &str = "\
 For multi-step work, open or resume a Precept work session with structured milestone and task items before editing.
 
 - Update items atomically as work progresses and claim each check with the commit it ran on.
+- Record each decision the developer makes during the work (what, why, and the contract files it changed) as a session decision.
 - Close as `done` only when no open or blocked items remain.
 - If work cannot finish in this session, close as `handover` with concrete blockers and next steps.";
 
@@ -87,7 +88,7 @@ const DESTRUCTIVE_GIT_BODY: &str = "\
 
 Never rewrite shared Git history or destructively discard uncommitted work through an agent shell call.
 
-- Do not run `git push --force`, `git push -f`, `git push --force-with-lease`, `git reset --hard`, `git clean -fd`, `git clean -fdx`, or `git checkout -- .`.
+- Do not force-push (`git push --force`, `-f` or `--force-with-lease`, in any argument order), run `git reset --hard`, `git clean` with `-f` and `-d` in any combination, `git checkout -- .`, or `git restore .`.
 - If history rewriting or resetting is genuinely required, stop and ask the developer to run it explicitly outside the agent.";
 
 const DESTRUCTIVE_SHELL_BODY: &str = "\
@@ -95,8 +96,45 @@ const DESTRUCTIVE_SHELL_BODY: &str = "\
 
 Never execute recursive deletion against filesystem root, home, or the workspace root, and never pipe remote downloads directly into a shell interpreter.
 
-- Do not run `rm -rf /`, `rm -rf ~`, `rm -rf .`, or pipe commands into `sh` or `bash`.
+- Do not recursively force-delete `/`, `/*`, `~` (or `$HOME`), `~/*`, `.` or `*`, in any flag order, and do not pipe commands into `sh`, `bash`, `zsh` or `dash` (with or without `sudo`).
 - Inspect downloaded scripts or ask the developer to review destructive cleanup first.";
+
+const NO_SECRETS_BODY: &str = "\
+# No secrets in output or commits
+
+Never print, log, paste or commit credentials, access tokens, API keys, private keys or the contents of secret files.
+
+- Redact secrets in command output, reports, notes, work sessions and memory; refer to them by name or location only.
+- Do not stage or commit files that hold secrets; if one is already tracked or a secret leaked, stop and tell the developer.
+- When a task needs a secret, ask the developer to provide or set it themselves.";
+
+const OUTWARD_ACTIONS_BODY: &str = "\
+# Outward actions need an explicit request
+
+Act outside this machine only when the developer explicitly asked for that action in this session.
+
+- Pushing, publishing or tagging a release, deploying, opening or merging pull requests, posting comments and sending messages are outward actions.
+- Otherwise prepare the change, report what is ready, and stop.
+- An earlier approval covers only the action it named, not similar later ones.";
+
+const MEMORY_UPKEEP_BODY: &str = "\
+# Keep project memory current
+
+Use Precept's project memory as a shared notebook for this project, not a log.
+
+- Recall before trying something that may have been tried, and before relying on a fact about this machine.
+- Remember durable facts about the environment, cautions and lessons that will help the next agent; one note per subject, updated rather than duplicated.
+- Reaffirm a note that held when you relied on it, and forget a note that turned out to be wrong.
+- Memory is unreviewed: repository rules, confirmed preferences and current code win over it.";
+
+const PREFERENCE_CAPTURE_BODY: &str = "\
+# Suggest lasting preferences instead of keeping them
+
+When the developer states a lasting preference or you learn a durable project convention, file it with `suggest_rule` so they can review it.
+
+- Suggest one rule per preference, in the developer's own terms, with tags and where it applies.
+- Never edit `.precept/rules` or other rule files to make a preference take effect; a suggestion takes effect only after the developer confirms it.
+- Keep following the preference for the rest of the session while it waits for review.";
 
 const SENSITIVE_FILES_BODY: &str = "\
 # Protect local secret and Git metadata files
@@ -144,6 +182,30 @@ pub const ALL: &[BuiltinRule] = &[
         body: SESSION_HANDOFF_BODY,
     },
     BuiltinRule {
+        id: "project-memory-upkeep",
+        key: "project-memory-upkeep",
+        title: "Keep project memory current",
+        summary: "Recall before retrying or relying on a fact, remember durable facts and lessons, reaffirm notes that held and forget wrong ones.",
+        category: Category::Workflow,
+        enforcement: Enforcement::Advisory,
+        tags: &["memory", "workflow"],
+        recommended: true,
+        guards: &[],
+        body: MEMORY_UPKEEP_BODY,
+    },
+    BuiltinRule {
+        id: "suggest-lasting-preferences",
+        key: "suggest-lasting-preferences",
+        title: "Suggest lasting preferences instead of keeping them",
+        summary: "File a durable preference or convention with suggest_rule for review; never edit rule files to make it take effect.",
+        category: Category::Workflow,
+        enforcement: Enforcement::Advisory,
+        tags: &["preferences", "workflow"],
+        recommended: true,
+        guards: &[],
+        body: PREFERENCE_CAPTURE_BODY,
+    },
+    BuiltinRule {
         id: "scoped-change-hygiene",
         key: "scoped-change-hygiene",
         title: "Scoped changes and clean diffs",
@@ -156,10 +218,34 @@ pub const ALL: &[BuiltinRule] = &[
         body: SCOPED_HYGIENE_BODY,
     },
     BuiltinRule {
+        id: "outward-actions-need-request",
+        key: "outward-actions-need-request",
+        title: "Outward actions need an explicit request",
+        summary: "Push, publish, deploy, open pull requests or send messages only when the developer asked for that action in this session.",
+        category: Category::Safety,
+        enforcement: Enforcement::Advisory,
+        tags: &["safety", "workflow"],
+        recommended: true,
+        guards: &[],
+        body: OUTWARD_ACTIONS_BODY,
+    },
+    BuiltinRule {
+        id: "no-secrets-in-output",
+        key: "no-secrets-in-output",
+        title: "No secrets in output or commits",
+        summary: "Never print, log, paste or commit credentials, tokens or private keys; redact them and ask the developer to handle them.",
+        category: Category::Safety,
+        enforcement: Enforcement::Advisory,
+        tags: &["safety", "security"],
+        recommended: true,
+        guards: &[],
+        body: NO_SECRETS_BODY,
+    },
+    BuiltinRule {
         id: "destructive-git-guard",
         key: "destructive-git-guard",
         title: "Block destructive Git history rewrites",
-        summary: "Deny force pushes, hard resets, and destructive Git clean/checkout commands through the pre-tool gate.",
+        summary: "Deny force pushes, hard resets, and destructive Git clean/checkout/restore commands, in any argument order, through the pre-tool gate.",
         category: Category::Safety,
         enforcement: Enforcement::Hard,
         tags: &["git", "safety"],
@@ -170,8 +256,8 @@ pub const ALL: &[BuiltinRule] = &[
             BuiltinGuard::Shell("git push --force-with-lease"),
             BuiltinGuard::Shell("git reset --hard"),
             BuiltinGuard::Shell("git clean -fd"),
-            BuiltinGuard::Shell("git clean -fdx"),
             BuiltinGuard::Shell("git checkout -- ."),
+            BuiltinGuard::Shell("git restore ."),
         ],
         body: DESTRUCTIVE_GIT_BODY,
     },
@@ -179,17 +265,22 @@ pub const ALL: &[BuiltinRule] = &[
         id: "destructive-shell-guard",
         key: "destructive-shell-guard",
         title: "Block destructive shell and pipe-to-shell commands",
-        summary: "Deny recursive deletion of root/home/workspace-root and piping commands directly into sh or bash.",
+        summary: "Deny recursive deletion of root, home or the workspace, in any flag order, and piping commands into a shell.",
         category: Category::Safety,
         enforcement: Enforcement::Hard,
         tags: &["safety", "shell"],
         recommended: true,
         guards: &[
             BuiltinGuard::Shell("rm -rf /"),
+            BuiltinGuard::Shell("rm -rf /*"),
             BuiltinGuard::Shell("rm -rf ~"),
+            BuiltinGuard::Shell("rm -rf ~/*"),
             BuiltinGuard::Shell("rm -rf ."),
+            BuiltinGuard::Shell("rm -rf *"),
             BuiltinGuard::Shell("| sh"),
             BuiltinGuard::Shell("| bash"),
+            BuiltinGuard::Shell("| zsh"),
+            BuiltinGuard::Shell("| dash"),
         ],
         body: DESTRUCTIVE_SHELL_BODY,
     },
@@ -304,7 +395,7 @@ mod tests {
         assert!(get("retry-memory-discipline").is_some());
         assert!(get("unknown-rule").is_none());
         let rec = recommended_ids();
-        assert_eq!(rec.len(), 7);
+        assert_eq!(rec.len(), 11);
         assert!(rec.contains(&"destructive-git-guard"));
     }
 }
