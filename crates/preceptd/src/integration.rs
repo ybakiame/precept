@@ -164,14 +164,30 @@ pub enum Vendor {
     /// Antigravity: `~/.gemini/config/hooks.json`, whose top-level keys name
     /// hooks; Precept owns the one named `precept-<project>`.
     Antigravity,
+    /// Qoder: `~/.qoder/settings.json`, Claude Code's hook shape (the same
+    /// file also holds its `mcpServers`).
+    Qoder,
+    /// Qoder CN: `~/.qoder-cn/settings.json`, the same shape as Qoder.
+    QoderCn,
 }
 impl Vendor {
-    pub const ALL: [Vendor; 3] = [Vendor::Claude, Vendor::Codex, Vendor::Antigravity];
+    pub const ALL: [Vendor; 5] = [
+        Vendor::Claude,
+        Vendor::Codex,
+        Vendor::Antigravity,
+        Vendor::Qoder,
+        Vendor::QoderCn,
+    ];
+    /// The harnesses that read Claude Code's full hook shape, including the
+    /// post-read warning and the pre-compaction reminder.
+    pub const CLAUDE_SHAPED: [Vendor; 3] = [Vendor::Claude, Vendor::Qoder, Vendor::QoderCn];
     fn file(self) -> (&'static str, &'static str) {
         match self {
             Vendor::Claude => (".claude", "settings.json"),
             Vendor::Codex => (".codex", "hooks.json"),
             Vendor::Antigravity => (".gemini/config", "hooks.json"),
+            Vendor::Qoder => (".qoder", "settings.json"),
+            Vendor::QoderCn => (".qoder-cn", "settings.json"),
         }
     }
     pub fn name(self) -> &'static str {
@@ -179,6 +195,8 @@ impl Vendor {
             Vendor::Claude => "claude",
             Vendor::Codex => "codex",
             Vendor::Antigravity => "antigravity",
+            Vendor::Qoder => "qoder",
+            Vendor::QoderCn => "qoder_cn",
         }
     }
 }
@@ -218,6 +236,9 @@ impl HookEvent {
             (Self::PreTool, Vendor::Antigravity) => Some(
                 "run_command|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content",
             ),
+            (Self::PreTool, Vendor::Qoder | Vendor::QoderCn) => {
+                Some("Bash|Write|Edit|NotebookEdit")
+            }
             (Self::PostRead, _) => Some("Read"),
             (Self::PreCompact, _) => None,
         }
@@ -314,7 +335,7 @@ fn ours(cmd: &str, project: &str, event: HookEvent) -> bool {
         && named == wanted
 }
 
-fn config_file(home: &Path, vendor: Vendor) -> PathBuf {
+pub(crate) fn config_file(home: &Path, vendor: Vendor) -> PathBuf {
     let (dir, file) = vendor.file();
     home.join(dir).join(file)
 }
@@ -506,13 +527,14 @@ pub(crate) fn program_exists(command: &str) -> bool {
 /// Rewrites, in one write of `vendor`'s file, each listed Precept entry
 /// (project, event, current command) to its current command, if the file
 /// still has the previewed digest (`expected`). The previous file is kept as
-/// `<file>.precept.bak`.
+/// `<file>.precept.bak`. Returns the number of entries rewritten and the
+/// file's digest afterwards (so a same-file MCP edit can chain its CAS).
 pub fn hook_refresh(
     home: &Path,
     vendor: Vendor,
     entries: &[(String, HookEvent, String)],
     expected: Option<&str>,
-) -> Result<usize, Error> {
+) -> Result<(usize, Option<String>), Error> {
     use crate::ojson::J;
     let path = config_file(home, vendor);
     let current = read_config(&path)?;
@@ -521,7 +543,7 @@ pub fn hook_refresh(
         return Err(Error::Conflict);
     }
     let Some(text) = current else {
-        return Ok(0);
+        return Ok((0, None));
     };
     let mut config = crate::ojson::parse(&text).ok_or(Error::InvalidRequest)?;
     if !matches!(config, J::Obj(_)) {
@@ -535,12 +557,12 @@ pub fn hook_refresh(
     }
     let next = crate::ojson::pretty(&config);
     if next == text {
-        return Ok(0);
+        return Ok((0, actual));
     }
     let backup = path.with_file_name(format!("{}.precept.bak", vendor.file().1));
     write_atomic(&backup, &text)?;
     write_atomic(&path, &next)?;
-    Ok(entries.len())
+    Ok((entries.len(), Some(pointer::digest(next.as_bytes()))))
 }
 
 /// A config file Precept may edit: absent, or bounded UTF-8 in a regular file.
@@ -1039,7 +1061,7 @@ mod tests {
             Some(&stale_sha),
         )
         .unwrap();
-        assert_eq!(refreshed, 1);
+        assert_eq!(refreshed.0, 1);
         let after_refresh = hook_status(
             home,
             Vendor::Antigravity,

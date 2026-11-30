@@ -29,10 +29,19 @@ pub enum Client {
     ClaudeCode,
     Codex,
     Antigravity,
+    Qoder,
+    QoderCn,
     Json,
 }
 impl Client {
-    pub const ALL: [Self; 4] = [Self::ClaudeCode, Self::Codex, Self::Antigravity, Self::Json];
+    pub const ALL: [Self; 6] = [
+        Self::ClaudeCode,
+        Self::Codex,
+        Self::Antigravity,
+        Self::Qoder,
+        Self::QoderCn,
+        Self::Json,
+    ];
 }
 
 /// Where the MCP client runs relative to the daemon.
@@ -117,6 +126,18 @@ pub fn snippet(client: Client, launch: &Launch, host: &Host) -> Option<String> {
             .unwrap_or_default();
             format!("# ~/.gemini/config/mcp_config.json\n{json}")
         }
+        Client::Qoder | Client::QoderCn => {
+            let file = if client == Client::Qoder {
+                "~/.qoder/settings.json"
+            } else {
+                "~/.qoder-cn/settings.json"
+            };
+            let json = serde_json::to_string_pretty(&serde_json::json!({
+                "mcpServers": { name: { "command": cmd, "args": args } }
+            }))
+            .unwrap_or_default();
+            format!("# {file}: merge into its \"mcpServers\"\n{json}")
+        }
         Client::Json => serde_json::to_string_pretty(&serde_json::json!({
             "mcpServers": { name: { "command": cmd, "args": args } }
         }))
@@ -131,6 +152,8 @@ pub fn hook_snippet(client: Client, launch: &Launch, host: &Host) -> Option<Stri
         Client::ClaudeCode => ("claude", "~/.claude/settings.json"),
         Client::Codex => ("codex", "~/.codex/hooks.json"),
         Client::Antigravity => ("antigravity", "~/.gemini/config/hooks.json"),
+        Client::Qoder => ("qoder", "~/.qoder/settings.json"),
+        Client::QoderCn => ("qoder_cn", "~/.qoder-cn/settings.json"),
         Client::Json => return None,
     };
     let hook = Launch {
@@ -330,7 +353,7 @@ pub enum Level {
     None,
 }
 /// The agents a level is shown for: (hook vendor and MCP client name).
-pub const AGENTS: [&str; 3] = ["claude", "codex", "antigravity"];
+pub const AGENTS: [&str; 5] = ["claude", "codex", "antigravity", "qoder", "qoder_cn"];
 impl AgentsPage {
     /// `agent`'s level from its session-start hook and MCP entry; `None`
     /// until both were read (never guessed).
@@ -501,5 +524,30 @@ mod tests {
         let mut l = launch();
         l.executable = None;
         assert!(snippet(Client::Codex, &l, &Host::Same).is_none());
+    }
+    #[test]
+    fn qoder_clients_share_one_settings_file_for_mcp_and_hooks() {
+        for (client, file, vendor) in [
+            (Client::Qoder, "~/.qoder/settings.json", "qoder"),
+            (Client::QoderCn, "~/.qoder-cn/settings.json", "qoder_cn"),
+        ] {
+            let mcp = snippet(client, &launch(), &Host::Same).unwrap();
+            assert!(mcp.starts_with(&format!("# {file}")), "{mcp}");
+            let json: serde_json::Value =
+                serde_json::from_str(mcp.split_once('\n').unwrap().1).unwrap();
+            assert_eq!(
+                json["mcpServers"]["precept"]["command"],
+                "/usr/bin/precept-mcp"
+            );
+            let hook = hook_snippet(client, &launch(), &Host::Same).unwrap();
+            assert!(hook.starts_with(&format!("// {file}")), "{hook}");
+            let json: serde_json::Value =
+                serde_json::from_str(hook.split_once('\n').unwrap().1).unwrap();
+            let cmd = json["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+                .as_str()
+                .unwrap();
+            assert!(cmd.starts_with(&format!("/usr/bin/precept-hook --vendor {vendor} ")));
+            assert!(cmd.ends_with("agent-alpha.cap"));
+        }
     }
 }

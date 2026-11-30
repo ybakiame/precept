@@ -14,6 +14,8 @@ fn refresh_banner(model: Signal<Model>) -> impl IntoElement {
             m.word(match v {
                 "codex" => Msg::TileCodex,
                 "antigravity" => Msg::TileAntigravity,
+                "qoder" => Msg::TileQoder,
+                "qoder_cn" => Msg::TileQoderCn,
                 _ => Msg::TileClaude,
             })
             .to_owned()
@@ -120,42 +122,44 @@ fn agent_card_header(model: Signal<Model>, agent: &'static str, title: Msg) -> i
         .child(level_badge(model, agent))
 }
 
-fn claude_card(model: Signal<Model>) -> impl IntoElement {
+/// A Claude-shaped harness: MCP plus the session-start, gate, post-read and
+/// pre-compact hooks (Claude Code, Qoder and Qoder CN read the same shape).
+fn full_agent_card(model: Signal<Model>, vendor: &'static str, title: Msg) -> impl IntoElement {
     surface(model)
-        .child(agent_card_header(model, "claude", Msg::TileClaude))
+        .child(agent_card_header(model, vendor, title))
         .child(
             view()
                 .flex_row()
                 .flex_wrap()
                 .gap_2()
-                .child(mcp_tile(model, "claude", Msg::TileClaude))
+                .child(mcp_tile(model, vendor, title))
                 .child(hook_tile(
                     model,
-                    "claude",
+                    vendor,
                     "session_start",
                     Msg::FeatureSessionStart,
-                    Msg::TileClaude,
+                    title,
                 ))
                 .child(hook_tile(
                     model,
-                    "claude",
+                    vendor,
                     "pre_tool",
                     Msg::FeaturePreToolGate,
-                    Msg::TileClaude,
+                    title,
                 ))
                 .child(hook_tile(
                     model,
-                    "claude",
+                    vendor,
                     "post_read",
                     Msg::FeaturePostRead,
-                    Msg::TileClaude,
+                    title,
                 ))
                 .child(hook_tile(
                     model,
-                    "claude",
+                    vendor,
                     "pre_compact",
                     Msg::FeaturePreCompact,
-                    Msg::TileClaude,
+                    title,
                 )),
         )
 }
@@ -189,6 +193,21 @@ fn standard_agent_card(model: Signal<Model>, vendor: &'static str, title: Msg) -
 /// Per-agent integrations grouped by agent card, followed by shared repository
 /// integration and concise instructions for other agents.
 pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
+    let qoder_pair = view()
+        .flex_row()
+        .flex_wrap()
+        .items_start()
+        .gap_4()
+        .child(view().flex_1().min_w(px(340.0)).child(full_agent_card(
+            model,
+            "qoder",
+            Msg::TileQoder,
+        )))
+        .child(view().flex_1().min_w(px(340.0)).child(full_agent_card(
+            model,
+            "qoder_cn",
+            Msg::TileQoderCn,
+        )));
     let pair = view()
         .flex_row()
         .flex_wrap()
@@ -236,7 +255,8 @@ pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
             .text_size(px(scale::text::CAPTION))
             .text_color(move || palette(model).error),
         )
-        .child(claude_card(model))
+        .child(full_agent_card(model, "claude", Msg::TileClaude))
+        .child(qoder_pair)
         .child(pair)
         .child(shared)
 }
@@ -267,8 +287,10 @@ pub(super) fn hook_command(model: Signal<Model>) -> impl IntoElement {
                     .as_ref()
                     .and_then(|h| h.get("claude"))
                     .map(|h| {
-                        h.command
-                            .replace("--vendor claude", "--vendor <claude|codex|antigravity>")
+                        h.command.replace(
+                            "--vendor claude",
+                            "--vendor <claude|codex|antigravity|qoder|qoder_cn>",
+                        )
                     })
                     .unwrap_or_default()
             })

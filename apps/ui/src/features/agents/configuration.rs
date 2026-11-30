@@ -9,6 +9,8 @@ pub(super) fn configure(model: Signal<Model>) -> impl IntoElement {
             Client::ClaudeCode => Msg::ClientClaude,
             Client::Codex => Msg::ClientCodex,
             Client::Antigravity => Msg::ClientAntigravity,
+            Client::Qoder => Msg::ClientQoder,
+            Client::QoderCn => Msg::ClientQoderCn,
             Client::Json => Msg::ClientJson,
         };
         client_tabs = client_tabs.add_fn(
@@ -65,6 +67,8 @@ pub(super) fn configure(model: Signal<Model>) -> impl IntoElement {
                         Client::ClaudeCode => Msg::HowClaude,
                         Client::Codex => Msg::HowCodex,
                         Client::Antigravity => Msg::HowAntigravity,
+                        Client::Qoder => Msg::HowQoder,
+                        Client::QoderCn => Msg::HowQoderCn,
                         Client::Json => Msg::HowJson,
                     })
                 }))
@@ -336,4 +340,6 @@ pub(crate) fn level_rows(model: Signal<Model>, heading: bool) -> View {
         .child(row("claude", Msg::TileClaude))
         .child(row("codex", Msg::TileCodex))
         .child(row("antigravity", Msg::TileAntigravity))
+        .child(row("qoder", Msg::TileQoder))
+        .child(row("qoder_cn", Msg::TileQoderCn))
 }

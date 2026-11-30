@@ -24,15 +24,31 @@ pub enum Client {
     Codex,
     /// Antigravity: `~/.gemini/config/mcp_config.json`, `mcpServers`.
     Antigravity,
+    /// Qoder: `~/.qoder/settings.json`, `mcpServers` (the same file holds its
+    /// hooks).
+    Qoder,
+    /// Qoder CN: `~/.qoder-cn/settings.json`, `mcpServers`.
+    QoderCn,
 }
 impl Client {
-    pub const ALL: [Client; 3] = [Client::Claude, Client::Codex, Client::Antigravity];
+    pub const ALL: [Client; 5] = [
+        Client::Claude,
+        Client::Codex,
+        Client::Antigravity,
+        Client::Qoder,
+        Client::QoderCn,
+    ];
     fn file(self) -> &'static str {
         match self {
             Client::Claude => ".claude.json",
             Client::Codex => ".codex/config.toml",
             Client::Antigravity => ".gemini/config/mcp_config.json",
+            Client::Qoder => ".qoder/settings.json",
+            Client::QoderCn => ".qoder-cn/settings.json",
         }
+    }
+    pub(crate) fn config_path(self, home: &Path) -> std::path::PathBuf {
+        home.join(self.file())
     }
 }
 

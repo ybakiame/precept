@@ -270,6 +270,8 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     app.sees("Claude Code").unwrap();
     app.sees("Codex").unwrap();
     app.sees("Antigravity").unwrap();
+    app.sees("Qoder").unwrap();
+    app.sees("Qoder CN").unwrap();
     contains(&mut app, "SessionStart hook");
     assert!(!app.screen().shows("Configure · precept"), "folded");
     app.presses("Advanced: manual setup").unwrap();
@@ -546,6 +548,16 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     );
     let hook_text = std::fs::read_to_string(&agy_hooks).unwrap();
     assert!(hook_text.contains("--vendor antigravity --project delta"));
+    // Qoder keeps its MCP entry and its hooks in one settings.json.
+    let qoder_settings = f.root.path().join(".qoder/settings.json");
+    app.presses("Qoder MCP server").unwrap();
+    contains(&mut app, "Listed in every session · ~/.qoder/settings.json");
+    app.presses("Qoder session-start hook").unwrap();
+    contains(&mut app, "Briefs each session · ~/.qoder/settings.json");
+    let qoder_text = std::fs::read_to_string(&qoder_settings).unwrap();
+    let v: Value = serde_json::from_str(&qoder_text).unwrap();
+    assert!(v["mcpServers"]["precept"]["command"].is_string());
+    assert!(qoder_text.contains("--vendor qoder --project delta"));
     // The AGENTS.md switch: previewed before writing, removed at once.
     let agents_md = f.root.path().join("delta/AGENTS.md");
     assert!(!agents_md.exists());

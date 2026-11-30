@@ -2,16 +2,20 @@ use super::presentation::{Check, Fix, Level, check};
 use crate::{Model, Phase, i18n::Msg};
 
 /// The harnesses with a one-switch session-start hook, in page order.
-pub const HOOKS: [(&str, Msg); 3] = [
+pub const HOOKS: [(&str, Msg); 5] = [
     ("claude", Msg::DoctorHookClaude),
     ("codex", Msg::DoctorHookCodex),
     ("antigravity", Msg::DoctorHookAntigravity),
+    ("qoder", Msg::DoctorHookQoder),
+    ("qoder_cn", Msg::DoctorHookQoderCn),
 ];
 /// The clients with a one-switch MCP entry, in page order.
-pub const MCP: [(&str, Msg); 3] = [
+pub const MCP: [(&str, Msg); 5] = [
     ("claude", Msg::DoctorMcpClaude),
     ("codex", Msg::DoctorMcpCodex),
     ("antigravity", Msg::DoctorMcpAntigravity),
+    ("qoder", Msg::DoctorMcpQoder),
+    ("qoder_cn", Msg::DoctorMcpQoderCn),
 ];
 
 fn daemon(m: &Model) -> Check {
@@ -574,6 +578,8 @@ fn rules(m: &Model) -> Vec<Check> {
                 ("claude", Msg::TileClaude),
                 ("codex", Msg::TileCodex),
                 ("antigravity", Msg::TileAntigravity),
+                ("qoder", Msg::TileQoder),
+                ("qoder_cn", Msg::TileQoderCn),
             ]
             .iter()
             .filter(|(v, _)| h.of(v, "pre_tool").is_some_and(|s| s.installed))
@@ -652,7 +658,13 @@ fn level(m: &Model) -> Check {
     if !for_project(m, m.selected_project.as_deref()) {
         return unread(m);
     }
-    let names = [Msg::TileClaude, Msg::TileCodex, Msg::TileAntigravity];
+    let names = [
+        Msg::TileClaude,
+        Msg::TileCodex,
+        Msg::TileAntigravity,
+        Msg::TileQoder,
+        Msg::TileQoderCn,
+    ];
     let mut parts = vec![];
     let mut levels = vec![];
     for (agent, name) in AGENTS.iter().zip(names) {

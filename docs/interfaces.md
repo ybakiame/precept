@@ -181,8 +181,9 @@ commits or writes any other file. `precept project pointer` exposes both.
 ### Session-start hooks in the agents' configuration
 
 Operator-only `integration.hooks {project}` reports, for Claude Code
-(`~/.claude/settings.json`), Codex (`~/.codex/hooks.json`), and Antigravity
-(`~/.gemini/config/hooks.json`), the harnesses
+(`~/.claude/settings.json`), Codex (`~/.codex/hooks.json`), Antigravity
+(`~/.gemini/config/hooks.json`), Qoder (`~/.qoder/settings.json`) and Qoder CN
+(`~/.qoder-cn/settings.json`), the harnesses
 Precept sets up itself, in the daemon user's home: `file`, `exists`, `sha256`, `malformed` (not a JSON object), `installed`,
 `current` (installed exactly as written now) and the exact `command`, or
 `available: false` when no `precept-hook` ships beside `precept-mcp`.
@@ -200,11 +201,13 @@ The same methods take `event: "pre_tool"` (default `session_start`) for the
 pre-tool gate entry: its command adds `--event pre-tool`, and it sits under
 `PreToolUse` in a group with a tool matcher (Claude Code
 `Bash|Write|Edit|MultiEdit|NotebookEdit`, Codex `Bash|apply_patch`,
-Antigravity `run_command|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content`).
-`event: "post_read"` (Claude Code only; other vendors are `Unsupported`) adds the
+Antigravity `run_command|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content`,
+Qoder and Qoder CN `Bash|Write|Edit|NotebookEdit`).
+`event: "post_read"` (the Claude-shaped harnesses — Claude Code, Qoder and
+Qoder CN; other vendors are `Unsupported`) adds the
 stale-document warning: `--event post-read` under `PostToolUse` with matcher
-`Read`, listed under `read_hooks`. `event: "pre_compact"` (Claude Code only;
-Codex is `Unsupported`) adds the work-state reminder
+`Read`, listed under `read_hooks`. `event: "pre_compact"` (the same Claude-shaped
+harnesses; Codex and Antigravity are `Unsupported`) adds the work-state reminder
 before the harness compacts the conversation: `--event pre-compact` under
 `PreCompact`, listed under `compact_hooks`. Session-start, gate, read and
 compact entries are added and removed independently. The status
@@ -276,12 +279,17 @@ agent-entries [--update]`.
 
 Operator-only `integration.mcp {}` reports, for Claude Code
 (`~/.claude.json`, `mcpServers`), Codex (`~/.codex/config.toml`,
-`[mcp_servers."precept"]`), and Antigravity
-(`~/.gemini/config/mcp_config.json`, `mcpServers`) in the daemon user's home:
+`[mcp_servers."precept"]`), Antigravity
+(`~/.gemini/config/mcp_config.json`, `mcpServers`), Qoder
+(`~/.qoder/settings.json`, `mcpServers`) and Qoder CN
+(`~/.qoder-cn/settings.json`, `mcpServers`) in the daemon user's home:
 `file`, `server`, `exists`, `sha256`, `malformed`, `installed` and `current` (the
 entry starts this daemon's `precept-mcp` exactly) and `legacy` (older per-project
 `precept-<name>` entries launching `precept-mcp`), or `available: false` without
-`precept-mcp`. `integration.mcp.apply {client, enabled, expected_sha256}` adds,
+`precept-mcp`. Qoder's and Qoder CN's `settings.json` is the same file that holds
+their hooks; `integration.refresh.apply` threads the hook write's new digest into
+the MCP edit's guard so the batch never conflicts with itself.
+`integration.mcp.apply {client, enabled, expected_sha256}` adds,
 updates in place or removes the one `precept` entry, and removes the legacy
 entries, if the file still has the reported digest, otherwise `Conflict`; an exact
 entry with no legacy entries is left untouched. JSON files keep every other
@@ -685,7 +693,7 @@ connect MCP only. Precept does not report or manage such connections.
 `get_effective_context` before planning or editing and again after compaction,
 and that repository files and contracts outrank preferences.
 
-`precept-hook --vendor claude|codex|antigravity --project NAME --capability-file FILE
+`precept-hook --vendor claude|codex|antigravity|qoder|qoder_cn --project NAME --capability-file FILE
 [--root DIR] [--client NAME]` takes the same `--runtime-dir` and `--endpoint`
 location arguments as `precept-mcp` and is the read-only session-start hook. It
 reads the harness's hook input (`source`, or Antigravity `workspacePaths` /
@@ -717,7 +725,7 @@ file, failure}`. When there are any, it prints
 out of date, with each failing claim. Otherwise, and on any error, it prints
 nothing.
 
-`precept-hook --event pre-compact` (Claude Code) calls agent
+`precept-hook --event pre-compact` (Claude Code, Qoder, Qoder CN) calls agent
 `context.get` and prints `hookSpecificOutput.additionalContext` (event
 `PreCompact`): the conversation is about to be compacted, so read the open
 session with `get_work_session`, then bring it current with single-item

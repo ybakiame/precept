@@ -45,6 +45,8 @@ fn connection_level_needs_both_reads_and_names_each_agent() {
             hook("claude", true),
             hook("codex", false),
             hook("antigravity", false),
+            hook("qoder", true),
+            hook("qoder_cn", false),
         ],
         ..Default::default()
     });
@@ -61,13 +63,15 @@ fn connection_level_needs_both_reads_and_names_each_agent() {
             entry("claude", true),
             entry("codex", true),
             entry("antigravity", true),
+            entry("qoder", true),
+            entry("qoder_cn", true),
         ],
     });
     let c = find(&checks(&m), Msg::DoctorLevel).clone();
     assert_eq!(c.level, Level::Ok);
     assert_eq!(
         c.detail,
-        "Claude Code: Hooks + MCP; Codex: MCP only; Antigravity: MCP only"
+        "Claude Code: Hooks + MCP; Codex: MCP only; Antigravity: MCP only; Qoder: Hooks + MCP; Qoder CN: MCP only"
     );
     m.agents.mcp = Some(McpEntries {
         available: true,
@@ -75,6 +79,8 @@ fn connection_level_needs_both_reads_and_names_each_agent() {
             entry("claude", false),
             entry("codex", false),
             entry("antigravity", false),
+            entry("qoder", false),
+            entry("qoder_cn", false),
         ],
     });
     assert_eq!(find(&checks(&m), Msg::DoctorLevel).level, Level::Attention);
@@ -192,6 +198,17 @@ fn unread_is_never_a_pass_and_each_state_has_its_fix() {
                 current: true,
                 ..Default::default()
             },
+            HookState {
+                vendor: "qoder".into(),
+                file: "~/.qoder/settings.json".into(),
+                installed: true,
+                current: true,
+                ..Default::default()
+            },
+            HookState {
+                vendor: "qoder_cn".into(),
+                ..Default::default()
+            },
         ],
         ..Default::default()
     });
@@ -221,12 +238,25 @@ fn unread_is_never_a_pass_and_each_state_has_its_fix() {
                 current: true,
                 ..Default::default()
             },
+            crate::mcp::McpEntry {
+                client: "qoder".into(),
+                file: "~/.qoder/settings.json".into(),
+                installed: true,
+                current: true,
+                ..Default::default()
+            },
+            crate::mcp::McpEntry {
+                client: "qoder_cn".into(),
+                ..Default::default()
+            },
         ],
     });
     let cs = checks(&m);
     assert_eq!(find(&cs, Msg::DoctorMcpClaude).level, Level::Ok);
     assert_eq!(find(&cs, Msg::DoctorMcpCodex).level, Level::Off);
     assert_eq!(find(&cs, Msg::DoctorMcpAntigravity).level, Level::Ok);
+    assert_eq!(find(&cs, Msg::DoctorMcpQoder).level, Level::Ok);
+    assert_eq!(find(&cs, Msg::DoctorMcpQoderCn).level, Level::Off);
     let profile = find(&cs, Msg::DoctorProfile);
     assert_eq!(
         (profile.level, profile.fix),
@@ -236,6 +266,8 @@ fn unread_is_never_a_pass_and_each_state_has_its_fix() {
     assert_eq!(find(&cs, Msg::DoctorHookClaude).level, Level::Ok);
     assert_eq!(find(&cs, Msg::DoctorHookCodex).level, Level::Attention);
     assert_eq!(find(&cs, Msg::DoctorHookAntigravity).level, Level::Ok);
+    assert_eq!(find(&cs, Msg::DoctorHookQoder).level, Level::Ok);
+    assert_eq!(find(&cs, Msg::DoctorHookQoderCn).level, Level::Off);
     assert_eq!(find(&cs, Msg::TileAgentsMd).level, Level::Off);
     let prefs = find(&cs, Msg::DoctorPreferences);
     assert_eq!(

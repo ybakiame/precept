@@ -129,7 +129,12 @@ fn session_start_briefing_reaches_each_harness_shape_and_fails_open() {
     );
 
     // A harness that reads Claude Code's shape names itself with --client.
-    let (ok, out, _) = hook(&f, "claude --client qoder", &cap, r#"{"source":"startup"}"#);
+    let (ok, out, _) = hook(
+        &f,
+        "claude --client codebuddy",
+        &cap,
+        r#"{"source":"startup"}"#,
+    );
     assert!(ok);
     let v: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(v["hookSpecificOutput"]["hookEventName"], "SessionStart");
@@ -139,6 +144,21 @@ fn session_start_briefing_reaches_each_harness_shape_and_fails_open() {
             .unwrap()
             .contains("# Precept")
     );
+
+    // Qoder and Qoder CN read Claude Code's shape under their own vendor.
+    for vendor in ["qoder", "qoder_cn"] {
+        let (ok, out, _) = hook(&f, vendor, &cap, r#"{"source":"startup"}"#);
+        assert!(ok, "{vendor}");
+        let v: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v["hookSpecificOutput"]["hookEventName"], "SessionStart");
+        assert!(
+            v["hookSpecificOutput"]["additionalContext"]
+                .as_str()
+                .unwrap()
+                .contains("# Precept: context for alpha"),
+            "{vendor}"
+        );
+    }
 
     // Antigravity: injectSteps + systemMessage, scoped via workspacePaths.
     let root = f.temp.path().join("alpha");
@@ -169,7 +189,9 @@ fn session_start_briefing_reaches_each_harness_shape_and_fails_open() {
         clients,
         [
             "antigravity hook",
+            "qoder_cn hook",
             "qoder hook",
+            "codebuddy hook",
             "codex hook",
             "claude-code hook"
         ]
@@ -244,5 +266,13 @@ fn pre_compact_reminds_the_agent_to_keep_its_work_session_current() {
         .daemon
         .control("integration.hooks", json!({"project":"alpha"}))
         .unwrap();
-    assert_eq!(status["compact_hooks"].as_array().unwrap().len(), 1);
+    // Every Claude-shaped harness offers the event; only Claude's is on.
+    let compact = status["compact_hooks"].as_array().unwrap();
+    assert_eq!(compact.len(), 3);
+    let installed: Vec<&str> = compact
+        .iter()
+        .filter(|h| h["installed"] == true)
+        .filter_map(|h| h["vendor"].as_str())
+        .collect();
+    assert_eq!(installed, ["claude"]);
 }

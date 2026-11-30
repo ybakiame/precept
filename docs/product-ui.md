@@ -177,6 +177,10 @@ or `Not checked`) and supported switches:
 - **Claude Code** (full-width card): MCP server (`~/.claude.json`), SessionStart
   hook, PreTool gate hook, PostRead stale-document warning hook, and PreCompact
   reminder hook (`~/.claude/settings.json`).
+- **Qoder** (`~/.qoder/settings.json`) and **Qoder CN** (`~/.qoder-cn/settings.json`),
+  placed side-by-side when wide: each reads Claude Code's hook shape and offers
+  the same five switches as Claude Code. Their one `settings.json` holds both the
+  MCP entry and the hooks, so toggling either re-reads both.
 - **Codex** (`~/.codex/config.toml`, `~/.codex/hooks.json`) and **Antigravity**
   (`~/.gemini/config/mcp_config.json`, `~/.gemini/config/hooks.json`), placed
   side-by-side when wide: each offers its MCP server, SessionStart hook, and
@@ -189,7 +193,7 @@ When entries in the agents' configuration still name an older Precept
 installation, a banner above the agent cards lists each outdated or broken entry
 (agent, project, event, old and new program) and offers **Update all**. Manual
 setup — JSON/TOML snippets for Windows or other MCP clients and the exact
-hook command (`--vendor <claude|codex|antigravity>`) — is folded under
+hook command (`--vendor <claude|codex|antigravity|qoder|qoder_cn>`) — is folded under
 **Advanced: manual setup**, whose open state persists across tab switches.
 Settings with only two states use switches, not button pairs.
 

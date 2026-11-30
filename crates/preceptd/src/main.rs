@@ -220,43 +220,29 @@ impl Service {
                         })
                         .collect::<precept_ipc::Result<Vec<_>>>()
                 };
-                let compact_hooks = [integration::Vendor::Claude]
-                    .iter()
-                    .map(|v| {
-                        integration::hook_status(
-                            &home,
-                            *v,
-                            &p.project,
-                            &integration::command(
-                                &launch,
+                let extra = |event| {
+                    integration::Vendor::CLAUDE_SHAPED
+                        .iter()
+                        .map(|v| {
+                            integration::hook_status(
+                                &home,
                                 *v,
                                 &p.project,
-                                integration::HookEvent::PreCompact,
-                            ),
-                            integration::HookEvent::PreCompact,
-                        )
-                    })
-                    .collect::<precept_ipc::Result<Vec<_>>>()?;
+                                &integration::command(&launch, *v, &p.project, event),
+                                event,
+                            )
+                        })
+                        .collect::<precept_ipc::Result<Vec<_>>>()
+                };
                 Ok(json!({
                     "available": true,
                     "hooks": status(integration::HookEvent::SessionStart)?,
                     "gate_hooks": status(integration::HookEvent::PreTool)?,
-                    // The stale-document warning after a read: Claude Code only.
-                    "read_hooks": [integration::hook_status(
-                        &home,
-                        integration::Vendor::Claude,
-                        &p.project,
-                        &integration::command(
-                            &launch,
-                            integration::Vendor::Claude,
-                            &p.project,
-                            integration::HookEvent::PostRead,
-                        ),
-                        integration::HookEvent::PostRead,
-                    )?],
-                    // The work-state reminder before compaction: Claude Code
-                    // only.
-                    "compact_hooks": compact_hooks,
+                    // The stale-document warning after a read: the harnesses
+                    // that read Claude Code's hook shape.
+                    "read_hooks": extra(integration::HookEvent::PostRead)?,
+                    // The work-state reminder before compaction: same shape.
+                    "compact_hooks": extra(integration::HookEvent::PreCompact)?,
                     "gate": self.profiles.gated(&p.project),
                 }))
             }
@@ -267,11 +253,12 @@ impl Service {
                 {
                     return Err(Error::InvalidRequest);
                 }
-                // The read warning and the compaction reminder: Claude Code only.
+                // The read warning and the compaction reminder: only the
+                // harnesses that read Claude Code's hook shape.
                 if matches!(
                     p.event,
                     integration::HookEvent::PostRead | integration::HookEvent::PreCompact
-                ) && vendor != integration::Vendor::Claude
+                ) && !integration::Vendor::CLAUDE_SHAPED.contains(&vendor)
                 {
                     return Err(Error::Unsupported);
                 }
@@ -379,7 +366,7 @@ impl Service {
                         if matches!(
                             event,
                             integration::HookEvent::PostRead | integration::HookEvent::PreCompact
-                        ) && vendor != integration::Vendor::Claude
+                        ) && !integration::Vendor::CLAUDE_SHAPED.contains(&vendor)
                         {
                             continue;
                         }
@@ -441,8 +428,14 @@ impl Service {
                 .collect();
             return Ok(json!({"hooks": hooks, "hook_files": files, "mcp": mcp}));
         }
-        // Apply: the same entries, each file as previewed.
+        // Apply: the same entries, each file as previewed. A vendor's hook
+        // file can be the same file as a client's MCP entry (Qoder keeps both
+        // in settings.json): the hook write's new digest then carries the MCP
+        // edit's CAS, so the batch never conflicts with itself yet still
+        // refuses an external edit made after the hook write.
         let mut changed = 0;
+        let mut written: std::collections::BTreeMap<std::path::PathBuf, String> =
+            Default::default();
         for vendor in integration::Vendor::ALL {
             let entries: Vec<(String, integration::HookEvent, String)> = hook_entries
                 .iter()
@@ -459,12 +452,20 @@ impl Service {
                 continue;
             }
             let expected = p.hooks.get(vendor.name()).ok_or(Error::Conflict)?;
-            changed += integration::hook_refresh(&home, vendor, &entries, expected.as_deref())?;
+            let (n, digest) =
+                integration::hook_refresh(&home, vendor, &entries, expected.as_deref())?;
+            changed += n;
+            if let Some(d) = digest {
+                written.insert(integration::config_file(&home, vendor), d);
+            }
         }
         if let Some(launch) = &mcp_launch {
             for (client, st) in &mcp_entries {
                 let name = st["client"].as_str().unwrap_or("").to_owned();
-                let expected = p.mcp.get(&name).ok_or(Error::Conflict)?;
+                let expected = match written.get(&client.config_path(&home)) {
+                    Some(d) => Some(d.clone()),
+                    None => p.mcp.get(&name).ok_or(Error::Conflict)?.clone(),
+                };
                 mcp_config::apply(&home, *client, launch, true, expected.as_deref())?;
                 changed += 1;
             }

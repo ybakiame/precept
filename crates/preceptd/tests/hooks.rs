@@ -61,8 +61,8 @@ fn hooks_switch_on_brief_inside_the_project_only_and_switch_off() {
     assert_eq!(claude["file"], "~/.claude/settings.json");
     assert_eq!(
         status["hooks"].as_array().unwrap().len(),
-        3,
-        "Claude Code, Codex and Antigravity"
+        5,
+        "Claude Code, Codex, Antigravity, Qoder and Qoder CN"
     );
 
     let agent = f.daemon.credential("agent-alpha.cap");
@@ -161,7 +161,9 @@ fn one_mcp_entry_per_client_serves_the_project_of_the_session_folder() {
         [
             "~/.claude.json",
             "~/.codex/config.toml",
-            "~/.gemini/config/mcp_config.json"
+            "~/.gemini/config/mcp_config.json",
+            "~/.qoder/settings.json",
+            "~/.qoder-cn/settings.json"
         ]
     );
     assert_eq!(status["clients"][0]["legacy"], 1);
@@ -176,7 +178,10 @@ fn one_mcp_entry_per_client_serves_the_project_of_the_session_folder() {
             .control("integration.mcp", json!({"project":"alpha"})),
         Err(Error::InvalidRequest)
     );
-    for (i, client) in ["claude", "codex", "antigravity"].iter().enumerate() {
+    for (i, client) in ["claude", "codex", "antigravity", "qoder", "qoder_cn"]
+        .iter()
+        .enumerate()
+    {
         let on = f
             .daemon
             .control(
@@ -369,6 +374,7 @@ fn the_gate_denies_calls_that_break_a_committed_hard_rule_only_while_switched_on
     let claude = gate_command(&f, "claude");
     let codex = gate_command(&f, "codex");
     let antigravity = gate_command(&f, "antigravity");
+    let qoder = gate_command(&f, "qoder");
     let push = json!({"hook_event_name":"PreToolUse","cwd":root,"tool_name":"Bash",
         "tool_input":{"command":"git push --force origin main"}});
     // Off by default: the hook says nothing and the call proceeds.
@@ -409,6 +415,15 @@ fn the_gate_denies_calls_that_break_a_committed_hard_rule_only_while_switched_on
             .unwrap()
             .contains("has now blocked 3 tool calls"),
         "{v}"
+    );
+    // Qoder reads Claude Code's shape: the same Bash call is denied.
+    let qd: Value = serde_json::from_str(&run_with(&qoder, &push)).unwrap();
+    assert_eq!(qd["hookSpecificOutput"]["permissionDecision"], "deny");
+    assert!(
+        qd["hookSpecificOutput"]["permissionDecisionReason"]
+            .as_str()
+            .unwrap()
+            .contains("Never rewrite published history.")
     );
     // Antigravity toolCall shape: run_command, write_file, edit_file, write_to_file -> {"decision":"deny","reason":...}
     let ag_push = json!({"workspacePaths":[root],"toolCall":{"name":"run_command","args":{"CommandLine":"git push --force origin main"}}});
@@ -470,7 +485,7 @@ fn the_gate_denies_calls_that_break_a_committed_hard_rule_only_while_switched_on
     let context = f.daemon.call(&agent, "context.get", json!({})).unwrap();
     let denials = context["gate_denials"].as_array().unwrap();
     assert_eq!(denials[0]["rule"], "release");
-    assert_eq!(denials[0]["count"], 7, "{denials:?}");
+    assert_eq!(denials[0]["count"], 8, "{denials:?}");
     assert_eq!(denials.len(), 1);
     // The edited rule file is not committed: explain says so.
     let why = f
@@ -697,4 +712,75 @@ fn entries_left_by_a_moved_installation_are_previewed_and_refreshed_in_one_write
     );
     let again = f.daemon.control("integration.refresh", json!({})).unwrap();
     assert!(again["hooks"].as_array().unwrap().is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn qoder_keeps_hooks_and_mcp_in_one_file_and_refreshes_without_self_conflict() {
+    let f = Fixture::created();
+    let b = f.daemon.enable();
+    f.register(&b, "alpha");
+    // Qoder's settings.json holds both its hooks and its MCP servers. An
+    // earlier installation left a stale hook and a stale MCP entry in it.
+    let stale_hook = "/old/usr/bin/precept-hook --vendor qoder --project alpha --root /x --runtime-dir /x --endpoint /x --capability-file /x";
+    let settings = f.temp.path().join(".qoder/settings.json");
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    fs::write(
+        &settings,
+        json!({
+            "theme":"dark",
+            "hooks":{"SessionStart":[
+                {"hooks":[{"type":"command","command":stale_hook,"timeout":10}]}]},
+            "mcpServers":{"precept":{"command":"/old/precept-mcp","args":[]}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let preview = f.daemon.control("integration.refresh", json!({})).unwrap();
+    let hooks = preview["hooks"].as_array().unwrap();
+    assert_eq!(hooks.len(), 1, "{preview}");
+    assert_eq!(hooks[0]["vendor"], "qoder");
+    assert_eq!(hooks[0]["event"], "session_start");
+    let to = hooks[0]["to"].as_str().unwrap().to_owned();
+    let mcp = preview["mcp"].as_array().unwrap();
+    assert_eq!(mcp.len(), 1, "{preview}");
+    assert_eq!(mcp[0]["client"], "qoder");
+    // The hook file and the MCP entry are the same file: one digest.
+    assert_eq!(preview["hook_files"]["qoder"], mcp[0]["sha256"]);
+    // One batch rewrites both without conflicting with its own hook write.
+    let mut mcp_files = serde_json::Map::new();
+    for e in mcp {
+        mcp_files.insert(
+            e["client"].as_str().unwrap().to_owned(),
+            e["sha256"].clone(),
+        );
+    }
+    let done = f
+        .daemon
+        .control(
+            "integration.refresh.apply",
+            json!({"hooks":preview["hook_files"],"mcp":mcp_files}),
+        )
+        .unwrap();
+    assert_eq!(done["updated"], 2);
+    let v: Value = serde_json::from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
+    assert_eq!(v["theme"], "dark");
+    assert_eq!(
+        v["hooks"]["SessionStart"][0]["hooks"][0]["command"],
+        to.as_str()
+    );
+    assert!(
+        v["mcpServers"]["precept"]["command"]
+            .as_str()
+            .unwrap()
+            .ends_with("precept-mcp")
+    );
+    assert!(
+        settings
+            .with_file_name("settings.json.precept.bak")
+            .exists()
+    );
+    let again = f.daemon.control("integration.refresh", json!({})).unwrap();
+    assert!(again["hooks"].as_array().unwrap().is_empty());
+    assert!(again["mcp"].as_array().unwrap().is_empty());
 }

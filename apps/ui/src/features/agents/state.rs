@@ -121,7 +121,10 @@ pub(super) fn apply_hook(
                 });
             }
             let name = name.clone();
-            spawn(async move { load_hooks(model, name) });
+            spawn(async move {
+                load_hooks(model, name.clone());
+                load_mcp(model, name);
+            });
         },
     );
 }
@@ -189,7 +192,12 @@ pub(super) fn apply_mcp(model: Signal<Model>, client: &'static str, enabled: boo
                 });
             }
             let name = name.clone();
-            spawn(async move { load_mcp(model, name) });
+            // Qoder keeps MCP and hooks in one file: a write to either changes
+            // the other's digest, so both views are read again.
+            spawn(async move {
+                load_mcp(model, name.clone());
+                load_hooks(model, name);
+            });
         },
     );
 }

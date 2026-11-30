@@ -1,13 +1,13 @@
 ---
 name: precept-connect
-description: Connect this coding agent to Precept, the developer's local store of reviewed rules, project memory and work sessions. Use when the developer asks to set up Precept in a harness other than Claude Code, Codex or Antigravity (Qoder, CodeBuddy, Cursor, Gemini CLI and others), or when Precept's MCP tools or briefings are missing in this harness.
+description: Connect this coding agent to Precept, the developer's local store of reviewed rules, project memory and work sessions. Use when the developer asks to set up Precept in a harness other than Claude Code, Codex, Antigravity, Qoder or Qoder CN (CodeBuddy, Cursor, Gemini CLI and others), or when Precept's MCP tools or briefings are missing in this harness.
 ---
 
 # Connect this agent to Precept
 
 Precept is a local daemon on the developer's machine. It serves the developer's
 confirmed rules, the repository's rules in `.precept/rules/`, project memory and
-work sessions to coding agents. Precept itself sets up Claude Code, Codex and Antigravity from
+work sessions to coding agents. Precept itself sets up Claude Code, Codex, Antigravity, Qoder and Qoder CN from
 its desktop app; every other harness connects itself by following this skill.
 That connection is the developer's own configuration, not a supported Precept
 integration: Precept's desktop app will not show it, and nothing here changes
@@ -54,7 +54,7 @@ project means the developer has to register it in Precept first.
 
 ## Step 2: hooks (only for harnesses that read Claude Code's hook format)
 
-Some harnesses (for example Qoder and CodeBuddy) document hooks in exactly Claude
+Some harnesses (for example CodeBuddy) document hooks in exactly Claude
 Code's format: a `hooks` object in a settings file, events such as
 `SessionStart`, `PreToolUse`, `PostToolUse` and `PreCompact`, the hook input as
 JSON on stdin with `cwd`, `tool_name` and `tool_input`, and JSON on stdout with
@@ -76,7 +76,7 @@ Each command is written in a shape like this:
 ```
 
 Replace `<harness>` in each command with this harness's short name (lowercase,
-for example `qoder`): Precept's activity log then names it. Every hook command
+for example `codebuddy`): Precept's activity log then names it. Every hook command
 is read-only, stays silent outside the project's folder and fails open: if
 Precept cannot answer, the session and the tool call go on unchanged. Hooks are
 cooperative guidance, not a security boundary.

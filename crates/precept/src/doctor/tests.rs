@@ -396,7 +396,9 @@ fn integration_layers_cover_unavailable_off_outdated_malformed_and_unknown() {
         let value = Some(Ok(json!({"available":true,"clients":[
             {"client":"claude","installed":installed,"current":current,"malformed":malformed,"broken":false},
             {"client":"codex","installed":false,"current":false,"malformed":false},
-            {"client":"antigravity","installed":true,"current":true,"malformed":false,"broken":false}
+            {"client":"antigravity","installed":true,"current":true,"malformed":false,"broken":false},
+            {"client":"qoder","installed":true,"current":true,"malformed":false,"broken":false},
+            {"client":"qoder_cn","installed":false,"current":false,"malformed":false,"broken":false}
         ]})));
         let checks = mcp_checks(&value, Blocker::None);
         assert_eq!(find(&checks, "integration.mcp.claude").status, status);
@@ -404,6 +406,11 @@ fn integration_layers_cover_unavailable_off_outdated_malformed_and_unknown() {
         assert_eq!(
             find(&checks, "integration.mcp.antigravity").status,
             Status::Ok
+        );
+        assert_eq!(find(&checks, "integration.mcp.qoder").status, Status::Ok);
+        assert_eq!(
+            find(&checks, "integration.mcp.qoder_cn").status,
+            Status::Off
         );
     }
     let checks = mcp_checks(
@@ -420,12 +427,16 @@ fn integration_layers_cover_unavailable_off_outdated_malformed_and_unknown() {
         "hooks":[
             {"vendor":"claude","installed":true,"current":true,"malformed":false},
             {"vendor":"codex","installed":true,"current":false,"malformed":false},
-            {"vendor":"antigravity","installed":true,"current":true,"malformed":false}
+            {"vendor":"antigravity","installed":true,"current":true,"malformed":false},
+            {"vendor":"qoder","installed":true,"current":true,"malformed":false},
+            {"vendor":"qoder_cn","installed":false,"current":false,"malformed":false}
         ],
         "gate_hooks":[
             {"vendor":"claude","installed":false,"current":false,"malformed":false},
             {"vendor":"codex","installed":false,"current":false,"malformed":true},
-            {"vendor":"antigravity","installed":true,"current":true,"malformed":false}
+            {"vendor":"antigravity","installed":true,"current":true,"malformed":false},
+            {"vendor":"qoder","installed":true,"current":true,"malformed":false},
+            {"vendor":"qoder_cn","installed":false,"current":false,"malformed":false}
         ]
     })));
     let checks = hook_checks(&hooks, Blocker::None);
@@ -451,6 +462,12 @@ fn integration_layers_cover_unavailable_off_outdated_malformed_and_unknown() {
         find(&checks, "integration.gate.antigravity").status,
         Status::Ok
     );
+    assert_eq!(find(&checks, "integration.hooks.qoder").status, Status::Ok);
+    assert_eq!(
+        find(&checks, "integration.hooks.qoder_cn").status,
+        Status::Off
+    );
+    assert_eq!(find(&checks, "integration.gate.qoder").status, Status::Ok);
 
     for (malformed, state, status, reason) in [
         (false, "current", Status::Ok, Reason::PointerCurrent),

@@ -22,6 +22,12 @@ enum Vendor {
     /// Antigravity: `~/.gemini/config/hooks.json`, `injectSteps` and
     /// `toolCall` / `workspacePaths`.
     Antigravity,
+    /// Qoder: `~/.qoder/settings.json`, Claude Code's hook shape.
+    #[value(name = "qoder")]
+    Qoder,
+    /// Qoder CN: `~/.qoder-cn/settings.json`, the same shape as Qoder.
+    #[value(name = "qoder_cn")]
+    QoderCn,
 }
 impl Vendor {
     fn label(self) -> &'static str {
@@ -29,6 +35,8 @@ impl Vendor {
             Self::Claude => "claude-code hook",
             Self::Codex => "codex hook",
             Self::Antigravity => "antigravity hook",
+            Self::Qoder => "qoder hook",
+            Self::QoderCn => "qoder_cn hook",
         }
     }
 }
@@ -212,7 +220,7 @@ async fn read_check(args: &Args, stdin: &[u8]) -> precept_ipc::Result<Option<Str
 /// The post-read warning in `vendor`'s shape (`None`: say nothing).
 fn read_output(vendor: Vendor, warning: &str) -> Option<Value> {
     match vendor {
-        Vendor::Claude => Some(json!({
+        Vendor::Claude | Vendor::Qoder | Vendor::QoderCn => Some(json!({
             "hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": warning}
         })),
         Vendor::Codex | Vendor::Antigravity => None,
@@ -253,7 +261,7 @@ async fn compact_note(args: &Args, stdin: &[u8]) -> precept_ipc::Result<String> 
 /// The pre-compaction reminder in `vendor`'s shape (`None`: say nothing).
 fn compact_output(vendor: Vendor, note: &str) -> Option<Value> {
     match vendor {
-        Vendor::Claude => Some(json!({
+        Vendor::Claude | Vendor::Qoder | Vendor::QoderCn => Some(json!({
             "hookSpecificOutput": {"hookEventName": "PreCompact", "additionalContext": note}
         })),
         Vendor::Codex | Vendor::Antigravity => None,
@@ -315,7 +323,7 @@ fn lexical_relative(root: &std::path::Path, cwd: &std::path::Path, path: &str) -
 /// The gate's denial in `vendor`'s PreToolUse shape.
 fn deny_output(vendor: Vendor, reason: &str) -> Value {
     match vendor {
-        Vendor::Claude | Vendor::Codex => json!({
+        Vendor::Claude | Vendor::Codex | Vendor::Qoder | Vendor::QoderCn => json!({
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "deny",
@@ -431,7 +439,7 @@ fn moment(stdin: &[u8]) -> Moment {
 /// The briefing in `vendor`'s SessionStart shape.
 fn output(vendor: Vendor, briefing: &str) -> Value {
     match vendor {
-        Vendor::Claude | Vendor::Codex => json!({
+        Vendor::Claude | Vendor::Codex | Vendor::Qoder | Vendor::QoderCn => json!({
             "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": briefing}
         }),
         Vendor::Antigravity => json!({
