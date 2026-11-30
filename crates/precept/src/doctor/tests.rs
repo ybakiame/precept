@@ -1,5 +1,5 @@
 use super::daemon::daemon_health_check;
-use super::integration::{hook_checks, mcp_checks, pointer_check};
+use super::integration::{hook_checks, mcp_checks, pointer_check, qoder_git_check};
 use super::package::expected_binaries;
 use super::project::same_path_argument;
 use super::runtime::{
@@ -535,6 +535,32 @@ fn integration_layers_cover_unavailable_off_outdated_malformed_and_unknown() {
         let check = pointer_check(&pointer, Blocker::None);
         assert_eq!(check.status, status);
         assert_eq!(check.reason, reason);
+    }
+    // Qoder's installed project file: how Git treats it, and no row otherwise.
+    for (installed, git, expected) in [
+        (
+            true,
+            "ignored",
+            Some((Status::Ok, Reason::QoderFileIgnored)),
+        ),
+        (
+            true,
+            "not_ignored",
+            Some((Status::Attention, Reason::QoderFileNotIgnored)),
+        ),
+        (
+            true,
+            "tracked",
+            Some((Status::Problem, Reason::QoderFileTracked)),
+        ),
+        (false, "not_ignored", None),
+    ] {
+        let mcp = Some(Ok(json!({"clients":[
+            {"client":"claude","installed":true},
+            {"client":"qoder","installed":installed,"git":git},
+        ]})));
+        let check = qoder_git_check(&mcp);
+        assert_eq!(check.map(|c| (c.status, c.reason)), expected, "{git}");
     }
 }
 

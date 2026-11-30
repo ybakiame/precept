@@ -411,6 +411,21 @@ async fn configure_mcp(location: &Location, project: &str) -> Result<Vec<&'stati
                     "setup: project MCP is configured, but old user-entry cleanup is still pending"
                 );
             }
+            // The project file names this machine's paths: say when a commit
+            // could include it, and how to keep it out.
+            match out["git"].as_str() {
+                Some("not_ignored") => eprintln!(
+                    "setup: Git does not ignore {}; keep it out of commits with \
+                     `precept project git-exclude {project} --add`",
+                    out["file"].as_str().unwrap_or_default()
+                ),
+                Some("tracked") => eprintln!(
+                    "setup: {} is committed and names paths on this machine; remove it \
+                     from Git (git rm --cached) and ignore it",
+                    out["file"].as_str().unwrap_or_default()
+                ),
+                _ => {}
+            }
             changed.push("mcp_entry");
         }
     }

@@ -315,6 +315,20 @@ pub enum Project {
         #[arg(long)]
         expected_sha256: Option<String>,
     },
+    /// Precept's lines in this clone's `.git/info/exclude` that keep Qoder's
+    /// project MCP file (it names this machine's paths) out of commits: the
+    /// status, how Git treats the file and the exact lines, or with --add /
+    /// --remove a write guarded by the digest the status reported.
+    GitExclude {
+        name: String,
+        #[arg(long, conflicts_with = "remove")]
+        add: bool,
+        #[arg(long)]
+        remove: bool,
+        /// `sha256` from the status (omit when the file does not exist).
+        #[arg(long)]
+        expected_sha256: Option<String>,
+    },
 }
 pub async fn project(location: &Location, command: Project) -> Result<Value> {
     match command {
@@ -378,6 +392,27 @@ pub async fn project(location: &Location, command: Project) -> Result<Value> {
             precept_ipc::operator::control(
                 location,
                 "integration.pointer.apply",
+                json!({"project":name,"enabled":add,"expected_sha256":expected_sha256}),
+            )
+            .await
+        }
+        Project::GitExclude {
+            name,
+            add,
+            remove,
+            expected_sha256,
+        } => {
+            if !add && !remove {
+                return precept_ipc::operator::control(
+                    location,
+                    "integration.exclude",
+                    json!({"project":name}),
+                )
+                .await;
+            }
+            precept_ipc::operator::control(
+                location,
+                "integration.exclude.apply",
                 json!({"project":name,"enabled":add,"expected_sha256":expected_sha256}),
             )
             .await

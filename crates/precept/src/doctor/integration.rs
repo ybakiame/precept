@@ -15,6 +15,7 @@ pub(super) fn integration_checks(
     if project.is_some() && project_valid {
         checks.extend(hook_checks(hooks, blocker.clone()));
         checks.push(pointer_check(pointer, blocker.clone()));
+        checks.extend(qoder_git_check(mcp));
     } else if project.is_some() {
         checks.push(Check::new(
             "integration.pointer",
@@ -269,6 +270,38 @@ pub(super) fn integration_entry_check(
         broken: broken_value,
         ..Facts::default()
     })
+}
+
+/// Qoder's project-local MCP file names this machine's paths. While it is
+/// installed, how Git treats it: ignored, not ignored (a commit could include
+/// it) or already committed. No row without an installed entry or an answer.
+pub(super) fn qoder_git_check(mcp: &Option<Result<Value>>) -> Option<Check> {
+    let clients = mcp.as_ref()?.as_ref().ok()?.get("clients")?.as_array()?;
+    let git = clients
+        .iter()
+        .filter(|c| matches!(c["client"].as_str(), Some("qoder" | "qoder_cn")))
+        .filter(|c| c["installed"] == true)
+        .find_map(|c| c["git"].as_str())?;
+    let (status, reason, remediation) = match git {
+        "ignored" => (Status::Ok, Reason::QoderFileIgnored, Remediation::None),
+        "not_ignored" => (
+            Status::Attention,
+            Reason::QoderFileNotIgnored,
+            Remediation::KeepQoderFileOutOfGit,
+        ),
+        "tracked" => (
+            Status::Problem,
+            Reason::QoderFileTracked,
+            Remediation::KeepQoderFileOutOfGit,
+        ),
+        _ => return None,
+    };
+    Some(Check::new(
+        "integration.qoder_git",
+        status,
+        reason,
+        remediation,
+    ))
 }
 
 pub(super) fn pointer_check(pointer: &Option<Result<Value>>, blocker: Blocker) -> Check {
