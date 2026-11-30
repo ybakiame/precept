@@ -279,40 +279,60 @@ that no longer exists) and, for hooks, `installed_command`. Operator-only
 vendors and events, that is installed but not what this installation writes now
 (typically after the programs moved): hooks as `{vendor, project, event, file,
 from, to, broken}` with `hook_files` (each vendor file's digest) and MCP entries as
-`{client, file, broken, sha256}`. Operator-only `integration.refresh.apply {hooks:
-{vendor: sha256}, mcp: {client: sha256}}` rewrites exactly those entries, one
-write per file with `<file>.precept.bak`, if every file still has its previewed
-digest (otherwise `Conflict`), and answers `{updated}`. CLI: `precept
-agent-entries [--update]`.
+`{client, project?, file, broken, sha256, legacy_user_sha256?}`. Qoder and Qoder CN
+MCP entries are project-local, so `project` names their registered root and
+`file` is project-relative. Operator-only `integration.refresh.apply {hooks:
+{vendor: sha256}, mcp: [{client, project?, sha256, legacy_user_sha256?}]}`
+rewrites exactly those entries, one write per physical file with
+`<file>.precept.bak`, if every file still has its previewed digest (otherwise
+`Conflict`), and answers `{updated}`. A shared project file is written once even
+when both Qoder clients appear in the batch. CLI: `precept agent-entries
+[--update]`.
 
-Operator-only `integration.mcp {}` reports, for Claude Code
+Operator-only `integration.mcp {project?}` reports, for Claude Code
 (`~/.claude.json`, `mcpServers`), Codex (`~/.codex/config.toml`,
 `[mcp_servers."precept"]`), Antigravity
-(`~/.gemini/config/mcp_config.json`, `mcpServers`), Qoder
-(`~/.qoder/settings.json`, `mcpServers`), Qoder CN
-(`~/.qoder-cn/settings.json`, `mcpServers`), WorkBuddy
+(`~/.gemini/config/mcp_config.json`, `mcpServers`), Qoder and Qoder CN
+(`<project>/.qoder/settings.local.json`, `mcpServers`), WorkBuddy
 (`~/.workbuddy/mcp.json`, `mcpServers`), WorkBuddy AI
 (`~/.workbuddy-ai/mcp.json`, `mcpServers`) and CodeBuddy
-(`~/.codebuddy/mcp.json`, `mcpServers`) in the daemon user's home:
-`file`, `server`, `exists`, `sha256`, `malformed`, `installed` and `current` (the
-entry starts this daemon's `precept-mcp` exactly) and `legacy` (older per-project
-`precept-<name>` entries launching `precept-mcp`), or `available: false` without
-`precept-mcp`. Qoder's and Qoder CN's `settings.json` is the same file that holds
-their hooks; `integration.refresh.apply` threads the hook write's new digest into
-the MCP edit's guard so the batch never conflicts with itself. WorkBuddy and
-WorkBuddy AI require the operator to trust a newly written MCP server in their
-connector settings; Precept writes only the entry. CodeBuddy Code prefers
-`~/.codebuddy/.mcp.json` over `~/.codebuddy/mcp.json` when the former exists;
-Precept manages `mcp.json` only, so an existing `.mcp.json` has to be merged by
-hand.
-`integration.mcp.apply {client, enabled, expected_sha256}` adds,
-updates in place or removes the one `precept` entry, and removes the legacy
-entries, if the file still has the reported digest, otherwise `Conflict`; an exact
-entry with no legacy entries is left untouched. JSON files keep every other
-key and their order. Codex's TOML is edited as text: only Precept's own table
-goes or comes, other tables and their comments stay, and the result must parse
-with exactly the intended entry, else nothing is written (an inline
-`mcp_servers = {…}` is refused). Backups and atomic writes as for hooks.
+(`~/.codebuddy/mcp.json`, `mcpServers`): `file`, `project?`, `cwd?`, `server`,
+`exists`, `sha256`, `malformed`, `installed` and `current` (the entry starts this
+daemon's `precept-mcp` exactly, including Qoder's `cwd`) and `legacy` (older
+per-project `precept-<name>` entries launching `precept-mcp`), or `available:
+false` without `precept-mcp`. Qoder and Qoder CN require `project`; they share one
+physical `precept` entry in that project's `.qoder/settings.local.json`, with
+`cwd` set by the daemon to the canonical registered root. Their status also
+carries `legacy_users` (keyed by `qoder` and `qoder_cn`, each with `file`,
+`sha256`, `installed`, `malformed`, `legacy` and optional `error`) for the old
+user-level entries in `~/.qoder/settings.json` and `~/.qoder-cn/settings.json`.
+`migration` is `pending` while any old entry or unreadable user config remains,
+and `migration_errors` names the failed cleanup. Refresh includes current Qoder
+entries whose migration is pending so the normal update action can retry it.
+WorkBuddy and WorkBuddy AI require the operator to trust a newly written MCP
+server in their connector settings; Precept writes only the entry. CodeBuddy Code
+prefers `~/.codebuddy/.mcp.json` over `~/.codebuddy/mcp.json` when the former
+exists; Precept manages `mcp.json` only, so an existing `.mcp.json` has to be
+merged by hand.
+`integration.mcp.apply {client, project?, enabled, expected_sha256,
+legacy_expected_sha256?}` adds, updates in place or removes the one `precept`
+entry, and removes the legacy entries, if the file still has the reported digest,
+otherwise `Conflict`; an exact entry with no legacy entries is left untouched.
+JSON files keep every other key and their order. Codex's TOML is edited as text:
+only Precept's own table goes or comes, other tables and their comments stay, and
+the result must parse with exactly the intended entry, else nothing is written
+(an inline `mcp_servers = {…}` is refused). Backups and atomic writes as for
+hooks. Qoder's project file is written through the pinned repository writer with
+an expected-byte recheck and no-follow traversal; only then is the old user-level
+`precept` entry removed, guarded by `legacy_expected_sha256` (a map keyed by
+`qoder` and/or `qoder_cn` to the previewed digest or `null`), while hooks and
+unrelated settings stay. The two files are not one transaction: if that cleanup
+conflicts, the project change remains and the answer reports `migration:
+"pending"` with the cleanup error. A later status read keeps that pending state,
+and `migration_written` names only user files this apply actually changed; a
+failed cleanup never contributes a reusable digest. Project-local Qoder MCP is
+same-host only; a Windows client connected to a WSL daemon cannot use a Linux
+`cwd`.
 
 ### Profile export and import
 
@@ -482,11 +502,12 @@ restart does not require a new MCP stdio session. Requests are never replayed
 automatically; a call made during the restart can fail and be retried explicitly.
 
 Binding therefore requires the harness to deliver the session folder: either offer
-MCP roots in `initialize`, or start the server in the project folder. A harness that
-does neither cannot bind. Qoder CN (observed app 0.5.21) advertises no `roots`
-capability and starts user-level MCP servers in its own version directory, so the
-MCP tools stay unbound there; its hooks still deliver the briefing because the hook
-command names the project and root and reads the session `cwd` from its input.
+MCP roots in `initialize`, or start the server in the project folder. Qoder and
+Qoder CN do not offer roots, so Precept writes their MCP entry at project scope
+with `cwd` set to the registered root; Qoder then starts `precept-mcp` in that
+folder and the same cwd fallback binds it. The entry is project-local and the
+`cwd` is derived by the daemon, never supplied by a tool call. Hooks still receive
+the project and root explicitly and read the session `cwd` from their input.
 
 Tools: `get_effective_context`, `explain_rule` and `get_handoff` (read-only), and `suggest_rule
 {scope: project|personal, key, value, tags?, applies_to?, enforcement?,

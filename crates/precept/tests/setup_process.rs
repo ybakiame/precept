@@ -265,7 +265,8 @@ fn guided_setup_applies_previewed_integrations_and_mcp_returns_context() {
     let applied = fixture.setup_mode(false, &"yes\n".repeat(40), true, true);
     assert!(
         applied.status.success(),
-        "{}",
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&applied.stdout),
         String::from_utf8_lossy(&applied.stderr)
     );
     let applied = stdout(&applied);
@@ -273,7 +274,7 @@ fn guided_setup_applies_previewed_integrations_and_mcp_returns_context() {
     assert_eq!(applied["write_enabled"], false);
     assert_eq!(applied["cooperative_gate"], true);
     assert_eq!(applied["enforcement_claimed"], false);
-    assert_eq!(applied["changes"].as_array().unwrap().len(), 26);
+    assert_eq!(applied["changes"].as_array().unwrap().len(), 25);
     for file in [
         ".claude.json",
         ".claude/settings.json",
@@ -310,8 +311,18 @@ fn guided_setup_applies_previewed_integrations_and_mcp_returns_context() {
     for file in [".qoder/settings.json", ".qoder-cn/settings.json"] {
         let text = fs::read_to_string(fixture.home.join(file)).unwrap();
         assert!(text.contains("PreToolUse"), "{file}");
-        assert!(text.contains("mcpServers"), "{file}");
+        assert!(!text.contains("mcpServers"), "{file}");
     }
+    let qoder_mcp = fixture.checkout.join(".qoder/settings.local.json");
+    let qoder_mcp: Value = serde_json::from_str(&fs::read_to_string(&qoder_mcp).unwrap()).unwrap();
+    assert_eq!(
+        qoder_mcp["mcpServers"]["precept"]["cwd"],
+        fs::canonicalize(&fixture.checkout)
+            .unwrap()
+            .to_string_lossy()
+            .as_ref()
+    );
+    assert!(qoder_mcp["mcpServers"]["precept"]["command"].is_string());
     // WorkBuddy, WorkBuddy AI and CodeBuddy keep hooks and MCP in separate
     // files inside their own data roots.
     for file in [

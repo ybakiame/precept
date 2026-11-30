@@ -324,6 +324,19 @@ impl Profiles {
         };
         Repository::open_expected(&root, &identity).map_err(|_| Error::UnsafeRuntime)
     }
+    pub fn project_repository(&self, name: &str) -> Result<Repository> {
+        let (root, identity) = {
+            let s = self.state.lock().unwrap();
+            if !s.projects.contains_key(name) {
+                return Err(Error::NotFound);
+            }
+            (
+                s.projects.get(name).ok_or(Error::NotFound)?.clone(),
+                s.identities.get(name).ok_or(Error::UnsafeRuntime)?.clone(),
+            )
+        };
+        Repository::open_expected(&root, &identity).map_err(|_| Error::UnsafeRuntime)
+    }
     pub fn snapshot(&self, name: &str) -> Result<precept_core::contracts::Snapshot> {
         Ok(precept_core::contracts::Snapshot::from_repository(
             self.repository(name)?,

@@ -429,7 +429,11 @@ pub async fn run(location: &Location, project: Option<&str>, json: bool) -> Stri
         if health.as_ref().is_some_and(Result::is_ok) {
             profile = Some(request(location, deadline, "profile.info", json!({})).await);
             projects = Some(request(location, deadline, "project.list", json!({})).await);
-            mcp = Some(request(location, deadline, "integration.mcp", json!({})).await);
+            let mcp_params = project
+                .filter(|_| project_valid)
+                .map(|name| json!({"project": name}))
+                .unwrap_or_else(|| json!({}));
+            mcp = Some(request(location, deadline, "integration.mcp", mcp_params).await);
             if project_valid && let Some(name) = project {
                 project_mcp =
                     Some(request(location, deadline, "project.mcp", json!({"name":name})).await);

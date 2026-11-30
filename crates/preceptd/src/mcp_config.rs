@@ -1,18 +1,22 @@
-//! MCP server entries in the agents' own user configuration, switched by the
+//! MCP server entries in the agents' own configuration, switched by the
 //! operator: one `precept` entry per client (it serves whichever registered
 //! project the session's folder is in), nothing else touched except older
 //! per-project `precept-<name>` entries of `precept-mcp`, which a switch
-//! removes.
+//! removes. Qoder and Qoder CN share a project-local entry with an explicit
+//! `cwd`; their old user-level entries are removed separately.
 //! Like the hooks, a change names the digest of the file the operator saw; a
 //! file that changed since is refused. The previous file is kept as
 //! `<file>.precept.bak` and writes are atomic. Codex's TOML is edited as text
 //! (only Precept's own table goes or comes) and checked by parsing the result.
 use crate::integration::{read_config, write_atomic};
 use crate::ojson::{self, J};
-use precept_core::pointer;
+use precept_core::{
+    pointer,
+    repo_fs::{FileRead, Repository},
+};
 use precept_ipc::Error;
 use serde_json::{Value, json};
-use std::{fs, path::Path};
+use std::{collections::BTreeMap, fs, path::Path};
 
 /// An MCP client whose user configuration Precept can add its server to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
@@ -24,10 +28,11 @@ pub enum Client {
     Codex,
     /// Antigravity: `~/.gemini/config/mcp_config.json`, `mcpServers`.
     Antigravity,
-    /// Qoder: `~/.qoder/settings.json`, `mcpServers` (the same file holds its
-    /// hooks).
+    /// Qoder: `~/.qoder/settings.json` holds hooks; MCP is project-local in
+    /// `.qoder/settings.local.json`.
     Qoder,
-    /// Qoder CN: `~/.qoder-cn/settings.json`, `mcpServers`.
+    /// Qoder CN: `~/.qoder-cn/settings.json` holds hooks; MCP shares Qoder's
+    /// project-local `.qoder/settings.local.json`.
     QoderCn,
     /// WorkBuddy: `~/.workbuddy/mcp.json`, `mcpServers`.
     #[serde(rename = "workbuddy")]
@@ -65,12 +70,33 @@ impl Client {
     pub(crate) fn config_path(self, home: &Path) -> std::path::PathBuf {
         home.join(self.file())
     }
+    pub(crate) fn project_local(self) -> bool {
+        matches!(self, Client::Qoder | Client::QoderCn)
+    }
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Client::Claude => "claude",
+            Client::Codex => "codex",
+            Client::Antigravity => "antigravity",
+            Client::Qoder => "qoder",
+            Client::QoderCn => "qoder_cn",
+            Client::WorkBuddy => "workbuddy",
+            Client::WorkBuddyAi => "workbuddy_ai",
+            Client::CodeBuddy => "codebuddy",
+        }
+    }
 }
 
+/// Qoder and Qoder CN share this project-local MCP file.
+pub const PROJECT_FILE: &str = ".qoder/settings.local.json";
+
 /// How the client starts `precept-mcp` for the project.
+#[derive(Clone)]
 pub struct Launch {
     pub command: String,
     pub args: Vec<String>,
+    /// Qoder's project-local entry starts the server in the registered root.
+    pub cwd: Option<String>,
 }
 
 /// The one server name Precept writes.
@@ -111,8 +137,15 @@ fn legacy(client: Client, text: Option<&str>) -> Vec<String> {
         .collect()
 }
 
-/// The command and arguments of a JSON server entry.
-fn json_launch(entry: &J) -> Option<(String, Vec<String>)> {
+/// The command, arguments and optional working directory of a JSON server entry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct JsonLaunch {
+    command: String,
+    args: Vec<String>,
+    cwd: Option<String>,
+}
+
+fn json_launch(entry: &J) -> Option<JsonLaunch> {
     let command = entry.get("command")?.as_str()?.to_owned();
     let J::Arr(args) = entry.get("args")? else {
         return None;
@@ -121,29 +154,44 @@ fn json_launch(entry: &J) -> Option<(String, Vec<String>)> {
         .iter()
         .map(|a| a.as_str().map(str::to_owned))
         .collect::<Option<Vec<_>>>()?;
-    Some((command, args))
+    let cwd = match entry.get("cwd") {
+        None => None,
+        Some(J::Str(cwd)) => Some(cwd.clone()),
+        Some(_) => return None,
+    };
+    Some(JsonLaunch { command, args, cwd })
 }
 
 fn json_entry(client: Client, launch: &Launch) -> J {
     let args = J::Arr(launch.args.iter().map(|a| J::str(a.as_str())).collect());
+    let mut fields = vec![
+        ("command".into(), J::str(launch.command.as_str())),
+        ("args".into(), args),
+    ];
+    if let Some(cwd) = launch.cwd.as_deref() {
+        fields.push(("cwd".into(), J::str(cwd)));
+    }
     match client {
         // What `claude mcp add --scope user` writes.
-        Client::Claude => J::Obj(vec![
-            ("type".into(), J::str("stdio")),
-            ("command".into(), J::str(launch.command.as_str())),
-            ("args".into(), args),
-            ("env".into(), J::Obj(vec![])),
-        ]),
-        _ => J::Obj(vec![
-            ("command".into(), J::str(launch.command.as_str())),
-            ("args".into(), args),
-        ]),
+        Client::Claude => {
+            fields.insert(0, ("type".into(), J::str("stdio")));
+            fields.push(("env".into(), J::Obj(vec![])));
+            J::Obj(fields)
+        }
+        _ => J::Obj(fields),
     }
 }
 
 /// What the file holds for `name`: `None` when unreadable as the client's
 /// format; else whether the entry exists and its launch.
-type Found = Option<Option<Option<(String, Vec<String>)>>>;
+type Found = Option<Option<Option<JsonLaunch>>>;
+
+fn exact(found: &Found, launch: &Launch) -> bool {
+    matches!(found, Some(Some(Some(entry)))
+        if entry.command == launch.command
+            && entry.args == launch.args
+            && entry.cwd == launch.cwd)
+}
 
 fn found(client: Client, text: Option<&str>, name: &str) -> Found {
     let Some(text) = text.filter(|t| !t.trim().is_empty()) else {
@@ -164,7 +212,11 @@ fn found(client: Client, text: Option<&str>, name: &str) -> Found {
                     .iter()
                     .map(|a| a.as_str().map(str::to_owned))
                     .collect::<Option<Vec<_>>>()?;
-                Some((command, args))
+                Some(JsonLaunch {
+                    command,
+                    args,
+                    cwd: None,
+                })
             }))
         }
         _ => {
@@ -183,6 +235,34 @@ fn found(client: Client, text: Option<&str>, name: &str) -> Found {
     }
 }
 
+/// The JSON text with only Precept's entries changed.
+fn json_edit(
+    client: Client,
+    current: Option<&str>,
+    launch: &Launch,
+    enabled: bool,
+) -> Result<String, Error> {
+    let mut config = match current {
+        Some(t) if !t.trim().is_empty() => ojson::parse(t).ok_or(Error::InvalidRequest)?,
+        _ => J::Obj(vec![]),
+    };
+    let servers = config
+        .entry("mcpServers", J::Obj(vec![]))
+        .ok_or(Error::InvalidRequest)?;
+    let J::Obj(entries) = servers else {
+        return Err(Error::InvalidRequest);
+    };
+    let old = legacy(client, current);
+    let entry = json_entry(client, launch);
+    entries.retain(|(k, _)| !old.contains(k));
+    match entries.iter_mut().find(|(k, _)| *k == SERVER) {
+        Some((_, v)) if enabled => *v = entry,
+        _ if enabled => entries.push((SERVER.to_owned(), entry)),
+        _ => entries.retain(|(k, _)| *k != SERVER),
+    }
+    Ok(ojson::pretty(&config))
+}
+
 /// One client's `precept` entry, and how many older per-project entries a
 /// switch would remove.
 pub fn status(home: &Path, client: Client, launch: &Launch) -> Result<Value, Error> {
@@ -190,10 +270,7 @@ pub fn status(home: &Path, client: Client, launch: &Launch) -> Result<Value, Err
     let name = SERVER.to_owned();
     let state = found(client, current.as_deref(), &name);
     let installed = matches!(state, Some(Some(_)));
-    let current_entry = matches!(
-        &state,
-        Some(Some(Some((c, a)))) if *c == launch.command && *a == launch.args
-    );
+    let current_entry = exact(&state, launch);
     Ok(json!({
         "client": client,
         "file": format!("~/{}", client.file()),
@@ -205,7 +282,7 @@ pub fn status(home: &Path, client: Client, launch: &Launch) -> Result<Value, Err
         "current": current_entry,
         // The installed entry starts a program that is gone (a moved or
         // removed installation).
-        "broken": matches!(&state, Some(Some(Some((c, _)))) if !Path::new(c).is_file()),
+        "broken": matches!(&state, Some(Some(Some(entry))) if !Path::new(&entry.command).is_file()),
         "legacy": legacy(client, current.as_deref()).len(),
     }))
 }
@@ -308,11 +385,11 @@ pub fn apply(
     }
     let name = SERVER.to_owned();
     let present = found(client, current.as_deref(), &name).ok_or(Error::InvalidRequest)?;
-    let exact = matches!(&present, Some(Some((c, a))) if *c == launch.command && *a == launch.args);
+    let already = exact(&Some(present), launch);
     let old = legacy(client, current.as_deref());
     let next = match client {
         // Already exactly as written: nothing moves.
-        _ if enabled && exact && old.is_empty() => current.clone().unwrap_or_default(),
+        _ if enabled && already && old.is_empty() => current.clone().unwrap_or_default(),
         Client::Codex => {
             let mut text = current.as_deref().unwrap_or("").to_owned();
             for n in &old {
@@ -323,33 +400,19 @@ pub fn apply(
                 return Err(Error::InvalidRequest);
             }
             // The edit must leave exactly the intended entry, else nothing is written.
-            let wanted = enabled.then(|| Some((launch.command.clone(), launch.args.clone())));
+            let wanted = enabled.then(|| {
+                Some(JsonLaunch {
+                    command: launch.command.clone(),
+                    args: launch.args.clone(),
+                    cwd: None,
+                })
+            });
             if found(client, Some(&next), &name) != Some(wanted) {
                 return Err(Error::InvalidRequest);
             }
             next
         }
-        _ => {
-            let mut config = match current.as_deref() {
-                Some(t) if !t.trim().is_empty() => ojson::parse(t).ok_or(Error::InvalidRequest)?,
-                _ => J::Obj(vec![]),
-            };
-            let servers = config
-                .entry("mcpServers", J::Obj(vec![]))
-                .ok_or(Error::InvalidRequest)?;
-            let J::Obj(entries) = servers else {
-                return Err(Error::InvalidRequest);
-            };
-            let entry = json_entry(client, launch);
-            entries.retain(|(k, _)| !old.contains(k));
-            match entries.iter_mut().find(|(k, _)| *k == name) {
-                // Updated in place, keeping its position.
-                Some((_, v)) if enabled => *v = entry,
-                _ if enabled => entries.push((name.clone(), entry)),
-                _ => entries.retain(|(k, _)| *k != name),
-            }
-            ojson::pretty(&config)
-        }
+        _ => json_edit(client, current.as_deref(), launch, enabled)?,
     };
     let unchanged = current.as_deref() == Some(next.as_str()) || (current.is_none() && !enabled);
     let action = if unchanged {
@@ -377,6 +440,279 @@ pub fn apply(
     Ok(out)
 }
 
+fn read_repo_bytes(root: &Repository, relative: &str) -> Result<Option<Vec<u8>>, Error> {
+    match root.read_file(Path::new(relative), pointer::MAX_BYTES, pointer::MAX_BYTES) {
+        Ok(raw) => Ok(Some(raw)),
+        Err(FileRead::Missing) => Ok(None),
+        Err(FileRead::TooLarge) => Err(Error::TooLarge),
+        Err(_) => Err(Error::UnsafeRuntime),
+    }
+}
+
+fn read_repo(root: &Repository, relative: &str) -> Result<Option<String>, Error> {
+    read_repo_bytes(root, relative)?
+        .map(|raw| String::from_utf8(raw).map_err(|_| Error::InvalidRequest))
+        .transpose()
+}
+
+fn repo_mode(root: &Repository, relative: &str) -> Option<fs::Permissions> {
+    root.open_file(Path::new(relative))
+        .ok()
+        .and_then(|file| file.metadata().ok())
+        .map(|metadata| metadata.permissions())
+}
+
+fn repo_write(
+    root: &Repository,
+    relative: &str,
+    text: &str,
+    current: Option<&str>,
+) -> Result<(), Error> {
+    root.write_atomic(
+        Path::new(relative),
+        text.as_bytes(),
+        repo_mode(root, relative),
+        current.map(str::as_bytes),
+    )
+    .map_err(|error| match error {
+        precept_core::repo_fs::OpenError::Conflict => Error::Conflict,
+        precept_core::repo_fs::OpenError::Unsafe => Error::UnsafeRuntime,
+        _ => Error::Unavailable,
+    })
+}
+
+fn repo_backup(
+    root: &Repository,
+    relative: &str,
+    text: &str,
+    mode: Option<fs::Permissions>,
+) -> Result<(), Error> {
+    let backup = format!("{relative}.precept.bak");
+    let current = read_repo_bytes(root, &backup)?;
+    root.write_atomic(
+        Path::new(&backup),
+        text.as_bytes(),
+        mode,
+        current.as_deref(),
+    )
+    .map_err(|error| match error {
+        precept_core::repo_fs::OpenError::Conflict => Error::Conflict,
+        precept_core::repo_fs::OpenError::Unsafe => Error::UnsafeRuntime,
+        _ => Error::Unavailable,
+    })
+}
+
+fn legacy_user(status: Value) -> Value {
+    json!({
+        "file": status["file"],
+        "sha256": status["sha256"],
+        "installed": status["installed"],
+        "malformed": status["malformed"],
+        "legacy": status["legacy"],
+    })
+}
+
+/// One Qoder edition's view of the shared project-local MCP entry.
+#[derive(Clone, Copy)]
+pub struct ProjectTarget<'a> {
+    pub client: Client,
+    pub project: &'a str,
+}
+
+/// Qoder's shared project-local MCP entry and both editions' old user entries.
+pub fn project_status(
+    home: &Path,
+    root: &Repository,
+    target: ProjectTarget<'_>,
+    launch: &Launch,
+) -> Result<Value, Error> {
+    let current = read_repo(root, PROJECT_FILE)?;
+    let state = found(target.client, current.as_deref(), SERVER);
+    let installed = matches!(state, Some(Some(_)));
+    let mut legacy_users = serde_json::Map::new();
+    let mut migration_errors = serde_json::Map::new();
+    let mut migration_pending = false;
+    for legacy_client in [Client::Qoder, Client::QoderCn] {
+        match status(home, legacy_client, launch) {
+            Ok(user) => {
+                let malformed = user["malformed"] == true;
+                let pending = user["installed"] == true
+                    || malformed
+                    || user["legacy"].as_u64().unwrap_or_default() > 0;
+                migration_pending |= pending;
+                if malformed {
+                    migration_errors.insert(
+                        legacy_client.name().into(),
+                        json!(Error::InvalidRequest.to_string()),
+                    );
+                }
+                legacy_users.insert(legacy_client.name().into(), legacy_user(user));
+            }
+            Err(error) => {
+                migration_pending = true;
+                migration_errors.insert(legacy_client.name().into(), json!(error.to_string()));
+                legacy_users.insert(
+                    legacy_client.name().into(),
+                    json!({
+                        "file": format!("~/{}", legacy_client.file()),
+                        "sha256": null,
+                        "installed": false,
+                        "malformed": false,
+                        "legacy": 0,
+                        "error": error.to_string(),
+                    }),
+                );
+            }
+        }
+    }
+    let mut out = json!({
+        "client": target.client,
+        "project": target.project,
+        "file": PROJECT_FILE,
+        "cwd": launch.cwd,
+        "server": SERVER,
+        "shared": true,
+        "exists": current.is_some(),
+        "sha256": current.as_ref().map(|t| pointer::digest(t.as_bytes())),
+        "malformed": state.is_none(),
+        "installed": installed,
+        "current": exact(&state, launch),
+        "broken": matches!(&state, Some(Some(Some(entry))) if !Path::new(&entry.command).is_file()),
+        "legacy": legacy(target.client, current.as_deref()).len(),
+        "legacy_users": legacy_users,
+        "migration": if migration_pending { "pending" } else { "clean" },
+    });
+    if !migration_errors.is_empty() {
+        out["migration_errors"] = json!(migration_errors);
+    }
+    Ok(out)
+}
+
+/// Writes Qoder's project-local entry first, then removes both editions' old
+/// user-level entries. The files are not one transaction; cleanup failures are
+/// reported as migration pending after the project write succeeds.
+pub fn project_apply(
+    home: &Path,
+    root: &Repository,
+    target: ProjectTarget<'_>,
+    launch: &Launch,
+    enabled: bool,
+    expected: Option<&str>,
+    legacy_expected: &BTreeMap<String, Option<String>>,
+) -> Result<Value, Error> {
+    if !target.client.project_local() {
+        return Err(Error::InvalidRequest);
+    }
+    let current = read_repo(root, PROJECT_FILE)?;
+    let actual = current.as_ref().map(|t| pointer::digest(t.as_bytes()));
+    if actual.as_deref() != expected {
+        return Err(Error::Conflict);
+    }
+    let present = found(target.client, current.as_deref(), SERVER).ok_or(Error::InvalidRequest)?;
+    let already = exact(&Some(present), launch);
+    let old = legacy(target.client, current.as_deref());
+    let next = if enabled && already && old.is_empty() {
+        current.clone().unwrap_or_default()
+    } else {
+        json_edit(target.client, current.as_deref(), launch, enabled)?
+    };
+    let unchanged = current.as_deref() == Some(next.as_str()) || (current.is_none() && !enabled);
+    if !unchanged {
+        let mode = repo_mode(root, PROJECT_FILE);
+        if let Some(old) = &current {
+            repo_backup(root, PROJECT_FILE, old, mode.clone())?;
+        }
+        repo_write(root, PROJECT_FILE, &next, current.as_deref())?;
+    }
+
+    let mut migration_errors = serde_json::Map::new();
+    let mut migration_written = serde_json::Map::new();
+    for legacy_client in [Client::Qoder, Client::QoderCn] {
+        let path = home.join(legacy_client.file());
+        let user = match read_config(&path) {
+            Ok(user) => user,
+            Err(error) => {
+                migration_errors.insert(legacy_client.name().into(), json!(error.to_string()));
+                continue;
+            }
+        };
+        let malformed = user.as_deref().is_some_and(|text| {
+            !text.trim().is_empty() && found(legacy_client, Some(text), SERVER).is_none()
+        });
+        if malformed {
+            migration_errors.insert(
+                legacy_client.name().into(),
+                json!(Error::InvalidRequest.to_string()),
+            );
+            continue;
+        }
+        let state = found(legacy_client, user.as_deref(), SERVER).unwrap_or(Some(None));
+        let installed = matches!(state, Some(Some(_)));
+        let old = legacy(legacy_client, user.as_deref());
+        if !installed && old.is_empty() {
+            continue;
+        }
+        let wanted = legacy_expected.get(legacy_client.name()).cloned().flatten();
+        let digest = user.as_ref().map(|text| pointer::digest(text.as_bytes()));
+        if digest.as_deref() != wanted.as_deref() {
+            migration_errors.insert(
+                legacy_client.name().into(),
+                json!(Error::Conflict.to_string()),
+            );
+            continue;
+        }
+        match apply(home, legacy_client, launch, false, wanted.as_deref()) {
+            Ok(cleaned) => {
+                if cleaned["action"] != "unchanged"
+                    && let Some(digest) = cleaned["sha256"].as_str()
+                {
+                    migration_written.insert(legacy_client.name().into(), json!(digest));
+                }
+            }
+            Err(error) => {
+                migration_errors.insert(legacy_client.name().into(), json!(error.to_string()));
+            }
+        }
+    }
+
+    let mut out = project_status(home, root, target, launch)?;
+    let mut migration_pending = out["migration"] == "pending";
+    if let Some(errors) = out
+        .get("migration_errors")
+        .and_then(Value::as_object)
+        .cloned()
+    {
+        for (name, error) in errors {
+            migration_errors.insert(name, error);
+            migration_pending = true;
+        }
+    }
+    migration_pending |= !migration_errors.is_empty();
+    out["action"] = json!(if unchanged {
+        "unchanged"
+    } else if enabled {
+        if current.is_some() {
+            "updated"
+        } else {
+            "added"
+        }
+    } else {
+        "removed"
+    });
+    out["migration"] = json!(if migration_pending {
+        "pending"
+    } else {
+        "clean"
+    });
+    if !migration_errors.is_empty() {
+        out["migration_errors"] = json!(migration_errors);
+    }
+    if !migration_written.is_empty() {
+        out["migration_written"] = json!(migration_written);
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -385,12 +721,16 @@ mod tests {
         Launch {
             command: "/usr/bin/precept-mcp".into(),
             args: vec!["--runtime-dir".into(), root.into()],
+            cwd: None,
         }
     }
     fn digest(path: &Path) -> Option<String> {
         fs::read_to_string(path)
             .ok()
             .map(|t| pointer::digest(t.as_bytes()))
+    }
+    fn target<'a>(project: &'a str, client: Client) -> ProjectTarget<'a> {
+        ProjectTarget { client, project }
     }
 
     #[test]
@@ -519,6 +859,255 @@ mod tests {
                 json!({"other": {"url": "https://example.com/mcp"}})
             );
         }
+    }
+
+    #[test]
+    fn qoder_project_mcp_uses_cwd_and_migrates_both_user_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        let root = temp.path().join("checkout");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&root).unwrap();
+        let repository = Repository::open(&root).unwrap();
+        for (dir, vendor) in [(".qoder", "qoder"), (".qoder-cn", "qoder_cn")] {
+            let path = home.join(dir).join("settings.json");
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(
+                &path,
+                json!({
+                    "theme":"dark",
+                    "hooks":{"SessionStart":[{"hooks":[{"type":"command","command":format!("precept-hook --vendor {vendor}"),"timeout":10}]}]},
+                    "mcpServers":{
+                        "other":{"command":"node","args":[]},
+                        "precept":{"command":"/old/precept-mcp","args":[]}
+                    }
+                })
+                .to_string(),
+            )
+            .unwrap();
+        }
+        let launch = Launch {
+            command: "/usr/bin/precept-mcp".into(),
+            args: vec![
+                "--runtime-dir".into(),
+                "/run/precept".into(),
+                "--endpoint".into(),
+                "precept".into(),
+            ],
+            cwd: Some(root.to_string_lossy().into_owned()),
+        };
+        let status =
+            project_status(&home, &repository, target("alpha", Client::Qoder), &launch).unwrap();
+        assert_eq!(status["file"], PROJECT_FILE);
+        assert_eq!(status["project"], "alpha");
+        assert_eq!(status["cwd"], root.to_string_lossy().as_ref());
+        assert_eq!(status["installed"], false);
+        assert_eq!(status["migration"], "pending");
+        assert_eq!(status["legacy_users"]["qoder"]["installed"], true);
+        assert_eq!(status["legacy_users"]["qoder_cn"]["installed"], true);
+        let legacy: BTreeMap<_, _> = status["legacy_users"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(name, user)| (name.clone(), user["sha256"].as_str().map(str::to_owned)))
+            .collect();
+        let on = project_apply(
+            &home,
+            &repository,
+            target("alpha", Client::Qoder),
+            &launch,
+            true,
+            None,
+            &legacy,
+        )
+        .unwrap();
+        assert_eq!(on["action"], "added");
+        assert_eq!(on["current"], true);
+        assert_eq!(on["migration"], "clean");
+        assert!(on["migration_written"]["qoder"].is_string());
+        assert!(on["migration_written"]["qoder_cn"].is_string());
+        let project: Value =
+            serde_json::from_str(&fs::read_to_string(root.join(PROJECT_FILE)).unwrap()).unwrap();
+        assert_eq!(
+            project["mcpServers"]["precept"]["cwd"],
+            root.to_string_lossy().as_ref()
+        );
+        assert_eq!(
+            project["mcpServers"]["precept"]["command"],
+            "/usr/bin/precept-mcp"
+        );
+        for dir in [".qoder", ".qoder-cn"] {
+            let path = home.join(dir).join("settings.json");
+            let user: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+            assert_eq!(user["theme"], "dark");
+            assert!(user["hooks"]["SessionStart"].is_array());
+            assert!(user["mcpServers"].get("precept").is_none());
+            assert_eq!(user["mcpServers"]["other"]["command"], "node");
+            assert!(path.with_file_name("settings.json.precept.bak").exists());
+        }
+
+        let stale = Launch {
+            cwd: Some("/old/checkout".into()),
+            ..launch.clone()
+        };
+        let current =
+            project_status(&home, &repository, target("alpha", Client::Qoder), &launch).unwrap();
+        let legacy: BTreeMap<_, _> = current["legacy_users"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(name, user)| (name.clone(), user["sha256"].as_str().map(str::to_owned)))
+            .collect();
+        project_apply(
+            &home,
+            &repository,
+            target("alpha", Client::Qoder),
+            &stale,
+            true,
+            current["sha256"].as_str(),
+            &legacy,
+        )
+        .unwrap();
+        let status = project_status(
+            &home,
+            &repository,
+            target("alpha", Client::QoderCn),
+            &launch,
+        )
+        .unwrap();
+        assert_eq!(status["current"], false);
+        let digest = status["sha256"].as_str().unwrap().to_owned();
+        let legacy: BTreeMap<_, _> = status["legacy_users"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(name, user)| (name.clone(), user["sha256"].as_str().map(str::to_owned)))
+            .collect();
+        let updated = project_apply(
+            &home,
+            &repository,
+            target("alpha", Client::QoderCn),
+            &launch,
+            true,
+            Some(&digest),
+            &legacy,
+        )
+        .unwrap();
+        assert_eq!(updated["action"], "updated");
+        assert_eq!(updated["current"], true);
+        assert!(root.join(format!("{PROJECT_FILE}.precept.bak")).exists());
+
+        let status =
+            project_status(&home, &repository, target("alpha", Client::Qoder), &launch).unwrap();
+        let digest = status["sha256"].as_str().unwrap().to_owned();
+        fs::write(root.join(PROJECT_FILE), "{}\n").unwrap();
+        assert_eq!(
+            project_apply(
+                &home,
+                &repository,
+                target("alpha", Client::Qoder),
+                &launch,
+                true,
+                Some(&digest),
+                &BTreeMap::new()
+            ),
+            Err(Error::Conflict)
+        );
+        fs::write(root.join(PROJECT_FILE), "{bad").unwrap();
+        let malformed =
+            project_status(&home, &repository, target("alpha", Client::Qoder), &launch).unwrap();
+        assert_eq!(malformed["malformed"], true);
+        assert_eq!(
+            project_apply(
+                &home,
+                &repository,
+                target("alpha", Client::Qoder),
+                &launch,
+                true,
+                malformed["sha256"].as_str(),
+                &BTreeMap::new()
+            ),
+            Err(Error::InvalidRequest)
+        );
+    }
+
+    #[test]
+    fn qoder_project_apply_keeps_pending_when_user_cleanup_cannot_be_read() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        let root = temp.path().join("checkout");
+        fs::create_dir_all(home.join(".qoder/settings.json")).unwrap();
+        fs::create_dir_all(&root).unwrap();
+        let repository = Repository::open(&root).unwrap();
+        let launch = Launch {
+            command: "/usr/bin/precept-mcp".into(),
+            args: vec![],
+            cwd: Some(root.to_string_lossy().into_owned()),
+        };
+        let status =
+            project_status(&home, &repository, target("alpha", Client::Qoder), &launch).unwrap();
+        assert_eq!(status["migration"], "pending");
+        assert_eq!(
+            status["legacy_users"]["qoder"]["error"],
+            Error::UnsafeRuntime.to_string()
+        );
+        let applied = project_apply(
+            &home,
+            &repository,
+            target("alpha", Client::Qoder),
+            &launch,
+            true,
+            None,
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        assert_eq!(applied["action"], "added");
+        assert_eq!(applied["migration"], "pending");
+        assert_eq!(
+            applied["legacy_users"]["qoder"]["error"],
+            Error::UnsafeRuntime.to_string()
+        );
+        assert!(root.join(PROJECT_FILE).is_file());
+    }
+
+    #[test]
+    fn qoder_project_mcp_is_isolated_per_registered_root() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        fs::create_dir_all(&home).unwrap();
+        let alpha = temp.path().join("alpha");
+        let beta = temp.path().join("beta");
+        fs::create_dir_all(&alpha).unwrap();
+        fs::create_dir_all(&beta).unwrap();
+        let alpha_repo = Repository::open(&alpha).unwrap();
+        let beta_repo = Repository::open(&beta).unwrap();
+        for (project, root, repository) in
+            [("alpha", &alpha, &alpha_repo), ("beta", &beta, &beta_repo)]
+        {
+            let launch = Launch {
+                command: "/usr/bin/precept-mcp".into(),
+                args: vec![],
+                cwd: Some(root.to_string_lossy().into_owned()),
+            };
+            project_apply(
+                &home,
+                repository,
+                target(project, Client::Qoder),
+                &launch,
+                true,
+                None,
+                &BTreeMap::new(),
+            )
+            .unwrap();
+        }
+        let alpha: Value =
+            serde_json::from_str(&fs::read_to_string(alpha.join(PROJECT_FILE)).unwrap()).unwrap();
+        let beta: Value =
+            serde_json::from_str(&fs::read_to_string(beta.join(PROJECT_FILE)).unwrap()).unwrap();
+        assert_ne!(
+            alpha["mcpServers"]["precept"]["cwd"],
+            beta["mcpServers"]["precept"]["cwd"]
+        );
     }
 
     #[test]

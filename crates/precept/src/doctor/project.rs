@@ -376,20 +376,26 @@ pub(super) fn project_mcp_check(
                     .is_some_and(|text| !text.is_empty())
             });
             let shared = value.get("shared").and_then(Value::as_bool);
-            match (available, args_ok, project_args_ok, shared) {
-                (false, _, _, _) => Check::new(
+            let cwd_ok = value
+                .get("cwd")
+                .and_then(Value::as_str)
+                .is_some_and(|cwd| root.is_some_and(|root| same_path_argument(root, cwd)));
+            match (available, args_ok, project_args_ok, cwd_ok, shared) {
+                (false, _, _, _, _) => Check::new(
                     "project.mcp",
                     Status::Problem,
                     Reason::ProjectMcpUnavailable,
                     Remediation::ReviewProjectMcp,
                 ),
-                (true, false, _, _) | (true, _, false, _) => Check::new(
-                    "project.mcp",
-                    Status::Problem,
-                    Reason::ProjectMcpMismatch,
-                    Remediation::ReviewProjectMcp,
-                ),
-                (true, true, true, Some(_)) => Check::new(
+                (true, false, _, _, _) | (true, _, false, _, _) | (true, _, _, false, _) => {
+                    Check::new(
+                        "project.mcp",
+                        Status::Problem,
+                        Reason::ProjectMcpMismatch,
+                        Remediation::ReviewProjectMcp,
+                    )
+                }
+                (true, true, true, true, Some(_)) => Check::new(
                     "project.mcp",
                     Status::Ok,
                     Reason::ProjectMcpAvailable,

@@ -9,8 +9,14 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 process.chdir(root);
 const listed = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], { encoding:'utf8' }).split('\0').filter(Boolean);
 const files = [...new Set(listed)].filter(file => existsSync(file));
+let qoderLocalIgnored = false;
+try {
+  execFileSync('git', ['check-ignore', '-q', '.qoder/settings.local.json']);
+  qoderLocalIgnored = true;
+} catch {}
 const failures = [];
 const requireCheck = (condition, message) => { if (!condition) failures.push(message); };
+requireCheck(qoderLocalIgnored, 'Generated Qoder project MCP settings must be ignored');
 for (const file of files) {
   requireCheck(!file.endsWith('.py'), `Tracked executable prototype: ${file}`);
   requireCheck(!['pyproject.toml', 'setup.py', 'setup.cfg', 'requirements.txt'].includes(file), `Retired packaging: ${file}`);

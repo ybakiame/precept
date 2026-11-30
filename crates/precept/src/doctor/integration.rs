@@ -231,6 +231,9 @@ pub(super) fn integration_entry_check(
     }) else {
         return Check::new(id, Status::Unknown, unknown, remediation);
     };
+    if entry.get("needs_project").and_then(Value::as_bool) == Some(true) {
+        return Check::new(id, Status::Unknown, unknown, remediation);
+    }
     let malformed_value = entry.get("malformed").and_then(Value::as_bool);
     let installed = entry.get("installed").and_then(Value::as_bool);
     let current_value = entry.get("current").and_then(Value::as_bool);

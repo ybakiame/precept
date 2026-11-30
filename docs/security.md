@@ -118,10 +118,19 @@ separate design with its own threat model.
   CodeBuddy's user configuration is added or removed by the daemon only on an
   Operator request carrying the reported file digest, touching only Precept's
   entry and keeping a backup. The same holds for the one `precept` MCP server
-  entry in those clients' user configuration; it names
-  only `precept-mcp` and the runtime paths, never a project or a token. The server
-  uses only the capability of the registered project that holds the session's
-  folder, so a session never sees another project's tools or context. The AGENTS.md pointer is written by the daemon only on an Operator
+  entry in those clients' user configuration, except Qoder and Qoder CN: their
+  MCP entry is project-local (`.qoder/settings.local.json`) because their client
+  does not offer MCP roots. The daemon derives `cwd` from the registered root,
+  writes through the pinned repository writer with no-follow traversal and an
+  expected-byte recheck, then removes the old user-level entry only if its
+  separate previewed digest still matches. Hooks and unrelated settings are
+  preserved. The two files are not an atomic transaction; a cleanup conflict
+  leaves the project entry installed and is reported as migration pending. That
+  pending state remains visible in status, Doctor and the Agents page, and the
+  normal entry-refresh action retries only with a fresh previewed digest. The
+  server uses only the capability of the registered project that holds the
+  session's folder, so a session never sees another project's tools or context.
+  Project-local Qoder MCP is same-host only. The AGENTS.md pointer is written by the daemon only on an Operator
   request carrying the previewed file digest, only between Precept's markers, in a
   served project's root, never through links; Precept never commits. Repository
   writes use private temporary files (0600 on Unix and an owner-only protected DACL

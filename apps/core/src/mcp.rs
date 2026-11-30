@@ -20,6 +20,9 @@ pub struct Launch {
     /// The session-start hook beside `precept-mcp`, when installed.
     #[serde(default)]
     pub hook: Option<String>,
+    /// Qoder's project-local MCP server working directory.
+    #[serde(default)]
+    pub cwd: Option<String>,
 }
 
 /// Which client the snippet is for.
@@ -132,16 +135,15 @@ pub fn snippet(client: Client, launch: &Launch, host: &Host) -> Option<String> {
             format!("# ~/.gemini/config/mcp_config.json\n{json}")
         }
         Client::Qoder | Client::QoderCn => {
-            let file = if client == Client::Qoder {
-                "~/.qoder/settings.json"
-            } else {
-                "~/.qoder-cn/settings.json"
-            };
+            if matches!(host, &Host::WindowsToWsl { .. }) {
+                return None;
+            }
+            let cwd = launch.cwd.as_deref()?;
             let json = serde_json::to_string_pretty(&serde_json::json!({
-                "mcpServers": { name: { "command": cmd, "args": args } }
+                "mcpServers": { name: { "command": cmd, "args": args, "cwd": cwd } }
             }))
             .unwrap_or_default();
-            format!("# {file}: merge into its \"mcpServers\"\n{json}")
+            format!("# <project>/.qoder/settings.local.json: merge into its \"mcpServers\"\n{json}")
         }
         Client::WorkBuddy | Client::WorkBuddyAi | Client::CodeBuddy => {
             let file = match client {
@@ -283,13 +285,33 @@ impl Hooks {
     }
 }
 
+/// The old user-level Qoder MCP entry a project-local switch migrates.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+pub struct LegacyUserEntry {
+    pub file: String,
+    pub sha256: Option<String>,
+    pub installed: bool,
+    pub malformed: bool,
+    #[serde(default)]
+    pub legacy: u64,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
 /// One client's `precept` MCP entry (`integration.mcp`).
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 pub struct McpEntry {
     /// The MCP client's name.
     pub client: String,
-    /// Where it lives, `~/`-relative for display.
+    /// The registered project for a project-local entry.
+    #[serde(default)]
+    pub project: Option<String>,
+    /// Where it lives, `~/`-relative for user entries and project-relative for
+    /// Qoder's shared local entry.
     pub file: String,
+    /// Qoder's daemon-derived working directory.
+    #[serde(default)]
+    pub cwd: Option<String>,
     pub server: String,
     pub exists: bool,
     pub sha256: Option<String>,
@@ -300,8 +322,22 @@ pub struct McpEntry {
     /// The installed entry starts a program that is gone.
     #[serde(default)]
     pub broken: bool,
+    /// Qoder and Qoder CN share one project-local physical entry.
+    #[serde(default)]
+    pub shared: bool,
+    /// No project was selected, so a project-local entry was not checked.
+    #[serde(default)]
+    pub needs_project: bool,
+    /// Both editions' old user-level entries, by client name.
+    #[serde(default)]
+    pub legacy_users: std::collections::BTreeMap<String, LegacyUserEntry>,
     #[serde(default)]
     pub action: Option<String>,
+    /// `clean` or `pending` for Qoder's old user-entry cleanup.
+    #[serde(default)]
+    pub migration: Option<String>,
+    #[serde(default)]
+    pub migration_errors: std::collections::BTreeMap<String, String>,
 }
 
 /// One outdated hook entry (`integration.refresh`).
@@ -320,9 +356,13 @@ pub struct RefreshHook {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 pub struct RefreshMcp {
     pub client: String,
+    #[serde(default)]
+    pub project: Option<String>,
     pub file: String,
     pub broken: bool,
     pub sha256: Option<String>,
+    #[serde(default)]
+    pub legacy_user_sha256: std::collections::BTreeMap<String, Option<String>>,
 }
 /// Every Precept entry in the agents' configuration that is not what this
 /// installation writes (typically after its programs moved).
@@ -422,7 +462,8 @@ pub struct AgentsPage {
     /// The harness whose hook is being switched.
     pub hook_busy: Option<String>,
     pub hooks_error: Option<String>,
-    /// The project's MCP entries in the clients' user configuration.
+    /// The project's MCP entries (user-level, or Qoder's shared project-local
+    /// `.qoder/settings.local.json`).
     pub mcp: Option<McpEntries>,
     /// The client whose MCP entry is being switched.
     pub mcp_busy: Option<String>,
@@ -471,6 +512,7 @@ mod tests {
             .map(String::from)
             .to_vec(),
             hook: Some("/usr/bin/precept-hook".into()),
+            cwd: Some("/home/u/alpha".into()),
         }
     }
     #[test]
@@ -598,19 +640,23 @@ mod tests {
         assert!(snippet(Client::Codex, &l, &Host::Same).is_none());
     }
     #[test]
-    fn qoder_clients_share_one_settings_file_for_mcp_and_hooks() {
+    fn qoder_clients_share_project_local_mcp_and_keep_user_hooks() {
         for (client, file, vendor) in [
             (Client::Qoder, "~/.qoder/settings.json", "qoder"),
             (Client::QoderCn, "~/.qoder-cn/settings.json", "qoder_cn"),
         ] {
             let mcp = snippet(client, &launch(), &Host::Same).unwrap();
-            assert!(mcp.starts_with(&format!("# {file}")), "{mcp}");
+            assert!(
+                mcp.starts_with("# <project>/.qoder/settings.local.json"),
+                "{mcp}"
+            );
             let json: serde_json::Value =
                 serde_json::from_str(mcp.split_once('\n').unwrap().1).unwrap();
             assert_eq!(
                 json["mcpServers"]["precept"]["command"],
                 "/usr/bin/precept-mcp"
             );
+            assert_eq!(json["mcpServers"]["precept"]["cwd"], "/home/u/alpha");
             let hook = hook_snippet(client, &launch(), &Host::Same).unwrap();
             assert!(hook.starts_with(&format!("// {file}")), "{hook}");
             let json: serde_json::Value =
@@ -621,5 +667,16 @@ mod tests {
             assert!(cmd.starts_with(&format!("/usr/bin/precept-hook --vendor {vendor} ")));
             assert!(cmd.ends_with("agent-alpha.cap"));
         }
+        assert!(
+            snippet(
+                Client::Qoder,
+                &launch(),
+                &Host::WindowsToWsl {
+                    distribution: "Ubuntu".into(),
+                    user: "u".into(),
+                },
+            )
+            .is_none()
+        );
     }
 }

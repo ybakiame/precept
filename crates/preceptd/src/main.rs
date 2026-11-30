@@ -333,11 +333,21 @@ impl Service {
         #[derive(Deserialize, Default)]
         #[serde(deny_unknown_fields)]
         struct P {
-            /// Apply: each changed file's previewed digest, by vendor/client.
+            /// Apply: each changed file's previewed digest, by vendor.
             #[serde(default)]
             hooks: std::collections::BTreeMap<String, Option<String>>,
             #[serde(default)]
-            mcp: std::collections::BTreeMap<String, Option<String>>,
+            mcp: Vec<McpExpected>,
+        }
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct McpExpected {
+            client: mcp_config::Client,
+            #[serde(default)]
+            project: Option<String>,
+            sha256: Option<String>,
+            #[serde(default)]
+            legacy_user_sha256: std::collections::BTreeMap<String, Option<String>>,
         }
         let p: P = decode(params)?;
         let home = scope::home().ok_or(Error::Unavailable)?;
@@ -383,8 +393,8 @@ impl Service {
                 }
             }
         }
-        // MCP entries: one per client.
-        let mut mcp_entries: Vec<(mcp_config::Client, Value)> = vec![];
+        // MCP entries: user-level, except Qoder's shared project-local file.
+        let mut mcp_entries: Vec<(mcp_config::Client, Option<String>, Value)> = vec![];
         let mcp_launch = self.mcp_path().map(|command| {
             let path = |p: &std::path::Path| p.to_string_lossy().into_owned();
             mcp_config::Launch {
@@ -395,13 +405,40 @@ impl Service {
                     "--endpoint".into(),
                     location.endpoint.clone(),
                 ],
+                cwd: None,
             }
         });
         if let Some(launch) = &mcp_launch {
+            self.profiles.read()?;
             for client in mcp_config::Client::ALL {
-                let st = mcp_config::status(&home, client, launch)?;
-                if st["installed"] == true && st["current"] != true && st["malformed"] != true {
-                    mcp_entries.push((client, st));
+                if client.project_local() {
+                    for project in self.profiles.shared_names() {
+                        let repository = self.profiles.project_repository(&project)?;
+                        let launch = mcp_config::Launch {
+                            cwd: Some(repository.path().to_string_lossy().into_owned()),
+                            ..launch.clone()
+                        };
+                        let st = mcp_config::project_status(
+                            &home,
+                            &repository,
+                            mcp_config::ProjectTarget {
+                                client,
+                                project: &project,
+                            },
+                            &launch,
+                        )?;
+                        if st["installed"] == true
+                            && st["malformed"] != true
+                            && (st["current"] != true || st["migration"] == "pending")
+                        {
+                            mcp_entries.push((client, Some(project.clone()), st));
+                        }
+                    }
+                } else {
+                    let st = mcp_config::status(&home, client, launch)?;
+                    if st["installed"] == true && st["current"] != true && st["malformed"] != true {
+                        mcp_entries.push((client, None, st));
+                    }
                 }
             }
         }
@@ -421,18 +458,25 @@ impl Service {
                 .collect();
             let mcp: Vec<Value> = mcp_entries
                 .iter()
-                .map(|(_, st)| {
-                    json!({"client":st["client"],"file":st["file"],"broken":st["broken"],
-                        "sha256":st["sha256"]})
+                .map(|(_, project, st)| {
+                    let mut value = json!({"client":st["client"],"project":project,"file":st["file"],
+                        "broken":st["broken"],"sha256":st["sha256"]});
+                    if let Some(users) = st["legacy_users"].as_object() {
+                        let digests: serde_json::Map<_, _> = users
+                            .iter()
+                            .map(|(name, user)| (name.clone(), user["sha256"].clone()))
+                            .collect();
+                        value["legacy_user_sha256"] = json!(digests);
+                    }
+                    value
                 })
                 .collect();
             return Ok(json!({"hooks": hooks, "hook_files": files, "mcp": mcp}));
         }
-        // Apply: the same entries, each file as previewed. A vendor's hook
-        // file can be the same file as a client's MCP entry (Qoder keeps both
-        // in settings.json): the hook write's new digest then carries the MCP
-        // edit's CAS, so the batch never conflicts with itself yet still
-        // refuses an external edit made after the hook write.
+        // Apply: each physical file as previewed. A hook write can change a
+        // Qoder user settings file that the MCP migration also cleans, so its
+        // new digest carries that cleanup's CAS. The shared project file is
+        // written once even when both Qoder clients appear in the batch.
         let mut changed = 0;
         let mut written: std::collections::BTreeMap<std::path::PathBuf, String> =
             Default::default();
@@ -460,14 +504,77 @@ impl Service {
             }
         }
         if let Some(launch) = &mcp_launch {
-            for (client, st) in &mcp_entries {
-                let name = st["client"].as_str().unwrap_or("").to_owned();
-                let expected = match written.get(&client.config_path(&home)) {
-                    Some(d) => Some(d.clone()),
-                    None => p.mcp.get(&name).ok_or(Error::Conflict)?.clone(),
+            for (client, project, _st) in &mcp_entries {
+                let wanted = p
+                    .mcp
+                    .iter()
+                    .find(|entry| entry.client == *client && entry.project == *project)
+                    .ok_or(Error::Conflict)?;
+                let path = if client.project_local() {
+                    let project = project.as_deref().ok_or(Error::Conflict)?;
+                    self.profiles
+                        .project_repository(project)?
+                        .path()
+                        .join(mcp_config::PROJECT_FILE)
+                } else {
+                    client.config_path(&home)
                 };
-                mcp_config::apply(&home, *client, launch, true, expected.as_deref())?;
-                changed += 1;
+                if written.contains_key(&path) {
+                    continue;
+                }
+                let expected = written
+                    .get(&path)
+                    .cloned()
+                    .or_else(|| wanted.sha256.clone());
+                if client.project_local() {
+                    let project = project.as_deref().ok_or(Error::Conflict)?;
+                    let repository = self.profiles.project_repository(project)?;
+                    let launch = mcp_config::Launch {
+                        cwd: Some(repository.path().to_string_lossy().into_owned()),
+                        ..launch.clone()
+                    };
+                    let mut legacy_expected = wanted.legacy_user_sha256.clone();
+                    for legacy_client in [mcp_config::Client::Qoder, mcp_config::Client::QoderCn] {
+                        if let Some(digest) = written.get(&legacy_client.config_path(&home)) {
+                            legacy_expected
+                                .insert(legacy_client.name().into(), Some(digest.clone()));
+                        }
+                    }
+                    let out = mcp_config::project_apply(
+                        &home,
+                        &repository,
+                        mcp_config::ProjectTarget {
+                            client: *client,
+                            project,
+                        },
+                        &launch,
+                        true,
+                        expected.as_deref(),
+                        &legacy_expected,
+                    )?;
+                    if out["action"] != "unchanged" {
+                        changed += 1;
+                    }
+                    changed += out["migration_written"]
+                        .as_object()
+                        .map_or(0, serde_json::Map::len);
+                    if let Some(digest) = out["sha256"].as_str() {
+                        written.insert(path, digest.to_owned());
+                    }
+                    for legacy_client in [mcp_config::Client::Qoder, mcp_config::Client::QoderCn] {
+                        if let Some(digest) =
+                            out["migration_written"][legacy_client.name()].as_str()
+                        {
+                            written.insert(legacy_client.config_path(&home), digest.to_owned());
+                        }
+                    }
+                } else {
+                    let out = mcp_config::apply(&home, *client, launch, true, expected.as_deref())?;
+                    changed += 1;
+                    if let Some(digest) = out["sha256"].as_str() {
+                        written.insert(path, digest.to_owned());
+                    }
+                }
             }
         }
         Ok(json!({"updated": changed}))
@@ -479,9 +586,13 @@ impl Service {
             #[serde(default)]
             client: Option<mcp_config::Client>,
             #[serde(default)]
+            project: Option<String>,
+            #[serde(default)]
             enabled: Option<bool>,
             #[serde(default)]
             expected_sha256: Option<String>,
+            #[serde(default)]
+            legacy_expected_sha256: std::collections::BTreeMap<String, Option<String>>,
         }
         let p: P = decode(params)?;
         let home = scope::home().ok_or(Error::Unavailable)?;
@@ -498,13 +609,46 @@ impl Service {
                 "--endpoint".into(),
                 location.endpoint.clone(),
             ],
+            cwd: None,
         };
         match (method, p.client, p.enabled) {
             ("integration.mcp", None, None) if p.expected_sha256.is_none() => {
-                let clients = mcp_config::Client::ALL
-                    .iter()
-                    .map(|c| mcp_config::status(&home, *c, &launch))
-                    .collect::<precept_ipc::Result<Vec<_>>>()?;
+                let mut clients = Vec::new();
+                for client in mcp_config::Client::ALL {
+                    if client.project_local() {
+                        if let Some(project) = p.project.as_deref() {
+                            let repository = self.profiles.project_repository(project)?;
+                            let launch = mcp_config::Launch {
+                                cwd: Some(repository.path().to_string_lossy().into_owned()),
+                                ..launch.clone()
+                            };
+                            clients.push(mcp_config::project_status(
+                                &home,
+                                &repository,
+                                mcp_config::ProjectTarget { client, project },
+                                &launch,
+                            )?);
+                        } else {
+                            clients.push(json!({
+                                "client": client,
+                                "project": null,
+                                "file": mcp_config::PROJECT_FILE,
+                                "server": mcp_config::SERVER,
+                                "exists": false,
+                                "sha256": null,
+                                "malformed": false,
+                                "installed": false,
+                                "current": false,
+                                "broken": false,
+                                "legacy": 0,
+                                "needs_project": true,
+                                "legacy_users": {},
+                            }));
+                        }
+                    } else {
+                        clients.push(mcp_config::status(&home, client, &launch)?);
+                    }
+                }
                 Ok(json!({"available": true, "clients": clients}))
             }
             ("integration.mcp.apply", Some(client), Some(enabled)) => {
@@ -514,13 +658,39 @@ impl Service {
                 {
                     return Err(Error::InvalidRequest);
                 }
-                mcp_config::apply(
-                    &home,
-                    client,
-                    &launch,
-                    enabled,
-                    p.expected_sha256.as_deref(),
-                )
+                if p.legacy_expected_sha256.iter().any(|(name, digest)| {
+                    !matches!(name.as_str(), "qoder" | "qoder_cn")
+                        || digest.as_ref().is_some_and(|d| {
+                            d.len() != 64 || !d.bytes().all(|b| b.is_ascii_hexdigit())
+                        })
+                }) {
+                    return Err(Error::InvalidRequest);
+                }
+                if client.project_local() {
+                    let project = p.project.as_deref().ok_or(Error::InvalidRequest)?;
+                    let repository = self.profiles.project_repository(project)?;
+                    let launch = mcp_config::Launch {
+                        cwd: Some(repository.path().to_string_lossy().into_owned()),
+                        ..launch
+                    };
+                    mcp_config::project_apply(
+                        &home,
+                        &repository,
+                        mcp_config::ProjectTarget { client, project },
+                        &launch,
+                        enabled,
+                        p.expected_sha256.as_deref(),
+                        &p.legacy_expected_sha256,
+                    )
+                } else {
+                    mcp_config::apply(
+                        &home,
+                        client,
+                        &launch,
+                        enabled,
+                        p.expected_sha256.as_deref(),
+                    )
+                }
             }
             _ => Err(Error::InvalidRequest),
         }
@@ -540,11 +710,13 @@ impl Service {
         let executable = self.mcp_path();
         let hook = self.hook_path();
         let shared = self.profiles.shared_names().contains(&p.name);
+        let repository = self.profiles.project_repository(&p.name)?;
         Ok(serde_json::json!({
             "name": p.name,
             "shared": shared,
             "executable": executable,
             "hook": hook,
+            "cwd": repository.path(),
             // The one `precept` server, for every project.
             "args": [
                 "--runtime-dir", location.runtime_dir,

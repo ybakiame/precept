@@ -574,12 +574,14 @@ fn project_mcp_accepts_equivalent_windows_separator_spellings() {
     let capability = location.credential_path(Some("alpha")).unwrap();
     let native_runtime = runtime.to_string_lossy().replace('/', "\\");
     let slash_capability = capability.to_string_lossy().replace('\\', "/");
+    let slash_root = root.to_string_lossy().replace('\\', "/");
     assert!(same_path_argument(&location.runtime_dir, &native_runtime));
     assert!(same_path_argument(&capability, &slash_capability));
     let value = json!({
         "executable":"precept-mcp.exe",
         "hook":"precept-hook.exe",
         "shared":true,
+        "cwd":slash_root,
         "args":["--runtime-dir",native_runtime,"--endpoint","doctor"],
         "project_args":["--project","alpha","--capability-file",slash_capability]
     });
@@ -593,7 +595,7 @@ fn project_mcp_accepts_equivalent_windows_separator_spellings() {
     assert_eq!(find(&checks, "project.mcp").status, Status::Ok);
 
     let mut different = value;
-    different["args"][1] = json!(runtime.join("other").to_string_lossy().replace('\\', "/"));
+    different["cwd"] = json!(runtime.join("other").to_string_lossy().replace('\\', "/"));
     let checks = project_mcp_check(
         &Some(Ok(different)),
         Some("alpha"),

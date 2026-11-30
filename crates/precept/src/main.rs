@@ -165,11 +165,21 @@ async fn run(args: Args) -> precept_ipc::Result<serde_json::Value> {
             if !update {
                 return Ok(preview);
             }
-            let mcp: serde_json::Map<String, serde_json::Value> = preview["mcp"]
+            let mcp: Vec<serde_json::Value> = preview["mcp"]
                 .as_array()
                 .into_iter()
                 .flatten()
-                .filter_map(|e| Some((e["client"].as_str()?.to_owned(), e["sha256"].clone())))
+                .map(|entry| {
+                    let mut value = json!({
+                        "client": entry["client"],
+                        "project": entry["project"],
+                        "sha256": entry["sha256"],
+                    });
+                    if let Some(legacy) = entry.get("legacy_user_sha256") {
+                        value["legacy_user_sha256"] = legacy.clone();
+                    }
+                    value
+                })
                 .collect();
             (
                 "integration.refresh.apply",

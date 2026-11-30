@@ -312,6 +312,12 @@ fn mcp(m: &Model) -> Vec<Check> {
                     m.word(Msg::HookOutdated),
                     Some(Fix::Agents),
                 ),
+                Some(e) if e.installed && e.migration.as_deref() == Some("pending") => check(
+                    *title,
+                    Level::Attention,
+                    m.word(Msg::McpMigrationPending),
+                    Some(Fix::Agents),
+                ),
                 Some(e) if e.installed => check(
                     *title,
                     Level::Ok,

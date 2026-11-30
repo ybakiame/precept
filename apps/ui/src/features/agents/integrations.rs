@@ -63,6 +63,7 @@ fn refresh_banner(model: Signal<Model>) -> impl IntoElement {
             let line = m
                 .word(Msg::RefreshMcpLine)
                 .replace("{agent}", &agent(&e.client))
+                .replace("{project}", e.project.as_deref().unwrap_or("user"))
                 .replace("{file}", &e.file);
             lines = lines.child(
                 text(line)

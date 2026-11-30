@@ -148,7 +148,10 @@ fn one_mcp_entry_per_client_serves_the_project_of_the_session_folder() {
         r#"{"mcpServers":{"precept-alpha":{"command":"/usr/bin/precept-mcp","args":[]}}}"#,
     )
     .unwrap();
-    let status = f.daemon.control("integration.mcp", json!({})).unwrap();
+    let status = f
+        .daemon
+        .control("integration.mcp", json!({"project":"alpha"}))
+        .unwrap();
     assert_eq!(status["available"], true);
     let files: Vec<&str> = status["clients"]
         .as_array()
@@ -162,8 +165,8 @@ fn one_mcp_entry_per_client_serves_the_project_of_the_session_folder() {
             "~/.claude.json",
             "~/.codex/config.toml",
             "~/.gemini/config/mcp_config.json",
-            "~/.qoder/settings.json",
-            "~/.qoder-cn/settings.json",
+            ".qoder/settings.local.json",
+            ".qoder/settings.local.json",
             "~/.workbuddy/mcp.json",
             "~/.workbuddy-ai/mcp.json",
             "~/.codebuddy/mcp.json"
@@ -175,36 +178,88 @@ fn one_mcp_entry_per_client_serves_the_project_of_the_session_folder() {
         f.daemon.call(&agent, "integration.mcp", json!({})),
         Err(Error::Unauthorized)
     );
-    // The project is no longer a parameter.
-    assert_eq!(
-        f.daemon
-            .control("integration.mcp", json!({"project":"alpha"})),
-        Err(Error::InvalidRequest)
-    );
-    for (i, client) in [
+    let no_project = f.daemon.control("integration.mcp", json!({})).unwrap();
+    assert_eq!(no_project["clients"][3]["needs_project"], true);
+    assert_eq!(no_project["clients"][4]["needs_project"], true);
+    for client in [
         "claude",
         "codex",
         "antigravity",
-        "qoder",
-        "qoder_cn",
         "workbuddy",
         "workbuddy_ai",
         "codebuddy",
-    ]
-    .iter()
-    .enumerate()
-    {
+    ] {
+        let entry = status["clients"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["client"] == client)
+            .unwrap();
         let on = f
             .daemon
             .control(
                 "integration.mcp.apply",
-                json!({"client":client,"enabled":true,"expected_sha256":status["clients"][i]["sha256"]}),
+                json!({"client":client,"project":"alpha","enabled":true,"expected_sha256":entry["sha256"]}),
             )
             .unwrap();
         assert_eq!(on["action"], "added", "{client}");
         assert_eq!(on["current"], true, "{client}");
         assert_eq!(on["server"], "precept");
     }
+    let qoder = status["clients"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["client"] == "qoder")
+        .unwrap();
+    let legacy: serde_json::Map<_, _> = qoder["legacy_users"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(name, user)| (name.clone(), user["sha256"].clone()))
+        .collect();
+    let on = f
+        .daemon
+        .control(
+            "integration.mcp.apply",
+            json!({"client":"qoder","project":"alpha","enabled":true,"expected_sha256":qoder["sha256"],"legacy_expected_sha256":legacy}),
+        )
+        .unwrap();
+    assert_eq!(on["action"], "added");
+    assert_eq!(on["current"], true);
+    let status = f
+        .daemon
+        .control("integration.mcp", json!({"project":"alpha"}))
+        .unwrap();
+    let qoder_cn = status["clients"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["client"] == "qoder_cn")
+        .unwrap();
+    assert_eq!(qoder_cn["current"], true);
+    let legacy: serde_json::Map<_, _> = qoder_cn["legacy_users"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(name, user)| (name.clone(), user["sha256"].clone()))
+        .collect();
+    let same = f
+        .daemon
+        .control(
+            "integration.mcp.apply",
+            json!({"client":"qoder_cn","project":"alpha","enabled":true,"expected_sha256":qoder_cn["sha256"],"legacy_expected_sha256":legacy}),
+        )
+        .unwrap();
+    assert_eq!(same["action"], "unchanged");
+    let project: Value = serde_json::from_str(
+        &fs::read_to_string(f.temp.path().join("alpha/.qoder/settings.local.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        project["mcpServers"]["precept"]["cwd"],
+        f.temp.path().join("alpha").to_string_lossy().as_ref()
+    );
     let ag_mcp: Value = serde_json::from_str(
         &fs::read_to_string(f.temp.path().join(".gemini/config/mcp_config.json")).unwrap(),
     )
@@ -300,7 +355,10 @@ fn one_mcp_entry_per_client_serves_the_project_of_the_session_folder() {
     let _ = child.wait();
 
     // Off again, guarded by the reported digest.
-    let status = f.daemon.control("integration.mcp", json!({})).unwrap();
+    let status = f
+        .daemon
+        .control("integration.mcp", json!({"project":"alpha"}))
+        .unwrap();
     let codex = status["clients"][1].clone();
     assert_eq!(
         f.daemon.control(
@@ -726,14 +784,141 @@ fn entries_left_by_a_moved_installation_are_previewed_and_refreshed_in_one_write
     assert!(again["hooks"].as_array().unwrap().is_empty());
 }
 
-#[cfg(unix)]
 #[test]
-fn qoder_keeps_hooks_and_mcp_in_one_file_and_refreshes_without_self_conflict() {
+fn qoder_refresh_never_reuses_an_unpreviewed_user_digest_after_cleanup_conflict() {
     let f = Fixture::created();
     let b = f.daemon.enable();
     f.register(&b, "alpha");
-    // Qoder's settings.json holds both its hooks and its MCP servers. An
-    // earlier installation left a stale hook and a stale MCP entry in it.
+    f.register(&b, "beta");
+    let settings = f.temp.path().join(".qoder/settings.json");
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    fs::write(
+        &settings,
+        json!({"theme":"before","mcpServers":{"precept":{"command":"/old/precept-mcp","args":[]}}})
+            .to_string(),
+    )
+    .unwrap();
+    for project in ["alpha", "beta"] {
+        let file = f
+            .temp
+            .path()
+            .join(project)
+            .join(".qoder/settings.local.json");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(
+            &file,
+            json!({"mcpServers":{"precept":{"command":"/old/precept-mcp","args":[],"cwd":"/old"}}})
+                .to_string(),
+        )
+        .unwrap();
+    }
+    let preview = f.daemon.control("integration.refresh", json!({})).unwrap();
+    let mcp = preview["mcp"].as_array().unwrap();
+    assert_eq!(mcp.len(), 4, "{preview}");
+    let external = json!({"theme":"external","mcpServers":{"precept":{"command":"/old/precept-mcp","args":[]}}})
+        .to_string();
+    fs::write(&settings, &external).unwrap();
+    let request: Vec<Value> = mcp
+        .iter()
+        .map(|entry| {
+            json!({
+                "client": entry["client"],
+                "project": entry["project"],
+                "sha256": entry["sha256"],
+                "legacy_user_sha256": entry["legacy_user_sha256"],
+            })
+        })
+        .collect();
+    let done = f
+        .daemon
+        .control(
+            "integration.refresh.apply",
+            json!({"hooks":preview["hook_files"],"mcp":request}),
+        )
+        .unwrap();
+    assert_eq!(done["updated"], 2);
+    assert_eq!(fs::read_to_string(&settings).unwrap(), external);
+    for project in ["alpha", "beta"] {
+        let value: Value = serde_json::from_str(
+            &fs::read_to_string(
+                f.temp
+                    .path()
+                    .join(project)
+                    .join(".qoder/settings.local.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let command = value["mcpServers"]["precept"]["command"].as_str().unwrap();
+        assert!(command.trim_end_matches(".exe").ends_with("precept-mcp"));
+    }
+}
+
+#[test]
+fn qoder_refresh_retries_pending_cleanup_for_a_current_project_entry() {
+    let f = Fixture::created();
+    let b = f.daemon.enable();
+    f.register(&b, "alpha");
+    let launch = f
+        .daemon
+        .control("project.mcp", json!({"name":"alpha"}))
+        .unwrap();
+    let project_file = f.temp.path().join("alpha/.qoder/settings.local.json");
+    fs::create_dir_all(project_file.parent().unwrap()).unwrap();
+    fs::write(
+        &project_file,
+        json!({"mcpServers":{"precept":{
+            "command":launch["executable"],
+            "args":launch["args"],
+            "cwd":launch["cwd"]
+        }}})
+        .to_string(),
+    )
+    .unwrap();
+    let settings = f.temp.path().join(".qoder/settings.json");
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    fs::write(
+        &settings,
+        json!({"theme":"keep","mcpServers":{"precept":{"command":"/old/precept-mcp","args":[]}}})
+            .to_string(),
+    )
+    .unwrap();
+    let preview = f.daemon.control("integration.refresh", json!({})).unwrap();
+    let mcp = preview["mcp"].as_array().unwrap();
+    assert_eq!(mcp.len(), 2, "{preview}");
+    assert!(mcp.iter().all(|entry| entry["project"] == "alpha"));
+    let request: Vec<Value> = mcp
+        .iter()
+        .map(|entry| {
+            json!({
+                "client": entry["client"],
+                "project": entry["project"],
+                "sha256": entry["sha256"],
+                "legacy_user_sha256": entry["legacy_user_sha256"],
+            })
+        })
+        .collect();
+    let done = f
+        .daemon
+        .control(
+            "integration.refresh.apply",
+            json!({"hooks":preview["hook_files"],"mcp":request}),
+        )
+        .unwrap();
+    assert_eq!(done["updated"], 1);
+    let user: Value = serde_json::from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
+    assert_eq!(user["theme"], "keep");
+    assert!(user["mcpServers"].get("precept").is_none());
+    let again = f.daemon.control("integration.refresh", json!({})).unwrap();
+    assert!(again["mcp"].as_array().unwrap().is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn qoder_project_mcp_migrates_user_entries_and_refreshes_without_self_conflict() {
+    let f = Fixture::created();
+    let b = f.daemon.enable();
+    f.register(&b, "alpha");
     let stale_hook = "/old/usr/bin/precept-hook --vendor qoder --project alpha --root /x --runtime-dir /x --endpoint /x --capability-file /x";
     let settings = f.temp.path().join(".qoder/settings.json");
     fs::create_dir_all(settings.parent().unwrap()).unwrap();
@@ -748,6 +933,22 @@ fn qoder_keeps_hooks_and_mcp_in_one_file_and_refreshes_without_self_conflict() {
         .to_string(),
     )
     .unwrap();
+    let cn_settings = f.temp.path().join(".qoder-cn/settings.json");
+    fs::create_dir_all(cn_settings.parent().unwrap()).unwrap();
+    fs::write(
+        &cn_settings,
+        json!({"theme":"cn","mcpServers":{"precept":{"command":"/old/precept-mcp","args":[]}}})
+            .to_string(),
+    )
+    .unwrap();
+    let project_file = f.temp.path().join("alpha/.qoder/settings.local.json");
+    fs::create_dir_all(project_file.parent().unwrap()).unwrap();
+    fs::write(
+        &project_file,
+        json!({"theme":"project","mcpServers":{"precept":{"command":"/old/precept-mcp","args":[],"cwd":"/old"}}})
+            .to_string(),
+    )
+    .unwrap();
     let preview = f.daemon.control("integration.refresh", json!({})).unwrap();
     let hooks = preview["hooks"].as_array().unwrap();
     assert_eq!(hooks.len(), 1, "{preview}");
@@ -755,18 +956,24 @@ fn qoder_keeps_hooks_and_mcp_in_one_file_and_refreshes_without_self_conflict() {
     assert_eq!(hooks[0]["event"], "session_start");
     let to = hooks[0]["to"].as_str().unwrap().to_owned();
     let mcp = preview["mcp"].as_array().unwrap();
-    assert_eq!(mcp.len(), 1, "{preview}");
+    assert_eq!(mcp.len(), 2, "{preview}");
     assert_eq!(mcp[0]["client"], "qoder");
-    // The hook file and the MCP entry are the same file: one digest.
-    assert_eq!(preview["hook_files"]["qoder"], mcp[0]["sha256"]);
-    // One batch rewrites both without conflicting with its own hook write.
-    let mut mcp_files = serde_json::Map::new();
-    for e in mcp {
-        mcp_files.insert(
-            e["client"].as_str().unwrap().to_owned(),
-            e["sha256"].clone(),
-        );
-    }
+    assert_eq!(mcp[1]["client"], "qoder_cn");
+    assert_eq!(mcp[0]["project"], "alpha");
+    assert_eq!(mcp[0]["file"], ".qoder/settings.local.json");
+    assert_eq!(mcp[0]["sha256"], mcp[1]["sha256"]);
+    assert_ne!(preview["hook_files"]["qoder"], mcp[0]["sha256"]);
+    let mcp_files: Vec<Value> = mcp
+        .iter()
+        .map(|entry| {
+            json!({
+                "client": entry["client"],
+                "project": entry["project"],
+                "sha256": entry["sha256"],
+                "legacy_user_sha256": entry["legacy_user_sha256"],
+            })
+        })
+        .collect();
     let done = f
         .daemon
         .control(
@@ -781,15 +988,30 @@ fn qoder_keeps_hooks_and_mcp_in_one_file_and_refreshes_without_self_conflict() {
         v["hooks"]["SessionStart"][0]["hooks"][0]["command"],
         to.as_str()
     );
+    assert!(v["mcpServers"].get("precept").is_none());
+    let cn: Value = serde_json::from_str(&fs::read_to_string(&cn_settings).unwrap()).unwrap();
+    assert_eq!(cn["theme"], "cn");
+    assert!(cn["mcpServers"].get("precept").is_none());
+    let project: Value = serde_json::from_str(&fs::read_to_string(&project_file).unwrap()).unwrap();
+    assert_eq!(project["theme"], "project");
     assert!(
-        v["mcpServers"]["precept"]["command"]
+        project["mcpServers"]["precept"]["command"]
             .as_str()
             .unwrap()
             .ends_with("precept-mcp")
     );
+    assert_eq!(
+        project["mcpServers"]["precept"]["cwd"],
+        f.temp.path().join("alpha").to_string_lossy().as_ref()
+    );
     assert!(
         settings
             .with_file_name("settings.json.precept.bak")
+            .exists()
+    );
+    assert!(
+        project_file
+            .with_file_name("settings.local.json.precept.bak")
             .exists()
     );
     let again = f.daemon.control("integration.refresh", json!({})).unwrap();

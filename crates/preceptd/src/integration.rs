@@ -164,10 +164,11 @@ pub enum Vendor {
     /// Antigravity: `~/.gemini/config/hooks.json`, whose top-level keys name
     /// hooks; Precept owns the one named `precept-<project>`.
     Antigravity,
-    /// Qoder: `~/.qoder/settings.json`, Claude Code's hook shape (the same
-    /// file also holds its `mcpServers`).
+    /// Qoder: `~/.qoder/settings.json`, Claude Code's hook shape. Its MCP entry
+    /// is project-local in `.qoder/settings.local.json`.
     Qoder,
-    /// Qoder CN: `~/.qoder-cn/settings.json`, the same shape as Qoder.
+    /// Qoder CN: `~/.qoder-cn/settings.json`, the same hook shape as Qoder and
+    /// the same project-local MCP file.
     QoderCn,
     /// WorkBuddy: `~/.workbuddy/settings.json`, Claude Code's hook shape.
     /// Its MCP entry lives in `~/.workbuddy/mcp.json`.
@@ -561,7 +562,7 @@ pub(crate) fn program_exists(command: &str) -> bool {
 /// (project, event, current command) to its current command, if the file
 /// still has the previewed digest (`expected`). The previous file is kept as
 /// `<file>.precept.bak`. Returns the number of entries rewritten and the
-/// file's digest afterwards (so a same-file MCP edit can chain its CAS).
+/// file's digest afterwards, so a same-file MCP migration can chain its CAS.
 pub fn hook_refresh(
     home: &Path,
     vendor: Vendor,

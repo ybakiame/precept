@@ -261,13 +261,20 @@ fn unread_is_never_a_pass_and_each_state_has_its_fix() {
             },
             crate::mcp::McpEntry {
                 client: "qoder".into(),
-                file: "~/.qoder/settings.json".into(),
+                project: Some("alpha".into()),
+                file: ".qoder/settings.local.json".into(),
                 installed: true,
                 current: true,
+                shared: true,
                 ..Default::default()
             },
             crate::mcp::McpEntry {
                 client: "qoder_cn".into(),
+                project: Some("alpha".into()),
+                file: ".qoder/settings.local.json".into(),
+                installed: true,
+                current: true,
+                shared: true,
                 ..Default::default()
             },
             crate::mcp::McpEntry {
@@ -289,7 +296,7 @@ fn unread_is_never_a_pass_and_each_state_has_its_fix() {
     assert_eq!(find(&cs, Msg::DoctorMcpCodex).level, Level::Off);
     assert_eq!(find(&cs, Msg::DoctorMcpAntigravity).level, Level::Ok);
     assert_eq!(find(&cs, Msg::DoctorMcpQoder).level, Level::Ok);
-    assert_eq!(find(&cs, Msg::DoctorMcpQoderCn).level, Level::Off);
+    assert_eq!(find(&cs, Msg::DoctorMcpQoderCn).level, Level::Ok);
     for title in [
         Msg::DoctorMcpWorkBuddy,
         Msg::DoctorMcpWorkBuddyAi,
@@ -321,6 +328,23 @@ fn unread_is_never_a_pass_and_each_state_has_its_fix() {
         (prefs.level, prefs.fix),
         (Level::Attention, Some(Fix::Review))
     );
+
+    if let Some(entries) = m.agents.mcp.as_mut() {
+        for entry in entries
+            .clients
+            .iter_mut()
+            .filter(|entry| matches!(entry.client.as_str(), "qoder" | "qoder_cn"))
+        {
+            entry.migration = Some("pending".into());
+        }
+    }
+    let cs = checks(&m);
+    for title in [Msg::DoctorMcpQoder, Msg::DoctorMcpQoderCn] {
+        let check = find(&cs, title);
+        assert_eq!(check.level, Level::Attention);
+        assert_eq!(check.fix, Some(Fix::Agents));
+        assert!(check.detail.contains(m.word(Msg::McpMigrationPending)));
+    }
 
     // Another project's integration reads are not this project's.
     m.selected_project = Some("beta".into());

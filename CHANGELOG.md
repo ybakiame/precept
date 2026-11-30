@@ -17,12 +17,14 @@ data between schemas with the versioned Profile export and import.
 - **Qoder and Qoder CN are supported agents.** Agents and the CLI set up their
   MCP server, session-start briefing, pre-tool gate, stale-document warning and
   pre-compaction reminder from a preview, as for Claude Code, and Doctor reports
-  their connection. Both read Claude Code's hook shape; their one `settings.json`
-  holds the MCP entry and the hooks together, so a switch re-reads both and a
-  refresh of outdated entries updates them without conflicting with itself. The
-  MCP tools bind only when the harness delivers the session folder (MCP roots, or
-  starting the server in the project folder); Qoder CN currently does neither, so
-  there the hooks deliver the briefing while the MCP tools stay unbound.
+  their connection. Both read Claude Code's hook shape. Their hooks stay in the
+  separate user settings files; because the clients do not offer MCP roots, the
+  shared MCP entry is project-local (`.qoder/settings.local.json`) with a
+  daemon-derived `cwd`, written through repository CAS. Enabling it also removes
+  the old user-level MCP entry after a separate digest-checked cleanup; hooks and
+  unrelated settings stay intact, and a cleanup conflict is reported as migration
+  pending in setup, Doctor and the Agents page rather than hidden; entry refresh
+  retries it with a fresh digest.
 
 ## 0.4.13
 

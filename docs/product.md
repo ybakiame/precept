@@ -100,9 +100,11 @@ Two channels carry rules to an agent; use both where the harness allows it.
 | Harnesses | Claude Code, Codex, Antigravity, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI and CodeBuddy, set up by Precept; others with Claude Code's hook format connect themselves through the `precept-connect` skill | Any MCP client | Claude Code, Codex, Antigravity, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI and CodeBuddy |
 
 The MCP channel binds only when the harness delivers the session folder (MCP roots,
-or starting the server in the project folder). Qoder CN currently does neither, so
-it uses the hooks channel; its MCP tools stay unbound until the harness delivers the
-folder.
+or starting the server in the project folder). Qoder and Qoder CN do not offer
+roots, so Precept gives each registered project its own local
+`.qoder/settings.local.json` MCP entry with `cwd` set to that project's root; the
+two editions share this project-local MCP switch while their hooks stay in their
+separate user configuration files.
 
 A work session keeps one large `goal` and a flat list of milestone/task items.
 Items carry explicit state, dependencies, optional owner and blocked reason;
@@ -148,7 +150,9 @@ revocably:
 - a Precept-marked pointer block inside a repository's `AGENTS.md`, touching
   nothing outside its markers;
 - Precept-owned hook groups and the one `precept` MCP server entry inside a
-  harness's own configuration, touching nothing else;
+  harness's own configuration, touching nothing else; for Qoder and Qoder CN the
+  MCP entry is instead the project-local `.qoder/settings.local.json`, with a
+  daemon-derived `cwd`, written through the pinned repository writer;
 - repository rule files under `.precept/rules/`, as a change the user commits
   through their own review.
 

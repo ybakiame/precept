@@ -179,8 +179,13 @@ or `Not checked`) and supported switches:
   reminder hook (`~/.claude/settings.json`).
 - **Qoder** (`~/.qoder/settings.json`) and **Qoder CN** (`~/.qoder-cn/settings.json`),
   placed side-by-side when wide: each reads Claude Code's hook shape and offers
-  the same five switches as Claude Code. Their one `settings.json` holds both the
-  MCP entry and the hooks, so toggling either re-reads both.
+  the same five switches as Claude Code. Hooks stay in their user file; MCP is a
+  shared project-local switch in `<project>/.qoder/settings.local.json`, whose
+  entry includes the daemon-derived project `cwd`. Enabling it previews both the
+  project file and removal of the old user-level MCP entry, then re-reads MCP
+  and hook state; hook entries are preserved. Pending cleanup is shown as
+  attention and is retried by the normal entry-refresh action. The Qoder MCP
+  switch is disabled for a Windows client connected to a WSL daemon.
 - **WorkBuddy** (`~/.workbuddy/settings.json`, `~/.workbuddy/mcp.json`), **WorkBuddy
   AI** (`~/.workbuddy-ai/settings.json`, `~/.workbuddy-ai/mcp.json`) and
   **CodeBuddy** (`~/.codebuddy/settings.json`, `~/.codebuddy/mcp.json`), in one

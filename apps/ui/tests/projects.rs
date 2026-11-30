@@ -551,15 +551,24 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     );
     let hook_text = std::fs::read_to_string(&agy_hooks).unwrap();
     assert!(hook_text.contains("--vendor antigravity --project delta"));
-    // Qoder keeps its MCP entry and its hooks in one settings.json.
+    // Qoder editions share project-local MCP; hooks stay in user settings.
     let qoder_settings = f.root.path().join(".qoder/settings.json");
+    let qoder_mcp = delta.join(".qoder/settings.local.json");
     app.presses("Qoder MCP server").unwrap();
-    contains(&mut app, "Listed in every session · ~/.qoder/settings.json");
+    contains(
+        &mut app,
+        "Listed in every session · .qoder/settings.local.json",
+    );
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(&qoder_mcp).unwrap()).unwrap();
+    assert_eq!(
+        v["mcpServers"]["precept"]["cwd"],
+        delta.canonicalize().unwrap().to_string_lossy().as_ref()
+    );
     app.presses("Qoder session-start hook").unwrap();
     contains(&mut app, "Briefs each session · ~/.qoder/settings.json");
     let qoder_text = std::fs::read_to_string(&qoder_settings).unwrap();
     let v: Value = serde_json::from_str(&qoder_text).unwrap();
-    assert!(v["mcpServers"]["precept"]["command"].is_string());
+    assert!(v["mcpServers"].is_null());
     assert!(qoder_text.contains("--vendor qoder --project delta"));
     // WorkBuddy keeps hooks and MCP in separate files inside its data root.
     let wb_mcp = f.root.path().join(".workbuddy/mcp.json");

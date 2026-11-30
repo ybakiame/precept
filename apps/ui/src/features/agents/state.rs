@@ -135,7 +135,7 @@ pub(super) fn load_mcp(model: Signal<Model>, name: String) {
     crate::features::profile::call(
         model,
         "integration.mcp",
-        serde_json::json!({}),
+        serde_json::json!({ "project": name }),
         move |_, m, r| {
             if m.agents.project.as_deref() != Some(name.as_str()) {
                 return;
@@ -163,6 +163,9 @@ pub(super) fn load_mcp(model: Signal<Model>, name: String) {
 /// Switches one client's MCP entry, guarded by the digest last read.
 pub(super) fn apply_mcp(model: Signal<Model>, client: &'static str, enabled: bool) {
     let m = model.get();
+    if matches!(client, "qoder" | "qoder_cn") && matches!(host(&m), Host::WindowsToWsl { .. }) {
+        return;
+    }
     let Some(name) = m.agents.project.clone() else {
         return;
     };
@@ -172,6 +175,19 @@ pub(super) fn apply_mcp(model: Signal<Model>, client: &'static str, enabled: boo
         .as_ref()
         .and_then(|e| e.get(client))
         .and_then(|e| e.sha256.clone());
+    let legacy: serde_json::Map<String, serde_json::Value> = m
+        .agents
+        .mcp
+        .as_ref()
+        .and_then(|e| e.get(client))
+        .map(|entry| {
+            entry
+                .legacy_users
+                .iter()
+                .map(|(name, user)| (name.clone(), serde_json::json!(user.sha256)))
+                .collect()
+        })
+        .unwrap_or_default();
     model.update(|m| {
         m.agents.mcp_busy = Some(client.into());
         m.agents.hooks_error = None;
@@ -181,7 +197,13 @@ pub(super) fn apply_mcp(model: Signal<Model>, client: &'static str, enabled: boo
     crate::features::profile::call(
         model,
         "integration.mcp.apply",
-        serde_json::json!({ "client": client, "enabled": enabled, "expected_sha256": expected }),
+        serde_json::json!({
+            "client": client,
+            "project": name,
+            "enabled": enabled,
+            "expected_sha256": expected,
+            "legacy_expected_sha256": legacy,
+        }),
         move |model, m, r| {
             m.agents.mcp_busy = None;
             if let Err(code) = r {
@@ -192,9 +214,10 @@ pub(super) fn apply_mcp(model: Signal<Model>, client: &'static str, enabled: boo
                 });
             }
             let name = name.clone();
-            // Some clients keep MCP and hooks in one file (Qoder): a write to
-            // either changes the other's digest, so both views are read again.
+            // Qoder's migration removes the old user-level MCP entry from the
+            // same file that holds hooks, so both views are read again.
             spawn(async move {
+                load_refresh(model);
                 load_mcp(model, name.clone());
                 load_hooks(model, name);
             });
@@ -215,9 +238,15 @@ pub(super) fn mcp_detail(m: &Model, client: &str) -> String {
     if !entries.available {
         return m.word(Msg::McpUnavailable).into();
     }
+    if matches!(client, "qoder" | "qoder_cn") && matches!(host(m), Host::WindowsToWsl { .. }) {
+        return m.word(Msg::McpSameHostOnly).into();
+    }
     match entries.get(client) {
         Some(e) if e.malformed => m.word(Msg::HookMalformed).replace("{file}", &e.file),
         Some(e) if e.installed && !e.current => m.word(Msg::HookOutdated).into(),
+        Some(e) if e.installed && e.migration.as_deref() == Some("pending") => {
+            m.word(Msg::McpMigrationPending).into()
+        }
         Some(e) if e.installed => m.word(Msg::McpOn).replace("{file}", &e.file),
         _ => m.word(Msg::TileOff).into(),
     }
@@ -247,6 +276,8 @@ pub(super) fn mcp_tile(model: Signal<Model>, client: &'static str, title: Msg) -
     .disabled(move || {
         let m = model.get();
         m.agents.mcp_busy.is_some()
+            || (matches!(client, "qoder" | "qoder_cn")
+                && matches!(host(&m), Host::WindowsToWsl { .. }))
             || m.agents
                 .mcp
                 .as_ref()
@@ -347,10 +378,17 @@ pub(super) fn apply_refresh(model: Signal<Model>) {
     let Some(r) = model.get().agents.refresh.clone() else {
         return;
     };
-    let mcp: serde_json::Map<String, serde_json::Value> = r
+    let mcp: Vec<serde_json::Value> = r
         .mcp
         .iter()
-        .map(|e| (e.client.clone(), serde_json::json!(e.sha256)))
+        .map(|entry| {
+            serde_json::json!({
+                "client": entry.client,
+                "project": entry.project,
+                "sha256": entry.sha256,
+                "legacy_user_sha256": entry.legacy_user_sha256,
+            })
+        })
         .collect();
     model.update(|m| {
         m.agents.refresh_busy = true;

@@ -358,31 +358,59 @@ fn project_action(projects: &Value, root: &str, name: &str) -> Result<String> {
 }
 
 async fn configure_mcp(location: &Location, project: &str) -> Result<Vec<&'static str>> {
-    let status = control(location, "integration.mcp", json!({})).await?;
+    let status = control(location, "integration.mcp", json!({"project": project})).await?;
     if status["available"] != true {
         eprintln!("setup: precept-mcp is unavailable; MCP configuration was not changed");
         return Ok(vec![]);
     }
     let launch = control(location, "project.mcp", json!({"name":project})).await?;
     let mut changed = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
     for client in status["clients"].as_array().into_iter().flatten() {
-        if client["current"] == true {
+        if client["current"] == true && client["migration"] != "pending" {
+            continue;
+        }
+        let file = client["file"].as_str().unwrap_or("");
+        let project_name = client["project"].as_str().unwrap_or("");
+        if !seen.insert((file.to_owned(), project_name.to_owned())) {
             continue;
         }
         eprintln!(
-            "MCP preview for {} in {}:\ncommand: {}\nargs: {}",
-            client["client"], client["file"], launch["executable"], launch["args"]
+            "MCP preview for {} in {}:\ncommand: {}\nargs: {}\ncwd: {}",
+            client["client"], client["file"], launch["executable"], launch["args"], launch["cwd"]
         );
+        if let Some(users) = client["legacy_users"].as_object() {
+            for (name, user) in users {
+                if user["installed"] == true || user["legacy"].as_u64().unwrap_or_default() > 0 {
+                    eprintln!(
+                        "also removes the old user-level {name} MCP entry from {}",
+                        user["file"]
+                    );
+                }
+            }
+        }
         if confirm("Apply this exact MCP entry?", false) {
-            control(
-                location,
-                "integration.mcp.apply",
-                json!({
-                    "client":client["client"],"enabled":true,
-                    "expected_sha256":client["sha256"]
-                }),
-            )
-            .await?;
+            let legacy: serde_json::Map<_, _> = client["legacy_users"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(|(name, user)| (name.clone(), user["sha256"].clone()))
+                .collect();
+            let mut request = json!({
+                "client":client["client"],"enabled":true,
+                "project":project,
+                "expected_sha256":client["sha256"],
+                "legacy_expected_sha256":legacy,
+            });
+            if client["project"].is_null() {
+                request.as_object_mut().unwrap().remove("project");
+            }
+            let out = control(location, "integration.mcp.apply", request).await?;
+            if out["migration"] == "pending" {
+                eprintln!(
+                    "setup: project MCP is configured, but old user-entry cleanup is still pending"
+                );
+            }
             changed.push("mcp_entry");
         }
     }
