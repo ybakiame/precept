@@ -1,8 +1,8 @@
 {
   "name": "Precept Operator",
   "id": "org.precept.operator",
-  "version": "0.4.13",
-  "build": 13,
+  "version": "0.4.14",
+  "build": 14,
   "updater": {
     "github": "ybakiame/precept",
     "publicKey": "6Mi9PbM7j27SecCA8FoS8fiGioV+KsCT5gbSUxB7mG0="

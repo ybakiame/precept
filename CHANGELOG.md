@@ -4,7 +4,7 @@ Precept follows [semantic versioning](https://semver.org/). While the version is
 0.x, a minor release may change the Profile schema or the local interfaces; move
 data between schemas with the versioned Profile export and import.
 
-## Unreleased
+## 0.4.14
 
 - **Kimi Code is a supported agent.** Agents and the CLI set up its `precept`
   MCP entry, session-start briefing and pre-tool gate from a preview, and Doctor
@@ -35,6 +35,10 @@ data between schemas with the versioned Profile export and import.
   and `precept doctor`) and can add a marked block to the clone's own
   `.git/info/exclude`, previewed first and removable. Its backup is kept with
   Precept's private state instead of next to it in the checkout.
+- **Adding an agent is one entry.** Every surface (daemon, `precept-hook`,
+  `precept doctor` and setup, the Desktop's Agents page and Diagnostics) reads
+  the agents from one catalog. The Agents page shows one card per agent, and
+  removing Precept's Kimi Code hook keeps the comments of the section after it.
 - **Writes stay on after an update.** Restarting the daemon (the WSL installer,
   a Windows update, a service restart) no longer turns Profile writes off; an
   explicit enablement is restored as before, under the same identity checks.
