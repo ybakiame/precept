@@ -11,7 +11,10 @@ data between schemas with the versioned Profile export and import.
   pre-compaction reminder from a preview, as for Claude Code, and Doctor reports
   their connection. Both read Claude Code's hook shape; their one `settings.json`
   holds the MCP entry and the hooks together, so a switch re-reads both and a
-  refresh of outdated entries updates them without conflicting with itself.
+  refresh of outdated entries updates them without conflicting with itself. The
+  MCP tools bind only when the harness delivers the session folder (MCP roots, or
+  starting the server in the project folder); Qoder CN currently does neither, so
+  there the hooks deliver the briefing while the MCP tools stay unbound.
 
 ## 0.4.13
 

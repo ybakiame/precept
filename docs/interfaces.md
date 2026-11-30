@@ -465,6 +465,13 @@ only the bound project's currently published agent capability, so a daemon
 restart does not require a new MCP stdio session. Requests are never replayed
 automatically; a call made during the restart can fail and be retried explicitly.
 
+Binding therefore requires the harness to deliver the session folder: either offer
+MCP roots in `initialize`, or start the server in the project folder. A harness that
+does neither cannot bind. Qoder CN (observed app 0.5.21) advertises no `roots`
+capability and starts user-level MCP servers in its own version directory, so the
+MCP tools stay unbound there; its hooks still deliver the briefing because the hook
+command names the project and root and reads the session `cwd` from its input.
+
 Tools: `get_effective_context`, `explain_rule` and `get_handoff` (read-only), and `suggest_rule
 {scope: project|personal, key, value, tags?, applies_to?, enforcement?,
 replaces?}`, which calls agent `preference.suggest`. With `replaces` (the id of a

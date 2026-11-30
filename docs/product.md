@@ -98,6 +98,11 @@ Two channels carry rules to an agent; use both where the harness allows it.
 | Continuity across agents and compaction | Sees work others left, cannot record its own | Records its work, may not read others' | The full loop |
 | Harnesses | Claude Code, Codex, Antigravity, Qoder and Qoder CN, set up by Precept; others with Claude Code's hook format connect themselves through the `precept-connect` skill | Any MCP client | Claude Code, Codex, Antigravity, Qoder and Qoder CN |
 
+The MCP channel binds only when the harness delivers the session folder (MCP roots,
+or starting the server in the project folder). Qoder CN currently does neither, so
+it uses the hooks channel; its MCP tools stay unbound until the harness delivers the
+folder.
+
 A work session keeps one large `goal` and a flat list of milestone/task items.
 Items carry explicit state, dependencies, optional owner and blocked reason;
 agents update them through single-item operations with revision checks instead
