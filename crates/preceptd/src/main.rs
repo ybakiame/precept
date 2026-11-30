@@ -473,10 +473,16 @@ impl Service {
                 .collect();
             return Ok(json!({"hooks": hooks, "hook_files": files, "mcp": mcp}));
         }
-        // Apply: each physical file as previewed. A hook write can change a
-        // Qoder user settings file that the MCP migration also cleans, so its
-        // new digest carries that cleanup's CAS. The shared project file is
-        // written once even when both Qoder clients appear in the batch.
+        // Apply: each physical file once, as previewed. When the batch moves
+        // Qoder's MCP entry to its project-local file, a Qoder user settings
+        // file that also gets a hook rewrite drops its old MCP entry in that
+        // same write; the migration then finds nothing left there. The shared
+        // project file is written once even when both Qoder clients appear.
+        // `updated` counts previewed entries that changed, each once.
+        let migrating = mcp_launch.is_some()
+            && mcp_entries
+                .iter()
+                .any(|(client, ..)| client.project_local());
         let mut changed = 0;
         let mut written: std::collections::BTreeMap<std::path::PathBuf, String> =
             Default::default();
@@ -496,8 +502,13 @@ impl Service {
                 continue;
             }
             let expected = p.hooks.get(vendor.name()).ok_or(Error::Conflict)?;
+            let strip = match vendor {
+                integration::Vendor::Qoder if migrating => Some(mcp_config::Client::Qoder),
+                integration::Vendor::QoderCn if migrating => Some(mcp_config::Client::QoderCn),
+                _ => None,
+            };
             let (n, digest) =
-                integration::hook_refresh(&home, vendor, &entries, expected.as_deref())?;
+                integration::hook_refresh(&home, vendor, &entries, expected.as_deref(), strip)?;
             changed += n;
             if let Some(d) = digest {
                 written.insert(integration::config_file(&home, vendor), d);
@@ -522,10 +533,7 @@ impl Service {
                 if written.contains_key(&path) {
                     continue;
                 }
-                let expected = written
-                    .get(&path)
-                    .cloned()
-                    .or_else(|| wanted.sha256.clone());
+                let expected = wanted.sha256.clone();
                 if client.project_local() {
                     let project = project.as_deref().ok_or(Error::Conflict)?;
                     let repository = self.profiles.project_repository(project)?;
@@ -552,12 +560,10 @@ impl Service {
                         expected.as_deref(),
                         &legacy_expected,
                     )?;
-                    if out["action"] != "unchanged" {
+                    // One previewed row: its project file, its user cleanup or both.
+                    if out["action"] != "unchanged" || out.get("migration_written").is_some() {
                         changed += 1;
                     }
-                    changed += out["migration_written"]
-                        .as_object()
-                        .map_or(0, serde_json::Map::len);
                     if let Some(digest) = out["sha256"].as_str() {
                         written.insert(path, digest.to_owned());
                     }

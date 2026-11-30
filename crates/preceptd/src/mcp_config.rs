@@ -263,6 +263,21 @@ fn json_edit(
     Ok(ojson::pretty(&config))
 }
 
+/// `text` without the client's user-level `precept` entry and older
+/// per-project entries, or `None` when it has neither.
+pub(crate) fn strip_user_entries(client: Client, text: &str) -> Result<Option<String>, Error> {
+    let state = found(client, Some(text), SERVER).ok_or(Error::InvalidRequest)?;
+    if !matches!(state, Some(Some(_))) && legacy(client, Some(text)).is_empty() {
+        return Ok(None);
+    }
+    let none = Launch {
+        command: String::new(),
+        args: vec![],
+        cwd: None,
+    };
+    json_edit(client, Some(text), &none, false).map(Some)
+}
+
 /// One client's `precept` entry, and how many older per-project entries a
 /// switch would remove.
 pub fn status(home: &Path, client: Client, launch: &Launch) -> Result<Value, Error> {

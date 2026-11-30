@@ -285,8 +285,10 @@ MCP entries are project-local, so `project` names their registered root and
 {vendor: sha256}, mcp: [{client, project?, sha256, legacy_user_sha256?}]}`
 rewrites exactly those entries, one write per physical file with
 `<file>.precept.bak`, if every file still has its previewed digest (otherwise
-`Conflict`), and answers `{updated}`. A shared project file is written once even
-when both Qoder clients appear in the batch. CLI: `precept agent-entries
+`Conflict`), and answers `{updated}`, the number of previewed entries that
+changed. A shared project file is written once even when both Qoder clients appear
+in the batch, and a Qoder user settings file whose hooks are rewritten drops its
+old MCP entry in that same write. CLI: `precept agent-entries
 [--update]`.
 
 Operator-only `integration.mcp {project?}` reports, for Claude Code

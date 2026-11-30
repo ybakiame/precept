@@ -561,13 +561,16 @@ pub(crate) fn program_exists(command: &str) -> bool {
 /// Rewrites, in one write of `vendor`'s file, each listed Precept entry
 /// (project, event, current command) to its current command, if the file
 /// still has the previewed digest (`expected`). The previous file is kept as
-/// `<file>.precept.bak`. Returns the number of entries rewritten and the
-/// file's digest afterwards, so a same-file MCP migration can chain its CAS.
+/// `<file>.precept.bak`. With `strip_mcp`, the same write also removes that
+/// client's old user-level MCP entries (Qoder's move to its project-local
+/// file), so the file is written and backed up once. Returns the number of
+/// entries rewritten and the file's digest afterwards.
 pub fn hook_refresh(
     home: &Path,
     vendor: Vendor,
     entries: &[(String, HookEvent, String)],
     expected: Option<&str>,
+    strip_mcp: Option<crate::mcp_config::Client>,
 ) -> Result<(usize, Option<String>), Error> {
     use crate::ojson::J;
     let path = config_file(home, vendor);
@@ -589,7 +592,12 @@ pub fn hook_refresh(
             _ => edit_grouped(&mut config, vendor, project, cmd, true, *event)?,
         }
     }
-    let next = crate::ojson::pretty(&config);
+    let mut next = crate::ojson::pretty(&config);
+    if let Some(client) = strip_mcp
+        && let Some(stripped) = crate::mcp_config::strip_user_entries(client, &next)?
+    {
+        next = stripped;
+    }
     if next == text {
         return Ok((0, actual));
     }
@@ -1152,6 +1160,7 @@ mod tests {
             Vendor::Antigravity,
             &[("alpha".into(), HookEvent::SessionStart, start.clone())],
             Some(&stale_sha),
+            None,
         )
         .unwrap();
         assert_eq!(refreshed.0, 1);

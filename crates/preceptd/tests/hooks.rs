@@ -1004,10 +1004,19 @@ fn qoder_project_mcp_migrates_user_entries_and_refreshes_without_self_conflict()
         project["mcpServers"]["precept"]["cwd"],
         f.temp.path().join("alpha").to_string_lossy().as_ref()
     );
-    assert!(
-        settings
-            .with_file_name("settings.json.precept.bak")
-            .exists()
+    // The hook rewrite and the MCP cleanup of ~/.qoder/settings.json are one
+    // write, so its backup is the file as it was before the batch.
+    let backup: Value = serde_json::from_str(
+        &fs::read_to_string(settings.with_file_name("settings.json.precept.bak")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        backup["hooks"]["SessionStart"][0]["hooks"][0]["command"],
+        stale_hook
+    );
+    assert_eq!(
+        backup["mcpServers"]["precept"]["command"],
+        "/old/precept-mcp"
     );
     assert!(
         project_file
