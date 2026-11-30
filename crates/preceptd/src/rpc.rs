@@ -162,11 +162,14 @@ impl Service {
                 "chain": chain,
             }));
         }
-        // The AGENTS.md pointer of a served project: status, and an explicit
-        // add/remove guarded by the previewed file digest.
+        // The AGENTS.md pointer and the Git exclude block of a served project:
+        // status, and an explicit add/remove guarded by the previewed digest.
         if matches!(
             request.method.as_str(),
-            "integration.pointer" | "integration.pointer.apply"
+            "integration.pointer"
+                | "integration.pointer.apply"
+                | "integration.exclude"
+                | "integration.exclude.apply"
         ) {
             if access != Access::Operator {
                 return Err(Error::Unauthorized);
@@ -185,18 +188,25 @@ impl Service {
                 return Err(Error::NotFound);
             }
             let repository = self.profiles.repository(&p.project)?;
+            if p.expected_sha256
+                .as_ref()
+                .is_some_and(|d| d.len() != 64 || !d.bytes().all(|b| b.is_ascii_hexdigit()))
+            {
+                return Err(Error::InvalidRequest);
+            }
+            let expected = p.expected_sha256.as_deref();
             return match (request.method.as_str(), p.enabled) {
-                ("integration.pointer", None) if p.expected_sha256.is_none() => {
+                ("integration.pointer", None) if expected.is_none() => {
                     integration::status(&repository)
                 }
                 ("integration.pointer.apply", Some(enabled)) => {
-                    if p.expected_sha256
-                        .as_ref()
-                        .is_some_and(|d| d.len() != 64 || !d.bytes().all(|b| b.is_ascii_hexdigit()))
-                    {
-                        return Err(Error::InvalidRequest);
-                    }
-                    integration::apply(&repository, enabled, p.expected_sha256.as_deref())
+                    integration::apply(&repository, enabled, expected)
+                }
+                ("integration.exclude", None) if expected.is_none() => {
+                    integration::exclude_status(&repository)
+                }
+                ("integration.exclude.apply", Some(enabled)) => {
+                    integration::exclude_apply(&repository, enabled, expected)
                 }
                 _ => Err(Error::InvalidRequest),
             };

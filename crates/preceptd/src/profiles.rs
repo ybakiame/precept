@@ -324,6 +324,11 @@ impl Profiles {
         };
         Repository::open_expected(&root, &identity).map_err(|_| Error::UnsafeRuntime)
     }
+    /// Keeps a replaced agent configuration file in the daemon's private
+    /// state (never in a checkout), under a fixed name per project.
+    pub fn write_backup(&self, name: &str, text: &str) -> Result<()> {
+        self.state_dir.write(name, text.as_bytes())
+    }
     pub fn project_repository(&self, name: &str) -> Result<Repository> {
         let (root, identity) = {
             let s = self.state.lock().unwrap();

@@ -1018,11 +1018,23 @@ fn qoder_project_mcp_migrates_user_entries_and_refreshes_without_self_conflict()
         backup["mcpServers"]["precept"]["command"],
         "/old/precept-mcp"
     );
+    // The replaced project file is kept in the daemon's private state, never
+    // beside it in the checkout.
     assert!(
-        project_file
+        !project_file
             .with_file_name("settings.local.json.precept.bak")
             .exists()
     );
+    let kept: Value = serde_json::from_str(
+        &fs::read_to_string(
+            f.temp
+                .path()
+                .join("daemon-state/qoder-mcp-alpha.json.precept.bak"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(kept["mcpServers"]["precept"]["cwd"], "/old");
     let again = f.daemon.control("integration.refresh", json!({})).unwrap();
     assert!(again["hooks"].as_array().unwrap().is_empty());
     assert!(again["mcp"].as_array().unwrap().is_empty());

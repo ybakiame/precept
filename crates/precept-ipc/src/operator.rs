@@ -34,6 +34,8 @@ pub const CONTROL_METHODS: &[&str] = &[
     "context.resolve",
     "integration.pointer",
     "integration.pointer.apply",
+    "integration.exclude",
+    "integration.exclude.apply",
     "integration.hooks",
     "integration.hooks.apply",
     "integration.mcp",

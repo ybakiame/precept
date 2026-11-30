@@ -8,6 +8,7 @@ pub mod briefing;
 pub mod contracts;
 pub mod documents;
 pub mod fingerprint;
+pub mod git_exclude;
 pub mod git_head;
 pub mod import;
 pub mod marked;

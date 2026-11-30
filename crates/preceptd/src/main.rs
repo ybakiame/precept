@@ -559,6 +559,10 @@ impl Service {
                         true,
                         expected.as_deref(),
                         &legacy_expected,
+                        &|old: &str| {
+                            self.profiles
+                                .write_backup(&mcp_config::backup_name(project), old)
+                        },
                     )?;
                     // One previewed row: its project file, its user cleanup or both.
                     if out["action"] != "unchanged" || out.get("migration_written").is_some() {
@@ -687,6 +691,10 @@ impl Service {
                         enabled,
                         p.expected_sha256.as_deref(),
                         &p.legacy_expected_sha256,
+                        &|old: &str| {
+                            self.profiles
+                                .write_backup(&mcp_config::backup_name(project), old)
+                        },
                     )
                 } else {
                     mcp_config::apply(

@@ -204,6 +204,18 @@ fn git_bytes(root: &Path, args: &[&str], cap: usize, timeout: Duration) -> Optio
         .block_on(git_output(root, args, cap, timeout))
 }
 async fn git_output(root: &Path, args: &[&str], cap: usize, timeout: Duration) -> Option<Vec<u8>> {
+    git_run(root, args, cap, timeout, &[0])
+        .await
+        .map(|(_, raw)| raw)
+}
+/// `git_output` that also accepts the listed exit codes, and reports which.
+async fn git_run(
+    root: &Path,
+    args: &[&str],
+    cap: usize,
+    timeout: Duration,
+    accept: &[i32],
+) -> Option<(i32, Vec<u8>)> {
     let mut cmd = Command::new("git");
     for (key, _) in std::env::vars_os() {
         if key.to_string_lossy().starts_with("GIT_") {
@@ -249,10 +261,10 @@ async fn git_output(root: &Path, args: &[&str], cap: usize, timeout: Duration) -
         let mut sink = tokio::io::sink();
         let (raw, _, status) =
             tokio::try_join!(read, tokio::io::copy(&mut stderr, &mut sink), child.wait())?;
-        if !status.success() {
-            return Err(io::Error::other("Git unavailable"));
+        match status.code() {
+            Some(code) if accept.contains(&code) => Ok::<_, io::Error>((code, raw)),
+            _ => Err(io::Error::other("Git unavailable")),
         }
-        Ok::<_, io::Error>(raw)
     })
     .await
     .ok()
@@ -262,6 +274,34 @@ async fn git_output(root: &Path, args: &[&str], cap: usize, timeout: Duration) -
         let _ = child.wait().await;
     }
     result
+}
+/// How Git treats a checkout-relative path Precept writes for this machine
+/// only: `tracked` (already in the index, so ignore rules no longer apply),
+/// `ignored`, or `not_ignored` (a commit could pick it up). `None` when Git
+/// cannot answer. Neither command runs filters or hooks. The user's global
+/// Git configuration is not read, so an exclude file named only there
+/// (`core.excludesFile`) is not seen and the answer errs toward `not_ignored`.
+pub(crate) fn local_file_git_state(root: &Path, relative: &str) -> Option<&'static str> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .ok()?;
+    runtime.block_on(async {
+        let listed = ["ls-files", "-z", "--", relative];
+        let checked = ["check-ignore", "-q", "--", relative];
+        let (tracked, ignored) = tokio::join!(
+            git_run(root, &listed, 4096, STEP, &[0]),
+            git_run(root, &checked, 0, STEP, &[0, 1]),
+        );
+        if !tracked?.1.is_empty() {
+            return Some("tracked");
+        }
+        Some(if ignored?.0 == 0 {
+            "ignored"
+        } else {
+            "not_ignored"
+        })
+    })
 }
 /// Whether the configuration's key names (`config --name-only --list`) are
 /// safe for `status`: read only names, and fail closed (the caller passes
@@ -793,6 +833,28 @@ mod tests {
         git_test(root, &["config", "submodule.synthetic.active", "true"]);
         assert!(!safe_git_config(root));
     }
+    #[test]
+    fn a_local_file_reads_as_not_ignored_ignored_or_tracked() {
+        let dir = repo();
+        let root = dir.path();
+        let file = ".qoder/settings.local.json";
+        // Asked before the file exists, as a preview does.
+        assert_eq!(local_file_git_state(root, file), Some("not_ignored"));
+        fs::create_dir_all(root.join(".qoder")).unwrap();
+        fs::write(root.join(file), b"{}\n").unwrap();
+        assert_eq!(local_file_git_state(root, file), Some("not_ignored"));
+        fs::write(
+            root.join(".git/info/exclude"),
+            b"/.qoder/settings.local.json\n",
+        )
+        .unwrap();
+        assert_eq!(local_file_git_state(root, file), Some("ignored"));
+        git_test(root, &["add", "-f", file]);
+        assert_eq!(local_file_git_state(root, file), Some("tracked"));
+        let plain = tempfile::tempdir().unwrap();
+        assert_eq!(local_file_git_state(plain.path(), file), None);
+    }
+
     #[test]
     fn git_output_overflow_deadline_and_stderr_are_bounded_and_reaped() {
         let dir = repo();

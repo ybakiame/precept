@@ -1,11 +1,14 @@
 //! Integrations Precept writes into a registered repository, only on an
-//! explicit Operator action: the AGENTS.md pointer block. A request names the
+//! explicit Operator action: the AGENTS.md pointer block and the Git exclude
+//! block in `.git/info/exclude`. A request names the
 //! digest of the file the operator previewed (or none for an absent file); a
 //! file that changed since is refused. Writes use a private temporary file and
 //! atomic same-directory publication, recheck expected bytes before replacement,
 //! and keep the file's mode without serializing unrelated concurrent editors.
 use precept_core::{
-    pointer::{self, Malformed},
+    git_exclude,
+    marked::Malformed,
+    pointer,
     repo_fs::{FileRead, Repository},
 };
 use precept_ipc::Error;
@@ -108,21 +111,34 @@ pub(crate) fn write_atomic(path: &Path, text: &str) -> Result<(), Error> {
     result
 }
 
-/// Adds (`enabled`) or removes the block, if the file is still the one the
-/// operator previewed (`expected` digest, `None` for absent).
-pub fn apply(root: &Repository, enabled: bool, expected: Option<&str>) -> Result<Value, Error> {
-    let current = read(root, pointer::FILE)?;
+/// One kind of Precept-marked block in a repository file.
+struct Block {
+    file: &'static str,
+    upsert: fn(Option<&str>) -> Result<String, Malformed>,
+    remove: fn(&str) -> Result<Option<String>, Malformed>,
+}
+
+/// Adds (`enabled`) or removes `block`, if the file is still the one the
+/// operator previewed (`expected` digest, `None` for absent). Answers the
+/// action taken.
+fn block_apply(
+    root: &Repository,
+    block: Block,
+    enabled: bool,
+    expected: Option<&str>,
+) -> Result<&'static str, Error> {
+    let current = read(root, block.file)?;
     let actual = current.as_ref().map(|t| pointer::digest(t.as_bytes()));
     if actual.as_deref() != expected {
         return Err(Error::Conflict);
     }
     let malformed = |_: Malformed| Error::InvalidRequest;
-    let action = if enabled {
-        let next = pointer::upsert(current.as_deref()).map_err(malformed)?;
+    Ok(if enabled {
+        let next = (block.upsert)(current.as_deref()).map_err(malformed)?;
         if current.as_deref() == Some(next.as_str()) {
             "unchanged"
         } else {
-            write(root, pointer::FILE, &next, current.as_deref())?;
+            write(root, block.file, &next, current.as_deref())?;
             if current.is_some() {
                 "updated"
             } else {
@@ -132,21 +148,89 @@ pub fn apply(root: &Repository, enabled: bool, expected: Option<&str>) -> Result
     } else {
         match current.as_deref() {
             None => "unchanged",
-            Some(text) => match pointer::remove(text).map_err(malformed)? {
+            Some(text) => match (block.remove)(text).map_err(malformed)? {
                 None => {
-                    root.remove_file(Path::new(pointer::FILE))
+                    root.remove_file(Path::new(block.file))
                         .map_err(|_| Error::Unavailable)?;
                     "deleted"
                 }
                 Some(next) if next == text => "unchanged",
                 Some(next) => {
-                    write(root, pointer::FILE, &next, current.as_deref())?;
+                    write(root, block.file, &next, current.as_deref())?;
                     "removed"
                 }
             },
         }
+    })
+}
+
+/// Adds (`enabled`) or removes the pointer, if the file is still the one the
+/// operator previewed (`expected` digest, `None` for absent).
+pub fn apply(root: &Repository, enabled: bool, expected: Option<&str>) -> Result<Value, Error> {
+    let block = Block {
+        file: pointer::FILE,
+        upsert: pointer::upsert,
+        remove: pointer::remove,
     };
+    let action = block_apply(root, block, enabled, expected)?;
     let mut out = status(root)?;
+    out["action"] = json!(action);
+    Ok(out)
+}
+
+/// Whether this checkout keeps its exclude file inside it (`.git` is a real
+/// directory). A linked worktree's lives in the main repository: unsupported.
+fn exclude_supported(root: &Repository) -> bool {
+    fs::symlink_metadata(root.path().join(".git")).is_ok_and(|m| m.file_type().is_dir())
+}
+
+/// The Git exclude block, and how Git treats each machine-local file it
+/// covers (`tracked`, `ignored`, `not_ignored`, or null when Git cannot say).
+pub fn exclude_status(root: &Repository) -> Result<Value, Error> {
+    let supported = exclude_supported(root);
+    let current = if supported {
+        read(root, git_exclude::FILE)?
+    } else {
+        None
+    };
+    let state = git_exclude::state(current.as_deref());
+    let files: Vec<Value> = git_exclude::PATHS
+        .iter()
+        .map(|path| {
+            json!({
+                "path": path,
+                "git": crate::worktree::local_file_git_state(root.path(), path),
+            })
+        })
+        .collect();
+    Ok(json!({
+        "path": git_exclude::FILE,
+        "supported": supported,
+        "exists": current.is_some(),
+        "sha256": digest(&current),
+        "state": state.ok(),
+        "malformed": state.is_err(),
+        "block": git_exclude::block(),
+        "files": files,
+    }))
+}
+
+/// Adds (`enabled`) or removes the exclude block, as `apply` does the pointer.
+pub fn exclude_apply(
+    root: &Repository,
+    enabled: bool,
+    expected: Option<&str>,
+) -> Result<Value, Error> {
+    if !exclude_supported(root) {
+        return Err(Error::InvalidRequest);
+    }
+    let block = Block {
+        file: git_exclude::FILE,
+        upsert: git_exclude::upsert,
+        remove: git_exclude::remove,
+    };
+    let action = block_apply(root, block, enabled, expected)?;
+    let mut out = exclude_status(root)?;
     out["action"] = json!(action);
     Ok(out)
 }

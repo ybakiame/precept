@@ -496,27 +496,6 @@ fn repo_write(
     })
 }
 
-fn repo_backup(
-    root: &Repository,
-    relative: &str,
-    text: &str,
-    mode: Option<fs::Permissions>,
-) -> Result<(), Error> {
-    let backup = format!("{relative}.precept.bak");
-    let current = read_repo_bytes(root, &backup)?;
-    root.write_atomic(
-        Path::new(&backup),
-        text.as_bytes(),
-        mode,
-        current.as_deref(),
-    )
-    .map_err(|error| match error {
-        precept_core::repo_fs::OpenError::Conflict => Error::Conflict,
-        precept_core::repo_fs::OpenError::Unsafe => Error::UnsafeRuntime,
-        _ => Error::Unavailable,
-    })
-}
-
 fn legacy_user(status: Value) -> Value {
     json!({
         "file": status["file"],
@@ -596,6 +575,8 @@ pub fn project_status(
         "legacy": legacy(target.client, current.as_deref()).len(),
         "legacy_users": legacy_users,
         "migration": if migration_pending { "pending" } else { "clean" },
+        // How Git treats the file: a commit must never pick it up.
+        "git": crate::worktree::local_file_git_state(root.path(), PROJECT_FILE),
     });
     if !migration_errors.is_empty() {
         out["migration_errors"] = json!(migration_errors);
@@ -603,9 +584,17 @@ pub fn project_status(
     Ok(out)
 }
 
-/// Writes Qoder's project-local entry first, then removes both editions' old
-/// user-level entries. The files are not one transaction; cleanup failures are
+/// The private state file (`StateDir`) that keeps a project's replaced
+/// Qoder file: backups stay outside the checkout, so none can be committed.
+pub fn backup_name(project: &str) -> String {
+    format!("qoder-mcp-{project}.json.precept.bak")
+}
+
+/// Writes Qoder's project-local entry first (the replaced file goes to
+/// `backup`), then removes both editions' old user-level entries. The files are not one transaction; cleanup failures are
 /// reported as migration pending after the project write succeeds.
+// The two previewed digests and the backup writer are each part of the guard.
+#[allow(clippy::too_many_arguments)]
 pub fn project_apply(
     home: &Path,
     root: &Repository,
@@ -614,6 +603,7 @@ pub fn project_apply(
     enabled: bool,
     expected: Option<&str>,
     legacy_expected: &BTreeMap<String, Option<String>>,
+    backup: &dyn Fn(&str) -> Result<(), Error>,
 ) -> Result<Value, Error> {
     if !target.client.project_local() {
         return Err(Error::InvalidRequest);
@@ -633,9 +623,8 @@ pub fn project_apply(
     };
     let unchanged = current.as_deref() == Some(next.as_str()) || (current.is_none() && !enabled);
     if !unchanged {
-        let mode = repo_mode(root, PROJECT_FILE);
         if let Some(old) = &current {
-            repo_backup(root, PROJECT_FILE, old, mode.clone())?;
+            backup(old)?;
         }
         repo_write(root, PROJECT_FILE, &next, current.as_deref())?;
     }
@@ -934,6 +923,7 @@ mod tests {
             true,
             None,
             &legacy,
+            &|_: &str| Ok(()),
         )
         .unwrap();
         assert_eq!(on["action"], "added");
@@ -981,6 +971,7 @@ mod tests {
             true,
             current["sha256"].as_str(),
             &legacy,
+            &|_: &str| Ok(()),
         )
         .unwrap();
         let status = project_status(
@@ -998,6 +989,8 @@ mod tests {
             .iter()
             .map(|(name, user)| (name.clone(), user["sha256"].as_str().map(str::to_owned)))
             .collect();
+        let before = fs::read_to_string(root.join(PROJECT_FILE)).unwrap();
+        let kept = std::cell::RefCell::new(None);
         let updated = project_apply(
             &home,
             &repository,
@@ -1006,11 +999,17 @@ mod tests {
             true,
             Some(&digest),
             &legacy,
+            &|old: &str| {
+                *kept.borrow_mut() = Some(old.to_owned());
+                Ok(())
+            },
         )
         .unwrap();
         assert_eq!(updated["action"], "updated");
         assert_eq!(updated["current"], true);
-        assert!(root.join(format!("{PROJECT_FILE}.precept.bak")).exists());
+        // The replaced file goes to the backup writer, never into the checkout.
+        assert_eq!(kept.borrow().as_deref(), Some(before.as_str()));
+        assert!(!root.join(format!("{PROJECT_FILE}.precept.bak")).exists());
 
         let status =
             project_status(&home, &repository, target("alpha", Client::Qoder), &launch).unwrap();
@@ -1024,7 +1023,8 @@ mod tests {
                 &launch,
                 true,
                 Some(&digest),
-                &BTreeMap::new()
+                &BTreeMap::new(),
+                &|_: &str| Ok(())
             ),
             Err(Error::Conflict)
         );
@@ -1040,7 +1040,8 @@ mod tests {
                 &launch,
                 true,
                 malformed["sha256"].as_str(),
-                &BTreeMap::new()
+                &BTreeMap::new(),
+                &|_: &str| Ok(())
             ),
             Err(Error::InvalidRequest)
         );
@@ -1074,6 +1075,7 @@ mod tests {
             true,
             None,
             &BTreeMap::new(),
+            &|_: &str| Ok(()),
         )
         .unwrap();
         assert_eq!(applied["action"], "added");
@@ -1112,6 +1114,7 @@ mod tests {
                 true,
                 None,
                 &BTreeMap::new(),
+                &|_: &str| Ok(()),
             )
             .unwrap();
         }
