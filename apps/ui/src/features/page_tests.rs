@@ -283,7 +283,7 @@ fn builtin_rules_tab_renders_catalog_gate_warning_and_recommend_preview() {
     app.press("id:rules.builtin").unwrap();
     app.wait_for("Workflow & memory discipline").unwrap();
     assert!(app.screen().shows("Safety guards (pre-tool gate)"));
-    assert!(app.screen().shows("1/7 enabled"));
+    assert!(app.screen().shows("1/11 enabled"));
     assert!(app.screen().shows(
         "Pre-tool gate is off for this workspace — turn it on in Agents to enforce safety guards."
     ));
@@ -291,7 +291,7 @@ fn builtin_rules_tab_renders_catalog_gate_warning_and_recommend_preview() {
     // Pressing Enable recommended opens the preview dialog listing the rules.
     app.press("id:rules.builtin.enable-recommended").unwrap();
     app.wait_for("Enable recommended built-in rules").unwrap();
-    assert!(app.screen().shows("Enable 7 rules"));
+    assert!(app.screen().shows("Enable 11 rules"));
 }
 
 #[test]
