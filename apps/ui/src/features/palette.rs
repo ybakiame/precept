@@ -103,46 +103,40 @@ fn execute_selected(model: Signal<Model>) {
 
 fn render_item(model: Signal<Model>, idx: usize, item: PaletteItem) -> AnyElement {
     let action = item.action.clone();
-    let mut row = view()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .w_full()
-        .child(
-            view()
-                .flex_1()
-                .min_w_0()
-                .child(text(item.title.clone()).font_weight(FontWeight::MEDIUM)),
-        );
-    if let Some(sub) = item.subtitle.clone() {
-        row = row.child(
-            text(sub)
-                .text_size(px(scale::text::CAPTION))
-                .text_color(move || palette(model).muted),
-        );
-    }
-    if let Some(shortcut) = item.shortcut.as_deref() {
-        row = row.child(ui::keycaps(model, shortcut));
-    }
-    button(model, "")
+    let title = item.title;
+    let spoken_label = match item.subtitle.as_deref() {
+        Some(sub) => format!("{title} · {sub}"),
+        None => title.clone(),
+    };
+    let has_trailing = item.subtitle.is_some() || item.shortcut.is_some();
+    let mut b = button(model, title)
         .test_id(match idx {
             0 => "palette.item.0",
             1 => "palette.item.1",
             2 => "palette.item.2",
             _ => "palette.item",
         })
-        .spoken({
-            let title = item.title;
-            move || title.clone().into()
-        })
+        .spoken(move || spoken_label.clone().into())
         .variant(ButtonVariant::Ghost)
         .size(ButtonSize::Small)
         .full_width()
         .selected(move || model.get().palette_index == idx)
-        .trailing(row)
-        .on_press(move || execute_action(model, action.clone()))
-        .into_element()
+        .on_press(move || execute_action(model, action.clone()));
+    if has_trailing {
+        let mut right = view().flex_row().items_center().gap_2();
+        if let Some(sub) = item.subtitle {
+            right = right.child(
+                text(sub)
+                    .text_size(px(scale::text::CAPTION))
+                    .text_color(move || palette(model).muted),
+            );
+        }
+        if let Some(shortcut) = item.shortcut.as_deref() {
+            right = right.child(ui::keycaps(model, shortcut));
+        }
+        b = b.trailing(right);
+    }
+    b.into_element()
 }
 
 pub(crate) fn dialog(model: Signal<Model>) -> impl IntoElement {

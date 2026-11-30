@@ -312,7 +312,7 @@ fn edit_view(model: Signal<Model>) -> AnyElement {
                         model,
                         word(model, Msg::RuleAuthorShellDeny),
                         ui::input(model, "")
-                            .multiline(3)
+                            .multiline(2)
                             .label_fn(word(model, Msg::RuleAuthorShellDeny))
                             .value(move || model.get().rule_author.shell_deny)
                             .on_change(move |v: &str| {
@@ -325,7 +325,7 @@ fn edit_view(model: Signal<Model>) -> AnyElement {
                         model,
                         word(model, Msg::RuleAuthorWritePaths),
                         ui::input(model, "")
-                            .multiline(3)
+                            .multiline(2)
                             .label_fn(word(model, Msg::RuleAuthorWritePaths))
                             .value(move || model.get().rule_author.write_paths)
                             .on_change(move |v: &str| {
@@ -342,7 +342,7 @@ fn edit_view(model: Signal<Model>) -> AnyElement {
             word(model, Msg::RuleAuthorBody),
             ui::input(model, "")
                 .test_id("rules.author.body")
-                .multiline(6)
+                .multiline(4)
                 .label_fn(word(model, Msg::RuleAuthorBody))
                 .value(move || model.get().rule_author.body)
                 .on_change(move |v: &str| {

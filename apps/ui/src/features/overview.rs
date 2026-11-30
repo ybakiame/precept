@@ -160,23 +160,25 @@ fn stat_tile(
     id: &'static str,
     label: Msg,
     value: String,
-    badge_word: Option<(String, BadgeVariant)>,
+    status: Option<ui::Status>,
     on_press: impl Fn() + 'static,
 ) -> AnyElement {
     let m = model.get();
+    let mut val_row = view().flex_row().items_center().gap_2();
+    if let Some(dot) = status {
+        val_row = val_row.child(ui::status_dot(model, move || dot));
+    }
+    val_row = val_row.child(
+        text(value)
+            .tabular_nums()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_size(px(scale::text::SUBTITLE)),
+    );
     surface(model)
         .child(
-            view()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .child(
-                    text(m.word(label))
-                        .text_size(px(scale::text::CAPTION))
-                        .text_color(move || palette(model).muted),
-                )
-                .children(badge_word.map(|(w, v)| badge(model, w).variant(v))),
+            text(m.word(label))
+                .text_size(px(scale::text::CAPTION))
+                .text_color(move || palette(model).muted),
         )
         .child(
             view()
@@ -184,12 +186,7 @@ fn stat_tile(
                 .items_center()
                 .justify_between()
                 .gap_2()
-                .child(
-                    text(value)
-                        .tabular_nums()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(px(scale::text::SUBTITLE)),
-                )
+                .child(val_row)
                 .child(
                     ui::icon_button(model, icons::CHEVRON_RIGHT, move || {
                         model.get().word(label).into()
@@ -239,7 +236,7 @@ fn quick_status_strip(model: Signal<Model>, p: &precept_ui_core::Project) -> imp
         "dashboard.stat.review",
         Msg::DashboardStatReview,
         review_n.to_string(),
-        (review_n > 0).then(|| (review_n.to_string(), BadgeVariant::Info)),
+        (review_n > 0).then_some(ui::Status::Attention),
         move || shell::go(model, shell::Destination::Review),
     );
     let gate_tile = stat_tile(
@@ -252,19 +249,11 @@ fn quick_status_strip(model: Signal<Model>, p: &precept_ui_core::Project) -> imp
             Msg::DashboardGateOff
         })
         .to_owned(),
-        Some((
-            m.word(if gate_on {
-                Msg::DashboardGateOn
-            } else {
-                Msg::DashboardGateOff
-            })
-            .to_owned(),
-            if gate_on {
-                BadgeVariant::Success
-            } else {
-                BadgeVariant::Neutral
-            },
-        )),
+        Some(if gate_on {
+            ui::Status::Live
+        } else {
+            ui::Status::Idle
+        }),
         move || shell::go(model, shell::Destination::Agents),
     );
 
