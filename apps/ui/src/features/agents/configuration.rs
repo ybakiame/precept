@@ -300,6 +300,51 @@ pub(super) fn pointer_tile(model: Signal<Model>) -> impl IntoElement {
     })
 }
 
+/// Precept's lines in `.git/info/exclude` that keep Qoder's project file
+/// (it names this machine's paths) out of commits.
+pub(super) fn exclude_tile(model: Signal<Model>) -> impl IntoElement {
+    let on = move || {
+        model
+            .get()
+            .agents
+            .exclude
+            .as_ref()
+            .and_then(|e| e.state.clone())
+            .is_some_and(|state| state != "absent")
+    };
+    ui::quick_tile(model, icons::FILE, on, move |on| {
+        if on {
+            model.update(|m| m.agents.exclude_dialog = Some(true));
+        } else {
+            model.update(|m| m.agents.exclude_dialog = Some(false));
+        }
+    })
+    .title_fn(word(model, Msg::FeatureGitExclude))
+    .spoken(word(model, Msg::ExcludeSpoken))
+    .detail(move || {
+        let m = model.get();
+        let key = match m.agents.exclude.as_ref() {
+            Some(e) if !e.supported => Msg::ExcludeUnsupported,
+            Some(e) if e.malformed => Msg::ExcludeMalformed,
+            Some(e) if e.git() == Some("tracked") => Msg::ExcludeTileTracked,
+            Some(e) if e.state.as_deref() == Some("current") => Msg::ExcludeTileOn,
+            Some(e) if e.state.as_deref() == Some("outdated") => Msg::PointerTileOutdated,
+            Some(e) if e.git() == Some("ignored") => Msg::ExcludeTileIgnored,
+            Some(e) if e.git() == Some("not_ignored") => Msg::ExcludeTileExposed,
+            _ => Msg::TileOff,
+        };
+        m.word(key).into()
+    })
+    .disabled(move || {
+        let m = model.get();
+        m.agents.exclude_busy
+            || m.agents
+                .exclude
+                .as_ref()
+                .is_none_or(|e| e.malformed || !e.supported)
+    })
+}
+
 /// Live connection level badge for one agent harness.
 pub(super) fn level_badge(model: Signal<Model>, agent: &'static str) -> impl IntoElement {
     use precept_ui_core::mcp::Level;

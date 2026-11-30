@@ -600,6 +600,32 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
         assert!(start.elapsed() < patience::PATIENCE);
         std::thread::sleep(Duration::from_millis(20));
     }
+    // Qoder's project file names this machine's paths: its Git exclude switch
+    // previews Precept's lines, writes only between its markers, and asks
+    // before removing them.
+    let exclude = f.root.path().join("delta/.git/info/exclude");
+    app.presses("Precept section in this clone's Git exclude file")
+        .unwrap();
+    app.sees("Keep Qoder's project file out of Git?").unwrap();
+    contains(&mut app, "/.qoder/settings.local.json");
+    app.presses("Write to .git/info/exclude").unwrap();
+    contains(
+        &mut app,
+        "On · this clone ignores .qoder/settings.local.json",
+    );
+    let written = std::fs::read_to_string(&exclude).unwrap();
+    assert!(written.starts_with("# precept:begin v1\n"));
+    assert!(written.contains("\n/.qoder/settings.local.json\n"));
+    app.presses("Precept section in this clone's Git exclude file")
+        .unwrap();
+    app.sees("Remove Precept's lines from .git/info/exclude?")
+        .unwrap();
+    app.presses("Remove").unwrap();
+    let start = Instant::now();
+    while exclude.exists() {
+        assert!(start.elapsed() < patience::PATIENCE);
+        std::thread::sleep(Duration::from_millis(20));
+    }
     // Edit: a display name, then a new folder (the daemon is running, so a
     // copy stands in for a moved one). The name stays the identity.
     let moved = f.root.path().join("delta-moved");

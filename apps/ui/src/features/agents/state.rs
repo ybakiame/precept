@@ -356,6 +356,75 @@ pub(super) fn apply_pointer(model: Signal<Model>, add: bool) {
     );
 }
 
+/// Reads the project's Git exclude block and how Git treats Qoder's file.
+pub(super) fn load_exclude(model: Signal<Model>, name: String) {
+    model.update(|m| {
+        m.agents.exclude_busy = true;
+        m.agents.exclude_error = None;
+    });
+    crate::features::profile::call(
+        model,
+        "integration.exclude",
+        serde_json::json!({ "project": name }),
+        move |_, m, r| {
+            if m.agents.project.as_deref() != Some(name.as_str()) {
+                return;
+            }
+            m.agents.exclude_busy = false;
+            match r.and_then(|v| serde_json::from_value::<Exclude>(v).map_err(|_| "Unavailable")) {
+                Ok(e) => m.agents.exclude = Some(e),
+                Err(code) => {
+                    m.agents.exclude = None;
+                    m.agents.exclude_error = Some(code.into());
+                }
+            }
+        },
+    );
+}
+
+/// Writes (`add`) or removes the exclude block, guarded by the digest shown.
+pub(super) fn apply_exclude(model: Signal<Model>, add: bool) {
+    let m = model.get();
+    let (Some(name), Some(e)) = (m.agents.project.clone(), m.agents.exclude.clone()) else {
+        return;
+    };
+    model.update(|m| {
+        m.agents.exclude_busy = true;
+        m.agents.exclude_error = None;
+    });
+    crate::features::profile::call(
+        model,
+        "integration.exclude.apply",
+        serde_json::json!({ "project": name, "enabled": add, "expected_sha256": e.sha256 }),
+        move |model, m, r| {
+            m.agents.exclude_busy = false;
+            m.agents.exclude_dialog = None;
+            match r.and_then(|v| serde_json::from_value::<Exclude>(v).map_err(|_| "Unavailable")) {
+                Ok(e) => {
+                    ui::notify(
+                        ui::Tone::Success,
+                        m.word(if add {
+                            Msg::ToastExcludeAdded
+                        } else {
+                            Msg::ToastExcludeRemoved
+                        }),
+                    );
+                    m.agents.exclude = Some(e);
+                }
+                Err(code) => {
+                    m.agents.exclude_error = Some(if code == "Conflict" {
+                        m.word(Msg::HookChanged).into()
+                    } else {
+                        code.into()
+                    });
+                    let name = name.clone();
+                    spawn(async move { load_exclude(model, name) });
+                }
+            }
+        },
+    );
+}
+
 /// Reads every outdated Precept entry across projects (a moved installation).
 pub(super) fn load_refresh(model: Signal<Model>) {
     crate::features::profile::call(
@@ -453,6 +522,7 @@ pub(crate) fn fetch(model: Signal<Model>, name: String) {
     });
     ensure_activity(model, name.clone());
     load_pointer(model, name.clone());
+    load_exclude(model, name.clone());
     model.update(|m| m.agents.hooks_error = None);
     load_hooks(model, name.clone());
     load_mcp(model, name.clone());

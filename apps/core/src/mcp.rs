@@ -223,6 +223,39 @@ pub struct Pointer {
     pub action: Option<String>,
 }
 
+/// One machine-local file the Git exclude block covers, and how Git treats it.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+pub struct ExcludeFile {
+    pub path: String,
+    /// `tracked`, `ignored` or `not_ignored`; `None` when Git cannot say.
+    pub git: Option<String>,
+}
+
+/// The Git exclude block of a project (`integration.exclude`): Precept's
+/// lines in `.git/info/exclude` that keep Qoder's project file out of commits.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+pub struct Exclude {
+    pub path: String,
+    /// False for a linked worktree, whose exclude file is outside the checkout.
+    pub supported: bool,
+    pub exists: bool,
+    pub sha256: Option<String>,
+    /// `absent`, `current` or `outdated`; `None` with `malformed`.
+    pub state: Option<String>,
+    pub malformed: bool,
+    pub block: String,
+    pub files: Vec<ExcludeFile>,
+    #[serde(default)]
+    pub action: Option<String>,
+}
+
+impl Exclude {
+    /// How Git treats Qoder's project file.
+    pub fn git(&self) -> Option<&str> {
+        self.files.first()?.git.as_deref()
+    }
+}
+
 /// One harness's session-start hook for a project (`integration.hooks`).
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 pub struct HookState {
@@ -338,6 +371,10 @@ pub struct McpEntry {
     pub migration: Option<String>,
     #[serde(default)]
     pub migration_errors: std::collections::BTreeMap<String, String>,
+    /// How Git treats Qoder's project file (`tracked`, `ignored`,
+    /// `not_ignored`), when Git can say.
+    #[serde(default)]
+    pub git: Option<String>,
 }
 
 /// One outdated hook entry (`integration.refresh`).
@@ -479,6 +516,12 @@ pub struct AgentsPage {
     pub pointer_dialog: Option<bool>,
     pub pointer_busy: bool,
     pub pointer_error: Option<String>,
+    /// The project's Git exclude block (`integration.exclude`).
+    pub exclude: Option<Exclude>,
+    /// The exclude dialog: `Some(true)` add/update, `Some(false)` remove.
+    pub exclude_dialog: Option<bool>,
+    pub exclude_busy: bool,
+    pub exclude_error: Option<String>,
     /// Recent agent activity for `project` (`activity.list`).
     pub activity: crate::activity::Activity,
     /// Cache keys `(epoch, project)` to avoid redundant reloads on page switches.

@@ -11,7 +11,7 @@ use precept_ui_core::{
     ProjectEntry,
     connection::Target,
     i18n::Msg,
-    mcp::{Client, Hooks, Host, Launch, McpEntries, Pointer, SERVER, snippet},
+    mcp::{Client, Exclude, Hooks, Host, Launch, McpEntries, Pointer, SERVER, snippet},
 };
 use tokens::palette;
 use ui::{BadgeVariant, ButtonVariant, badge, button, scale, surface, tabs};
@@ -24,8 +24,8 @@ mod state;
 
 use access::project_access;
 pub(crate) use configuration::level_rows;
-pub(crate) use integrations::pointer_dialog;
 use integrations::{advanced, integrations};
+pub(crate) use integrations::{exclude_dialog, pointer_dialog};
 pub(crate) use recent::{activity, activity_row};
 pub(crate) use state::active_entry;
 use state::{directory, word};

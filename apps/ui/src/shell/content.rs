@@ -122,6 +122,7 @@ fn workspace_shell(
                                 .child(personal_sync::dialogs(model))
                                 .child(features::review::export_dialog(model))
                                 .child(agents::pointer_dialog(model))
+                                .child(agents::exclude_dialog(model))
                                 .child(
                                     scroll()
                                         .flex_1()
