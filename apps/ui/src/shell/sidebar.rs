@@ -91,28 +91,50 @@ fn group_label(model: Signal<Model>, key: Msg) -> impl IntoElement {
         .style_when(compact, |s| s.hidden())
 }
 
+fn sidebar_key(d: Destination) -> Destination {
+    match d {
+        Destination::Handoff | Destination::Assess => Destination::Sessions,
+        other => other,
+    }
+}
+
+fn setup_destination(d: Destination) -> bool {
+    matches!(
+        d,
+        Destination::RuntimeChecks
+            | Destination::Workspaces
+            | Destination::Agents
+            | Destination::PersonalSync
+    )
+}
+
 fn destination(model: Signal<Model>, item: Destination, path: &'static str) -> AnyElement {
+    let label_msg = if item == Destination::Sessions {
+        Msg::ActivityDestination
+    } else {
+        title_key(item)
+    };
     if item == Destination::Review {
         // Work waiting: an exact count from the daemon, or nothing.
         let count = computed(move || model.get().review_count.filter(|n| *n > 0));
         return ui::nav_item_counted(
             model,
             ui::NavIdentity::new(item.test_id(), path),
-            move || model.get().word(title_key(item)).into(),
+            move || model.get().word(label_msg).into(),
             move || count.get(),
             move || {
                 let m = model.get();
                 match count.get() {
                     Some(n) => format!(
                         "{}, {}",
-                        m.word(title_key(item)),
+                        m.word(label_msg),
                         m.word(Msg::ReviewWaiting).replace("{n}", &n.to_string())
                     )
                     .into(),
-                    None => m.word(title_key(item)).into(),
+                    None => m.word(label_msg).into(),
                 }
             },
-            move || current(&model.get()) == item,
+            move || sidebar_key(current(&model.get())) == item,
             move || go(model, item),
         )
         .into_element();
@@ -137,11 +159,11 @@ fn destination(model: Signal<Model>, item: Destination, path: &'static str) -> A
         });
         return ui::button(model, "")
             .test_id(item.test_id())
-            .label_fn(move || model.get().word(title_key(item)).into())
+            .label_fn(move || model.get().word(label_msg).into())
             .variant(ui::ButtonVariant::Ghost)
             .icon(path)
             .full_width()
-            .selected(move || current(&model.get()) == item)
+            .selected(move || sidebar_key(current(&model.get())) == item)
             .quiet_selection(move || !compact())
             .trailing(trailing)
             .on_press(move || go(model, item))
@@ -150,8 +172,8 @@ fn destination(model: Signal<Model>, item: Destination, path: &'static str) -> A
     ui::nav_item(
         model,
         ui::NavIdentity::new(item.test_id(), path),
-        move || model.get().word(title_key(item)).into(),
-        move || current(&model.get()) == item,
+        move || model.get().word(label_msg).into(),
+        move || sidebar_key(current(&model.get())) == item,
         move || go(model, item),
     )
     .into_element()
@@ -221,13 +243,11 @@ pub(crate) fn target_words(m: &Model) -> String {
 
 pub(super) fn sidebar(model: Signal<Model>) -> impl IntoElement {
     use Destination::*;
-    // Workspace: every page scoped to the active project chosen above.
+    // Workspace: Dashboard, converged Activity (Sessions / Handoff / Assess), and Memory.
     let work = [
         (Dashboard, icons::section_path(Section::Dashboard)),
         (Sessions, icons::LIST),
         (Memory, icons::MEMORY),
-        (Handoff, icons::section_path(Section::Handoff)),
-        (Assess, icons::CHECK),
     ];
     // Context: pending review, then every rule and how it resolves.
     let review_items = [
@@ -272,8 +292,46 @@ pub(super) fn sidebar(model: Signal<Model>) -> impl IntoElement {
         foot.into_iter()
             .map(move |(d, path)| rows.row(d, destination(model, d, path))),
     );
+    let setup_collapsed = move || {
+        let m = model.get();
+        !compact() && m.setup_group_collapsed && !setup_destination(current(&m))
+    };
+    let setup_header = view().style_when(compact, |s| s.hidden()).child(
+        ui::button(model, "")
+            .test_id("sidebar.setup-toggle")
+            .label_fn(move || model.get().word(Msg::SetupGroup).into())
+            .spoken(move || model.get().word(Msg::SetupGroupToggle).into())
+            .variant(ui::ButtonVariant::Ghost)
+            .size(ui::ButtonSize::Small)
+            .full_width()
+            .trailing(dynamic(move || {
+                let m = model.get();
+                let collapsed = setup_collapsed();
+                let icon = if collapsed {
+                    icons::CHEVRON_RIGHT
+                } else {
+                    icons::CHEVRON_DOWN
+                };
+                let mut trail = view().flex_row().items_center().gap_1();
+                if collapsed && setup::completed_count(&m) == 2 {
+                    trail = trail.child(
+                        view()
+                            .text_color(move || palette(model).success)
+                            .child(ui::icon::glyph(icons::CHECK, ui::scale::icon::SM)),
+                    );
+                }
+                trail
+                    .child(
+                        view()
+                            .text_color(move || palette(model).muted)
+                            .child(ui::icon::glyph(icon, ui::scale::icon::SM)),
+                    )
+                    .into_element()
+            }))
+            .on_press(move || model.update(|m| m.setup_group_collapsed = !m.setup_group_collapsed)),
+    );
     let container = element_ref();
-    let indicator = slide.indicator(model, container, move || current(&model.get()));
+    let indicator = slide.indicator(model, container, move || sidebar_key(current(&model.get())));
     view()
         .element_ref(&container)
         .child(indicator)
@@ -314,10 +372,12 @@ pub(super) fn sidebar(model: Signal<Model>) -> impl IntoElement {
         )
         .child(
             slide.group(
-                view()
-                    .gap_1()
-                    .child(group_label(model, Msg::SetupGroup))
-                    .child(setup_group),
+                view().gap_1().child(setup_header).child(
+                    view()
+                        .style_when(setup_collapsed, |s| s.hidden())
+                        .accessibility_elements_hidden(setup_collapsed)
+                        .child(setup_group),
+                ),
             ),
         )
         .child(view().flex_1().style_when(compact, |s| s.hidden()))

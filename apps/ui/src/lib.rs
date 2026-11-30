@@ -213,6 +213,11 @@ fn console(model: Signal<Model>) -> impl IntoElement {
         global,
         Box::new(move || shortcuts::open(model)),
     );
+    bind(
+        "palette.open",
+        global,
+        Box::new(move || features::palette::toggle(model)),
+    );
     bind("reconnect", auto, Box::new(move || reconnect(model)));
     bind("project.next", auto, Box::new(move || next_project(model)));
     bind(
@@ -300,6 +305,22 @@ fn console(model: Signal<Model>) -> impl IntoElement {
         on_key_with("Escape", global, move |_| {
             if model.get_untracked().onboarding_open {
                 shell::close_onboarding(model);
+                return;
+            }
+            if model.with(|m| m.palette_open) {
+                model.update(|m| m.palette_open = false);
+                return;
+            }
+            if model.with(|m| m.rule_author.open) {
+                model.update(|m| m.rule_author.close());
+                return;
+            }
+            if model.with(|m| m.memory.delete_batch_open) {
+                model.update(|m| m.memory.delete_batch_open = false);
+                return;
+            }
+            if model.with(|m| m.builtin_recommend_open) {
+                model.update(|m| m.builtin_recommend_open = false);
                 return;
             }
             if model.with(|m| m.operator.open && m.operator.delete_arm.is_some()) {

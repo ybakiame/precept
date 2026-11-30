@@ -149,7 +149,7 @@ fn component_inputs_selection_empty_scope_and_explicit_copy() {
     let mut app = nsh_testing::Headless::start(EngineConfig::new(Root::of::<App>())).unwrap();
     app.wait_for("Project: alpha").unwrap();
     assert!(app.screen().clipboard().is_none());
-    app.press_key("mod+k").unwrap();
+    app.press_key("mod+shift+k").unwrap();
     app.type_text("Task ID", "shared").unwrap();
     app.press("Lookup").unwrap();
     app.wait_for("Recorded checks").unwrap();

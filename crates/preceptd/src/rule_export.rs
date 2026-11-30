@@ -8,10 +8,12 @@
 use precept_core::{
     Preference, Scope, Status,
     contracts::{self, MAX_BYTES},
+    operator::{AppliesTo, Enforcement, PRIORITY_MAX, PRIORITY_MIN, canonical_tags},
     pointer::digest,
     repo_fs::{FileRead, Repository},
 };
 use precept_ipc::Error;
+use serde::Deserialize;
 use serde_json::{Value, json};
 #[cfg(test)]
 use std::fs;
@@ -109,6 +111,132 @@ fn write(
         precept_core::repo_fs::OpenError::Conflict => Error::Conflict,
         precept_core::repo_fs::OpenError::Unsafe => Error::UnsafeRuntime,
         _ => Error::Unavailable,
+    })
+}
+
+/// Draft payload for authoring a `.precept/rules/<id>.md` file.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuthorDraft {
+    pub id: String,
+    pub key: String,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub enforcement: Enforcement,
+    #[serde(default)]
+    pub priority: i64,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub applies_to: AppliesTo,
+    #[serde(default)]
+    pub shell_deny: Vec<String>,
+    #[serde(default)]
+    pub write_paths: Vec<String>,
+    pub body: String,
+}
+
+impl AuthorDraft {
+    /// Validate bounds and render into a checked [`contracts::RuleFile`].
+    pub fn into_rule_file(self) -> Result<contracts::RuleFile, Error> {
+        let id = self.id.trim().to_owned();
+        let key = self.key.trim().to_owned();
+        let body = self.body.trim().replace("\r\n", "\n");
+        let title = self
+            .title
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(ToOwned::to_owned);
+        if !contracts::valid_id(&id)
+            || !contracts::valid_key(&key)
+            || body.is_empty()
+            || body.len() > MAX_BYTES
+            || title
+                .as_deref()
+                .is_some_and(|t| t.len() > 200 || t.chars().any(char::is_control))
+            || !(PRIORITY_MIN..=PRIORITY_MAX).contains(&self.priority)
+        {
+            return Err(Error::InvalidRequest);
+        }
+        let tags = if self.tags.is_empty() {
+            vec![]
+        } else {
+            canonical_tags(&self.tags).ok_or(Error::InvalidRequest)?
+        };
+        let applies_to = self.applies_to.canonical().ok_or(Error::InvalidRequest)?;
+        let mut guards = Vec::new();
+        for cmd in self.shell_deny {
+            let trimmed = cmd.trim().to_owned();
+            if trimmed.is_empty() {
+                continue;
+            }
+            guards.push(contracts::Guard {
+                tool: contracts::GuardTool::Shell,
+                deny: Some(trimmed),
+                paths: Vec::new(),
+            });
+        }
+        let write_paths: Vec<String> = self
+            .write_paths
+            .into_iter()
+            .map(|p| p.trim().to_owned())
+            .filter(|p| !p.is_empty())
+            .collect();
+        if !write_paths.is_empty() {
+            guards.push(contracts::Guard {
+                tool: contracts::GuardTool::Write,
+                deny: None,
+                paths: write_paths,
+            });
+        }
+        if self.enforcement != Enforcement::Hard && !guards.is_empty() {
+            return Err(Error::InvalidRequest);
+        }
+        let rule = contracts::RuleFile {
+            id: id.clone(),
+            key,
+            title,
+            allowed: Vec::new(),
+            enforcement: self.enforcement,
+            priority: self.priority,
+            tags,
+            applies_to,
+            checks: Vec::new(),
+            guards,
+            body,
+        };
+        let rendered = contracts::render(&rule);
+        contracts::parse(&id, rendered.as_bytes()).map_err(|_| Error::InvalidRequest)
+    }
+}
+
+fn render_authored(rule: &contracts::RuleFile, existing: Option<&contracts::RuleFile>) -> String {
+    let mut merged = rule.clone();
+    if let Some(e) = existing {
+        merged.allowed = e.allowed.clone();
+        merged.checks = e.checks.clone();
+    }
+    contracts::render(&merged)
+}
+
+/// Preview writing or updating an operator-authored repository rule file.
+pub fn preview_author(root: &Repository, draft: AuthorDraft) -> Result<Value, Error> {
+    let rule = draft.into_rule_file()?;
+    preview_rendered(root, &rule.id, |existing| render_authored(&rule, existing))
+}
+
+/// Write (`enabled`) or remove an authored rule file, guarded by previewed digest.
+pub fn apply_author(
+    root: &Repository,
+    draft: AuthorDraft,
+    enabled: bool,
+    expected: Option<&str>,
+) -> Result<Value, Error> {
+    let rule = draft.into_rule_file()?;
+    apply_rendered(root, &rule.id, enabled, expected, |existing| {
+        render_authored(&rule, existing)
     })
 }
 

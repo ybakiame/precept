@@ -753,7 +753,8 @@ memory** in its own budget of at most 3 KiB after the rules. Operator
 `memories.list {project}` returns every note with its weight and flags;
 `memories.edit {project, id, title?, body?, pinned?}` (a body change is the
 operator's correction; a taken title is `Conflict`), `memories.restore
-{project, id, index}`, `memories.delete {project, id}` and `memories.clear
+{project, id, index}`, `memories.delete {project, id}`, `memories.delete_batch
+{project, ids}` and `memories.clear
 {project}` change it; `memories.import {project, entries:[{kind, title, body,
 pinned?}]}` (at most 300) keeps each note as `remember` would, author `import`,
 pins kept. Agent calls are in the activity log as `memory`.
@@ -895,8 +896,13 @@ are rechecked immediately before replacement and absent-file creation is no-repl
 unrelated concurrent editors are not serialized. Disabled, it takes back a file still exactly as Precept would write it.
 `rules.builtin.export {project, id}` and `rules.builtin.export.apply {project,
 id, enabled, expected_sha256?}` provide the same preview and digest-checked export
-for an enabled or catalog built-in rule. Nothing is committed; agents cannot
-call either.
+for an enabled or catalog built-in rule. `rules.author.preview {project, id,
+key, title?, enforcement?, priority?, tags?, applies_to?, shell_deny?,
+write_paths?, body}` and `rules.author.apply` (adding `enabled` and
+`expected_sha256?`) validate, round-trip parse, preview, and write or revoke an
+operator-authored `.precept/rules/<id>.md` contract, preserving existing
+`allowed` values and `checks` when updating a valid file. Nothing is committed;
+agents cannot call any of them.
 
 ### Agent activity
 

@@ -318,6 +318,83 @@ impl Service {
                 _ => Err(Error::InvalidRequest),
             };
         }
+        // An operator-authored repository rule file: validate, preview, then
+        // apply an explicit write guarded by the previewed digest.
+        if matches!(
+            request.method.as_str(),
+            "rules.author.preview" | "rules.author.apply"
+        ) {
+            if access != Access::Operator {
+                return Err(Error::Unauthorized);
+            }
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct AuthorParams {
+                project: String,
+                id: String,
+                key: String,
+                #[serde(default)]
+                title: Option<String>,
+                #[serde(default)]
+                enforcement: precept_core::operator::Enforcement,
+                #[serde(default)]
+                priority: i64,
+                #[serde(default)]
+                tags: Vec<String>,
+                #[serde(default)]
+                applies_to: precept_core::operator::AppliesTo,
+                #[serde(default)]
+                shell_deny: Vec<String>,
+                #[serde(default)]
+                write_paths: Vec<String>,
+                body: String,
+                #[serde(default)]
+                enabled: Option<bool>,
+                #[serde(default)]
+                expected_sha256: Option<String>,
+            }
+            let p: AuthorParams = decode(params)?;
+            if !self.profiles.allowed(&p.project) {
+                return Err(Error::NotFound);
+            }
+            let (_, roots) = self.profiles.read()?;
+            let repository = self.profiles.repository(&p.project)?;
+            if roots.get(&p.project).map(|root| root.as_os_str())
+                != Some(repository.path().as_os_str())
+            {
+                return Err(Error::UnsafeRuntime);
+            }
+            if p.expected_sha256
+                .as_ref()
+                .is_some_and(|d| d.len() != 64 || !d.bytes().all(|b| b.is_ascii_hexdigit()))
+            {
+                return Err(Error::InvalidRequest);
+            }
+            let draft = rule_export::AuthorDraft {
+                id: p.id,
+                key: p.key,
+                title: p.title,
+                enforcement: p.enforcement,
+                priority: p.priority,
+                tags: p.tags,
+                applies_to: p.applies_to,
+                shell_deny: p.shell_deny,
+                write_paths: p.write_paths,
+                body: p.body,
+            };
+            return match (request.method.as_str(), p.enabled) {
+                ("rules.author.preview", None) if p.expected_sha256.is_none() => {
+                    rule_export::preview_author(&repository, draft)
+                }
+                ("rules.author.apply", Some(enabled)) => rule_export::apply_author(
+                    &repository,
+                    draft,
+                    enabled,
+                    p.expected_sha256.as_deref(),
+                ),
+                _ => Err(Error::InvalidRequest),
+            };
+        }
         if matches!(
             request.method.as_str(),
             "integration.hooks" | "integration.hooks.apply"
@@ -563,6 +640,8 @@ impl Service {
                 #[serde(default)]
                 index: Option<usize>,
                 #[serde(default)]
+                ids: Option<Vec<String>>,
+                #[serde(default)]
                 entries: Option<Vec<ImportedNote>>,
             }
             /// A note carried by a Profile export.
@@ -614,6 +693,11 @@ impl Service {
                     let id = id()?;
                     self.memory.forget(state, &p.project, &id)?;
                     Ok(json!({"deleted": id}))
+                }
+                "memories.delete_batch" => {
+                    let ids = p.ids.ok_or(Error::InvalidRequest)?;
+                    let deleted = self.memory.forget_batch(state, &p.project, &ids)?;
+                    Ok(json!({"deleted": deleted}))
                 }
                 "memories.clear" => Ok(json!({"cleared": self.memory.clear(state, &p.project)?})),
                 // Notes from a Profile export: each kept as `remember` would

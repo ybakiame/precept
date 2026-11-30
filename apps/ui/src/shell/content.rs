@@ -1,7 +1,7 @@
 use super::{
     chrome,
     header::{preference_input, task_input, top_bar},
-    navigation::{Destination, current},
+    navigation::{Destination, current, go},
     sidebar::{brand_bar, sidebar},
 };
 use crate::*;
@@ -9,7 +9,30 @@ use features::{
     agents, assess, doctor, memory, personal_sync, profile, projects, review, sessions, settings,
     setup,
 };
+use precept_ui_core::i18n::Msg;
 use tokens::{compact, palette};
+
+fn activity_tabs(model: Signal<Model>) -> impl IntoElement {
+    ui::tabs(model)
+        .add_fn_id(
+            "activity.sessions",
+            move || model.get().word(Msg::ActivityTabSessions).into(),
+            move || current(&model.get()) == Destination::Sessions,
+            move || go(model, Destination::Sessions),
+        )
+        .add_fn_id(
+            "activity.handoff",
+            move || model.get().word(Msg::ActivityTabHandoff).into(),
+            move || current(&model.get()) == Destination::Handoff,
+            move || go(model, Destination::Handoff),
+        )
+        .add_fn_id(
+            "activity.assess",
+            move || model.get().word(Msg::ActivityTabAssess).into(),
+            move || current(&model.get()) == Destination::Assess,
+            move || go(model, Destination::Assess),
+        )
+}
 
 pub(crate) fn shell(
     model: Signal<Model>,
@@ -52,6 +75,13 @@ fn workspace_shell(
     let effective_off = move || {
         let m = model.get();
         current(&m) != Destination::Rules || m.operator.open
+    };
+    let activity_off = move || {
+        let m = model.get();
+        !matches!(
+            current(&m),
+            Destination::Sessions | Destination::Handoff | Destination::Assess
+        )
     };
     let page_rise = animated_value(0.0);
     let page_scroll = element_ref();
@@ -106,6 +136,12 @@ fn workspace_shell(
                                 .pt_4()
                                 .gap_4()
                                 .style_when(compact, |s| s.px_2().pt_2().gap_2())
+                                .child(
+                                    view()
+                                        .style_when(activity_off, |s| s.hidden())
+                                        .accessibility_elements_hidden(activity_off)
+                                        .child(activity_tabs(model)),
+                                )
                                 .child(task_input(model, task_ref))
                                 .child(
                                     view()
@@ -122,6 +158,8 @@ fn workspace_shell(
                                 .child(personal_sync::dialogs(model))
                                 .child(features::review::export_dialog(model))
                                 .child(features::builtins::recommend_dialog(model))
+                                .child(features::rule_author::dialog(model))
+                                .child(features::palette::dialog(model))
                                 .child(agents::pointer_dialog(model))
                                 .child(agents::exclude_dialog(model))
                                 .child(

@@ -6,7 +6,7 @@ use crate::*;
 use precept_ui_core::{
     activity::date_time,
     i18n::Msg,
-    memory::{Entry, Kind, author, links, usage, why},
+    memory::{Entry, Kind, StateFilter, author, links, matches_filter, prunable_ids, usage, why},
 };
 use tokens::palette;
 use ui::{BadgeVariant, ButtonSize, ButtonVariant, badge, button, scale, surface};
@@ -166,8 +166,35 @@ fn clear(model: Signal<Model>) {
     change(model, "memories.clear", serde_json::json!({}), |m| {
         m.memory.clear = false;
         m.memory.open = None;
+        m.memory.selected.clear();
         ui::notify(ui::Tone::Success, m.word(Msg::ToastMemoryCleared));
     });
+}
+
+fn delete_batch(model: Signal<Model>) {
+    let ids: Vec<String> = model.get().memory.selected.iter().cloned().collect();
+    if ids.is_empty() {
+        model.update(|m| m.memory.delete_batch_open = false);
+        return;
+    }
+    let count = ids.len();
+    change(
+        model,
+        "memories.delete_batch",
+        serde_json::json!({ "ids": ids }),
+        move |m| {
+            m.memory.delete_batch_open = false;
+            m.memory.selected.clear();
+            if m.memory.open.as_ref().is_some_and(|id| ids.contains(id)) {
+                m.memory.open = None;
+            }
+            ui::notify(
+                ui::Tone::Success,
+                m.word(Msg::ToastMemoryDeletedBatch)
+                    .replace("{n}", &count.to_string()),
+            );
+        },
+    );
 }
 
 /// Opens Review on this project's conventions with a new draft taken from
@@ -262,13 +289,15 @@ enum Item {
 fn row(model: Signal<Model>, e: &Entry) -> AnyElement {
     let m = model.get_untracked();
     let id = e.id.clone();
+    let check_id = e.id.clone();
+    let toggle_id = e.id.clone();
+    let select_label = m.word(Msg::MemorySelectNamed).replace("{title}", &e.title);
     // The first line, ending in an ellipsis when it is cut.
     let first = precept_ui_core::presentation::preview_line(&e.body, 160);
     view()
-        .role(AccessibilityRole::Button)
-        .label(m.word(Msg::MemoryOpenNamed).replace("{title}", &e.title))
-        .on_press(move || model.update(|m| m.memory.open = Some(id.clone())))
-        .gap_1()
+        .flex_row()
+        .items_start()
+        .gap_2()
         .px_2()
         .py_2()
         .rounded(px(scale::radius::CONTROL))
@@ -280,26 +309,51 @@ fn row(model: Signal<Model>, e: &Entry) -> AnyElement {
                 0.06,
             ))
         })
-        .focus(move |s| {
-            s.ring(px(2.0))
-                .ring_color(palette(model).primary.opacity(0.55))
-        })
+        .child(view().pt_0p5().child(ui::checkbox(
+            model,
+            move || select_label.clone().into(),
+            move || model.get().memory.selected.contains(&check_id),
+            move || model.get().memory.busy,
+            move |on| {
+                let id = toggle_id.clone();
+                model.update(|m| {
+                    if on {
+                        m.memory.selected.insert(id);
+                    } else {
+                        m.memory.selected.remove(&id);
+                    }
+                });
+            },
+        )))
         .child(
             view()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .gap_2()
-                .child(text(e.title.clone()).font_weight(FontWeight::SEMIBOLD))
-                .child(badges(model, &m, e)),
+                .flex_1()
+                .min_w_0()
+                .role(AccessibilityRole::Button)
+                .label(m.word(Msg::MemoryOpenNamed).replace("{title}", &e.title))
+                .on_press(move || model.update(|m| m.memory.open = Some(id.clone())))
+                .gap_1()
+                .focus(move |s| {
+                    s.ring(px(2.0))
+                        .ring_color(palette(model).primary.opacity(0.55))
+                })
+                .child(
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .child(text(e.title.clone()).font_weight(FontWeight::SEMIBOLD))
+                        .child(badges(model, &m, e)),
+                )
+                .child(
+                    text(first)
+                        .text_size(px(scale::text::BODY))
+                        .text_color(move || palette(model).text),
+                )
+                // Who and when; the ranking and its reasons are in the note's sheet.
+                .child(caption(model, byline(&m, e))),
         )
-        .child(
-            text(first)
-                .text_size(px(scale::text::BODY))
-                .text_color(move || palette(model).text),
-        )
-        // Who and when; the ranking and its reasons are in the note's sheet.
-        .child(caption(model, byline(&m, e)))
         .into_element()
 }
 
@@ -577,11 +631,211 @@ fn clear_dialog(model: Signal<Model>) -> impl IntoElement {
         .on_confirm(move || clear(model))
 }
 
+fn delete_batch_dialog(model: Signal<Model>) -> impl IntoElement {
+    ui::alert_dialog(model, "")
+        .icon(icons::TRASH, ui::DialogTone::Danger)
+        .title_fn(word(model, Msg::MemoryDeleteBatchTitle))
+        .description_fn(move || {
+            let m = model.get();
+            m.word(Msg::MemoryDeleteBatchBody)
+                .replace("{n}", &m.memory.selected.len().to_string())
+                .into()
+        })
+        .content_fn(move || {
+            let m = model.get();
+            let list = m.memory.list.as_deref().unwrap_or(&[]);
+            let titles: Vec<String> = list
+                .iter()
+                .filter(|e| m.memory.selected.contains(&e.id))
+                .take(5)
+                .map(|e| format!("• {}", e.title))
+                .collect();
+            titles
+                .into_iter()
+                .fold(view().w_full().gap_1(), |col, line| {
+                    col.child(
+                        text(line)
+                            .text_size(px(scale::text::CAPTION))
+                            .text_color(move || palette(model).muted),
+                    )
+                })
+                .into_element()
+        })
+        .cancel_fn(word(model, Msg::Cancel))
+        .confirm_fn(move || {
+            let m = model.get();
+            m.word(Msg::MemoryDeleteBatchConfirm)
+                .replace("{n}", &m.memory.selected.len().to_string())
+                .into()
+        })
+        .confirm_disabled(move || {
+            let m = model.get();
+            m.memory.busy || m.memory.selected.is_empty()
+        })
+        .open(move || model.get().memory.delete_batch_open)
+        .on_cancel(move || model.update(|m| m.memory.delete_batch_open = false))
+        .on_confirm(move || delete_batch(model))
+}
+
+fn filter_controls(model: Signal<Model>, list: &[Entry]) -> impl IntoElement {
+    let counts = [
+        (StateFilter::All, Msg::MemoryFilterAll, list.len()),
+        (
+            StateFilter::Fading,
+            Msg::MemoryFilterFading,
+            list.iter().filter(|e| e.fading).count(),
+        ),
+        (
+            StateFilter::Resolved,
+            Msg::MemoryFilterResolved,
+            list.iter().filter(|e| e.resolved_by.is_some()).count(),
+        ),
+        (
+            StateFilter::Unstable,
+            Msg::MemoryFilterUnstable,
+            list.iter().filter(|e| e.unstable).count(),
+        ),
+        (
+            StateFilter::Pinned,
+            Msg::MemoryFilterPinned,
+            list.iter().filter(|e| e.pinned).count(),
+        ),
+    ];
+    let prunable_count = prunable_ids(list).len();
+    let chips = counts.into_iter().fold(
+        view().flex_row().flex_wrap().items_center().gap_1(),
+        |row, (state, msg, count)| {
+            row.child(
+                button(model, "")
+                    .test_id(match state {
+                        StateFilter::All => "memory.state.all",
+                        StateFilter::Fading => "memory.state.fading",
+                        StateFilter::Resolved => "memory.state.resolved",
+                        StateFilter::Unstable => "memory.state.unstable",
+                        StateFilter::Pinned => "memory.state.pinned",
+                    })
+                    .label_fn(move || {
+                        let m = model.get();
+                        if state == StateFilter::All {
+                            m.word(msg).into()
+                        } else {
+                            format!("{} ({count})", m.word(msg)).into()
+                        }
+                    })
+                    .variant(ButtonVariant::Ghost)
+                    .size(ButtonSize::Small)
+                    .selected(move || model.get().memory.state_filter == state)
+                    .on_press(move || model.update(|m| m.memory.state_filter = state)),
+            )
+        },
+    );
+    view()
+        .gap_2()
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(
+                    view().flex_1().min_w(px(200.0)).child(
+                        ui::input(model, "")
+                            .test_id("memory.filter")
+                            .label_fn(word(model, Msg::Filter))
+                            .placeholder_fn(word(model, Msg::MemoryFilterPlaceholder))
+                            .value(move || model.get().memory.filter)
+                            .on_change(move |v: &str| {
+                                model.update(|m| m.memory.filter = v.chars().take(120).collect());
+                            }),
+                    ),
+                )
+                .child(
+                    button(model, "")
+                        .test_id("memory.select-prunable")
+                        .label_fn(word(model, Msg::MemorySelectPrunable))
+                        .variant(ButtonVariant::Ghost)
+                        .size(ButtonSize::Small)
+                        .disabled(move || prunable_count == 0 || model.get().memory.busy)
+                        .on_press(move || {
+                            model.update(|m| {
+                                if let Some(list) = m.memory.list.as_deref() {
+                                    for id in prunable_ids(list) {
+                                        m.memory.selected.insert(id);
+                                    }
+                                }
+                            });
+                        }),
+                ),
+        )
+        .child(chips)
+}
+
+fn batch_toolbar(model: Signal<Model>) -> impl IntoElement {
+    when(
+        move || !model.get().memory.selected.is_empty(),
+        move || {
+            surface(model)
+                .child(
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            text(move || {
+                                let m = model.get();
+                                m.word(Msg::MemorySelectedCount)
+                                    .replace("{n}", &m.memory.selected.len().to_string())
+                            })
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(scale::text::BODY)),
+                        )
+                        .child(
+                            view()
+                                .flex_row()
+                                .flex_wrap()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    button(model, "")
+                                        .test_id("memory.clear-selection")
+                                        .label_fn(word(model, Msg::MemoryClearSelection))
+                                        .variant(ButtonVariant::Ghost)
+                                        .size(ButtonSize::Small)
+                                        .on_press(move || {
+                                            model.update(|m| m.memory.selected.clear())
+                                        }),
+                                )
+                                .child(
+                                    button(model, "")
+                                        .test_id("memory.delete-selected")
+                                        .label_fn(word(model, Msg::MemoryDeleteSelected))
+                                        .variant(ButtonVariant::Danger)
+                                        .size(ButtonSize::Small)
+                                        .disabled(move || model.get().memory.busy)
+                                        .on_press(move || {
+                                            model.update(|m| m.memory.delete_batch_open = true)
+                                        }),
+                                ),
+                        ),
+                )
+                .into_element()
+        },
+    )
+}
+
 /// The Memory page (mounted by the shell, outside the per-change rebuild).
 pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
     let state = computed(move || {
         let m = model.get();
-        (m.memory.list.clone(), m.memory.error.clone(), m.locale)
+        (
+            m.memory.list.clone(),
+            m.memory.error.clone(),
+            m.memory.filter.clone(),
+            m.memory.state_filter,
+            m.locale,
+        )
     });
     view()
         .gap_4()
@@ -638,8 +892,9 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                         .on_press(move || model.update(|m| m.memory.clear = true)),
                 ),
         )
+        .child(batch_toolbar(model))
         .child(dynamic(move || {
-            let (list, error, _) = state.get();
+            let (list, error, filter, state_filter, _) = state.get();
             let m = model.get_untracked();
             if let Some(code) = error
                 && m.memory.edit.is_none()
@@ -662,10 +917,13 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                     .into_element();
             }
             // One virtualized list (up to 300 notes): each kind's heading,
-            // then its notes, heaviest first; only visible rows are built.
+            // then its filtered notes, heaviest first; only visible rows are built.
             let mut items: Vec<Item> = Vec::new();
             for kind in Kind::ALL {
-                let entries: Vec<&Entry> = list.iter().filter(|e| e.kind == kind).collect();
+                let entries: Vec<&Entry> = list
+                    .iter()
+                    .filter(|e| e.kind == kind && matches_filter(e, &filter, state_filter))
+                    .collect();
                 if entries.is_empty() {
                     continue;
                 }
@@ -676,27 +934,39 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                 )));
                 items.extend(entries.into_iter().map(|e| Item::Note(Box::new(e.clone()))));
             }
-            let items = std::rc::Rc::new(items);
-            let count = items.len();
-            virtual_list(count, move |at: Position| {
-                let items = items.clone();
-                dynamic(move || match items.get(at.index()) {
-                    Some(Item::Heading(title)) => view()
-                        .pt_4()
-                        .pb_1()
-                        .child(text(title.clone()).font_weight(FontWeight::SEMIBOLD))
-                        .into_element(),
-                    Some(Item::Note(e)) => row(model, e),
-                    None => view().into_element(),
+            let body: AnyElement = if items.is_empty() {
+                surface(model)
+                    .child(ui::empty(model, m.word(Msg::NoMatching)).icon(icons::MEMORY))
+                    .into_element()
+            } else {
+                let items = std::rc::Rc::new(items);
+                let count = items.len();
+                virtual_list(count, move |at: Position| {
+                    let items = items.clone();
+                    dynamic(move || match items.get(at.index()) {
+                        Some(Item::Heading(title)) => view()
+                            .pt_4()
+                            .pb_1()
+                            .child(text(title.clone()).font_weight(FontWeight::SEMIBOLD))
+                            .into_element(),
+                        Some(Item::Note(e)) => row(model, e),
+                        None => view().into_element(),
+                    })
                 })
-            })
-            .viewport(ListViewport::Parent)
-            .estimated_item_size(px(72.0))
-            .into_element()
+                .viewport(ListViewport::Parent)
+                .estimated_item_size(px(72.0))
+                .into_element()
+            };
+            view()
+                .gap_3()
+                .child(filter_controls(model, &list))
+                .child(body)
+                .into_element()
         }))
         .child(detail(model))
         // After the sheet, so the dialogs stack above it.
         .child(edit_dialog(model))
         .child(delete_dialog(model))
         .child(clear_dialog(model))
+        .child(delete_batch_dialog(model))
 }

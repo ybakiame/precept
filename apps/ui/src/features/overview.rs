@@ -155,6 +155,147 @@ pub(crate) fn daemon(model: Signal<Model>) -> impl IntoElement {
 /// The narrowest window that sets the context and agent access side by side.
 const PAIR_MIN_WIDTH: f32 = 960.0;
 
+fn stat_tile(
+    model: Signal<Model>,
+    id: &'static str,
+    label: Msg,
+    value: String,
+    badge_word: Option<(String, BadgeVariant)>,
+    on_press: impl Fn() + 'static,
+) -> AnyElement {
+    let m = model.get();
+    surface(model)
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    text(m.word(label))
+                        .text_size(px(scale::text::CAPTION))
+                        .text_color(move || palette(model).muted),
+                )
+                .children(badge_word.map(|(w, v)| badge(model, w).variant(v))),
+        )
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    text(value)
+                        .tabular_nums()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(px(scale::text::SUBTITLE)),
+                )
+                .child(
+                    ui::icon_button(model, icons::CHEVRON_RIGHT, move || {
+                        model.get().word(label).into()
+                    })
+                    .test_id(id)
+                    .variant(ui::ButtonVariant::Ghost)
+                    .size(ButtonSize::Small)
+                    .on_press(on_press),
+                ),
+        )
+        .into_element()
+}
+
+fn quick_status_strip(model: Signal<Model>, p: &precept_ui_core::Project) -> impl IntoElement {
+    let m = model.get();
+    let total_active = p.context.preferences.len()
+        + p.context.repository_rules.len()
+        + p.context.builtin_rules.len();
+    let builtin_on = super::agents::active_entry(&m)
+        .map(|e| e.builtins.len())
+        .unwrap_or_else(|| p.context.builtin_rules.len());
+    let builtin_total = precept_ui_core::builtins::ALL.len();
+    let review_n = m.review_count.unwrap_or(0);
+    let gate_on = super::agents::active_entry(&m).is_some_and(|e| e.gate);
+
+    let rules_tile = stat_tile(
+        model,
+        "dashboard.stat.rules",
+        Msg::DashboardStatRules,
+        total_active.to_string(),
+        None,
+        move || shell::go(model, shell::Destination::Rules),
+    );
+    let builtins_tile = stat_tile(
+        model,
+        "dashboard.stat.builtins",
+        Msg::DashboardStatBuiltins,
+        format!("{builtin_on}/{builtin_total}"),
+        None,
+        move || {
+            shell::go(model, shell::Destination::Rules);
+            model.update(|m| m.rules_builtin_open = true);
+        },
+    );
+    let review_tile = stat_tile(
+        model,
+        "dashboard.stat.review",
+        Msg::DashboardStatReview,
+        review_n.to_string(),
+        (review_n > 0).then(|| (review_n.to_string(), BadgeVariant::Info)),
+        move || shell::go(model, shell::Destination::Review),
+    );
+    let gate_tile = stat_tile(
+        model,
+        "dashboard.stat.gate",
+        Msg::DashboardStatGate,
+        m.word(if gate_on {
+            Msg::DashboardGateOn
+        } else {
+            Msg::DashboardGateOff
+        })
+        .to_owned(),
+        Some((
+            m.word(if gate_on {
+                Msg::DashboardGateOn
+            } else {
+                Msg::DashboardGateOff
+            })
+            .to_owned(),
+            if gate_on {
+                BadgeVariant::Success
+            } else {
+                BadgeVariant::Neutral
+            },
+        )),
+        move || shell::go(model, shell::Destination::Agents),
+    );
+
+    if window().width.0 < PAIR_MIN_WIDTH {
+        view()
+            .gap_3()
+            .child(
+                view()
+                    .flex_row()
+                    .gap_3()
+                    .child(view().flex_1().min_w_0().child(rules_tile))
+                    .child(view().flex_1().min_w_0().child(builtins_tile)),
+            )
+            .child(
+                view()
+                    .flex_row()
+                    .gap_3()
+                    .child(view().flex_1().min_w_0().child(review_tile))
+                    .child(view().flex_1().min_w_0().child(gate_tile)),
+            )
+    } else {
+        view()
+            .flex_row()
+            .gap_3()
+            .child(view().flex_1().min_w_0().child(rules_tile))
+            .child(view().flex_1().min_w_0().child(builtins_tile))
+            .child(view().flex_1().min_w_0().child(review_tile))
+            .child(view().flex_1().min_w_0().child(gate_tile))
+    }
+}
+
 pub(crate) fn dashboard(model: Signal<Model>) -> impl IntoElement {
     let m = model.get();
     let p = m.project().expect("ready project");
@@ -191,6 +332,14 @@ pub(crate) fn dashboard(model: Signal<Model>) -> impl IntoElement {
                 p.context.preferences.len().to_string(),
             )
             .row(
+                m.word(Msg::RepositoryRulesCount),
+                p.context.repository_rules.len().to_string(),
+            )
+            .row(
+                m.word(Msg::BuiltinRulesCount),
+                p.context.builtin_rules.len().to_string(),
+            )
+            .row(
                 m.word(Msg::ContractReferences),
                 p.context.documents.len().to_string(),
             ),
@@ -209,6 +358,7 @@ pub(crate) fn dashboard(model: Signal<Model>) -> impl IntoElement {
     context = context.child(
         view()
             .flex_row()
+            .flex_wrap()
             .items_center()
             .gap_2()
             .child(
@@ -216,6 +366,16 @@ pub(crate) fn dashboard(model: Signal<Model>) -> impl IntoElement {
                     .label_fn(move || model.get().word(Msg::OpenPreferences).into())
                     .size(ButtonSize::Small)
                     .on_press(move || shell::go(model, shell::Destination::Rules)),
+            )
+            .child(
+                button(model, "")
+                    .label_fn(move || model.get().word(Msg::DashboardBuiltinAction).into())
+                    .variant(ui::ButtonVariant::Ghost)
+                    .size(ButtonSize::Small)
+                    .on_press(move || {
+                        shell::go(model, shell::Destination::Rules);
+                        model.update(|m| m.rules_builtin_open = true);
+                    }),
             )
             .child(ui::info(
                 model,
@@ -306,13 +466,23 @@ pub(crate) fn dashboard(model: Signal<Model>) -> impl IntoElement {
             .child(view().flex_1().min_w_0().child(context))
             .child(view().flex_1().min_w_0().child(agent))
     };
+    let bottom = if window().width.0 < PAIR_MIN_WIDTH {
+        view().gap_4().child(resume).child(review)
+    } else {
+        view()
+            .flex_row()
+            .items_start()
+            .gap_4()
+            .child(view().flex_1().min_w_0().child(resume))
+            .child(view().flex_1().min_w_0().child(review))
+    };
     view()
         .flex_shrink_0()
         .gap_4()
         .child(next_step(model))
+        .child(quick_status_strip(model, p))
         .child(top)
-        .child(resume)
-        .child(review)
+        .child(bottom)
 }
 
 #[cfg(test)]

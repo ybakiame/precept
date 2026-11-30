@@ -229,6 +229,47 @@ pub fn links<'a>(list: &'a [Entry], e: &Entry) -> Vec<(&'a Entry, Msg)> {
     }
 }
 
+/// Filter applied on top of the loaded memory list.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StateFilter {
+    #[default]
+    All,
+    Fading,
+    Unstable,
+    Resolved,
+    Pinned,
+}
+
+/// Whether `entry` matches both the search text and `state` filter.
+pub fn matches_filter(entry: &Entry, query: &str, state: StateFilter) -> bool {
+    let state_ok = match state {
+        StateFilter::All => true,
+        StateFilter::Fading => entry.fading,
+        StateFilter::Unstable => entry.unstable,
+        StateFilter::Resolved => entry.resolved_by.is_some(),
+        StateFilter::Pinned => entry.pinned,
+    };
+    if !state_ok {
+        return false;
+    }
+    let needle = query.trim().to_ascii_lowercase();
+    if needle.is_empty() {
+        return true;
+    }
+    entry.title.to_ascii_lowercase().contains(&needle)
+        || entry.body.to_ascii_lowercase().contains(&needle)
+        || entry.kind.tag().contains(&needle)
+}
+
+/// IDs eligible for bulk cleanup quick-selection: fading or resolved attempts,
+/// never pinned notes.
+pub fn prunable_ids(list: &[Entry]) -> Vec<String> {
+    list.iter()
+        .filter(|e| (e.fading || e.resolved_by.is_some()) && !e.pinned)
+        .map(|e| e.id.clone())
+        .collect()
+}
+
 /// The Memory page's state.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MemoryPage {
@@ -243,9 +284,13 @@ pub struct MemoryPage {
     pub edit: Option<String>,
     pub title: String,
     pub body: String,
-    /// The entry armed for deletion; the clear-all confirmation.
+    /// The entry armed for deletion; the clear-all and batch confirmations.
     pub delete: Option<String>,
     pub clear: bool,
+    pub filter: String,
+    pub state_filter: StateFilter,
+    pub selected: std::collections::BTreeSet<String>,
+    pub delete_batch_open: bool,
     /// Cache key `(epoch, project)` for `list`.
     pub loaded_key: Option<(u64, String)>,
 }
@@ -302,5 +347,23 @@ mod tests {
         assert!(parse(json!({"entries":"x"})).is_err());
         assert_eq!(rule_key("Run  the Tests!"), "run-the-tests");
         assert_eq!(rule_key("构建路径"), "memory-note");
+    }
+
+    #[test]
+    fn filter_and_prunable_selection_never_pick_pinned() {
+        let list = parse(json!({"entries":[
+            {"id":"aaaaaaaaaaaaaaaa","kind":"attempt","title":"Old fail","body":"build failed","updated_ms":1,"by":null,"weight":10.0,"fading":true,"pinned":false},
+            {"id":"bbbbbbbbbbbbbbbb","kind":"attempt","title":"Fixed bug","body":"fixed","updated_ms":1,"by":null,"weight":15.0,"resolved_by":"cccccccccccccccc","pinned":false},
+            {"id":"cccccccccccccccc","kind":"lesson","title":"Keep me","body":"critical lesson","updated_ms":1,"by":null,"weight":1040.0,"fading":true,"pinned":true}
+        ]}))
+        .unwrap();
+        assert_eq!(
+            prunable_ids(&list),
+            vec!["aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"]
+        );
+        assert!(matches_filter(&list[0], "fail", StateFilter::Fading));
+        assert!(!matches_filter(&list[0], "fail", StateFilter::Pinned));
+        assert!(matches_filter(&list[1], "", StateFilter::Resolved));
+        assert!(matches_filter(&list[2], "lesson", StateFilter::Pinned));
     }
 }

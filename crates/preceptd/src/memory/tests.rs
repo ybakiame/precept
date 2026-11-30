@@ -329,6 +329,66 @@ fn malformed_input_and_unknown_ids_are_refused() {
         Error::Conflict
     );
     assert_eq!(m.clear(&s, "a").unwrap(), 2);
+    assert_eq!(
+        m.forget_batch(&s, "a", &[]).unwrap_err(),
+        Error::InvalidRequest
+    );
+    assert_eq!(
+        m.forget_batch(&s, "a", &["zz".into()]).unwrap_err(),
+        Error::InvalidRequest
+    );
+}
+
+#[test]
+fn forget_batch_removes_selected_unlinks_attempts_and_keeps_others() {
+    let (_t, s) = state();
+    let m = Memory::new();
+    let (attempt, _) = m
+        .remember(
+            &s,
+            "alpha",
+            Kind::Attempt,
+            "Try cached build",
+            "failed on missing crate",
+            None,
+            None,
+            &stamp(),
+        )
+        .unwrap();
+    let (lesson, _) = m
+        .remember(
+            &s,
+            "alpha",
+            Kind::Lesson,
+            "Clear cargo target",
+            "resolved build cache error",
+            None,
+            Some(attempt.id.clone()),
+            &stamp(),
+        )
+        .unwrap();
+    let (kept, _) = m
+        .remember(
+            &s,
+            "alpha",
+            Kind::Environment,
+            "Pinned toolchain",
+            "Rust 1.92",
+            None,
+            None,
+            &stamp(),
+        )
+        .unwrap();
+    m.edit(&s, "alpha", &kept.id, None, None, Some(true), &stamp())
+        .unwrap();
+    let removed = m
+        .forget_batch(&s, "alpha", &[lesson.id.clone(), attempt.id.clone()])
+        .unwrap();
+    assert_eq!(removed, 2);
+    let remaining = m.list(&s, "alpha").unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].id, kept.id);
+    assert!(remaining[0].pinned);
 }
 
 #[test]

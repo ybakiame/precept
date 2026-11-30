@@ -252,6 +252,28 @@ impl Memory {
         unlink_missing(&mut all);
         Self::save(state, project, all)
     }
+    /// Removes multiple entries atomically (the operator's batch delete).
+    pub fn forget_batch(
+        &self,
+        state: &StateDir,
+        project: &str,
+        ids: &[String],
+    ) -> Result<usize, Error> {
+        if ids.is_empty() || ids.len() > MAX_ENTRIES || ids.iter().any(|id| !valid_id(id)) {
+            return Err(Error::InvalidRequest);
+        }
+        let targets: std::collections::BTreeSet<&str> = ids.iter().map(String::as_str).collect();
+        let _held = self.lock.lock().unwrap();
+        let mut all = Self::load(state, project)?;
+        let before = all.len();
+        all.retain(|e| !targets.contains(e.id.as_str()));
+        let removed = before - all.len();
+        if removed > 0 {
+            unlink_missing(&mut all);
+            Self::save(state, project, all)?;
+        }
+        Ok(removed)
+    }
     /// Removes every entry (the operator's clear).
     pub fn clear(&self, state: &StateDir, project: &str) -> Result<usize, Error> {
         let _held = self.lock.lock().unwrap();

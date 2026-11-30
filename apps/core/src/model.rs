@@ -58,6 +58,10 @@ impl Model {
             custom_preview: None,
             opacity_preview: None,
             sidebar_collapsed: false,
+            setup_group_collapsed: false,
+            palette_open: false,
+            palette_query: String::new(),
+            palette_index: 0,
             selected_preference: None,
             selected_rule: None,
             selected_builtin: None,
@@ -65,6 +69,7 @@ impl Model {
             builtin_busy: false,
             builtin_error: None,
             builtin_recommend_open: false,
+            rule_author: Default::default(),
             rule_lint: Default::default(),
             detail_page: 0,
             copied: false,
@@ -233,6 +238,10 @@ impl Model {
         self.selected_preference = None;
         self.selected_rule = None;
         self.rule_lint.invalidate();
+        self.memory.selected.clear();
+        self.memory.delete_batch_open = false;
+        self.palette_open = false;
+        self.rule_author.close();
         self.copied = false;
         self.last_read_ms = None;
         self.last_duration_ms = None;
@@ -248,6 +257,10 @@ impl Model {
         self.selected_preference = None;
         self.selected_rule = None;
         self.rule_lint.invalidate();
+        self.memory.selected.clear();
+        self.memory.delete_batch_open = false;
+        self.palette_open = false;
+        self.rule_author.close();
         self.copied = false;
         self.permission_denied = false;
         self.read_failure = None;
@@ -375,6 +388,9 @@ impl Model {
             self.selected_rule = None;
             self.selected_builtin = None;
             self.rule_lint.invalidate();
+            self.memory.selected.clear();
+            self.memory.delete_batch_open = false;
+            self.rule_author.close();
             self.detail_page = 0;
         }
     }

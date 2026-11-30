@@ -26,11 +26,13 @@ pub mod keys;
 pub mod mcp;
 pub mod memory;
 pub mod operator;
+pub mod palette;
 pub mod personal_sync;
 pub mod presentation;
 pub mod profile;
 pub mod projects;
 pub mod resolution;
+pub mod rule_author;
 pub mod rule_lint;
 pub mod rule_templates;
 pub mod settings;
@@ -393,6 +395,12 @@ pub struct Model {
     pub opacity_preview: Option<u8>,
     /// The sidebar is hidden (desktop; the operator's choice, saved).
     pub sidebar_collapsed: bool,
+    /// The Setup group inside the sidebar is folded into its compact toggle row.
+    pub setup_group_collapsed: bool,
+    /// Global quick-search command palette (`Ctrl+K`) state.
+    pub palette_open: bool,
+    pub palette_query: String,
+    pub palette_index: usize,
     pub selected_preference: Option<usize>,
     /// The repository rule whose details are open (index into the project's rules).
     pub selected_rule: Option<usize>,
@@ -404,6 +412,8 @@ pub struct Model {
     pub builtin_error: Option<String>,
     /// Preview dialog for "Enable recommended" built-in rules.
     pub builtin_recommend_open: bool,
+    /// Visual `.precept/rules/<id>.md` authoring wizard state.
+    pub rule_author: rule_author::RuleAuthorState,
     /// Operator-only repository diagnostics and the copy-only template dialog.
     pub rule_lint: rule_lint::RuleLintState,
     pub detail_page: usize,

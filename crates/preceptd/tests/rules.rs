@@ -483,3 +483,95 @@ fn builtins_persist_resolve_gate_and_export_with_real_daemon() {
         ])
     );
 }
+
+#[test]
+fn custom_rule_author_previews_applies_lints_and_revokes_with_real_daemon() {
+    let f = Fixture::created();
+    std::fs::create_dir_all(f.temp.path().join("alpha/src")).unwrap();
+    let b = f.daemon.enable();
+    f.register(&b, "alpha");
+    let draft = json!({
+        "project": "alpha",
+        "id": "no-force-main",
+        "key": "branch-protection",
+        "title": "Never force push main",
+        "enforcement": "hard",
+        "priority": 10,
+        "tags": ["git", "safety"],
+        "applies_to": { "paths": ["src/"] },
+        "shell_deny": ["git push --force origin main"],
+        "write_paths": [".github/workflows/"],
+        "body": "# Never force push main\n\nProtected branches reject history rewrites."
+    });
+
+    // Agent credential cannot preview or write repository rules.
+    let agent = f.daemon.credential("agent-alpha.cap");
+    assert_eq!(
+        f.daemon
+            .call(&agent, "rules.author.preview", draft.clone())
+            .unwrap_err(),
+        Error::Unauthorized
+    );
+
+    // Invalid id or empty body is refused cleanly.
+    let mut bad = draft.clone();
+    bad["id"] = json!("../escape");
+    assert_eq!(
+        f.daemon.control("rules.author.preview", bad).unwrap_err(),
+        Error::InvalidRequest
+    );
+    let mut empty_body = draft.clone();
+    empty_body["body"] = json!("   ");
+    assert_eq!(
+        f.daemon
+            .control("rules.author.preview", empty_body)
+            .unwrap_err(),
+        Error::InvalidRequest
+    );
+
+    let preview = f
+        .daemon
+        .control("rules.author.preview", draft.clone())
+        .unwrap();
+    assert_eq!(preview["state"], "absent");
+    assert_eq!(preview["path"], ".precept/rules/no-force-main.md");
+    assert_eq!(preview["valid"], true);
+
+    let mut apply = draft.clone();
+    apply["enabled"] = json!(true);
+    apply["expected_sha256"] = Value::Null;
+    let written = f.daemon.control("rules.author.apply", apply).unwrap();
+    assert_eq!(written["action"], "created");
+    assert!(
+        f.temp
+            .path()
+            .join("alpha/.precept/rules/no-force-main.md")
+            .is_file()
+    );
+
+    let lint = f
+        .daemon
+        .control("rules.lint", json!({"project": "alpha"}))
+        .unwrap();
+    assert_eq!(lint["status"], "ok");
+    assert_eq!(lint["summary"]["errors"], 0);
+    assert_eq!(lint["summary"]["warnings"], 0);
+
+    // Refresh preview yields "same" and digest-checked revocation deletes cleanly.
+    let again = f
+        .daemon
+        .control("rules.author.preview", draft.clone())
+        .unwrap();
+    assert_eq!(again["state"], "same");
+    let mut revoke = draft;
+    revoke["enabled"] = json!(false);
+    revoke["expected_sha256"] = again["sha256"].clone();
+    let deleted = f.daemon.control("rules.author.apply", revoke).unwrap();
+    assert_eq!(deleted["action"], "deleted");
+    assert!(
+        !f.temp
+            .path()
+            .join("alpha/.precept/rules/no-force-main.md")
+            .exists()
+    );
+}

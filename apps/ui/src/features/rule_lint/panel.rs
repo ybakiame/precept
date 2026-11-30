@@ -333,6 +333,15 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
                 )
                 .child(
                     ui::button(model, "")
+                        .test_id("rules.author.open")
+                        .label_fn(word(model, Msg::RuleAuthorOpen))
+                        .icon(ui::icons::PLUS)
+                        .size(ButtonSize::Small)
+                        .disabled(move || !model.get().rule_lint_ready())
+                        .on_press(move || features::rule_author::open(model)),
+                )
+                .child(
+                    ui::button(model, "")
                         .label_fn(word(model, Msg::TemplatesOpen))
                         .icon(ui::icons::FILE)
                         .size(ButtonSize::Small)

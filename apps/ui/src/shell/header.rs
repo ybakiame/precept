@@ -178,6 +178,27 @@ fn page_actions(model: Signal<Model>) -> impl IntoElement {
             .flex_row()
             .gap_2()
             .child(
+                ui::icon_button(model, icons::SEARCH, move || {
+                    model.get().word(Msg::KeyPaletteOpen).into()
+                })
+                .test_id("palette.open")
+                .variant(ui::ButtonVariant::Ghost)
+                .size(ui::ButtonSize::Small)
+                .tooltip(ui::tooltip(
+                    model,
+                    ui::keycaps(
+                        model,
+                        model
+                            .get_untracked()
+                            .keymap
+                            .primary("palette.open")
+                            .as_deref()
+                            .unwrap_or("mod+k"),
+                    ),
+                ))
+                .on_press(move || features::palette::open(model)),
+            )
+            .child(
                 ui::button(model, "")
                     .test_id("page.reconnect")
                     .label_fn(move || model.get().word(Msg::Reconnect).into())

@@ -84,7 +84,9 @@ Organize navigation around three clear operational paths plus utilities:
 
 - **Workspace:** one persistent workspace switcher at the top of the group (or an
   explicit `Add workspace…` shortcut to Runtime checks when none exist), followed
-  by **Dashboard**, **Sessions**, **Memory**, **Handoff** and **Assess** for that
+  by **Dashboard**, **Activity** (uniting **Sessions**, **Handoff** and
+  **Assess** in a top segmented bar) and **Memory** (with text/state filtering,
+  non-pinned fading/resolved quick selection and confirmed batch deletion) for that
   active project. A session's sheet shows its constraints and its
   achieved levels under separate headings (reported claims with their currency,
   verified, enforced, observed) and its takeovers; a reported PASS never shares
@@ -104,7 +106,9 @@ Organize navigation around three clear operational paths plus utilities:
   is off, Details, and Write-to-repository preview), then the reviewed records:
   **Personal** preferences (global scope) and **Project conventions** (active
   project scope), including hidden-by-default deprecated rows.
-- **Set up:** **Runtime checks** unites **Connection** and **Profile** as two step
+- **Set up:** collapsible from its group header toggle when collapsed outside
+  setup routes (re-opening automatically if a setup destination is active).
+  **Runtime checks** unites **Connection** and **Profile** as two step
   tabs with live completion indicators (`✓` or `n/2`). **Workspaces**
   is a separate management page directly below it, strictly for registration,
   editing (a display name, and the new folder of a moved project) and removal; a
@@ -145,9 +149,12 @@ Desktop draws its own frame (`nsh.json` `"window"`: no system frame, a least siz
 of 960 × 600 so the desktop never falls back to the compact layout). The sidebar
 runs from the window's top edge, its brand level with the window buttons; the page
 column's top bar holds the sidebar toggle, the page title with its workspace scope
-and help, the page-wide actions (Reconnect, and Copy visible page where a page
-can be copied), the version (`v` + the product version) and the window buttons,
-and its empty space moves the window. The sidebar status button's tooltip holds the target,
+and help, the page-wide actions (Quick search `Ctrl+K`, Reconnect, and Copy
+visible page where a page can be copied), the version (`v` + the product version)
+and the window buttons, and its empty space moves the window. `Ctrl+K` (Cmd+K on
+macOS) opens a global command palette indexing destinations, registered
+workspaces, active rules and quick actions (while Handoff task focus moves to
+`Ctrl+Shift+K`). The sidebar status button's tooltip holds the target,
 last read result and successful-read time, also shown on keyboard focus; page content
 does not repeat them. The sidebar hides and shows from that toggle or
 `Ctrl+B`, and the choice is saved; hidden, the brand mark leads the top bar. The
@@ -417,16 +424,24 @@ A missing current path is described as a warning that future files may still mat
 not proof that a rule can never apply. **Templates…** opens Rust, Git, security and
 testing starting points in a keyboard-navigable tab group: the operator selects
 one, reads the exact target path and text, and copies it for repository review.
-Precept never writes a template, and the dialog says so. Both actions use the
-existing button, badge, tabs, dialog, scroll and toast motion; all status is carried
-by text as well as color, and the whole flow is keyboard operable.
+Precept never writes a template, and the dialog says so. **New repository rule…**
+opens a two-step wizard (Edit → Preview) with starter presets, live
+`.precept/rules/<id>.md` path preview, enforcement/priority/tags/path selectors,
+hard-guard command/path inputs, digest-checked diff preview (`rules.author.preview`
+/ `rules.author.apply`), and explicit working-tree write without committing to Git.
+Both actions use the existing button, badge, tabs, dialog, scroll and toast motion;
+all status is carried by text as well as color, and the whole flow is keyboard
+operable.
 
-The Dashboard keeps one line per fact: the effective context (what it promises and
-does not is behind its info button, in the operator's language) beside each
-agent's connection level, then the task to resume and the suggestions waiting.
-The daemon's state is the sidebar's status row; target, transport, versions and
-timing are in Diagnostics. Above
-these facts, one **Recommended next step** card chooses from observed state:
+The Dashboard leads with one **Recommended next step** card and an actionable
+quick-status strip (**Active rules**, **Built-in rules**, **Pending review**,
+**Pre-tool gate** — each opening its surface), then keeps one line per fact: the
+effective context (including repository and built-in rule counts and what it
+promises behind its info button, in the operator's language) beside each
+agent's connection level, then the task to resume and the suggestions waiting
+(side-by-side when wide). The daemon's state is the sidebar's status row; target,
+transport, versions and timing are in Diagnostics. Above these details, the
+**Recommended next step** card chooses from observed state:
 incomplete setup, waiting suggestions, unshared agent access, an empty preference
 set, or the normal Handoff/Review route. It never infers success from unread data
 and every action opens the existing guarded workflow. The

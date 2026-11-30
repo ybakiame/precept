@@ -318,10 +318,10 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
         assert!(start.elapsed() < patience::PATIENCE);
         std::thread::sleep(Duration::from_millis(20));
     }
-    // Agent activity lives on Sessions now: empty until a client starts
+    // Agent activity lives under Activity → Sessions now: empty until a client starts
     // precept-mcp and reads; the Agents page has setup only.
     assert!(!app.screen().shows("Recent agent activity"));
-    app.presses("Sessions").unwrap();
+    app.presses("Activity").unwrap();
     contains(&mut app, "No agent has used this project yet");
     {
         use std::io::{BufRead, BufReader, Write};
@@ -419,7 +419,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
         let _ = mcp.kill();
         let _ = mcp.wait();
     }
-    app.presses("Sessions").unwrap();
+    app.presses("Activity").unwrap();
     app.presses("Refresh activity").unwrap();
     contains(&mut app, "Suggested a rule: it waits in Review");
     // A second project, then switch from the ONE sidebar workspace switcher:

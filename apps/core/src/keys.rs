@@ -50,10 +50,11 @@ macro_rules! shortcuts {
 
 shortcuts! {
     "shortcuts.open", General, KeyShortcutsOpen, ["mod+/", "F1"];
+    "palette.open", General, KeyPaletteOpen, ["mod+k"];
     "reconnect", General, KeyReconnect, ["mod+r"];
     "project.next", General, KeyProjectNext, ["mod+p"];
     "preferences.filter", General, KeyFilter, ["mod+f"];
-    "handoff.task", General, KeyTask, ["mod+k"];
+    "handoff.task", General, KeyTask, ["mod+shift+k"];
     "page.copy", General, KeyCopyPage, ["mod+shift+c"];
     "language.toggle", General, KeyLanguage, ["mod+l"];
     "appearance.toggle", General, KeyDarkLight, ["mod+d"];

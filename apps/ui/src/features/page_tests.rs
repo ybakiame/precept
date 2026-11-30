@@ -293,3 +293,192 @@ fn builtin_rules_tab_renders_catalog_gate_warning_and_recommend_preview() {
     app.wait_for("Enable recommended built-in rules").unwrap();
     assert!(app.screen().shows("Enable 7 rules"));
 }
+
+#[test]
+fn activity_tabs_switch_sessions_handoff_and_assess_and_setup_group_collapses() {
+    let mut config = EngineConfig::new(Root::of::<App>());
+    config.viewport = Size::new(px(1180.0), px(780.0));
+    let mut app = nsh_testing::Headless::start(config).unwrap();
+    app.wait_for("Project: alpha").unwrap();
+    assert_eq!(app.screen().count("id:nav.sessions").unwrap(), 1);
+    assert_eq!(app.screen().count("id:nav.handoff").unwrap(), 0);
+    assert_eq!(app.screen().count("id:nav.assess").unwrap(), 0);
+    assert_eq!(app.screen().count("id:nav.runtime-checks").unwrap(), 1);
+
+    app.press("id:sidebar.setup-toggle").unwrap();
+    app.wait_for_gone("id:nav.runtime-checks", std::time::Duration::from_secs(5))
+        .unwrap();
+    app.press("id:sidebar.setup-toggle").unwrap();
+    app.wait_for("id:nav.runtime-checks").unwrap();
+
+    app.press("id:nav.sessions").unwrap();
+    app.wait_for("id:activity.handoff").unwrap();
+    app.press("id:activity.handoff").unwrap();
+    app.wait_for("Handoff — enter a task ID and choose Lookup")
+        .unwrap();
+    app.press("id:activity.assess").unwrap();
+    app.wait_until(
+        "assess tab selected",
+        std::time::Duration::from_secs(5),
+        |s| {
+            s.accessibility_state("id:activity.assess")
+                .ok()
+                .is_some_and(|a| a.selected)
+        },
+    )
+    .unwrap();
+}
+
+#[test]
+fn command_palette_opens_filters_and_navigates() {
+    let mut app = nsh_testing::Headless::start(EngineConfig::new(Root::of::<App>())).unwrap();
+    app.wait_for("Project: alpha").unwrap();
+
+    app.press_key("mod+k").unwrap();
+    app.wait_for("id:palette.input").unwrap();
+    app.type_text("id:palette.input", "destructive-git-guard")
+        .unwrap();
+    app.wait_for("Block destructive Git history rewrites")
+        .unwrap();
+    app.press_key("Escape").unwrap();
+    app.wait_for_gone("id:palette.input", std::time::Duration::from_secs(5))
+        .unwrap();
+
+    app.press("id:palette.open").unwrap();
+    app.wait_for("id:palette.input").unwrap();
+    app.type_text("id:palette.input", "Settings").unwrap();
+    app.press("id:palette.item.0").unwrap();
+    app.wait_for_gone("id:palette.input", std::time::Duration::from_secs(5))
+        .unwrap();
+    app.wait_for("Appearance").unwrap();
+}
+
+#[component]
+fn MemoryWorkbenchView() -> impl IntoElement {
+    let mut initial = Model::fixture();
+    initial.live = true;
+    initial.memory_page = true;
+    initial.select(0);
+    initial.memory.project = Some("alpha".into());
+    initial.memory.list = Some(
+        precept_ui_core::memory::parse(serde_json::json!({
+            "entries": [
+                {
+                    "id": "aaaaaaaaaaaaaaaa",
+                    "kind": "attempt",
+                    "title": "Fading attempt note",
+                    "body": "Old build command failed",
+                    "updated_ms": 1,
+                    "by": null,
+                    "weight": 10.0,
+                    "fading": true,
+                    "pinned": false
+                },
+                {
+                    "id": "bbbbbbbbbbbbbbbb",
+                    "kind": "attempt",
+                    "title": "Resolved attempt note",
+                    "body": "Fixed by cache clean",
+                    "updated_ms": 1,
+                    "by": null,
+                    "weight": 12.0,
+                    "resolved_by": "cccccccccccccccc",
+                    "pinned": false
+                },
+                {
+                    "id": "cccccccccccccccc",
+                    "kind": "lesson",
+                    "title": "Pinned environment lesson",
+                    "body": "Keep rustc pinned",
+                    "updated_ms": 1,
+                    "by": null,
+                    "weight": 1040.0,
+                    "fading": true,
+                    "pinned": true
+                }
+            ]
+        }))
+        .unwrap(),
+    );
+    let model = signal(initial);
+    nsh_core::element::desktop::window()
+        .id("main")
+        .content(move || {
+            view()
+                .flex_1()
+                .child(scroll().child(features::memory::page(model)))
+                .into_element()
+        })
+        .into_element()
+}
+
+#[test]
+fn memory_filter_and_batch_selection_preview_dialog() {
+    let mut app =
+        nsh_testing::Headless::start(EngineConfig::new(Root::of::<MemoryWorkbenchView>())).unwrap();
+    app.wait_for("Fading attempt note").unwrap();
+    assert!(app.screen().shows("Pinned environment lesson"));
+
+    app.press("id:memory.state.resolved").unwrap();
+    app.wait_for_gone("Fading attempt note", std::time::Duration::from_secs(5))
+        .unwrap();
+    assert!(app.screen().shows("Resolved attempt note"));
+
+    app.press("id:memory.state.all").unwrap();
+    app.wait_for("Fading attempt note").unwrap();
+    app.press("id:memory.select-prunable").unwrap();
+    app.wait_for("2 selected").unwrap();
+
+    app.press("id:memory.delete-selected").unwrap();
+    app.wait_for("Delete selected memory notes?").unwrap();
+    assert!(app.screen().shows("Delete 2 notes"));
+    app.press("Cancel").unwrap();
+    app.wait_for_gone(
+        "Delete selected memory notes?",
+        std::time::Duration::from_secs(5),
+    )
+    .unwrap();
+}
+
+#[component]
+fn AuthorRulesView() -> impl IntoElement {
+    let mut initial = Model::fixture();
+    initial.live = true;
+    initial.connection.target = precept_ui_core::connection::Target::Local;
+    initial.connection.runtime = std::env::temp_dir().to_string_lossy().into_owned();
+    initial.connection.endpoint = "synthetic".into();
+    initial.section = Section::Rules;
+    initial.select(0);
+    let model = signal(initial);
+    nsh_core::element::desktop::window()
+        .id("main")
+        .content(move || {
+            view()
+                .flex_1()
+                .child(scroll().child(section_page(model)))
+                .child(features::rule_author::dialog(model))
+                .into_element()
+        })
+        .into_element()
+}
+
+#[test]
+fn rule_author_wizard_composes_preset_and_validates() {
+    let mut app =
+        nsh_testing::Headless::start(EngineConfig::new(Root::of::<AuthorRulesView>())).unwrap();
+    app.wait_for("id:rules.author.open").unwrap();
+    app.press("id:rules.author.open").unwrap();
+    app.wait_for("Author repository rule").unwrap();
+
+    app.press("id:rules.author.preset.safety").unwrap();
+    app.wait_for(".precept/rules/protect-sensitive-paths.md")
+        .unwrap();
+
+    app.press("id:rules.author.preset.blank").unwrap();
+    app.press("Preview file…").unwrap();
+    app.wait_for("Rule key cannot be empty.").unwrap();
+
+    app.press("Cancel").unwrap();
+    app.wait_for_gone("Author repository rule", std::time::Duration::from_secs(5))
+        .unwrap();
+}
