@@ -44,6 +44,7 @@ fn connection_level_needs_both_reads_and_names_each_agent() {
         hooks: vec![
             hook("claude", true),
             hook("codex", false),
+            hook("kimi", true),
             hook("antigravity", false),
             hook("qoder", true),
             hook("qoder_cn", false),
@@ -65,6 +66,7 @@ fn connection_level_needs_both_reads_and_names_each_agent() {
         clients: vec![
             entry("claude", true),
             entry("codex", true),
+            entry("kimi", true),
             entry("antigravity", true),
             entry("qoder", true),
             entry("qoder_cn", true),
@@ -77,13 +79,14 @@ fn connection_level_needs_both_reads_and_names_each_agent() {
     assert_eq!(c.level, Level::Ok);
     assert_eq!(
         c.detail,
-        "Claude Code: Hooks + MCP; Codex: MCP only; Antigravity: MCP only; Qoder: Hooks + MCP; Qoder CN: MCP only; WorkBuddy: Hooks + MCP; WorkBuddy AI: MCP only; CodeBuddy: Hooks + MCP"
+        "Claude Code: Hooks + MCP; Codex: MCP only; Kimi Code: Hooks + MCP; Antigravity: MCP only; Qoder: Hooks + MCP; Qoder CN: MCP only; WorkBuddy: Hooks + MCP; WorkBuddy AI: MCP only; CodeBuddy: Hooks + MCP"
     );
     m.agents.mcp = Some(McpEntries {
         available: true,
         clients: vec![
             entry("claude", false),
             entry("codex", false),
+            entry("kimi", false),
             entry("antigravity", false),
             entry("qoder", false),
             entry("qoder_cn", false),

@@ -19,6 +19,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod kimi;
+
 /// The current file: absent, or its UTF-8 text. Links, directories, special
 /// files and oversized files are refused.
 fn read(root: &Repository, relative: &str) -> Result<Option<String>, Error> {
@@ -245,6 +247,8 @@ pub enum Vendor {
     Claude,
     /// Codex: `~/.codex/hooks.json` (Codex asks to approve a new hook once).
     Codex,
+    /// Kimi Code: `~/.kimi-code/config.toml`, an array of `[[hooks]]` tables.
+    Kimi,
     /// Antigravity: `~/.gemini/config/hooks.json`, whose top-level keys name
     /// hooks; Precept owns the one named `precept-<project>`.
     Antigravity,
@@ -269,9 +273,10 @@ pub enum Vendor {
     CodeBuddy,
 }
 impl Vendor {
-    pub const ALL: [Vendor; 8] = [
+    pub const ALL: [Vendor; 9] = [
         Vendor::Claude,
         Vendor::Codex,
+        Vendor::Kimi,
         Vendor::Antigravity,
         Vendor::Qoder,
         Vendor::QoderCn,
@@ -293,6 +298,7 @@ impl Vendor {
         match self {
             Vendor::Claude => (".claude", "settings.json"),
             Vendor::Codex => (".codex", "hooks.json"),
+            Vendor::Kimi => (".kimi-code", "config.toml"),
             Vendor::Antigravity => (".gemini/config", "hooks.json"),
             Vendor::Qoder => (".qoder", "settings.json"),
             Vendor::QoderCn => (".qoder-cn", "settings.json"),
@@ -305,6 +311,7 @@ impl Vendor {
         match self {
             Vendor::Claude => "claude",
             Vendor::Codex => "codex",
+            Vendor::Kimi => "kimi",
             Vendor::Antigravity => "antigravity",
             Vendor::Qoder => "qoder",
             Vendor::QoderCn => "qoder_cn",
@@ -348,7 +355,11 @@ impl HookEvent {
             (Self::SessionStart, _) => None,
             (
                 Self::PreTool,
-                Vendor::Claude | Vendor::WorkBuddy | Vendor::WorkBuddyAi | Vendor::CodeBuddy,
+                Vendor::Claude
+                | Vendor::Kimi
+                | Vendor::WorkBuddy
+                | Vendor::WorkBuddyAi
+                | Vendor::CodeBuddy,
             ) => Some("Bash|Write|Edit|MultiEdit|NotebookEdit"),
             (Self::PreTool, Vendor::Codex) => Some("Bash|apply_patch"),
             (Self::PreTool, Vendor::Antigravity) => Some(
@@ -589,6 +600,9 @@ pub fn hook_status(
     expected: &str,
     event: HookEvent,
 ) -> Result<Value, Error> {
+    if vendor == Vendor::Kimi {
+        return kimi::status(home, project, expected, event);
+    }
     let (dir, file) = vendor.file();
     let current = read_config(&config_file(home, vendor))?;
     let parsed = current.as_deref().map(|t| {
@@ -666,17 +680,25 @@ pub fn hook_refresh(
     let Some(text) = current else {
         return Ok((0, None));
     };
-    let mut config = crate::ojson::parse(&text).ok_or(Error::InvalidRequest)?;
-    if !matches!(config, J::Obj(_)) {
-        return Err(Error::InvalidRequest);
-    }
-    for (project, event, cmd) in entries {
-        match vendor {
-            Vendor::Antigravity => edit_named(&mut config, project, cmd, true, *event)?,
-            _ => edit_grouped(&mut config, vendor, project, cmd, true, *event)?,
+    let mut next = if vendor == Vendor::Kimi {
+        let mut next = text.clone();
+        for (project, event, cmd) in entries {
+            next = kimi::edit(&next, project, cmd, true, *event)?;
         }
-    }
-    let mut next = crate::ojson::pretty(&config);
+        next
+    } else {
+        let mut config = crate::ojson::parse(&text).ok_or(Error::InvalidRequest)?;
+        if !matches!(config, J::Obj(_)) {
+            return Err(Error::InvalidRequest);
+        }
+        for (project, event, cmd) in entries {
+            match vendor {
+                Vendor::Antigravity => edit_named(&mut config, project, cmd, true, *event)?,
+                _ => edit_grouped(&mut config, vendor, project, cmd, true, *event)?,
+            }
+        }
+        crate::ojson::pretty(&config)
+    };
     if let Some(client) = strip_mcp
         && let Some(stripped) = crate::mcp_config::strip_user_entries(client, &next)?
     {
@@ -788,19 +810,29 @@ pub fn hook_apply(
     if actual.as_deref() != expected {
         return Err(Error::Conflict);
     }
-    let mut config = match current.as_deref() {
-        None => J::Obj(vec![]),
-        Some(t) if t.trim().is_empty() => J::Obj(vec![]),
-        Some(t) => crate::ojson::parse(t).ok_or(Error::InvalidRequest)?,
+    let next = if vendor == Vendor::Kimi {
+        kimi::edit(
+            current.as_deref().unwrap_or(""),
+            project,
+            cmd,
+            enabled,
+            event,
+        )?
+    } else {
+        let mut config = match current.as_deref() {
+            None => J::Obj(vec![]),
+            Some(t) if t.trim().is_empty() => J::Obj(vec![]),
+            Some(t) => crate::ojson::parse(t).ok_or(Error::InvalidRequest)?,
+        };
+        if !matches!(config, J::Obj(_)) {
+            return Err(Error::InvalidRequest);
+        }
+        match vendor {
+            Vendor::Antigravity => edit_named(&mut config, project, cmd, enabled, event)?,
+            _ => edit_grouped(&mut config, vendor, project, cmd, enabled, event)?,
+        }
+        crate::ojson::pretty(&config)
     };
-    if !matches!(config, J::Obj(_)) {
-        return Err(Error::InvalidRequest);
-    }
-    match vendor {
-        Vendor::Antigravity => edit_named(&mut config, project, cmd, enabled, event)?,
-        _ => edit_grouped(&mut config, vendor, project, cmd, enabled, event)?,
-    }
-    let next = crate::ojson::pretty(&config);
     let action = if current.as_deref() == Some(next.as_str()) || (current.is_none() && !enabled) {
         "unchanged"
     } else {

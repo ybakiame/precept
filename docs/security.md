@@ -116,8 +116,8 @@ separate design with its own threat model.
   the Operator alone.
 - The session-start hook is read-only, uses the project's agent capability,
   stays silent outside the project root and fails open. Its entry in Claude Code's,
-  Codex's, Antigravity's, Qoder's, Qoder CN's, WorkBuddy's, WorkBuddy AI's or
-  CodeBuddy's user configuration is added or removed by the daemon only on an
+  Codex's, Kimi Code's, Antigravity's, Qoder's, Qoder CN's, WorkBuddy's,
+  WorkBuddy AI's or CodeBuddy's user configuration is added or removed by the daemon only on an
   Operator request carrying the reported file digest, touching only Precept's
   entry and keeping a backup. The same holds for the one `precept` MCP server
   entry in those clients' user configuration, except Qoder and Qoder CN: their

@@ -26,6 +26,8 @@ pub enum Client {
     Claude,
     /// Codex: `~/.codex/config.toml`, `[mcp_servers.<name>]`.
     Codex,
+    /// Kimi Code: `~/.kimi-code/mcp.json`, `mcpServers`.
+    Kimi,
     /// Antigravity: `~/.gemini/config/mcp_config.json`, `mcpServers`.
     Antigravity,
     /// Qoder: `~/.qoder/settings.json` holds hooks; MCP is project-local in
@@ -45,9 +47,10 @@ pub enum Client {
     CodeBuddy,
 }
 impl Client {
-    pub const ALL: [Client; 8] = [
+    pub const ALL: [Client; 9] = [
         Client::Claude,
         Client::Codex,
+        Client::Kimi,
         Client::Antigravity,
         Client::Qoder,
         Client::QoderCn,
@@ -59,6 +62,7 @@ impl Client {
         match self {
             Client::Claude => ".claude.json",
             Client::Codex => ".codex/config.toml",
+            Client::Kimi => ".kimi-code/mcp.json",
             Client::Antigravity => ".gemini/config/mcp_config.json",
             Client::Qoder => ".qoder/settings.json",
             Client::QoderCn => ".qoder-cn/settings.json",
@@ -77,6 +81,7 @@ impl Client {
         match self {
             Client::Claude => "claude",
             Client::Codex => "codex",
+            Client::Kimi => "kimi",
             Client::Antigravity => "antigravity",
             Client::Qoder => "qoder",
             Client::QoderCn => "qoder_cn",
@@ -817,8 +822,9 @@ mod tests {
     }
 
     #[test]
-    fn workbuddy_and_codebuddy_mcp_entries_are_written_to_their_own_mcp_json() {
+    fn json_mcp_entries_are_written_to_each_clients_own_mcp_json() {
         for (client, file, name) in [
+            (Client::Kimi, ".kimi-code/mcp.json", "kimi"),
             (Client::WorkBuddy, ".workbuddy/mcp.json", "workbuddy"),
             (
                 Client::WorkBuddyAi,

@@ -6,6 +6,11 @@ data between schemas with the versioned Profile export and import.
 
 ## Unreleased
 
+- **Kimi Code is a supported agent.** Agents and the CLI set up its `precept`
+  MCP entry, session-start briefing and pre-tool gate from a preview, and Doctor
+  reports their connection. MCP lives in `~/.kimi-code/mcp.json`; SessionStart
+  and PreToolUse hooks are independently managed `[[hooks]]` tables in
+  `~/.kimi-code/config.toml`, with unrelated settings and hooks preserved.
 - **WorkBuddy, WorkBuddy AI and CodeBuddy are supported agents.** Agents and the
   CLI set up their MCP server, session-start briefing, pre-tool gate,
   stale-document warning and pre-compaction reminder from a preview, as for

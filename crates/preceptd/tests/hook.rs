@@ -128,6 +128,17 @@ fn session_start_briefing_reaches_each_harness_shape_and_fails_open() {
             .contains("was compacted")
     );
 
+    let (ok, out, _) = hook(&f, "kimi", &cap, r#"{"source":"startup"}"#);
+    assert!(ok);
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["hookSpecificOutput"]["hookEventName"], "SessionStart");
+    assert!(
+        v["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .contains("# Precept: context for alpha")
+    );
+
     // A harness that reads Claude Code's shape names itself with --client.
     let (ok, out, _) = hook(
         &f,
@@ -202,6 +213,7 @@ fn session_start_briefing_reaches_each_harness_shape_and_fails_open() {
             "qoder_cn hook",
             "qoder hook",
             "cursor hook",
+            "kimi hook",
             "codex hook",
             "claude-code hook"
         ]
@@ -243,20 +255,20 @@ fn pre_compact_reminds_the_agent_to_keep_its_work_session_current() {
         .unwrap();
     assert!(text.contains(id) && text.contains("expected_rev"), "{text}");
     assert!(text.contains("get_effective_context"));
-    // Codex has no compaction hook: nothing.
-    let (ok, out, _) = hook_event(&f, "codex", &cap, stdin, Some("pre-compact"));
-    assert!(ok);
-    assert!(out.is_empty());
-    // The entry is the operator's to add, and only where the harness has the
-    // event.
-    assert_eq!(
-        f.daemon.control(
-            "integration.hooks.apply",
-            json!({"project":"alpha","vendor":"codex","event":"pre_compact","enabled":true,
-                "expected_sha256":null}),
-        ),
-        Err(precept_ipc::Error::Unsupported)
-    );
+    // Codex has no compaction hook; Kimi ignores this event's return values.
+    for vendor in ["codex", "kimi"] {
+        let (ok, out, _) = hook_event(&f, vendor, &cap, stdin, Some("pre-compact"));
+        assert!(ok);
+        assert!(out.is_empty());
+        assert_eq!(
+            f.daemon.control(
+                "integration.hooks.apply",
+                json!({"project":"alpha","vendor":vendor,"event":"pre_compact","enabled":true,
+                    "expected_sha256":null}),
+            ),
+            Err(precept_ipc::Error::Unsupported)
+        );
+    }
     let on = f
         .daemon
         .control(

@@ -2,9 +2,10 @@ use super::presentation::{Check, Fix, Level, check};
 use crate::{Model, Phase, i18n::Msg};
 
 /// The harnesses with a one-switch session-start hook, in page order.
-pub const HOOKS: [(&str, Msg); 8] = [
+pub const HOOKS: [(&str, Msg); 9] = [
     ("claude", Msg::DoctorHookClaude),
     ("codex", Msg::DoctorHookCodex),
+    ("kimi", Msg::DoctorHookKimi),
     ("antigravity", Msg::DoctorHookAntigravity),
     ("qoder", Msg::DoctorHookQoder),
     ("qoder_cn", Msg::DoctorHookQoderCn),
@@ -13,9 +14,10 @@ pub const HOOKS: [(&str, Msg); 8] = [
     ("codebuddy", Msg::DoctorHookCodeBuddy),
 ];
 /// The clients with a one-switch MCP entry, in page order.
-pub const MCP: [(&str, Msg); 8] = [
+pub const MCP: [(&str, Msg); 9] = [
     ("claude", Msg::DoctorMcpClaude),
     ("codex", Msg::DoctorMcpCodex),
+    ("kimi", Msg::DoctorMcpKimi),
     ("antigravity", Msg::DoctorMcpAntigravity),
     ("qoder", Msg::DoctorMcpQoder),
     ("qoder_cn", Msg::DoctorMcpQoderCn),
@@ -616,6 +618,7 @@ fn rules(m: &Model) -> Vec<Check> {
             [
                 ("claude", Msg::TileClaude),
                 ("codex", Msg::TileCodex),
+                ("kimi", Msg::TileKimi),
                 ("antigravity", Msg::TileAntigravity),
                 ("qoder", Msg::TileQoder),
                 ("qoder_cn", Msg::TileQoderCn),
@@ -703,6 +706,7 @@ fn level(m: &Model) -> Check {
     let names = [
         Msg::TileClaude,
         Msg::TileCodex,
+        Msg::TileKimi,
         Msg::TileAntigravity,
         Msg::TileQoder,
         Msg::TileQoderCn,

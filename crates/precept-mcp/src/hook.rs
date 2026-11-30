@@ -19,6 +19,9 @@ enum Vendor {
     Claude,
     /// Codex: the same shape, without the compaction hook.
     Codex,
+    /// Kimi Code: SessionStart context and PreToolUse denial in the same JSON
+    /// shape; its other events do not accept Precept's context output.
+    Kimi,
     /// Antigravity: `~/.gemini/config/hooks.json`, `injectSteps` and
     /// `toolCall` / `workspacePaths`.
     Antigravity,
@@ -43,6 +46,7 @@ impl Vendor {
         match self {
             Self::Claude => "claude-code hook",
             Self::Codex => "codex hook",
+            Self::Kimi => "kimi hook",
             Self::Antigravity => "antigravity hook",
             Self::Qoder => "qoder hook",
             Self::QoderCn => "qoder_cn hook",
@@ -54,7 +58,7 @@ impl Vendor {
     /// Harnesses that read Claude Code's full hook shape, including the
     /// post-read warning and the pre-compaction reminder.
     fn claude_shaped(self) -> bool {
-        !matches!(self, Self::Codex | Self::Antigravity)
+        !matches!(self, Self::Codex | Self::Kimi | Self::Antigravity)
     }
 }
 

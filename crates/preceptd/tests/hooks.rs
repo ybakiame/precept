@@ -61,8 +61,8 @@ fn hooks_switch_on_brief_inside_the_project_only_and_switch_off() {
     assert_eq!(claude["file"], "~/.claude/settings.json");
     assert_eq!(
         status["hooks"].as_array().unwrap().len(),
-        8,
-        "Claude Code, Codex, Antigravity, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI and CodeBuddy"
+        9,
+        "Claude Code, Codex, Kimi Code, Antigravity, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI and CodeBuddy"
     );
 
     let agent = f.daemon.credential("agent-alpha.cap");
@@ -164,6 +164,7 @@ fn one_mcp_entry_per_client_serves_the_project_of_the_session_folder() {
         [
             "~/.claude.json",
             "~/.codex/config.toml",
+            "~/.kimi-code/mcp.json",
             "~/.gemini/config/mcp_config.json",
             ".qoder/settings.local.json",
             ".qoder/settings.local.json",
@@ -179,11 +180,12 @@ fn one_mcp_entry_per_client_serves_the_project_of_the_session_folder() {
         Err(Error::Unauthorized)
     );
     let no_project = f.daemon.control("integration.mcp", json!({})).unwrap();
-    assert_eq!(no_project["clients"][3]["needs_project"], true);
     assert_eq!(no_project["clients"][4]["needs_project"], true);
+    assert_eq!(no_project["clients"][5]["needs_project"], true);
     for client in [
         "claude",
         "codex",
+        "kimi",
         "antigravity",
         "workbuddy",
         "workbuddy_ai",
@@ -443,6 +445,7 @@ fn the_gate_denies_calls_that_break_a_committed_hard_rule_only_while_switched_on
     git(&root, &["commit", "-q", "-m", "rules"]);
     let claude = gate_command(&f, "claude");
     let codex = gate_command(&f, "codex");
+    let kimi = gate_command(&f, "kimi");
     let antigravity = gate_command(&f, "antigravity");
     let qoder = gate_command(&f, "qoder");
     let push = json!({"hook_event_name":"PreToolUse","cwd":root,"tool_name":"Bash",
@@ -478,6 +481,11 @@ fn the_gate_denies_calls_that_break_a_committed_hard_rule_only_while_switched_on
     assert!(run_with(&claude, &edit).contains("\"deny\""));
     let v: Value = serde_json::from_str(&run_with(&codex, &push)).unwrap();
     assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "deny");
+    let kimi_denied: Value = serde_json::from_str(&run_with(&kimi, &push)).unwrap();
+    assert_eq!(
+        kimi_denied["hookSpecificOutput"]["permissionDecision"],
+        "deny"
+    );
     // A repeated denial of one rule (push, lock file, push) tells the agent to stop retrying.
     assert!(
         v["hookSpecificOutput"]["permissionDecisionReason"]
@@ -555,7 +563,7 @@ fn the_gate_denies_calls_that_break_a_committed_hard_rule_only_while_switched_on
     let context = f.daemon.call(&agent, "context.get", json!({})).unwrap();
     let denials = context["gate_denials"].as_array().unwrap();
     assert_eq!(denials[0]["rule"], "release");
-    assert_eq!(denials[0]["count"], 8, "{denials:?}");
+    assert_eq!(denials[0]["count"], 9, "{denials:?}");
     assert_eq!(denials.len(), 1);
     // The edited rule file is not committed: explain says so.
     let why = f
@@ -597,17 +605,19 @@ fn reading_a_document_whose_committed_claims_fail_warns_the_agent() {
     let raw = fs::read_to_string(f.temp.path().join(".claude/settings.json")).unwrap();
     let v: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(v["hooks"]["PostToolUse"][0]["matcher"], "Read");
-    // Other harnesses have no read hook that passes context.
-    assert_eq!(
-        f.daemon
-            .control(
-                "integration.hooks.apply",
-                json!({"project":"alpha","vendor":"codex","event":"post_read","enabled":true,
-                    "expected_sha256":null}),
-            )
-            .err(),
-        Some(Error::Unsupported)
-    );
+    // Codex and Kimi do not accept this additional-context read hook.
+    for vendor in ["codex", "kimi"] {
+        assert_eq!(
+            f.daemon
+                .control(
+                    "integration.hooks.apply",
+                    json!({"project":"alpha","vendor":vendor,"event":"post_read","enabled":true,
+                        "expected_sha256":null}),
+                )
+                .err(),
+            Some(Error::Unsupported)
+        );
+    }
     let read = |path: &std::path::Path| {
         run_with(
             &cmd,

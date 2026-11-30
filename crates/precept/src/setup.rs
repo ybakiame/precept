@@ -130,7 +130,7 @@ async fn flow(location: &Location, options: &Options, state: &mut State) -> Resu
     });
     let integrate = options.integrate.unwrap_or_else(|| {
         confirm(
-            "Install the previewed MCP entry and session-start hooks for Claude Code/Codex/Antigravity/Qoder/Qoder CN/WorkBuddy/WorkBuddy AI/CodeBuddy?",
+            "Install the previewed MCP entry and session-start hooks for Claude Code/Codex/Kimi Code/Antigravity/Qoder/Qoder CN/WorkBuddy/WorkBuddy AI/CodeBuddy?",
             true,
         )
     });

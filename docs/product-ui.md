@@ -194,10 +194,12 @@ or `Not checked`) and supported switches:
   wrapping row: each reads Claude Code's hook shape and offers the same five
   switches as Claude Code. WorkBuddy and WorkBuddy AI are separate editions with
   separate data roots; CodeBuddy's CN and international editions share one root.
-- **Codex** (`~/.codex/config.toml`, `~/.codex/hooks.json`) and **Antigravity**
-  (`~/.gemini/config/mcp_config.json`, `~/.gemini/config/hooks.json`), placed
-  side-by-side when wide: each offers its MCP server, SessionStart hook, and
-  PreTool gate hook.
+- **Codex** (`~/.codex/config.toml`, `~/.codex/hooks.json`), **Antigravity**
+  (`~/.gemini/config/mcp_config.json`, `~/.gemini/config/hooks.json`) and **Kimi
+  Code** (`~/.kimi-code/mcp.json`, `~/.kimi-code/config.toml`), in one wrapping
+  row: each offers its MCP server, SessionStart hook, and PreTool gate hook. Kimi
+  hooks are independent `[[hooks]]` TOML tables. Its PreCompact return values are
+  ignored by the client, so Precept does not offer a compaction reminder there.
 - **Repository & other agents**: the repository's fixed `AGENTS.md` pointer
   switch (whose enable action opens a preview dialog before writing), the
   **Keep Qoder's file out of Git** switch (Precept's lines in the clone's
@@ -210,7 +212,7 @@ When entries in the agents' configuration still name an older Precept
 installation, a banner above the agent cards lists each outdated or broken entry
 (agent, project, event, old and new program) and offers **Update all**. Manual
 setup — JSON/TOML snippets for Windows or other MCP clients and the exact
-hook command (`--vendor <claude|codex|antigravity|qoder|qoder_cn|workbuddy|workbuddy_ai|codebuddy>`) — is folded under
+hook command (`--vendor <claude|codex|kimi|antigravity|qoder|qoder_cn|workbuddy|workbuddy_ai|codebuddy>`) — is folded under
 **Advanced: manual setup**, whose open state persists across tab switches.
 Settings with only two states use switches, not button pairs.
 

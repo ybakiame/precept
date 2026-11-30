@@ -29,12 +29,12 @@ foreach ($id in ('executable.precept executable.preceptd executable.precept_mcp 
   'runtime.location endpoint.location credential.operator daemon.health daemon.api daemon.product profile.schema ' +
   'profile.selected profile.writes project.count project.binding project.state project.sharing project.propose ' +
   'project.gate project.mcp project.credential integration.mcp.availability integration.mcp.claude ' +
-  'integration.mcp.codex integration.mcp.antigravity integration.mcp.qoder integration.mcp.qoder_cn ' +
+  'integration.mcp.codex integration.mcp.kimi integration.mcp.antigravity integration.mcp.qoder integration.mcp.qoder_cn ' +
   'integration.mcp.workbuddy integration.mcp.workbuddy_ai integration.mcp.codebuddy ' +
-  'integration.hooks.availability integration.hooks.claude integration.hooks.codex ' +
+  'integration.hooks.availability integration.hooks.claude integration.hooks.codex integration.hooks.kimi ' +
   'integration.hooks.antigravity integration.hooks.qoder integration.hooks.qoder_cn ' +
   'integration.hooks.workbuddy integration.hooks.workbuddy_ai integration.hooks.codebuddy ' +
-  'integration.gate.claude integration.gate.codex integration.gate.antigravity ' +
+  'integration.gate.claude integration.gate.codex integration.gate.kimi integration.gate.antigravity ' +
   'integration.gate.qoder integration.gate.qoder_cn integration.gate.workbuddy ' +
   'integration.gate.workbuddy_ai integration.gate.codebuddy integration.pointer integration.qoder_git ' +
   'package.manifest package.version package.inventory report.render') -split '\s+') {

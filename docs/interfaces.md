@@ -201,18 +201,21 @@ shared, so the block changes only this clone. The Qoder MCP status carries the s
 ### Session-start hooks in the agents' configuration
 
 Operator-only `integration.hooks {project}` reports, for Claude Code
-(`~/.claude/settings.json`), Codex (`~/.codex/hooks.json`), Antigravity
-(`~/.gemini/config/hooks.json`), Qoder (`~/.qoder/settings.json`), Qoder CN
-(`~/.qoder-cn/settings.json`), WorkBuddy (`~/.workbuddy/settings.json`),
-WorkBuddy AI (`~/.workbuddy-ai/settings.json`) and CodeBuddy
-(`~/.codebuddy/settings.json`), the harnesses
-Precept sets up itself, in the daemon user's home: `file`, `exists`, `sha256`, `malformed` (not a JSON object), `installed`,
+(`~/.claude/settings.json`), Codex (`~/.codex/hooks.json`), Kimi Code
+(`~/.kimi-code/config.toml`), Antigravity (`~/.gemini/config/hooks.json`), Qoder
+(`~/.qoder/settings.json`), Qoder CN (`~/.qoder-cn/settings.json`), WorkBuddy
+(`~/.workbuddy/settings.json`), WorkBuddy AI (`~/.workbuddy-ai/settings.json`) and
+CodeBuddy (`~/.codebuddy/settings.json`), the harnesses
+Precept sets up itself, in the daemon user's home: `file`, `exists`, `sha256`, `malformed` (not the client's JSON object or Kimi TOML configuration), `installed`,
 `current` (installed exactly as written now) and the exact `command`, or
 `available: false` when no `precept-hook` ships beside `precept-mcp`.
 `integration.hooks.apply {project, vendor, enabled, expected_sha256}` adds
-(`enabled: true`) or removes the project's one Precept entry under
-`hooks.SessionStart` (`{"type":"command","command":…,"timeout":10}`) only if the
-file still has the reported digest, otherwise `Conflict`. A handler is Precept's
+(`enabled: true`) or removes the project's one Precept SessionStart handler only
+if the file still has the reported digest, otherwise `Conflict`. JSON handlers use
+`{"type":"command","command":…,"timeout":10}` in the vendor's event structure.
+Kimi instead uses one `[[hooks]]` table with `event = "SessionStart"`, `command`
+and `timeout = 10`; each edit removes only matching Precept tables and the result
+must parse as TOML with exactly the intended entry. A handler is Precept's
 when its command runs `precept-hook` with `--project <name>`; every other key, hook
 and their order are kept, the previous file is kept as `<file>.precept.bak`,
 writes are atomic, a new file is owner-only. The command passes `--root`, so the
@@ -225,8 +228,8 @@ CodeBuddy's CN and international editions share `~/.codebuddy`, so one vendor
 serves both.
 
 The same methods take `event: "pre_tool"` (default `session_start`) for the
-pre-tool gate entry: its command adds `--event pre-tool`, and it sits under
-`PreToolUse` in a group with a tool matcher (Claude Code
+pre-tool gate entry: its command adds `--event pre-tool`, and its `PreToolUse`
+entry carries a tool matcher (Claude Code and Kimi Code
 `Bash|Write|Edit|MultiEdit|NotebookEdit`, Codex `Bash|apply_patch`,
 Antigravity `run_command|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content`,
 Qoder and Qoder CN `Bash|Write|Edit|NotebookEdit`; WorkBuddy, WorkBuddy AI and
@@ -235,7 +238,7 @@ CodeBuddy `Bash|Write|Edit|MultiEdit|NotebookEdit`).
 WorkBuddy, WorkBuddy AI and CodeBuddy; other vendors are `Unsupported`) adds the
 stale-document warning: `--event post-read` under `PostToolUse` with matcher
 `Read`, listed under `read_hooks`. `event: "pre_compact"` (the same Claude-shaped
-harnesses; Codex and Antigravity are `Unsupported`) adds the work-state reminder
+harnesses; Codex, Kimi Code and Antigravity are `Unsupported`) adds the work-state reminder
 before the harness compacts the conversation: `--event pre-compact` under
 `PreCompact`, listed under `compact_hooks`. Session-start, gate, read and
 compact entries are added and removed independently. The status
@@ -313,7 +316,8 @@ old MCP entry in that same write. CLI: `precept agent-entries
 
 Operator-only `integration.mcp {project?}` reports, for Claude Code
 (`~/.claude.json`, `mcpServers`), Codex (`~/.codex/config.toml`,
-`[mcp_servers."precept"]`), Antigravity
+`[mcp_servers."precept"]`), Kimi Code (`~/.kimi-code/mcp.json`, `mcpServers`),
+Antigravity
 (`~/.gemini/config/mcp_config.json`, `mcpServers`), Qoder and Qoder CN
 (`<project>/.qoder/settings.local.json`, `mcpServers`), WorkBuddy
 (`~/.workbuddy/mcp.json`, `mcpServers`), WorkBuddy AI
@@ -761,7 +765,7 @@ connect MCP only. Precept does not report or manage such connections.
 `get_effective_context` before planning or editing and again after compaction,
 and that repository files and contracts outrank preferences.
 
-`precept-hook --vendor claude|codex|antigravity|qoder|qoder_cn|workbuddy|workbuddy_ai|codebuddy --project NAME --capability-file FILE
+`precept-hook --vendor claude|codex|kimi|antigravity|qoder|qoder_cn|workbuddy|workbuddy_ai|codebuddy --project NAME --capability-file FILE
 [--root DIR] [--client NAME]` takes the same `--runtime-dir` and `--endpoint`
 location arguments as `precept-mcp` and is the read-only session-start hook. It
 reads the harness's hook input (`source`, or Antigravity `workspacePaths` /

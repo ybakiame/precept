@@ -87,6 +87,7 @@ pub(super) fn mcp_checks(mcp: &Option<Result<Value>>, blocker: Blocker) -> Vec<C
     for (id, client) in [
         ("integration.mcp.claude", "claude"),
         ("integration.mcp.codex", "codex"),
+        ("integration.mcp.kimi", "kimi"),
         ("integration.mcp.antigravity", "antigravity"),
         ("integration.mcp.qoder", "qoder"),
         ("integration.mcp.qoder_cn", "qoder_cn"),
@@ -129,6 +130,7 @@ pub(super) fn hook_checks(hooks: &Option<Result<Value>>, blocker: Blocker) -> Ve
             [
                 ("integration.hooks.claude", "claude"),
                 ("integration.hooks.codex", "codex"),
+                ("integration.hooks.kimi", "kimi"),
                 ("integration.hooks.antigravity", "antigravity"),
                 ("integration.hooks.qoder", "qoder"),
                 ("integration.hooks.qoder_cn", "qoder_cn"),
@@ -142,6 +144,7 @@ pub(super) fn hook_checks(hooks: &Option<Result<Value>>, blocker: Blocker) -> Ve
             [
                 ("integration.gate.claude", "claude"),
                 ("integration.gate.codex", "codex"),
+                ("integration.gate.kimi", "kimi"),
                 ("integration.gate.antigravity", "antigravity"),
                 ("integration.gate.qoder", "qoder"),
                 ("integration.gate.qoder_cn", "qoder_cn"),

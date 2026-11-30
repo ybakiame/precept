@@ -274,12 +274,14 @@ fn guided_setup_applies_previewed_integrations_and_mcp_returns_context() {
     assert_eq!(applied["write_enabled"], false);
     assert_eq!(applied["cooperative_gate"], true);
     assert_eq!(applied["enforcement_claimed"], false);
-    assert_eq!(applied["changes"].as_array().unwrap().len(), 25);
+    assert_eq!(applied["changes"].as_array().unwrap().len(), 28);
     for file in [
         ".claude.json",
         ".claude/settings.json",
         ".codex/config.toml",
         ".codex/hooks.json",
+        ".kimi-code/mcp.json",
+        ".kimi-code/config.toml",
         ".gemini/config/mcp_config.json",
         ".gemini/config/hooks.json",
         ".qoder/settings.json",
@@ -308,6 +310,13 @@ fn guided_setup_applies_previewed_integrations_and_mcp_returns_context() {
             .unwrap()
             .contains("PreToolUse")
     );
+    let kimi_hooks = fs::read_to_string(fixture.home.join(".kimi-code/config.toml")).unwrap();
+    assert_eq!(kimi_hooks.matches("[[hooks]]").count(), 2);
+    assert!(kimi_hooks.contains("event = \"SessionStart\""));
+    assert!(kimi_hooks.contains("event = \"PreToolUse\""));
+    let kimi_mcp = fs::read_to_string(fixture.home.join(".kimi-code/mcp.json")).unwrap();
+    let kimi_mcp: Value = serde_json::from_str(&kimi_mcp).unwrap();
+    assert!(kimi_mcp["mcpServers"]["precept"]["command"].is_string());
     for file in [".qoder/settings.json", ".qoder-cn/settings.json"] {
         let text = fs::read_to_string(fixture.home.join(file)).unwrap();
         assert!(text.contains("PreToolUse"), "{file}");
@@ -365,6 +374,7 @@ fn guided_setup_applies_previewed_integrations_and_mcp_returns_context() {
     assert_eq!(check("project.state")["status"], "ok");
     assert_eq!(check("integration.gate.claude")["status"], "ok");
     assert_eq!(check("integration.gate.codex")["status"], "ok");
+    assert_eq!(check("integration.gate.kimi")["status"], "ok");
     assert_eq!(check("integration.gate.antigravity")["status"], "ok");
     assert_eq!(check("integration.gate.qoder")["status"], "ok");
     assert_eq!(check("integration.gate.qoder_cn")["status"], "ok");

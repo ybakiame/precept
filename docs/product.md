@@ -21,8 +21,8 @@ permits is not implemented until those documents describe it.
 ## User and problem
 
 The primary user is a developer working in local Git checkouts with one or more
-coding agents (Claude Code, Codex, Antigravity, Qoder, WorkBuddy, CodeBuddy and
-others). Rules live in
+coding agents (Claude Code, Codex, Kimi Code, Antigravity, Qoder, WorkBuddy,
+CodeBuddy and others). Rules live in
 per-tool files and memories that drift apart; agents do not reliably ask for
 context; documentation rots; switching agents loses the goal, the to-do list and
 the constraints; an old test claim turns into a false current PASS. The developer
@@ -97,7 +97,7 @@ Two channels carry rules to an agent; use both where the harness allows it.
 | What the agent reads | Confirmed preferences, a bounded index entry for every applicable repository rule (key, title, enforcement, check state and full-text pointer), open work sessions (at most 12 KiB, then cut), and project memory in its own 3 KiB | Everything, narrowed by path, language or task; documents on request; Handoffs | Both |
 | Can the agent give back | No (read-only) | Yes: rule suggestions and updates, its work session, project memory | Yes |
 | Continuity across agents and compaction | Sees work others left, cannot record its own | Records its work, may not read others' | The full loop |
-| Harnesses | Claude Code, Codex, Antigravity, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI and CodeBuddy, set up by Precept; others with Claude Code's hook format connect themselves through the `precept-connect` skill | Any MCP client | Claude Code, Codex, Antigravity, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI and CodeBuddy |
+| Harnesses | Claude Code, Codex, Kimi Code, Antigravity, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI and CodeBuddy, set up by Precept; others with Claude Code's hook format connect themselves through the `precept-connect` skill | Any MCP client | Claude Code, Codex, Kimi Code, Antigravity, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI and CodeBuddy |
 
 The MCP channel binds only when the harness delivers the session folder (MCP roots,
 or starting the server in the project folder). Qoder and Qoder CN do not offer
@@ -113,8 +113,11 @@ of replacing whole lists. Another conversation can read the full session, resume
 it explicitly, or append work without deleting unrelated items. Briefings group
 items by state, and an operator-saved Handoff preserves their metadata.
 
-Precept sets up and supports Claude Code, Codex, Antigravity, Qoder, Qoder CN,
-WorkBuddy, WorkBuddy AI and CodeBuddy. WorkBuddy and WorkBuddy AI keep separate
+Precept sets up and supports Claude Code, Codex, Kimi Code, Antigravity, Qoder, Qoder CN,
+WorkBuddy, WorkBuddy AI and CodeBuddy. Kimi Code reads MCP from
+`~/.kimi-code/mcp.json` and supports Precept's SessionStart and PreToolUse entries
+in `~/.kimi-code/config.toml`; it does not accept Precept's post-read context or
+pre-compaction output. WorkBuddy and WorkBuddy AI keep separate
 data roots; CodeBuddy's CN and international editions share one. WorkBuddy and
 WorkBuddy AI ask the operator to trust a newly written MCP server in their
 connector settings; CodeBuddy Code asks for a one-time review of hooks written

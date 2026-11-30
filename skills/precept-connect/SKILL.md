@@ -1,13 +1,13 @@
 ---
 name: precept-connect
-description: Connect this coding agent to Precept, the developer's local store of reviewed rules, project memory and work sessions. Use when the developer asks to set up Precept in a harness other than Claude Code, Codex, Antigravity, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI or CodeBuddy (Cursor, Gemini CLI and others), or when Precept's MCP tools or briefings are missing in this harness.
+description: Connect this coding agent to Precept, the developer's local store of reviewed rules, project memory and work sessions. Use when the developer asks to set up Precept in a harness other than Claude Code, Codex, Kimi Code, Antigravity, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI or CodeBuddy (Cursor, Gemini CLI and others), or when Precept's MCP tools or briefings are missing in this harness.
 ---
 
 # Connect this agent to Precept
 
 Precept is a local daemon on the developer's machine. It serves the developer's
 confirmed rules, the repository's rules in `.precept/rules/`, project memory and
-work sessions to coding agents. Precept itself sets up Claude Code, Codex,
+work sessions to coding agents. Precept itself sets up Claude Code, Codex, Kimi Code,
 Antigravity, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI and CodeBuddy from its
 desktop app; every other harness connects itself by following this skill.
 That connection is the developer's own configuration, not a supported Precept

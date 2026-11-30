@@ -31,6 +31,7 @@ pub enum Client {
     #[default]
     ClaudeCode,
     Codex,
+    Kimi,
     Antigravity,
     Qoder,
     QoderCn,
@@ -40,9 +41,10 @@ pub enum Client {
     Json,
 }
 impl Client {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::ClaudeCode,
         Self::Codex,
+        Self::Kimi,
         Self::Antigravity,
         Self::Qoder,
         Self::QoderCn,
@@ -145,8 +147,9 @@ pub fn snippet(client: Client, launch: &Launch, host: &Host) -> Option<String> {
             .unwrap_or_default();
             format!("# <project>/.qoder/settings.local.json: merge into its \"mcpServers\"\n{json}")
         }
-        Client::WorkBuddy | Client::WorkBuddyAi | Client::CodeBuddy => {
+        Client::Kimi | Client::WorkBuddy | Client::WorkBuddyAi | Client::CodeBuddy => {
             let file = match client {
+                Client::Kimi => "~/.kimi-code/mcp.json",
                 Client::WorkBuddy => "~/.workbuddy/mcp.json",
                 Client::WorkBuddyAi => "~/.workbuddy-ai/mcp.json",
                 _ => "~/.codebuddy/mcp.json",
@@ -170,6 +173,7 @@ pub fn hook_snippet(client: Client, launch: &Launch, host: &Host) -> Option<Stri
     let (vendor, file) = match client {
         Client::ClaudeCode => ("claude", "~/.claude/settings.json"),
         Client::Codex => ("codex", "~/.codex/hooks.json"),
+        Client::Kimi => ("kimi", "~/.kimi-code/config.toml"),
         Client::Antigravity => ("antigravity", "~/.gemini/config/hooks.json"),
         Client::Qoder => ("qoder", "~/.qoder/settings.json"),
         Client::QoderCn => ("qoder_cn", "~/.qoder-cn/settings.json"),
@@ -193,6 +197,12 @@ pub fn hook_snippet(client: Client, launch: &Launch, host: &Host) -> Option<Stri
         .map(word)
         .collect::<Vec<_>>()
         .join(" ");
+    if client == Client::Kimi {
+        return Some(format!(
+            "# {file}\n[[hooks]]\nevent = \"SessionStart\"\ncommand = {}\ntimeout = 10\n",
+            toml_string(&line)
+        ));
+    }
     let body = match client {
         Client::Antigravity => serde_json::json!({
             format!("precept-{}", launch.name): {
@@ -451,9 +461,10 @@ pub enum Level {
     None,
 }
 /// The agents a level is shown for: (hook vendor and MCP client name).
-pub const AGENTS: [&str; 8] = [
+pub const AGENTS: [&str; 9] = [
     "claude",
     "codex",
+    "kimi",
     "antigravity",
     "qoder",
     "qoder_cn",
@@ -673,8 +684,24 @@ mod tests {
                 .unwrap();
             assert!(cmd.starts_with(&format!("/usr/bin/precept-hook --vendor {vendor} ")));
         }
-        assert_eq!(AGENTS.len(), 8);
+        assert_eq!(AGENTS.len(), 9);
         assert!(Client::ALL.contains(&Client::WorkBuddyAi));
+    }
+    #[test]
+    fn kimi_snippets_use_mcp_json_and_toml_hooks() {
+        let mcp = snippet(Client::Kimi, &launch(), &Host::Same).unwrap();
+        assert!(mcp.starts_with("# ~/.kimi-code/mcp.json"));
+        let json: serde_json::Value =
+            serde_json::from_str(mcp.split_once('\n').unwrap().1).unwrap();
+        assert_eq!(
+            json["mcpServers"]["precept"]["command"],
+            "/usr/bin/precept-mcp"
+        );
+        let hook = hook_snippet(Client::Kimi, &launch(), &Host::Same).unwrap();
+        assert!(hook.starts_with("# ~/.kimi-code/config.toml\n[[hooks]]\n"));
+        assert!(hook.contains("event = \"SessionStart\""));
+        assert!(hook.contains("--vendor kimi"));
+        assert!(hook.contains("timeout = 10"));
     }
     #[test]
     fn no_executable_means_no_snippet() {

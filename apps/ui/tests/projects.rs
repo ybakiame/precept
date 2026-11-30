@@ -269,6 +269,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     app.presses("Agents").unwrap();
     app.sees("Claude Code").unwrap();
     app.sees("Codex").unwrap();
+    app.sees("Kimi Code").unwrap();
     app.sees("Antigravity").unwrap();
     app.sees("Qoder").unwrap();
     app.sees("Qoder CN").unwrap();
@@ -534,6 +535,18 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
         assert!(start.elapsed() < patience::PATIENCE);
         std::thread::sleep(Duration::from_millis(20));
     }
+    // Kimi Code uses its user MCP JSON and TOML hook tables.
+    let kimi_mcp = f.root.path().join(".kimi-code/mcp.json");
+    app.presses("Kimi Code MCP server").unwrap();
+    contains(&mut app, "Listed in every session · ~/.kimi-code/mcp.json");
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(&kimi_mcp).unwrap()).unwrap();
+    assert!(v["mcpServers"]["precept"]["command"].is_string());
+    let kimi_hooks = f.root.path().join(".kimi-code/config.toml");
+    app.presses("Kimi Code session-start hook").unwrap();
+    contains(&mut app, "Briefs each session · ~/.kimi-code/config.toml");
+    let hook_text = std::fs::read_to_string(&kimi_hooks).unwrap();
+    assert!(hook_text.contains("event = \"SessionStart\""));
+    assert!(hook_text.contains("--vendor kimi --project delta"));
     // Antigravity MCP + SessionStart switches create Precept entries under ~/.gemini/config/.
     let agy_mcp = f.root.path().join(".gemini/config/mcp_config.json");
     app.presses("Antigravity MCP server").unwrap();

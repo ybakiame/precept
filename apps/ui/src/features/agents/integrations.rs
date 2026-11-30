@@ -13,6 +13,7 @@ fn refresh_banner(model: Signal<Model>) -> impl IntoElement {
         let agent = |v: &str| {
             m.word(match v {
                 "codex" => Msg::TileCodex,
+                "kimi" => Msg::TileKimi,
                 "antigravity" => Msg::TileAntigravity,
                 "qoder" => Msg::TileQoder,
                 "qoder_cn" => Msg::TileQoderCn,
@@ -227,6 +228,11 @@ pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
             model,
             "antigravity",
             Msg::TileAntigravity,
+        )))
+        .child(view().flex_1().min_w(px(340.0)).child(standard_agent_card(
+            model,
+            "kimi",
+            Msg::TileKimi,
         )));
     let workbuddy_row = view()
         .flex_row()
@@ -343,7 +349,7 @@ pub(super) fn hook_command(model: Signal<Model>) -> impl IntoElement {
                     .map(|h| {
                         h.command.replace(
                             "--vendor claude",
-                            "--vendor <claude|codex|antigravity|qoder|qoder_cn|workbuddy|workbuddy_ai|codebuddy>",
+                            "--vendor <claude|codex|kimi|antigravity|qoder|qoder_cn|workbuddy|workbuddy_ai|codebuddy>",
                         )
                     })
                     .unwrap_or_default()
