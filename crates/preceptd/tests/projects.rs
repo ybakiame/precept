@@ -464,6 +464,33 @@ fn add_applies_at_once_persists_and_remove_revokes_without_touching_the_profile(
     );
 }
 
+/// A stop by the service manager (an update, a reboot) is not the operator
+/// turning writes off: the next start restores them.
+#[cfg(unix)]
+#[test]
+fn a_clean_daemon_stop_keeps_the_remembered_write_enablement() {
+    let mut f = Fixture::unselected();
+    let base = f.temp.path().to_path_buf();
+    f.daemon
+        .control("profile.create", json!({"path":f.db,"remember":true}))
+        .unwrap();
+    f.daemon.enable();
+    f.daemon.terminate();
+    assert!(
+        !f.daemon
+            .location
+            .runtime_dir
+            .join("operator-write.cap")
+            .exists(),
+        "a stopped daemon leaves no write credential behind"
+    );
+    f.daemon = Daemon::relaunch(&base, "run-b");
+    f.daemon.ready();
+    let info = f.daemon.control("profile.info", json!({})).unwrap();
+    assert_eq!(info["write_enabled"], true, "{info}");
+    assert!(info["write_restore_failure"].is_null());
+}
+
 #[test]
 fn a_remembered_profile_restores_only_explicitly_enabled_writes_until_disabled_or_forgotten() {
     let mut f = Fixture::unselected();

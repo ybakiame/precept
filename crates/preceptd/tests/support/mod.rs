@@ -228,6 +228,18 @@ impl Daemon {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+    /// A service manager's stop: SIGTERM, then wait for the clean exit.
+    #[cfg(unix)]
+    #[allow(dead_code)] // Used by the projects tests only.
+    pub fn terminate(&mut self) {
+        let status = Process::new("kill")
+            .args(["-TERM", &self.child.id().to_string()])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let exit = self.child.wait().unwrap();
+        assert!(exit.success(), "{exit}");
+    }
 }
 impl Drop for Daemon {
     fn drop(&mut self) {

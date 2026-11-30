@@ -12,7 +12,8 @@ generic bridge forwarding or direct database fallback. A remembered startup
 Profile restores writes only after explicit operator enablement for that Profile
 and only while its saved profile_id and generation match exactly; otherwise it
 stays read-only. Each run issues a fresh epoch-bound credential, and
-disable/forget clears restoration. `profile.info` reports
+disable/forget clears restoration; a daemon stop revokes the credential without
+changing the recorded choice. `profile.info` reports
 `write_restore_failure: identity_mismatch` for an identity mismatch and
 `write_restore_failed` for other issuance failures.
 

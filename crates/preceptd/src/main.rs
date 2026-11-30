@@ -1025,7 +1025,7 @@ async fn run(args: Args) -> precept_ipc::Result<()> {
     while tasks.join_next().await.is_some() {}
     service.grants.writes.close();
     let profiles = service.profiles.clone();
-    let _ = tokio::task::spawn_blocking(move || profiles.disable()).await;
+    let _ = tokio::task::spawn_blocking(move || profiles.release_for_stop()).await;
     drop(listener);
     let Service { lease, .. } = service;
     drop(lease);

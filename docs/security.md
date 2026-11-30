@@ -38,7 +38,9 @@ separate design with its own threat model.
   for that remembered Profile is restored on later runs, and only while its saved
   profile_id and generation match exactly; otherwise the Profile stays read-only.
   A fresh epoch-bound credential is issued each time, no token is persisted, and
-  disabling writes or forgetting startup clears restoration.
+  disabling writes or forgetting startup clears restoration. A daemon stop (a
+  service stop or an update) revokes the credential but is not a disable: it
+  leaves the operator's recorded choice as it was.
 - The daemon's project set and startup choice live in its private `--state-dir`
   (0700/0600, strict JSON, bounded to 256 projects, written atomically); a damaged
   file refuses start and is never repaired. Each project stores a persistent root

@@ -177,7 +177,18 @@ impl Profiles {
         }
         Ok(())
     }
+    /// The operator turns writes off: revoke the grant and record it, so a
+    /// restart does not restore writes.
     pub fn disable(&self) -> Result<Value> {
+        self.revoke(true)
+    }
+    /// The daemon stops (a service stop, an update): revoke the grant and
+    /// release the write owner, but keep the operator's recorded choice, so
+    /// the next start restores writes under the usual identity checks.
+    pub fn release_for_stop(&self) -> Result<Value> {
+        self.revoke(false)
+    }
+    fn revoke(&self, record: bool) -> Result<Value> {
         let _sync = self.sync_lock.lock().unwrap();
         self.grants.close(); // Close before waiting for already-admitted work.
         let mut s = self.state.lock().unwrap();
@@ -189,9 +200,12 @@ impl Profiles {
         // Revocation never waits on the startup record. If it cannot record
         // that writes are off, it forgets startup restoration altogether so a
         // restart cannot restore them; either failure is still reported.
-        let persisted = self
-            .persist_write(&s, false)
-            .or_else(|e| self.state_dir.forget_startup().and(Err(e)));
+        let persisted = if record {
+            self.persist_write(&s, false)
+                .or_else(|e| self.state_dir.forget_startup().and(Err(e)))
+        } else {
+            Ok(())
+        };
         cleanup?;
         persisted?;
         Ok(json!({"write_enabled":false}))
