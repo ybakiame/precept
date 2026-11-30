@@ -212,6 +212,9 @@ impl Profiles {
         if method == "project.gate" {
             return self.set_gate(params);
         }
+        if method == "project.builtins" {
+            return self.set_builtins(params);
+        }
         if method == "project.agents" {
             return self.set_agents(params, hooks);
         }

@@ -49,6 +49,9 @@ pub struct Projection {
     /// Committed, unchanged rule files that apply to the request, each with
     /// its text and the result of its checks.
     pub repository_rules: Vec<Value>,
+    /// Enabled built-in rules that apply when no repository rule or Profile
+    /// preference claims the same key.
+    pub builtin_rules: Vec<Value>,
     /// Rule files with uncommitted changes or not tracked (ids and keys only;
     /// their text is not served until it is committed).
     pub pending_rules: Vec<Value>,
@@ -64,9 +67,28 @@ impl Projection {
             preferences: vec![],
             contract_resolution: resolution,
             repository_rules: vec![],
+            builtin_rules: vec![],
             pending_rules: vec![],
         }
     }
+}
+
+/// One served built-in rule: what agents read.
+fn served_builtin(r: &crate::builtins::BuiltinRule) -> Value {
+    let mut v = json!({
+        "id": r.id,
+        "key": r.key,
+        "title": r.title,
+        "text": r.body,
+        "tags": r.tags,
+        "category": r.category.as_str(),
+        "enforcement": r.enforcement,
+        "source": "built_in",
+    });
+    if !r.guards.is_empty() {
+        v["guards"] = json!(r.guards.len());
+    }
+    v
 }
 
 /// One served rule: what agents read, never private Profile provenance.
@@ -98,15 +120,35 @@ fn served(r: &RuleFile, digest: &str, cache: Option<&mut checks::CheckCache>) ->
     v
 }
 
-/// Resolve the Profile's confirmed rules against the repository's rules.
-/// A committed rule that applies masks Profile preferences of its key; one
-/// with allowed values keeps those whose value it allows. Uncommitted rule
-/// files are listed as pending only.
+fn active_builtins(
+    builtins: &BTreeSet<String>,
+    blocked_keys: &BTreeSet<String>,
+    preferences: &[Preference],
+) -> Vec<Value> {
+    if builtins.is_empty() {
+        return vec![];
+    }
+    let pref_keys: BTreeSet<&str> = preferences.iter().map(|p| p.key.as_str()).collect();
+    crate::builtins::ALL
+        .iter()
+        .filter(|b| {
+            builtins.contains(b.id) && !blocked_keys.contains(b.key) && !pref_keys.contains(b.key)
+        })
+        .map(served_builtin)
+        .collect()
+}
+
+/// Resolve the Profile's confirmed rules against the repository's rules and
+/// enabled built-ins. A committed rule that applies masks Profile preferences
+/// and built-in rules of its key; one with allowed values keeps those whose
+/// value it allows. Confirmed preferences outrank built-ins of the same key.
+/// Uncommitted rule files are listed as pending only.
 pub fn project(
     project: &str,
     preferences: Vec<Preference>,
     snapshot: &Snapshot,
     query: &SelectorQuery,
+    builtins: &BTreeSet<String>,
 ) -> Result<Projection> {
     query.validate()?;
     let candidates: Vec<_> = confirmed_preferences(project, preferences)
@@ -116,10 +158,12 @@ pub fn project(
     let mut legacy = legacy_preferences(candidates.clone());
     let Some(rules) = snapshot.rules() else {
         return Ok(if snapshot.status() == "not_configured" {
+            let builtin_rules = active_builtins(builtins, &BTreeSet::new(), &legacy);
             Projection {
                 preferences: legacy,
                 contract_resolution: json!({"status":"not_configured"}),
                 repository_rules: vec![],
+                builtin_rules,
                 pending_rules: vec![],
             }
         } else {
@@ -201,6 +245,8 @@ pub fn project(
             .collect();
     }
     let mut cache = snapshot.repository().map(|_| snapshot.check_cache());
+    let repo_keys: BTreeSet<String> = applying.iter().map(|(r, _)| r.key.clone()).collect();
+    let builtin_rules = active_builtins(builtins, &repo_keys, &legacy);
     let repository_rules = applying
         .iter()
         .map(|(r, digest)| served(r, digest, cache.as_mut()))
@@ -213,23 +259,34 @@ pub fn project(
         preferences: legacy,
         contract_resolution: resolution,
         repository_rules,
+        builtin_rules,
         pending_rules,
     })
 }
 
 /// Why each rule of `key` reaches this request or not: every Profile rule of
-/// the project's scopes (any status) and every repository rule file of that
-/// key, each with its outcome and the first reason in resolution order. Uses
-/// the same projection agents receive, so it never disagrees with it.
+/// the project's scopes (any status), every repository rule file of that key,
+/// and any enabled built-in rule of that key, each with its outcome and the
+/// first reason in resolution order. Uses the same projection agents receive,
+/// so it never disagrees with it.
 pub fn explain(
     project: &str,
     preferences: Vec<Preference>,
     snapshot: &Snapshot,
     query: &SelectorQuery,
+    builtins: &BTreeSet<String>,
     key: &str,
 ) -> Result<Value> {
-    let projection = self::project(project, preferences.clone(), snapshot, query)?;
-    let rules = explain_key(project, &preferences, snapshot, query, key, &projection);
+    let projection = self::project(project, preferences.clone(), snapshot, query, builtins)?;
+    let rules = explain_key(
+        project,
+        &preferences,
+        snapshot,
+        query,
+        builtins,
+        key,
+        &projection,
+    );
     Ok(json!({
         "key": key,
         "query": query,
@@ -243,16 +300,17 @@ pub fn explain(
 pub const RESOLVE_LIMIT: usize = 2000;
 
 /// How every key the project's agents could receive resolves: each key with a
-/// confirmed Profile rule in the project's scopes or a repository rule file,
-/// and every rule of it as [`explain`] words it, from one projection. Values
-/// are left out: the operator's lists already show them.
+/// confirmed Profile rule in the project's scopes, a repository rule file, or
+/// an enabled built-in rule, and every rule of it as [`explain`] words it,
+/// from one projection. Values are left out: the operator's lists already show them.
 pub fn resolve(
     project: &str,
     preferences: Vec<Preference>,
     snapshot: &Snapshot,
     query: &SelectorQuery,
+    builtins: &BTreeSet<String>,
 ) -> Result<Value> {
-    let projection = self::project(project, preferences.clone(), snapshot, query)?;
+    let projection = self::project(project, preferences.clone(), snapshot, query, builtins)?;
     let mut keys: BTreeSet<String> = preferences
         .iter()
         .filter(|p| p.status == crate::Status::Confirmed && in_scope(p, project))
@@ -265,11 +323,25 @@ pub fn resolve(
             .into_iter()
             .map(|(r, _)| r.key),
     );
+    keys.extend(
+        crate::builtins::ALL
+            .iter()
+            .filter(|b| builtins.contains(b.id))
+            .map(|b| b.key.to_owned()),
+    );
     let mut out = Vec::new();
     let mut described = 0;
     let mut complete = true;
     for key in keys {
-        let mut rules = explain_key(project, &preferences, snapshot, query, &key, &projection);
+        let mut rules = explain_key(
+            project,
+            &preferences,
+            snapshot,
+            query,
+            builtins,
+            &key,
+            &projection,
+        );
         for r in &mut rules {
             if let Some(o) = r.as_object_mut() {
                 o.remove("value");
@@ -302,6 +374,7 @@ fn explain_key(
     preferences: &[Preference],
     snapshot: &Snapshot,
     query: &SelectorQuery,
+    builtins: &BTreeSet<String>,
     key: &str,
     projection: &Projection,
 ) -> Vec<Value> {
@@ -309,6 +382,11 @@ fn explain_key(
     let delivered: BTreeSet<u64> = projection.preferences.iter().map(|p| p.id).collect();
     let served: BTreeSet<String> = projection
         .repository_rules
+        .iter()
+        .filter_map(|r| r["id"].as_str().map(str::to_owned))
+        .collect();
+    let served_builtins: BTreeSet<String> = projection
+        .builtin_rules
         .iter()
         .filter_map(|r| r["id"].as_str().map(str::to_owned))
         .collect();
@@ -437,6 +515,41 @@ fn explain_key(
         };
         rules.push(json!({
             "source": "repository", "id": r.id, "file": file_of(&r.id),
+            "outcome": outcome, "reason": reason, "detail": detail,
+        }));
+    }
+    for b in crate::builtins::ALL
+        .iter()
+        .filter(|b| builtins.contains(b.id) && b.key == key)
+    {
+        let (outcome, reason, detail) = if served_builtins.contains(b.id) {
+            ("delivered", "delivered", String::new())
+        } else if let Some(file) = &replacing {
+            (
+                "not_delivered",
+                "replaced_by_repository_rule",
+                format!("{file} decides this key"),
+            )
+        } else if let Some(file) = &constraining {
+            (
+                "not_delivered",
+                "replaced_by_repository_rule",
+                format!("{file} constrains this key"),
+            )
+        } else {
+            (
+                "not_delivered",
+                "outranked",
+                match winner {
+                    Some(id) => format!(
+                        "rule #{id} wins this key (built-in rules apply when no repository or Profile rule claims it)"
+                    ),
+                    None => "another rule wins this key".into(),
+                },
+            )
+        };
+        rules.push(json!({
+            "source": "built_in", "id": b.id,
             "outcome": outcome, "reason": reason, "detail": detail,
         }));
     }

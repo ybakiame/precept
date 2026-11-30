@@ -472,4 +472,66 @@ impl Profiles {
         let s = self.state.lock().unwrap();
         s.switches.gated.contains(project) && s.roots.contains_key(project)
     }
+    /// `project.builtins`: enables and/or disables built-in rules for one
+    /// listed project. Persisted atomically in daemon-private `projects.json`.
+    pub(super) fn set_builtins(&self, params: Value) -> Result<Value> {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct BuiltinsParams {
+            name: String,
+            #[serde(default)]
+            enable: Vec<String>,
+            #[serde(default)]
+            disable: Vec<String>,
+        }
+        let p: BuiltinsParams = crate::decode(params)?;
+        if p.enable.is_empty() && p.disable.is_empty() {
+            return Err(Error::InvalidRequest);
+        }
+        if p.enable
+            .iter()
+            .any(|id| precept_core::builtins::get(id).is_none())
+            || p.disable
+                .iter()
+                .any(|id| !precept_core::contracts::valid_id(id))
+        {
+            return Err(Error::InvalidRequest);
+        }
+        let enable_set: BTreeSet<&str> = p.enable.iter().map(String::as_str).collect();
+        if p.disable.iter().any(|id| enable_set.contains(id.as_str())) {
+            return Err(Error::InvalidRequest);
+        }
+        let mut s = self.state.lock().unwrap();
+        if !s.projects.contains_key(&p.name) && !s.unavailable.contains_key(&p.name) {
+            return Err(Error::NotFound);
+        }
+        let mut switches = s.switches.clone();
+        let entry = switches.builtins.entry(p.name.clone()).or_default();
+        for id in &p.enable {
+            entry.insert(id.clone());
+        }
+        for id in &p.disable {
+            entry.remove(id);
+        }
+        if entry.is_empty() {
+            switches.builtins.remove(&p.name);
+        }
+        if switches != s.switches {
+            let mut file = s.projects.clone();
+            file.extend(s.unavailable.clone());
+            self.state_dir
+                .save_projects(&file, &s.identities, &switches)?;
+            s.switches = switches;
+        }
+        let active: Vec<&str> = s
+            .switches
+            .builtins
+            .get(&p.name)
+            .into_iter()
+            .flatten()
+            .filter(|id| precept_core::builtins::get(id).is_some())
+            .map(String::as_str)
+            .collect();
+        Ok(json!({"name": p.name, "builtins": active}))
+    }
 }

@@ -19,8 +19,17 @@ pub(crate) fn rules_tabs(model: Signal<Model>) -> impl IntoElement {
         .add_fn_id(
             "rules.effective",
             move || model.get().word(Msg::RulesTabEffective).into(),
-            move || !model.get().operator.open,
+            move || !model.get().operator.open && !model.get().rules_builtin_open,
             move || shell::go(model, shell::Destination::Rules),
+        )
+        .add_fn_id(
+            "rules.builtin",
+            move || model.get().word(Msg::RulesTabBuiltIn).into(),
+            move || !model.get().operator.open && model.get().rules_builtin_open,
+            move || {
+                shell::go(model, shell::Destination::Rules);
+                model.update(|m| m.rules_builtin_open = true);
+            },
         )
         .add_fn_id(
             "rules.personal",

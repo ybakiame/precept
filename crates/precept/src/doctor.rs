@@ -123,6 +123,7 @@ enum Reason {
     ProposeUnknown,
     GateConfigured,
     GateDisabled,
+    GateRequiresEnablement,
     GateUnknown,
     AgentCredentialOk,
     AgentCredentialNotIssued,

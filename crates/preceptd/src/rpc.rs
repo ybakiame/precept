@@ -16,6 +16,7 @@ impl Service {
         };
         let context = resolver
             .with_root_identity(identity)
+            .with_builtins(self.profiles.builtins(project))
             .prepare_context(false, &Default::default())
             .and_then(|prepared| prepared.finish(root));
         let context = context.ok()?;
@@ -66,6 +67,7 @@ impl Service {
                     | "project.agents"
                     | "project.propose"
                     | "project.gate"
+                    | "project.builtins"
             )
         {
             return self
@@ -260,6 +262,56 @@ impl Service {
                 ("rules.export.apply", Some(enabled)) => rule_export::apply(
                     &repository,
                     &convention,
+                    enabled,
+                    p.expected_sha256.as_deref(),
+                ),
+                _ => Err(Error::InvalidRequest),
+            };
+        }
+        // A built-in rule written as a repository rule file: a preview, then
+        // an explicit write guarded by the previewed digest.
+        if matches!(
+            request.method.as_str(),
+            "rules.builtin.export" | "rules.builtin.export.apply"
+        ) {
+            if access != Access::Operator {
+                return Err(Error::Unauthorized);
+            }
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct ExportBuiltin {
+                project: String,
+                id: String,
+                #[serde(default)]
+                enabled: Option<bool>,
+                #[serde(default)]
+                expected_sha256: Option<String>,
+            }
+            let p: ExportBuiltin = decode(params)?;
+            if !self.profiles.allowed(&p.project) {
+                return Err(Error::NotFound);
+            }
+            let builtin = precept_core::builtins::get(&p.id).ok_or(Error::NotFound)?;
+            let (_, roots) = self.profiles.read()?;
+            let repository = self.profiles.repository(&p.project)?;
+            if roots.get(&p.project).map(|root| root.as_os_str())
+                != Some(repository.path().as_os_str())
+            {
+                return Err(Error::UnsafeRuntime);
+            }
+            if p.expected_sha256
+                .as_ref()
+                .is_some_and(|d| d.len() != 64 || !d.bytes().all(|b| b.is_ascii_hexdigit()))
+            {
+                return Err(Error::InvalidRequest);
+            }
+            return match (request.method.as_str(), p.enabled) {
+                ("rules.builtin.export", None) if p.expected_sha256.is_none() => {
+                    rule_export::preview_builtin(&repository, builtin)
+                }
+                ("rules.builtin.export.apply", Some(enabled)) => rule_export::apply_builtin(
+                    &repository,
+                    builtin,
                     enabled,
                     p.expected_sha256.as_deref(),
                 ),
@@ -637,7 +689,7 @@ impl Service {
             }
             let g: Gate = decode(params)?;
             let _ = g.client;
-            use precept_core::contracts::gate::{ToolCall, check};
+            use precept_core::contracts::gate::{ToolCall, check, check_builtins};
             let call = match (g.tool.as_str(), g.command) {
                 ("shell", Some(c)) if g.paths.is_empty() => ToolCall::Shell(c),
                 ("write", None) => ToolCall::Write(g.paths),
@@ -662,7 +714,9 @@ impl Service {
                     precept_core::contracts::DIR,
                 ),
             );
-            return Ok(match check(&snapshot, &call) {
+            let denial = check(&snapshot, &call)
+                .or_else(|| check_builtins(&self.profiles.builtins(&project), &snapshot, &call));
+            return Ok(match denial {
                 Some(d) => {
                     // This denial and the earlier ones of the same rule in
                     // the last day: a repeat tells the agent to stop trying
@@ -813,6 +867,7 @@ impl Service {
             )
             .map_err(|_| Error::NotFound)?
             .with_root_identity(self.profiles.root_identity(&p.project)?)
+            .with_builtins(self.profiles.builtins(&p.project))
             .resolve()
             .map_err(|_| Error::Unavailable);
         }
@@ -891,7 +946,8 @@ impl Service {
         let git = worktree::GitInspector::default();
         let resolver = ContextResolver::new(&project, &store, &store, &store, &git, &FileDocuments)
             .map_err(|_| Error::NotFound)?
-            .with_root_identity(self.profiles.root_identity(&project)?);
+            .with_root_identity(self.profiles.root_identity(&project)?)
+            .with_builtins(self.profiles.builtins(&project));
         let result = if let Some(task) = task {
             resolver.handoff(&task)
         } else if let Some(key) = key {

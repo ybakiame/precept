@@ -68,7 +68,7 @@ pub use sheet::sheet;
 pub use slider::slider;
 pub use status::{Status, status_dot};
 pub use surface::{card, surface};
-pub use switch::{labeled_switch, quick_tile, switch, tile_spacer};
+pub use switch::{labeled_switch, quick_tile, switch, switch_id, tile_spacer};
 pub use tabs::tabs;
 pub use tag::{tag_editor, tag_list, tag_toggle};
 pub use toast::{Tone, notify, toaster};

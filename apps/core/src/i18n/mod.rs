@@ -29,6 +29,26 @@ pub fn tr(locale: Locale, message: Msg) -> &'static str {
     }
 }
 
+/// Localized `(title, summary)` message keys for a curated built-in rule id.
+pub fn builtin_words(id: &str) -> Option<(Msg, Msg)> {
+    Some(match id {
+        "retry-memory-discipline" => (Msg::BuiltinRetryTitle, Msg::BuiltinRetrySummary),
+        "verification-honesty" => (
+            Msg::BuiltinVerificationTitle,
+            Msg::BuiltinVerificationSummary,
+        ),
+        "session-handoff-discipline" => (Msg::BuiltinSessionTitle, Msg::BuiltinSessionSummary),
+        "scoped-change-hygiene" => (Msg::BuiltinHygieneTitle, Msg::BuiltinHygieneSummary),
+        "destructive-git-guard" => (Msg::BuiltinGitGuardTitle, Msg::BuiltinGitGuardSummary),
+        "destructive-shell-guard" => (Msg::BuiltinShellGuardTitle, Msg::BuiltinShellGuardSummary),
+        "sensitive-files-guard" => (
+            Msg::BuiltinSensitiveGuardTitle,
+            Msg::BuiltinSensitiveGuardSummary,
+        ),
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

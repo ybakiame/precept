@@ -6,6 +6,7 @@ use std::{collections::BTreeMap, path::PathBuf};
 
 pub mod agents;
 pub mod briefing;
+pub mod builtins;
 pub mod contracts;
 pub mod documents;
 pub mod fingerprint;
@@ -225,6 +226,7 @@ pub struct ContextResolver<'a> {
     worktree: &'a dyn WorktreeInspector,
     documents: &'a dyn DocumentRepository,
     root_identity: Option<repo_fs::RootIdentity>,
+    builtins: std::collections::BTreeSet<String>,
 }
 impl<'a> ContextResolver<'a> {
     pub fn new(
@@ -243,12 +245,17 @@ impl<'a> ContextResolver<'a> {
             worktree,
             documents,
             root_identity: None,
+            builtins: std::collections::BTreeSet::new(),
         };
         resolver.bound_project()?;
         Ok(resolver)
     }
     pub fn with_root_identity(mut self, identity: repo_fs::RootIdentity) -> Self {
         self.root_identity = Some(identity);
+        self
+    }
+    pub fn with_builtins(mut self, builtins: std::collections::BTreeSet<String>) -> Self {
+        self.builtins = builtins;
         self
     }
     fn snapshot(&self, project: &Project) -> contracts::Snapshot {
@@ -291,6 +298,7 @@ impl<'a> ContextResolver<'a> {
             self.preferences.preferences(&self.project)?,
             &snapshot,
             selector,
+            &self.builtins,
         )?;
         let preferences: Vec<_> = projection
             .preferences
@@ -323,6 +331,7 @@ impl<'a> ContextResolver<'a> {
             "documents":self.documents.metadata(&project, include_documents)?,
             "repository":repository,"warnings":WARNINGS,
             "contract_resolution":projection.contract_resolution,"repository_rules":projection.repository_rules,
+            "builtin_rules":projection.builtin_rules,
             "pending_rules":projection.pending_rules}),
         })
     }
@@ -339,6 +348,7 @@ impl<'a> ContextResolver<'a> {
             self.preferences.preferences(&self.project)?,
             &snapshot,
             selector,
+            &self.builtins,
             key,
         )
     }
@@ -352,6 +362,7 @@ impl<'a> ContextResolver<'a> {
             self.preferences.preferences(&self.project)?,
             &snapshot,
             &contracts::SelectorQuery::default(),
+            &self.builtins,
         )
     }
     pub fn handoff(&self, task_id: &str) -> Result<Value> {
@@ -428,6 +439,7 @@ impl PreparedContext {
         if !self.snapshot.unchanged(root) {
             self.response["preferences"] = json!([]);
             self.response["repository_rules"] = json!([]);
+            self.response["builtin_rules"] = json!([]);
             self.response["pending_rules"] = json!([]);
             self.response["contract_resolution"] = json!({"status":"source_changed"});
         }

@@ -52,7 +52,7 @@ fn resolve(
         .filter(|id| !pending.contains(&id.as_str()))
         .collect();
     let snapshot = Snapshot::read(temp.path()).with_reviewed(Some(reviewed));
-    project("alpha", prefs, &snapshot, &query).unwrap()
+    project("alpha", prefs, &snapshot, &query, &BTreeSet::new()).unwrap()
 }
 
 #[test]
@@ -105,6 +105,7 @@ fn an_uncommitted_rule_is_pending_and_masks_nothing() {
         vec![],
         &Snapshot::read(temp.path()),
         &SelectorQuery::default(),
+        &BTreeSet::new(),
     )
     .unwrap();
     assert_eq!(p.pending_rules.len(), 1);
@@ -204,14 +205,28 @@ fn checks_run_against_the_repository() {
         ),
     );
     let snapshot = Snapshot::read(root).with_reviewed(all(&["fmt"]));
-    let p = project("alpha", vec![], &snapshot, &SelectorQuery::default()).unwrap();
+    let p = project(
+        "alpha",
+        vec![],
+        &snapshot,
+        &SelectorQuery::default(),
+        &BTreeSet::new(),
+    )
+    .unwrap();
     let c = &p.repository_rules[0]["checks"];
     assert_eq!(c["status"], "failing");
     assert_eq!(c["passed"], 1);
     assert_eq!(c["failure"]["file"], "rustfmt.toml");
     fs::write(root.join("rustfmt.toml"), "").unwrap();
     let snapshot = Snapshot::read(root).with_reviewed(all(&["fmt"]));
-    let p = project("alpha", vec![], &snapshot, &SelectorQuery::default()).unwrap();
+    let p = project(
+        "alpha",
+        vec![],
+        &snapshot,
+        &SelectorQuery::default(),
+        &BTreeSet::new(),
+    )
+    .unwrap();
     assert_eq!(p.repository_rules[0]["checks"]["status"], "verified");
 }
 
@@ -224,7 +239,14 @@ fn one_check_cache_is_shared_by_all_applying_rules() {
     write(root, "a", &file("a", &[], extra));
     write(root, "b", &file("b", &[], extra));
     let snapshot = Snapshot::read(root).with_reviewed(all(&["a", "b"]));
-    let p = project("alpha", vec![], &snapshot, &SelectorQuery::default()).unwrap();
+    let p = project(
+        "alpha",
+        vec![],
+        &snapshot,
+        &SelectorQuery::default(),
+        &BTreeSet::new(),
+    )
+    .unwrap();
     assert_eq!(p.repository_rules.len(), 2);
     for rule in &p.repository_rules {
         assert_eq!(rule["checks"]["status"], "verified");
@@ -252,7 +274,14 @@ fn aggregate_check_budget_is_reported_across_rules() {
     }
     let refs: Vec<_> = ids.iter().map(String::as_str).collect();
     let snapshot = Snapshot::read(root).with_reviewed(all(&refs));
-    let p = project("alpha", vec![], &snapshot, &SelectorQuery::default()).unwrap();
+    let p = project(
+        "alpha",
+        vec![],
+        &snapshot,
+        &SelectorQuery::default(),
+        &BTreeSet::new(),
+    )
+    .unwrap();
     assert_eq!(p.contract_resolution["check_io"]["reads"], MAX_CHECK_READS);
     assert_eq!(p.contract_resolution["check_io"]["exhausted"], true);
     assert_eq!(
@@ -293,6 +322,7 @@ fn missing_invalid_and_changed_sources_are_distinct() {
         vec![pref(1, "unrelated", "keep", None)],
         &invalid,
         &SelectorQuery::default(),
+        &BTreeSet::new(),
     )
     .unwrap();
     assert!(p.preferences.is_empty());
@@ -385,4 +415,100 @@ fn native_windows_reparse_rule_directory_is_refused_without_following_it() {
     assert_eq!(Snapshot::read(&root).status(), "invalid_source");
     fs::remove_dir(&link).unwrap();
     assert!(target.is_dir());
+}
+
+#[test]
+fn builtins_resolve_below_repository_rules_and_confirmed_preferences() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let enabled: BTreeSet<String> = [
+        "retry-memory-discipline".to_owned(),
+        "verification-honesty".to_owned(),
+        "destructive-git-guard".to_owned(),
+    ]
+    .into_iter()
+    .collect();
+
+    // When .precept/rules is absent, enabled built-ins are served unless overridden by a preference.
+    let empty_snap = Snapshot::read(root);
+    let prefs = vec![pref(1, "verification-honesty", "Custom check rules", None)];
+    let proj = project(
+        "alpha",
+        prefs.clone(),
+        &empty_snap,
+        &SelectorQuery::default(),
+        &enabled,
+    )
+    .unwrap();
+    let served_ids: Vec<&str> = proj
+        .builtin_rules
+        .iter()
+        .filter_map(|r| r["id"].as_str())
+        .collect();
+    assert_eq!(
+        served_ids,
+        vec!["retry-memory-discipline", "destructive-git-guard"]
+    );
+
+    // Explain and resolve report built-in delivery vs preference outranking.
+    let explained = explain(
+        "alpha",
+        prefs.clone(),
+        &empty_snap,
+        &SelectorQuery::default(),
+        &enabled,
+        "verification-honesty",
+    )
+    .unwrap();
+    let builtin_entry = explained["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["source"] == "built_in")
+        .unwrap();
+    assert_eq!(builtin_entry["outcome"], "not_delivered");
+    assert_eq!(builtin_entry["reason"], "outranked");
+
+    // A committed repository rule replaces the matching built-in rule.
+    write(
+        root,
+        "retry-memory-discipline",
+        &file("retry-memory-discipline", &[], ""),
+    );
+    let repo_snap = Snapshot::read(root).with_reviewed(all(&["retry-memory-discipline"]));
+    let resolved = precept_core::contracts::resolve(
+        "alpha",
+        prefs.clone(),
+        &repo_snap,
+        &SelectorQuery::default(),
+        &enabled,
+    )
+    .unwrap();
+    let retry_key = resolved["keys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|k| k["key"] == "retry-memory-discipline")
+        .unwrap();
+    let retry_builtin = retry_key["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["source"] == "built_in")
+        .unwrap();
+    assert_eq!(retry_builtin["outcome"], "not_delivered");
+    assert_eq!(retry_builtin["reason"], "replaced_by_repository_rule");
+
+    // An invalid source refuses built-in rule delivery as well.
+    write(root, "broken", "not valid");
+    let invalid_snap = Snapshot::read(root).with_reviewed(all(&["retry-memory-discipline"]));
+    let refused = project(
+        "alpha",
+        prefs,
+        &invalid_snap,
+        &SelectorQuery::default(),
+        &enabled,
+    )
+    .unwrap();
+    assert!(refused.builtin_rules.is_empty());
 }

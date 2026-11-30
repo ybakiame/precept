@@ -45,6 +45,9 @@ struct ProjectEntry {
     /// The operator's display name for it; absent shows the name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     label: Option<String>,
+    /// Enabled built-in rule ids for this project.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    builtins: BTreeSet<String>,
 }
 /// The operator's per-project switches kept with the project set.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -57,14 +60,17 @@ pub struct Switches {
     pub gated: BTreeSet<String>,
     /// Display names the operator gave (presentation only; never an identity).
     pub labels: BTreeMap<String, String>,
+    /// Enabled built-in rule ids per project.
+    pub builtins: BTreeMap<String, BTreeSet<String>>,
 }
 impl Switches {
-    /// A project (re)joins or leaves: shared with agents, no suggestions, no gate.
+    /// A project (re)joins or leaves: shared with agents, no suggestions, no gate, no built-ins.
     pub fn reset(&mut self, name: &str) {
         self.withheld.remove(name);
         self.proposers.remove(name);
         self.gated.remove(name);
         self.labels.remove(name);
+        self.builtins.remove(name);
     }
 }
 /// The longest display name, in characters.
@@ -222,6 +228,17 @@ impl StateDir {
                 }
                 switches.labels.insert(entry.name.clone(), label);
             }
+            if !entry.builtins.is_empty() {
+                if entry.builtins.len() > 128
+                    || entry
+                        .builtins
+                        .iter()
+                        .any(|id| !precept_core::contracts::valid_id(id))
+                {
+                    return Err(Error::InvalidRequest);
+                }
+                switches.builtins.insert(entry.name.clone(), entry.builtins);
+            }
             if let Some(identity) = entry.identity {
                 identities.insert(entry.name.clone(), identity);
             }
@@ -250,6 +267,7 @@ impl StateDir {
                     propose: switches.proposers.contains(name),
                     gate: switches.gated.contains(name),
                     label: switches.labels.get(name).cloned(),
+                    builtins: switches.builtins.get(name).cloned().unwrap_or_default(),
                 })
                 .collect(),
         };
@@ -361,6 +379,10 @@ mod tests {
             proposers: all.clone(),
             gated: all,
             labels: BTreeMap::from([("alpha".to_string(), "Alpha · 主线".to_string())]),
+            builtins: BTreeMap::from([(
+                "alpha".to_string(),
+                BTreeSet::from(["retry-memory-discipline".to_string()]),
+            )]),
         };
         let identities = BTreeMap::from([("alpha".to_string(), identity())]);
         s.save_projects(&p, &identities, &switches).unwrap();
@@ -418,6 +440,7 @@ mod tests {
             r#"{"format":1,"projects":[{"name":"a","root":"/a"},{"name":"A","root":"/b"}]}"#,
             r#"{"format":1,"projects":[{"name":"a","root":"/a","label":" padded "}]}"#,
             r#"{"format":1,"projects":[{"name":"a","root":"/a","label":""}]}"#,
+            r#"{"format":1,"projects":[{"name":"a","root":"/a","builtins":["../bad"]}]}"#,
         ] {
             put(bad);
             assert!(s.load_projects().is_err(), "{bad}");

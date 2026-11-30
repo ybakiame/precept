@@ -51,12 +51,27 @@ pub fn render(p: &Preference, existing: Option<&contracts::RuleFile>) -> String 
         body: p.value.clone(),
     })
 }
-/// The parsed file at `p`'s path, when its text parses.
-fn parsed(p: &Preference, text: &str) -> Option<contracts::RuleFile> {
-    contracts::parse(&rule_id(p), text.as_bytes()).ok()
+
+/// Render a built-in rule over any hand-written `allowed`/`checks` (and
+/// `guards` when the built-in itself declares none) in `existing`.
+fn render_builtin(
+    b: &precept_core::builtins::BuiltinRule,
+    existing: Option<&contracts::RuleFile>,
+) -> String {
+    let mut rule = precept_core::builtins::to_rule_file(b);
+    if let Some(e) = existing {
+        rule.allowed = e.allowed.clone();
+        rule.checks = e.checks.clone();
+        if rule.guards.is_empty() {
+            rule.guards = e.guards.clone();
+        }
+    }
+    contracts::render(&rule)
 }
-fn file(p: &Preference) -> String {
-    contracts::file_of(&rule_id(p))
+
+/// The parsed file at `id`'s path, when its text parses.
+fn parsed(id: &str, text: &str) -> Option<contracts::RuleFile> {
+    contracts::parse(id, text.as_bytes()).ok()
 }
 
 /// The rule file's current text: absent, or UTF-8 text. A link, a directory
@@ -101,10 +116,27 @@ fn write(
 /// whether the file is absent, already the same, different (an update) or
 /// invalid (not a rule file Precept can update).
 pub fn preview(root: &Repository, p: &Preference) -> Result<Value, Error> {
-    let path = file(p);
+    let id = rule_id(p);
+    preview_rendered(root, &id, |existing| render(p, existing))
+}
+
+/// What writing built-in rule `b` would do.
+pub fn preview_builtin(
+    root: &Repository,
+    b: &precept_core::builtins::BuiltinRule,
+) -> Result<Value, Error> {
+    preview_rendered(root, b.id, |existing| render_builtin(b, existing))
+}
+
+fn preview_rendered(
+    root: &Repository,
+    id: &str,
+    render_fn: impl FnOnce(Option<&contracts::RuleFile>) -> String,
+) -> Result<Value, Error> {
+    let path = contracts::file_of(id);
     let current = read(root, &path)?;
-    let existing = current.as_deref().and_then(|c| parsed(p, c));
-    let text = render(p, existing.as_ref());
+    let existing = current.as_deref().and_then(|c| parsed(id, c));
+    let text = render_fn(existing.as_ref());
     let state = match (&current, &existing) {
         (None, _) => "absent",
         (Some(c), _) if *c == text => "same",
@@ -112,7 +144,7 @@ pub fn preview(root: &Repository, p: &Preference) -> Result<Value, Error> {
         (Some(_), None) => "invalid",
     };
     // The rendered file must read back as a valid rule.
-    let valid = contracts::parse(&rule_id(p), text.as_bytes()).is_ok();
+    let valid = contracts::parse(id, text.as_bytes()).is_ok();
     Ok(json!({
         "path": path,
         "text": text,
@@ -131,14 +163,37 @@ pub fn apply(
     enabled: bool,
     expected: Option<&str>,
 ) -> Result<Value, Error> {
-    let path = file(p);
+    let id = rule_id(p);
+    apply_rendered(root, &id, enabled, expected, |existing| render(p, existing))
+}
+
+/// Write (`enabled`) or take back the rule file of built-in rule `b`.
+pub fn apply_builtin(
+    root: &Repository,
+    b: &precept_core::builtins::BuiltinRule,
+    enabled: bool,
+    expected: Option<&str>,
+) -> Result<Value, Error> {
+    apply_rendered(root, b.id, enabled, expected, |existing| {
+        render_builtin(b, existing)
+    })
+}
+
+fn apply_rendered(
+    root: &Repository,
+    id: &str,
+    enabled: bool,
+    expected: Option<&str>,
+    render_fn: impl FnOnce(Option<&contracts::RuleFile>) -> String,
+) -> Result<Value, Error> {
+    let path = contracts::file_of(id);
     let current = read(root, &path)?;
     if current.as_ref().map(|c| digest(c.as_bytes())).as_deref() != expected {
         return Err(Error::Conflict);
     }
-    let existing = current.as_deref().and_then(|c| parsed(p, c));
-    let text = render(p, existing.as_ref());
-    if contracts::parse(&rule_id(p), text.as_bytes()).is_err() {
+    let existing = current.as_deref().and_then(|c| parsed(id, c));
+    let text = render_fn(existing.as_ref());
+    if contracts::parse(id, text.as_bytes()).is_err() {
         return Err(Error::InvalidRequest);
     }
     let action = match (enabled, current.as_deref()) {

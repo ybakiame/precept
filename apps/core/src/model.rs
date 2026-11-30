@@ -60,6 +60,11 @@ impl Model {
             sidebar_collapsed: false,
             selected_preference: None,
             selected_rule: None,
+            selected_builtin: None,
+            rules_builtin_open: false,
+            builtin_busy: false,
+            builtin_error: None,
+            builtin_recommend_open: false,
             rule_lint: Default::default(),
             detail_page: 0,
             copied: false,
@@ -368,6 +373,7 @@ impl Model {
             self.page = 0;
             self.selected_preference = None;
             self.selected_rule = None;
+            self.selected_builtin = None;
             self.rule_lint.invalidate();
             self.detail_page = 0;
         }
@@ -580,6 +586,7 @@ impl Model {
     }
     pub fn select_rule(&mut self, index: usize) {
         self.selected_preference = None;
+        self.selected_builtin = None;
         self.selected_rule = self
             .project()
             .is_some_and(|p| index < p.context.repository_rules.len())
@@ -591,8 +598,17 @@ impl Model {
             .repository_rules
             .get(self.selected_rule?)
     }
+    pub fn select_builtin(&mut self, id: &str) {
+        self.selected_preference = None;
+        self.selected_rule = None;
+        self.selected_builtin = builtins::get(id).map(|b| b.id.to_owned());
+    }
+    pub fn builtin_detail(&self) -> Option<&'static builtins::BuiltinRule> {
+        builtins::get(self.selected_builtin.as_deref()?)
+    }
     pub fn select_preference(&mut self, index: usize) {
         self.selected_rule = None;
+        self.selected_builtin = None;
         self.selected_preference = (index < self.rows().len()).then_some(index);
         self.detail_page = 0;
         self.copied = false;

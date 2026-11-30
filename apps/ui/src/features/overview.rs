@@ -36,9 +36,11 @@ fn recommend(m: &Model) -> Recommendation {
     {
         return Recommendation::Agents(entry.name);
     }
-    if m.project()
-        .is_some_and(|project| project.context.preferences.is_empty())
-    {
+    if m.project().is_some_and(|project| {
+        project.context.preferences.is_empty()
+            && project.context.repository_rules.is_empty()
+            && project.context.builtin_rules.is_empty()
+    }) {
         return Recommendation::Preference;
     }
     Recommendation::Ready
@@ -333,6 +335,7 @@ mod tests {
                 agents: true,
                 propose: false,
                 gate: false,
+                builtins: Vec::new(),
             }];
         model
     }
@@ -362,10 +365,10 @@ mod tests {
             .for_each(|entry| {
                 entry.agents = true;
             });
-        std::sync::Arc::make_mut(model.data.as_mut().unwrap()).projects[0]
-            .context
-            .preferences
-            .clear();
+        let ctx = &mut std::sync::Arc::make_mut(model.data.as_mut().unwrap()).projects[0].context;
+        ctx.preferences.clear();
+        ctx.repository_rules.clear();
+        ctx.builtin_rules.clear();
         assert_eq!(recommend(&model), Recommendation::Preference);
     }
 

@@ -399,6 +399,14 @@ impl Profiles {
                 let agents = !switches.withheld.contains(name);
                 let propose = switches.proposers.contains(name);
                 let gate = switches.gated.contains(name);
+                let builtins: Vec<&str> = switches
+                    .builtins
+                    .get(name)
+                    .into_iter()
+                    .flatten()
+                    .filter(|id| precept_core::builtins::get(id).is_some())
+                    .map(String::as_str)
+                    .collect();
                 let state = if !current(name, root) {
                     "unavailable"
                 } else if roots.contains_key(name) {
@@ -408,12 +416,35 @@ impl Profiles {
                 } else {
                     "unregistered"
                 };
-                json!({"name":name,"label":switches.labels.get(name),"root":root,"state":state,"agents":agents,"propose":propose,"gate":gate})
+                json!({"name":name,"label":switches.labels.get(name),"root":root,"state":state,"agents":agents,"propose":propose,"gate":gate,"builtins":builtins})
             })
             .collect();
         out.extend(unavailable.iter().map(|(name, root)| {
-            json!({"name":name,"label":switches.labels.get(name),"root":root,"state":"unavailable","agents":!switches.withheld.contains(name),"propose":switches.proposers.contains(name),"gate":switches.gated.contains(name)})
+            let builtins: Vec<&str> = switches
+                .builtins
+                .get(name)
+                .into_iter()
+                .flatten()
+                .filter(|id| precept_core::builtins::get(id).is_some())
+                .map(String::as_str)
+                .collect();
+            json!({"name":name,"label":switches.labels.get(name),"root":root,"state":"unavailable","agents":!switches.withheld.contains(name),"propose":switches.proposers.contains(name),"gate":switches.gated.contains(name),"builtins":builtins})
         }));
         Value::Array(out)
+    }
+    /// Enabled built-in rule ids for `project` (known catalog entries only).
+    pub fn builtins(&self, project: &str) -> BTreeSet<String> {
+        let s = self.state.lock().unwrap();
+        if !s.roots.contains_key(project) {
+            return BTreeSet::new();
+        }
+        s.switches
+            .builtins
+            .get(project)
+            .into_iter()
+            .flatten()
+            .filter(|id| precept_core::builtins::get(id).is_some())
+            .cloned()
+            .collect()
     }
 }

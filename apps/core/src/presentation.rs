@@ -569,6 +569,7 @@ mod display_name_tests {
             agents: false,
             propose: false,
             gate: false,
+            builtins: Vec::new(),
         }];
         m.data = Some(Arc::new(snapshot));
         assert_eq!(m.visible_lines()[0], "Project: Precept");

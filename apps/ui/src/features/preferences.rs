@@ -93,17 +93,47 @@ fn open_detail(m: &Model) -> Option<(String, String, String)> {
             r.value.clone(),
         ));
     }
-    let r = m.rule_detail()?;
-    let mut text = r.text.clone();
-    if !r.allowed_values.is_empty() {
-        text = format!("{text}\n\n`{}`", r.allowed_values.join("` | `"));
+    if let Some(r) = m.rule_detail() {
+        let mut text = r.text.clone();
+        if !r.allowed_values.is_empty() {
+            text = format!("{text}\n\n`{}`", r.allowed_values.join("` | `"));
+        }
+        return Some((
+            sanitize(r.title.as_deref().unwrap_or(&r.key), 120),
+            format!(
+                "{} · {}",
+                sanitize(&r.file, 120),
+                precept_ui_core::presentation::hashtags(&r.tags)
+            ),
+            text,
+        ));
+    }
+    let b = m.builtin_detail()?;
+    let title = precept_ui_core::i18n::builtin_words(b.id)
+        .map_or(b.title, |(t, _)| m.word(t))
+        .to_owned();
+    let tags: Vec<String> = b.tags.iter().map(|t| (*t).to_owned()).collect();
+    let mut text = b.body.to_owned();
+    if !b.guards.is_empty() {
+        let mut guard_lines = Vec::new();
+        for g in b.guards {
+            match g {
+                precept_ui_core::builtins::BuiltinGuard::Shell(deny) => {
+                    guard_lines.push(format!("- shell deny: `{deny}`"));
+                }
+                precept_ui_core::builtins::BuiltinGuard::Write(paths) => {
+                    guard_lines.push(format!("- write protect: `{}`", paths.join("`, `")));
+                }
+            }
+        }
+        text = format!("{text}\n\n**Guards**\n{}", guard_lines.join("\n"));
     }
     Some((
-        sanitize(r.title.as_deref().unwrap_or(&r.key), 120),
+        title,
         format!(
             "{} · {}",
-            sanitize(&r.file, 120),
-            precept_ui_core::presentation::hashtags(&r.tags)
+            m.word(Msg::RuleSourceBuiltIn),
+            precept_ui_core::presentation::hashtags(&tags)
         ),
         text,
     ))
@@ -132,6 +162,7 @@ pub(crate) fn detail_dialog(model: Signal<Model>) -> impl IntoElement {
             model.update(|m| {
                 m.selected_preference = None;
                 m.selected_rule = None;
+                m.selected_builtin = None;
             })
         })
         .on_confirm(move || {
@@ -544,6 +575,7 @@ fn resolved_row(
             m.word(Msg::RuleSourceRepository),
             rule.file.clone().unwrap_or_default()
         ),
+        ("built_in", _) => m.word(Msg::RuleSourceBuiltIn).to_owned(),
         (_, Some("personal")) => format!(
             "#{} · {}",
             rule.profile_id().unwrap_or_default(),
@@ -615,6 +647,131 @@ fn resolved_section(
     )
 }
 
+fn builtin_row(model: Signal<Model>, m: &Model, b: &precept_ui_core::BuiltinRule) -> AnyElement {
+    let key = sanitize(&b.key, 64);
+    let name = precept_ui_core::i18n::builtin_words(&b.id)
+        .map_or_else(|| sanitize(&b.title, 80), |(t, _)| m.word(t).to_owned());
+    let preview = precept_ui_core::i18n::builtin_words(&b.id).map_or_else(
+        || precept_ui_core::presentation::preview_after_title(&b.text, &b.title, 160),
+        |(_, s)| m.word(s).to_owned(),
+    );
+    let spoken = format!("{} · {key}", m.word(Msg::Details));
+    let (resolved_mark, why) = resolution_of(
+        model,
+        m,
+        m.resolution.data.as_ref().and_then(|d| d.builtin(&b.id)),
+    );
+    let mut meta = view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_2()
+        .child(
+            text(m.word(Msg::RuleSourceBuiltIn))
+                .text_size(px(ui::scale::text::CAPTION))
+                .text_color(move || palette(model).muted),
+        )
+        .child(ui::tag_list(model, &b.tags));
+    if b.enforcement == "hard" {
+        meta = meta
+            .child(ui::badge(model, m.word(Msg::EnforcementHard)).variant(ui::BadgeVariant::Info));
+    }
+    if b.guards > 0 {
+        let gate_on = m.project().is_some_and(|p| {
+            m.data
+                .as_ref()
+                .and_then(|d| d.directory.iter().find(|e| e.name == p.name))
+                .is_some_and(|e| e.gate)
+        });
+        meta = meta
+            .child(
+                text(
+                    m.word(Msg::RuleGuards)
+                        .replace("{count}", &b.guards.to_string()),
+                )
+                .text_size(px(ui::scale::text::CAPTION))
+                .text_color(move || palette(model).muted),
+            )
+            .child(
+                ui::badge(
+                    model,
+                    m.word(if gate_on {
+                        Msg::RuleGateOn
+                    } else {
+                        Msg::RuleGateOff
+                    }),
+                )
+                .variant(if gate_on {
+                    ui::BadgeVariant::Info
+                } else {
+                    ui::BadgeVariant::Neutral
+                }),
+            );
+    }
+    let detail_id = b.id.clone();
+    view()
+        .p_3()
+        .gap_1()
+        .rounded(px(ui::scale::radius::CONTAINER))
+        .bg(move || palette(model).panel)
+        .border_1()
+        .border_color(move || palette(model).hairline)
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w_0()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_x_2()
+                        .child(text(name.clone()).font_weight(FontWeight::SEMIBOLD))
+                        .child(
+                            text(if name == key {
+                                String::new()
+                            } else {
+                                key.clone()
+                            })
+                            .text_size(px(ui::scale::text::CAPTION))
+                            .text_color(move || palette(model).muted),
+                        ),
+                )
+                .child(resolved_mark)
+                .child(
+                    ui::button(model, "")
+                        .label_fn(move || model.get().word(Msg::Details).into())
+                        .spoken(move || spoken.clone().into())
+                        .size(ui::ButtonSize::Small)
+                        .variant(ui::ButtonVariant::Ghost)
+                        .on_press(move || model.update(|m| m.select_builtin(&detail_id))),
+                ),
+        )
+        .child(text(sanitize(&preview, 170)))
+        .child(meta)
+        .child(why.unwrap_or_else(|| view().into_element()))
+        .into_element()
+}
+
+fn builtins_section(model: Signal<Model>, current: &Model) -> Option<AnyElement> {
+    let rules = current
+        .project()
+        .map(|p| &p.context.builtin_rules)
+        .filter(|r| !r.is_empty())?;
+    let mut section = view().gap_2().child(
+        text(current.word(Msg::BuiltinEffectiveHeading))
+            .role(AccessibilityRole::Header)
+            .font_weight(FontWeight::SEMIBOLD),
+    );
+    for b in rules.iter().take(50) {
+        section = section.child(builtin_row(model, current, b));
+    }
+    Some(section.into_element())
+}
+
 pub(crate) fn preferences(model: Signal<Model>) -> impl IntoElement {
     let current = model.get();
     let rows: Rc<Vec<Preference>> = Rc::new(current.rows().into_iter().cloned().collect());
@@ -627,7 +784,8 @@ pub(crate) fn preferences(model: Signal<Model>) -> impl IntoElement {
             Msg::RulesDecisionHeading,
             |s| s.tone() == Tone::Attention,
         ))
-        .child(contracts(model, &current));
+        .child(contracts(model, &current))
+        .children(builtins_section(model, &current));
     let mut list = view().gap_3().child(
         view()
             .flex_row()

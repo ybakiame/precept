@@ -161,23 +161,56 @@ pub(super) fn project_checks(
         Remediation::ReviewProjectSharing,
         |facts, value| facts.shared = Some(value),
     );
-    let gate = boolean_capability(
-        "project.gate",
-        entry.get("gate").and_then(Value::as_bool),
-        Reason::GateConfigured,
-        Reason::GateDisabled,
-        Reason::GateUnknown,
-        Remediation::ReviewGate,
-        |facts, value| facts.gate = Some(value),
-    );
-    let gate = if gate.status == Status::Ok {
-        gate.with_facts(Facts {
+    let builtin_hard_guards = entry
+        .get("builtins")
+        .and_then(Value::as_array)
+        .map_or(0, |list| {
+            list.iter()
+                .filter_map(Value::as_str)
+                .filter_map(precept_core::builtins::get)
+                .filter(|b| b.enforcement == precept_core::operator::Enforcement::Hard)
+                .count()
+        });
+    let gate = match entry.get("gate").and_then(Value::as_bool) {
+        Some(true) => Check::new(
+            "project.gate",
+            Status::Ok,
+            Reason::GateConfigured,
+            Remediation::None,
+        )
+        .with_facts(Facts {
             gate: Some(true),
             setup_only: Some(true),
+            count: (builtin_hard_guards > 0).then_some(builtin_hard_guards),
             ..Facts::default()
-        })
-    } else {
-        gate
+        }),
+        Some(false) if builtin_hard_guards > 0 => Check::new(
+            "project.gate",
+            Status::Attention,
+            Reason::GateRequiresEnablement,
+            Remediation::ReviewGate,
+        )
+        .with_facts(Facts {
+            gate: Some(false),
+            count: Some(builtin_hard_guards),
+            ..Facts::default()
+        }),
+        Some(false) => Check::new(
+            "project.gate",
+            Status::Off,
+            Reason::GateDisabled,
+            Remediation::ReviewGate,
+        )
+        .with_facts(Facts {
+            gate: Some(false),
+            ..Facts::default()
+        }),
+        None => Check::new(
+            "project.gate",
+            Status::Unknown,
+            Reason::GateUnknown,
+            Remediation::ReviewGate,
+        ),
     };
     let propose = match (entry.get("propose").and_then(Value::as_bool), writes) {
         (Some(true), Some(true)) => Check::new(

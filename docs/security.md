@@ -144,10 +144,12 @@ separate design with its own threat model.
   concurrent arrival when preview expected absence. This is not a content-CAS lock
   against unrelated concurrent editors.
 - The pre-tool gate is off until the Operator turns it on per project
-  (`project.gate`). It judges only committed hard rules' guards, answers through
-  the project's agent capability, fails open (an unreachable daemon, a timeout or
-  an unknown tool allows the call) and records each decision in the evidence
-  chain. It mediates only the calls a harness routes through its hook.
+  (`project.gate`). It judges committed hard rules' guards and enabled built-in
+  hard guards (using token-boundary shell segment matching and explicit per-project
+  enablement via `project.builtins`), answers through the project's agent
+  capability, fails open (an unreachable daemon, a timeout or an unknown tool
+  allows the call) and records each decision in the evidence chain. It mediates
+  only the calls a harness routes through its hook.
 - Project-bound MCP tools: read-only context, explain and Handoff tools, and,
   where the operator allows agent writes, `suggest_rule`, work-session and
   project-memory tools; no

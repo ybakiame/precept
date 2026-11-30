@@ -435,7 +435,12 @@ pub(super) fn open_export(model: Signal<Model>) {
                 serde_json::from_value::<precept_ui_core::operator::RuleExport>(v)
                     .map_err(|_| "Unavailable")
             }) {
-                Ok(preview) => m.operator.export = Some((id, preview)),
+                Ok(preview) => {
+                    m.operator.export = Some((
+                        precept_ui_core::operator::ExportTarget::Convention(id),
+                        preview,
+                    ));
+                }
                 Err(code) => ui::notify(ui::Tone::Error, code),
             }
         },
@@ -445,40 +450,46 @@ pub(super) fn open_export(model: Signal<Model>) {
 /// Writes the previewed rule file, guarded by the digest the preview saw.
 pub(super) fn write_export(model: Signal<Model>) {
     let m = model.get();
-    let (Some(project), Some((id, preview))) = (
+    let (Some(project), Some((target, preview))) = (
         m.project().map(|p| p.name.clone()),
         m.operator.export.clone(),
     ) else {
         return;
     };
+    let (method, params) = match target {
+        precept_ui_core::operator::ExportTarget::Convention(id) => (
+            "rules.export.apply",
+            serde_json::json!({"project": project, "id": id, "enabled": true,
+                "expected_sha256": preview.sha256}),
+        ),
+        precept_ui_core::operator::ExportTarget::Builtin(id) => (
+            "rules.builtin.export.apply",
+            serde_json::json!({"project": project, "id": id, "enabled": true,
+                "expected_sha256": preview.sha256}),
+        ),
+    };
     model.update(|m| m.operator.export_busy = true);
-    crate::features::profile::call(
-        model,
-        "rules.export.apply",
-        serde_json::json!({"project": project, "id": id, "enabled": true,
-            "expected_sha256": preview.sha256}),
-        move |model, m, r| {
-            m.operator.export_busy = false;
-            match r {
-                Ok(v) => {
-                    m.operator.export = None;
-                    ui::notify(
-                        ui::Tone::Success,
-                        m.word(if v["action"] == "updated" {
-                            Msg::ToastExportUpdated
-                        } else {
-                            Msg::ToastExported
-                        }),
-                    );
-                    // The new file shows as pending on Preferences & contracts.
-                    // Not inside this update: the loader updates the model itself.
-                    spawn(async move { crate::load(model) });
-                }
-                Err("Conflict") => ui::notify(ui::Tone::Error, m.word(Msg::ExportChanged)),
-                Err(code) => ui::notify(ui::Tone::Error, code),
+    crate::features::profile::call(model, method, params, move |model, m, r| {
+        m.operator.export_busy = false;
+        match r {
+            Ok(v) => {
+                m.operator.export = None;
+                ui::notify(
+                    ui::Tone::Success,
+                    m.word(if v["action"] == "updated" {
+                        Msg::ToastExportUpdated
+                    } else {
+                        Msg::ToastExported
+                    }),
+                );
+                // The new file shows as pending on Preferences & contracts.
+                // Not inside this update: the loader updates the model itself.
+                spawn(async move { crate::load(model) });
             }
-        },
-    );
+            Err("Conflict") => ui::notify(ui::Tone::Error, m.word(Msg::ExportChanged)),
+            Err(code) => ui::notify(ui::Tone::Error, code),
+        }
+    });
 }
 
 /// The rule file preview: path, what writing does, and the exact text.

@@ -372,6 +372,21 @@ fn profile_and_project_layers_keep_off_unknown_and_problem_distinct() {
         assert_eq!(find(&checks, "project.propose").status, Status::Off);
         assert_eq!(find(&checks, "project.gate").status, Status::Off);
     }
+
+    let projects = Some(Ok(json!([{
+        "name":"alpha","state":"ready","agents":true,"propose":false,"gate":false,
+        "builtins":["destructive-git-guard"]
+    }])));
+    let checks = project_checks(&projects, Some("alpha"), true, Some(true), Blocker::None);
+    assert_eq!(find(&checks, "project.gate").status, Status::Attention);
+    assert_eq!(
+        find(&checks, "project.gate").reason,
+        Reason::GateRequiresEnablement
+    );
+    assert_eq!(
+        find(&checks, "project.gate").facts.as_ref().unwrap().count,
+        Some(1)
+    );
 }
 
 #[test]

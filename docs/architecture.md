@@ -38,7 +38,7 @@ resolution.
 
 | Component | Responsibility | Must not own |
 | --- | --- | --- |
-| `crates/precept-core` | Preference/Handoff resolution, typed context and conflict resolution, bounded repository document and fingerprint adapters, the agent catalog | SQLite connections, UI, process execution, protocol transport or authorization grants |
+| `crates/precept-core` | Curated built-in rule catalog (`precept_core::builtins`), preference/Handoff resolution, typed context and conflict resolution, token-boundary shell/path gate evaluation, bounded repository document and fingerprint adapters, the agent catalog | SQLite connections, UI, process execution, protocol transport or authorization grants |
 | `crates/precept-store` | Explicit-path, strict read-only access to fresh Rust-native Profile v1 | Writes, schema migration or legacy compatibility |
 | `crates/precept-ipc`, `preceptd` | Local transport, peer/capability checks, scoped reads, project state, leases and daemon-owned writes | TCP listener or caller-selected wider scope |
 | `crates/precept-mcp` | Project-bound stdio bridge for context reads and permitted rule proposals, work sessions and memory | Direct Profile writes, operator decisions or caller-selected scope |
@@ -100,6 +100,7 @@ or move existing data automatically.
 | Data | Authority / source of truth | State and change path |
 | --- | --- | --- |
 | Personal preferences, including project-scoped choices | Human-reviewed user-local SQLite | Explicit operator action; never tracked Profile files |
+| Project switches (`propose`, `gate`, `builtins`) | Daemon-private `projects.json` | Explicit operator action per project (`project.propose`, `project.gate`, `project.builtins`); all default off |
 | Personal sync identity, trust, clocks, tombstones and apply recovery | Daemon-private per-Profile sidecar (`personal-sync-<profile_id>.json`, format 1) | Explicit OperatorWrite pairing/trust/export; preference changes use the current OperatorWrite grant and daemon-owned writer |
 | Project contracts | Repository-owned AGENTS/docs and reviewed engineering configuration | Bounded live reads; no automatic prose interpretation or file creation |
 | Work sessions | Daemon-private state (`sessions-<project>.json`, format 2) | Agent `session.*` with flat structured items, single-item operations and required CAS; open, handover (waiting for pickup) and closed, with explicit takeover; a resume with a conversation id rebinds the session; done refuses open items; items may continue another session's item; agents' claims (with an optional stated `ran_on` commit) and reported developer decisions stay reported and daemon-stamped, while observed, enforced and verified levels are attached by the daemon at close; operator `sessions.delete` and `assess.get`; format 1 coordination lists normalize on read |
@@ -159,9 +160,12 @@ points are never followed. A file Git tracks with no uncommitted change is revie
 the repository and served; any other file is listed as pending (id and key only)
 and masks nothing. Any invalid file refuses the whole source, naming the file.
 
-A served rule replaces Profile preferences of its key where it applies; one with
-`allowed` values keeps preferences whose value it allows and reports unresolved
-conflicts. Checks (a file exists, contains or lacks a substring, or a TOML/JSON
+A served rule replaces Profile preferences and enabled built-in rules of its key
+where it applies; one with `allowed` values keeps preferences whose value it
+allows and reports unresolved conflicts. Confirmed preferences outrank enabled
+built-in rules on the same key. Built-in shell guards use token-boundary segment
+matching (`;`, `&&`, `||`, `|`) rather than raw substring prefix accidents. Checks
+(a file exists, contains or lacks a substring, or a TOML/JSON
 value equals an expected one) run read-only against the repository on every read.
 One resolution shares a pinned-root checked-file cache, including parsed TOML/JSON,
 across all applicable rules. Each file is at most 256 KiB; a resolution

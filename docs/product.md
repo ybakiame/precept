@@ -53,16 +53,18 @@ origin and a review history.
 
 | Scope | Lives in | Authority |
 | --- | --- | --- |
+| Built-in | Curated catalog compiled into Precept; enabled per project by the operator | Opt-in per project; below repository rules and confirmed preferences |
 | Personal | The user-local Profile | Operator review |
 | Project preference | The Profile, keyed by project | Operator review |
 | Project contract | The repository (reviewed rule files) | Repository review |
 | Project memory (this machine's environment, cautions, lessons, attempts) | The daemon's private state, per project; never committed | Agents keep it; the operator edits or deletes it; unreviewed |
 
-Current repository facts and project contracts outrank personal preferences,
-project memory and Handoffs. A code/contract disagreement is surfaced for human
+Current repository facts and project contracts outrank confirmed preferences,
+which outrank enabled built-in rules; project memory and Handoffs remain
+descriptive context. A code/contract disagreement is surfaced for human
 resolution, never silently resolved. Session constraints may narrow work but never
 override contracts or grant permissions. Project memory is descriptive context:
-it never supersedes a contract or preference.
+it never supersedes a contract, preference, or enabled built-in rule.
 
 Repository-owned contract files and reviewed engineering configuration remain the
 source of truth. The Profile never holds a hidden authoritative copy of repository
@@ -131,14 +133,19 @@ Add-ons, for the cases that need them:
 
 | Add-on | What it adds | When to use it | Cost |
 | --- | --- | --- | --- |
-| Pre-tool gate | Denies shell commands and file writes that break a hard rule's guard | Things that must not happen (force pushes, editing a lock file), with those rules committed | One local question per mediated tool call; only calls routed through the hook; not a sandbox |
+| Pre-tool gate | Denies shell commands and file writes that break a hard rule's guard | Things that must not happen (force pushes, editing sensitive files), backed by committed hard rules or enabled built-in hard guards | One local question per mediated tool call; only calls routed through the hook; not a sandbox |
 | Stale-document warning | After a file read, tells the agent when committed rule checks on that file fail | Documents that drift from the code, with checks committed | One local question per read; Claude Code, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI and CodeBuddy; never blocks |
 | AGENTS.md pointer | Tells agents that read AGENTS.md to call the `precept` MCP server | Agents without a session-start hook, or MCP-only setups | Committed: teammates without Precept see a pointer to a server they do not have; best for solo repositories or teams that all use Precept |
-| Rules in Git (`.precept/rules`) | Conventions that travel with the repository, reviewed like code, for every person and machine; checks and guards | Shared conventions; checks ("verified"); the gate, whose guards come only from committed rule files | Kept and committed in the repository; uncommitted files do not apply |
+| Rules in Git (`.precept/rules`) | Conventions that travel with the repository, reviewed like code, for every person and machine; checks and guards | Shared conventions; checks ("verified"); repository-owned guards | Kept and committed in the repository; uncommitted files do not apply |
 
-The gate depends on committed rules: Profile conventions never deny a call. The
-pointer matters most without hooks; with hooks the briefing already tells the agent
-where its context is.
+The gate evaluates committed hard rules first and then enabled built-in hard
+guards not replaced by a repository rule of the same key: Profile conventions
+never deny a call. Built-in rules never turn on automatically; they start off on
+every project until the operator enables individual rules or confirms the
+recommended starter set, and any enabled built-in can be exported into
+`.precept/rules/` with preview to customize for a repository. The pointer matters
+most without hooks; with hooks the briefing already tells the agent where its
+context is.
 
 A path that grows with need: start with hooks + MCP and rules in the Profile; commit
 stable project conventions with checks when a team shares them; add guards and the

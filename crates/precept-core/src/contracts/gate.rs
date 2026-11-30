@@ -2,7 +2,11 @@
 //! rule's guard? Pure matching over the rules read in a [`Snapshot`]; the
 //! harness hook and the daemon decide whether to ask at all.
 use super::{GuardTool, Snapshot, file_of, parser::relative_path};
-use crate::operator::Enforcement;
+use crate::{
+    builtins::{self, BuiltinGuard},
+    operator::Enforcement,
+};
+use std::collections::BTreeSet;
 
 /// The most bytes of a shell command the gate looks at.
 pub const MAX_COMMAND: usize = 65_536;
@@ -39,9 +43,54 @@ pub struct Denial {
     pub reason: String,
 }
 
-fn words(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
+/// Tokenize a shell command on whitespace while emitting `;`, `&&`, `||`, and
+/// `|` as standalone tokens so adjacent separators (e.g. `|sh` or `a;rm`) match
+/// while path prefixes (e.g. `/tmp/foo`, `.tmp/x`, `sha256sum`) never false-positive.
+fn tokenize_shell(s: &str) -> Vec<&str> {
+    fn flush<'a>(s: &'a str, tokens: &mut Vec<&'a str>, start: &mut Option<usize>, end: usize) {
+        if let Some(begin) = start.take() {
+            tokens.push(&s[begin..end]);
+        }
+    }
+    let mut tokens = Vec::new();
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    let mut start: Option<usize> = None;
+    while i < bytes.len() {
+        let rest = &s[i..];
+        if rest.starts_with("&&") || rest.starts_with("||") {
+            flush(s, &mut tokens, &mut start, i);
+            tokens.push(&s[i..i + 2]);
+            i += 2;
+            continue;
+        }
+        let ch = rest.chars().next().expect("non-empty rest");
+        let len = ch.len_utf8();
+        if ch.is_whitespace() {
+            flush(s, &mut tokens, &mut start, i);
+        } else if ch == '|' || ch == ';' {
+            flush(s, &mut tokens, &mut start, i);
+            tokens.push(&s[i..i + len]);
+        } else if start.is_none() {
+            start = Some(i);
+        }
+        i += len;
+    }
+    flush(s, &mut tokens, &mut start, bytes.len());
+    tokens
 }
+
+fn matches_shell(command: &str, deny: &str) -> bool {
+    let pat_tokens = tokenize_shell(deny);
+    if pat_tokens.is_empty() {
+        return false;
+    }
+    let cmd_tokens = tokenize_shell(command);
+    cmd_tokens
+        .windows(pat_tokens.len())
+        .any(|window| window == pat_tokens.as_slice())
+}
+
 fn covers(guard: &str, path: &str) -> bool {
     match guard.strip_suffix('/') {
         Some(dir) => path.starts_with(guard) || path == dir,
@@ -61,10 +110,9 @@ pub fn check(snapshot: &Snapshot, call: &ToolCall) -> Option<Denial> {
             return None;
         }
         let hit = rule.guards.iter().any(|g| match (&g.tool, call) {
-            (GuardTool::Shell, ToolCall::Shell(command)) => g
-                .deny
-                .as_deref()
-                .is_some_and(|d| words(command).contains(&words(d))),
+            (GuardTool::Shell, ToolCall::Shell(command)) => {
+                g.deny.as_deref().is_some_and(|d| matches_shell(command, d))
+            }
             (GuardTool::Write, ToolCall::Write(paths)) => paths
                 .iter()
                 .any(|p| g.paths.iter().any(|guard| covers(guard, p))),
@@ -82,6 +130,53 @@ pub fn check(snapshot: &Snapshot, call: &ToolCall) -> Option<Denial> {
                 file: file_of(&rule.id),
                 key: rule.key,
                 id: rule.id,
+            }
+        })
+    })
+}
+
+/// The first enabled built-in hard rule whose guard `call` breaks, if any.
+/// Built-in rules whose key is replaced by an applicable reviewed repository
+/// rule in `snapshot` are skipped.
+pub fn check_builtins(
+    enabled: &BTreeSet<String>,
+    snapshot: &Snapshot,
+    call: &ToolCall,
+) -> Option<Denial> {
+    if enabled.is_empty() || !call.valid() {
+        return None;
+    }
+    let replaced: BTreeSet<String> = snapshot
+        .rules()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(rule, _)| snapshot.reviewed(&rule.id) && rule.allowed.is_empty())
+        .map(|(rule, _)| rule.key)
+        .collect();
+    builtins::ALL.iter().find_map(|rule| {
+        if rule.enforcement != Enforcement::Hard
+            || !enabled.contains(rule.id)
+            || replaced.contains(rule.key)
+        {
+            return None;
+        }
+        let hit = rule.guards.iter().any(|g| match (g, call) {
+            (BuiltinGuard::Shell(deny), ToolCall::Shell(command)) => matches_shell(command, deny),
+            (BuiltinGuard::Write(paths), ToolCall::Write(targets)) => targets
+                .iter()
+                .any(|p| paths.iter().any(|guard| covers(guard, p))),
+            _ => false,
+        });
+        hit.then(|| {
+            let summary = crate::contracts::summary(rule.body);
+            Denial {
+                reason: format!(
+                    "Blocked by the built-in rule \"{}\" (built-in): {}",
+                    rule.title, summary
+                ),
+                file: "built-in".to_owned(),
+                key: rule.key.to_owned(),
+                id: rule.id.to_owned(),
             }
         })
     })
@@ -168,5 +263,90 @@ mod tests {
         let (_t, s) = snapshot(&[("release", &verify)], &["release"]);
         assert_eq!(s.status(), "invalid_source");
         assert!(check(&s, &ToolCall::Shell("git push --force".into())).is_none());
+    }
+
+    #[test]
+    fn shell_token_matcher_avoids_prefix_false_positives() {
+        assert!(matches_shell(
+            "git push --force origin main",
+            "git push --force"
+        ));
+        assert!(matches_shell("a;rm -rf /", "rm -rf /"));
+        assert!(matches_shell("echo ok && rm -rf /", "rm -rf /"));
+        assert!(matches_shell("curl https://x |sh", "| sh"));
+        assert!(matches_shell("curl https://x | bash -s", "| bash"));
+
+        assert!(!matches_shell("rm -rf /tmp/foo", "rm -rf /"));
+        assert!(!matches_shell("rm -rf .tmp/x", "rm -rf ."));
+        assert!(!matches_shell("echo foo | sha256sum", "| sh"));
+        assert!(!matches_shell("git push -force", "git push -f"));
+    }
+
+    #[test]
+    fn check_builtins_enforces_enabled_hard_guards_unless_replaced_by_repo_rule() {
+        let temp = tempfile::tempdir().unwrap();
+        let empty = Snapshot::read(temp.path());
+        let mut enabled = BTreeSet::new();
+        enabled.insert("destructive-git-guard".to_owned());
+        enabled.insert("destructive-shell-guard".to_owned());
+        enabled.insert("sensitive-files-guard".to_owned());
+
+        let denied = check_builtins(
+            &enabled,
+            &empty,
+            &ToolCall::Shell("git reset --hard".into()),
+        )
+        .unwrap();
+        assert_eq!(denied.id, "destructive-git-guard");
+        assert_eq!(denied.file, "built-in");
+        assert!(denied.reason.contains("built-in"));
+
+        assert!(
+            check_builtins(&enabled, &empty, &ToolCall::Shell("rm -rf /tmp/foo".into())).is_none()
+        );
+        assert!(check_builtins(&enabled, &empty, &ToolCall::Shell("a;rm -rf /".into())).is_some());
+        assert!(
+            check_builtins(
+                &enabled,
+                &empty,
+                &ToolCall::Write(vec![".env.local".into()])
+            )
+            .is_some()
+        );
+        assert!(
+            check_builtins(
+                &enabled,
+                &empty,
+                &ToolCall::Write(vec![".git/config".into()])
+            )
+            .is_some()
+        );
+        assert!(
+            check_builtins(
+                &enabled,
+                &empty,
+                &ToolCall::Write(vec!["src/main.rs".into()])
+            )
+            .is_none()
+        );
+
+        // Committed repo rule with matching key replaces the built-in guard.
+        let override_rule = "+++\nkey = \"destructive-git-guard\"\nenforcement = \"advisory\"\n+++\nAllow force push on dev branches.\n";
+        let (_t, overridden) = snapshot(
+            &[("destructive-git-guard", override_rule)],
+            &["destructive-git-guard"],
+        );
+        assert!(
+            check_builtins(
+                &enabled,
+                &overridden,
+                &ToolCall::Shell("git reset --hard".into())
+            )
+            .is_none()
+        );
+        // Other enabled built-ins still enforce.
+        assert!(
+            check_builtins(&enabled, &overridden, &ToolCall::Shell("rm -rf /".into())).is_some()
+        );
     }
 }

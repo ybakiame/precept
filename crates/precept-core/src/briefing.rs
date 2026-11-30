@@ -430,7 +430,7 @@ fn demote(text: &str) -> String {
 
 /// One bounded index row. Full rule bodies stay in the MCP projection so every
 /// applicable rule remains discoverable without displacing the rest of the briefing.
-fn rule_index_entry(rule: &Value, max_bytes: usize) -> String {
+fn rule_index_entry(rule: &Value, state: Option<&str>, max_bytes: usize) -> String {
     let key = one_line(rule.get("key").and_then(Value::as_str).unwrap_or("?"), 120);
     let title_text = rule
         .get("title")
@@ -440,21 +440,26 @@ fn rule_index_entry(rule: &Value, max_bytes: usize) -> String {
         .get("enforcement")
         .and_then(Value::as_str)
         .unwrap_or("advisory");
-    let checks = rule.get("checks");
-    let total = checks
-        .and_then(|c| c.get("total"))
-        .and_then(Value::as_u64)
-        .unwrap_or(0);
-    let passed = checks
-        .and_then(|c| c.get("passed"))
-        .and_then(Value::as_u64)
-        .unwrap_or(0);
-    let state = match checks.and_then(|c| c.get("status")).and_then(Value::as_str) {
-        Some("verified") => format!("ok {passed}/{total}"),
-        Some("failing") => format!("fail {passed}/{total}"),
-        Some("unavailable") => "unavailable".to_owned(),
-        Some("unchecked") => "unchecked".to_owned(),
-        _ => "unknown".to_owned(),
+    let state = match state {
+        Some(fixed) => fixed.to_owned(),
+        None => {
+            let checks = rule.get("checks");
+            let total = checks
+                .and_then(|c| c.get("total"))
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            let passed = checks
+                .and_then(|c| c.get("passed"))
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            match checks.and_then(|c| c.get("status")).and_then(Value::as_str) {
+                Some("verified") => format!("ok {passed}/{total}"),
+                Some("failing") => format!("fail {passed}/{total}"),
+                Some("unavailable") => "unavailable".to_owned(),
+                Some("unchecked") => "unchecked".to_owned(),
+                _ => "unknown".to_owned(),
+            }
+        }
     };
     let prefix = format!("- `{key}` — ");
     let suffix = format!(" · {enforcement} · {state} · text:MCP\n");
@@ -504,6 +509,12 @@ pub fn render(project: &str, context: &Value, moment: Moment) -> String {
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
+    let builtins = context
+        .get("builtin_rules")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let total_indexed = rules.len() + builtins.len();
     if !rules.is_empty() {
         out.push_str(
             "\n## Repository rules\n\nIndex only: every applicable rule is listed. \
@@ -512,9 +523,9 @@ pub fn render(project: &str, context: &Value, moment: Moment) -> String {
              shortened index metadata.\n",
         );
         let available = MAX_BYTES.saturating_sub(384).saturating_sub(out.len());
-        let entry_bytes = available / rules.len();
+        let entry_bytes = available / total_indexed.max(1);
         for rule in &rules {
-            out.push_str(&rule_index_entry(rule, entry_bytes));
+            out.push_str(&rule_index_entry(rule, None, entry_bytes));
         }
     }
     let pending = context
@@ -525,6 +536,17 @@ pub fn render(project: &str, context: &Value, moment: Moment) -> String {
         out.push_str(&format!(
             "\n{pending} rule file(s) under `.precept/rules/` are not committed yet; they apply once committed.\n"
         ));
+    }
+    if !builtins.is_empty() {
+        out.push_str(
+            "\n## Built-in rules\n\nIndex only: enabled built-in rules active for this project. \
+             `text:MCP` means the body is omitted here; call `get_effective_context` for full text.\n",
+        );
+        let available = MAX_BYTES.saturating_sub(384).saturating_sub(out.len());
+        let entry_bytes = available / builtins.len();
+        for rule in &builtins {
+            out.push_str(&rule_index_entry(rule, Some("built-in"), entry_bytes));
+        }
     }
     let preferences: Vec<Value> = context
         .get("preferences")
@@ -622,7 +644,7 @@ pub fn render(project: &str, context: &Value, moment: Moment) -> String {
         ));
     }
     if truncated {
-        let scope = if rules.is_empty() {
+        let scope = if rules.is_empty() && builtins.is_empty() {
             "Briefing cut to stay short"
         } else {
             "Briefing cut after the complete rule index"
@@ -816,6 +838,21 @@ mod tests {
         ));
         assert!(b.contains("  - Next: d1 docs; milestone d2 ship (depends on d1)"));
         assert!(b.contains("  - Summary: Renamed."));
+        let with_builtins = json!({
+            "builtin_rules": [{
+                "id": "retry-memory-discipline",
+                "key": "retry-memory-discipline",
+                "title": "Repeated failure memory discipline",
+                "enforcement": "advisory",
+                "text": "PRIVATE-BUILTIN-BODY"
+            }]
+        });
+        let b = render("alpha", &with_builtins, Moment::Start);
+        assert!(b.contains("## Built-in rules"));
+        assert!(b.contains(
+            "- `retry-memory-discipline` — Repeated failure memory discipline · advisory · built-in · text:MCP"
+        ));
+        assert!(!b.contains("PRIVATE-BUILTIN-BODY"));
         assert!(!render("alpha", &json!({}), Moment::Start).contains("Work in progress"));
     }
 }

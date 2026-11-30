@@ -14,6 +14,8 @@ mod tests;
 
 /// The agent harnesses Precept connects (`precept_core::agents`).
 pub use precept_core::agents;
+/// Curated built-in rules (`precept_core::builtins`).
+pub use precept_core::builtins;
 pub mod activity;
 pub mod appearance;
 pub mod assess;
@@ -91,12 +93,32 @@ pub struct Context {
     /// Committed `.precept/rules` files that apply, with their check results.
     #[serde(default)]
     pub repository_rules: Vec<RepositoryRule>,
+    /// Enabled built-in rules active for this project.
+    #[serde(default)]
+    pub builtin_rules: Vec<BuiltinRule>,
     /// Rule files not committed yet (id, key, file).
     #[serde(default)]
     pub pending_rules: Vec<Value>,
     /// `status` and, for an invalid source, `invalid_files`.
     #[serde(default)]
     pub contract_resolution: Value,
+}
+/// An enabled built-in rule as agents receive it.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+pub struct BuiltinRule {
+    pub id: String,
+    pub key: String,
+    pub title: String,
+    pub text: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub category: String,
+    #[serde(default)]
+    pub enforcement: String,
+    /// How many tool guards the rule declares.
+    #[serde(default)]
+    pub guards: u64,
 }
 /// A committed repository rule as agents receive it.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -166,6 +188,9 @@ pub struct ProjectEntry {
     /// The pre-tool gate answers for its hard rules (`project.gate`).
     #[serde(default)]
     pub gate: bool,
+    /// Enabled built-in rule ids for this workspace.
+    #[serde(default)]
+    pub builtins: Vec<String>,
 }
 impl Snapshot {
     pub fn validate(&self) -> Result<(), &'static str> {
@@ -371,6 +396,14 @@ pub struct Model {
     pub selected_preference: Option<usize>,
     /// The repository rule whose details are open (index into the project's rules).
     pub selected_rule: Option<usize>,
+    /// The built-in rule whose details are open (stable built-in id).
+    pub selected_builtin: Option<String>,
+    /// Rules page → Built-in tab is active.
+    pub rules_builtin_open: bool,
+    pub builtin_busy: bool,
+    pub builtin_error: Option<String>,
+    /// Preview dialog for "Enable recommended" built-in rules.
+    pub builtin_recommend_open: bool,
     /// Operator-only repository diagnostics and the copy-only template dialog.
     pub rule_lint: rule_lint::RuleLintState,
     pub detail_page: usize,

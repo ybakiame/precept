@@ -127,13 +127,18 @@ pub struct Operator {
     /// The confirmed rule the inspected suggestion would replace (same key
     /// and scope), read to show the change.
     pub update_of: Option<precept_core::operator::PreferenceRecord>,
-    /// The rule file preview of the confirmed convention being written to
-    /// the repository (`rules.export`), with the record it is for.
-    pub export: Option<(i64, RuleExport)>,
+    /// The rule file preview of the confirmed convention or built-in rule
+    /// being written to the repository (`rules.export` / `rules.builtin.export`).
+    pub export: Option<(ExportTarget, RuleExport)>,
     pub export_busy: bool,
     pub delete_arm: Option<DeleteArm>,
     /// Authority and live sources of the last completed exact inspection.
     inspection: Option<Guard>,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ExportTarget {
+    Convention(i64),
+    Builtin(String),
 }
 /// What writing a confirmed convention as a repository rule file would do.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]

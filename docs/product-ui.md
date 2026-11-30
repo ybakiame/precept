@@ -96,11 +96,14 @@ Organize navigation around three clear operational paths plus utilities:
   display a calm read-only scope badge rather than a second switcher.
 - **Context:** **Review** holds only the pending queue (with personal vs
   current-project scope toggle) and carries its live count pill. **Rules** is the
-  one place for rules, in three views chosen by a segmented control: **Effective**
+  one place for rules, in four views chosen by a segmented control: **Effective**
   (how every rule of the active project resolves for its agents, with the
-  repository's contracts), then the reviewed records: **Personal** preferences
-  (global scope) and **Project conventions** (active project scope), including
-  hidden-by-default deprecated rows.
+  repository's contracts and enabled built-in rules), **Built-in** (curated
+  workflow and safety rules with per-project toggles, an `Enable recommended`
+  preview dialog, gate-off notice when hard guards are enabled while the gate
+  is off, Details, and Write-to-repository preview), then the reviewed records:
+  **Personal** preferences (global scope) and **Project conventions** (active
+  project scope), including hidden-by-default deprecated rows.
 - **Set up:** **Runtime checks** unites **Connection** and **Profile** as two step
   tabs with live completion indicators (`✓` or `n/2`). **Workspaces**
   is a separate management page directly below it, strictly for registration,
@@ -386,8 +389,9 @@ the confirmed effective rows in one virtualized list, with no pages. Repository 
 the current check result (checks pass n/m, check failing with the file, or checks
 could not run), declared enforcement and guard count, and for guarded rules whether
 the gate is on; uncommitted and invalid files
-are named below them. In Rules → Project conventions, a confirmed record offers
-**Write to repository…**: a dialog previews the exact file and path and writes it;
+are named below them. In Rules → **Project conventions**, a confirmed record offers
+**Write to repository…**, and Rules → **Built-in** offers the same action on
+each curated rule: a dialog previews the exact file and path and writes it;
 when the file exists and differs it shows the change as a diff and **Update file**
 keeps the checks, guards and allowed values written in the file. The operator
 reviews and commits it. A row's **Details** opens a dialog that renders the rule's

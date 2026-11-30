@@ -27,9 +27,10 @@ an MCP server, harness hooks and an NSH desktop operator app.
   `reaffirm`, `forget`). Work sessions use one goal plus structured milestone/task
   items, single-item CAS updates and full-state reads for parallel agents.
 - Session-start briefings with a bounded index entry for every applicable
-  repository rule and full rule text on demand through MCP, an opt-in pre-tool
-  gate and a stale-document warning through harness hooks, and repository rules
-  (`.precept/rules/`) with checks.
+  repository rule and enabled built-in rule, full rule text on demand through
+  MCP, an opt-in pre-tool gate and stale-document warning through harness hooks,
+  curated built-in workflow and safety rules toggled per project, and repository
+  rules (`.precept/rules/`) with checks.
   Precept sets up Claude Code, Codex, Kimi Code, Antigravity, Qoder, Qoder CN,
   WorkBuddy, WorkBuddy AI and CodeBuddy; other agents connect themselves with
   the [`precept-connect` skill](skills/precept-connect/SKILL.md) (`precept skill`
@@ -107,6 +108,8 @@ bounded native and optional WSL checks.
 The actual `--operation-prefix` import still needs writes enabled for the run and
 creates suggestions that require exact operator review.
 
+`precept project builtins PROJECT` toggles curated built-in workflow and safety
+rules (`--enable`, `--disable`, `--recommended`) for that project.
 `precept lint-rules PROJECT` reports redacted, read-only repository-rule diagnostics
 with stable codes and line/column positions. It uses the registered project root,
 requires no write grant, and is also available to the Desktop Rules page.

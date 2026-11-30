@@ -392,6 +392,7 @@ mod tests {
             agents: true,
             propose: false,
             gate: false,
+            builtins: Vec::new(),
         }
     }
     #[test]

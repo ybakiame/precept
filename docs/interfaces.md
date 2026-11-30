@@ -242,9 +242,12 @@ harnesses; Codex, Kimi Code and Antigravity are `Unsupported`) adds the work-sta
 before the harness compacts the conversation: `--event pre-compact` under
 `PreCompact`, listed under `compact_hooks`. Session-start, gate, read and
 compact entries are added and removed independently. The status
-lists them under `gate_hooks`, with `gate`, the project's switch. Operator-only
-`project.gate {name, enabled}` turns the gate on or off (off by default; persisted
-in daemon state; a project rejoins with it off).
+lists them under `gate_hooks`, with `gate`, the project's switch. Operator-only `project.gate {name, enabled}` turns the gate on or off (off by default;
+persisted in daemon state; a project rejoins with it off). Operator-only
+`project.builtins {name, enable?, disable?}` enables or disables curated built-in
+rule ids per project (`precept project builtins NAME [--enable ID...] [--disable
+ID...] [--recommended]`; all off by default, listed under `builtins` in
+`project.list`).
 
 Records carry a **stamp** so review orders them by version, not by time:
 `{release, head?}`, the daemon's release and the full commit id the project's
@@ -279,15 +282,18 @@ used as an identity, and it resets when the project is removed.
 
 Agent `gate.check {tool: "shell", command}` or `{tool: "write", paths}`
 (repository-relative, at most 32) answers `{decision: "allow", gate: "off"}`
-while the gate is off. Otherwise it reads the committed rule files and answers
-`deny` with `reason` and `rule {id, key, file}` when a hard rule's guard matches
-(a shell command containing its `deny` text, whitespace-normalized, or a written
-path equal to, or under, one of its `paths`), else `allow`. Uncommitted rules
-never deny. Each answer while the gate is on is a `gate` entry in the project's
-evidence chain with outcome `allow` or `deny`; a denial also records the rule's
-key. An answer while it is off mediated nothing and is not evidence; the
-Desktop's Agents page and Diagnostics report a gate hook installed while the
-gate is off. A denial
+while the gate is off. Otherwise it reads the committed rule files first, then
+evaluates enabled built-in hard guards not replaced by a repository rule of the
+same key, and answers `deny` with `reason` and `rule {id, key, file}` when a
+hard rule's guard matches (a shell command containing its committed `deny` text
+whitespace-normalized, a built-in shell segment matching on command boundaries,
+or a written path equal to, or under, one of its `paths`), else `allow`.
+Uncommitted repository rules never deny. Each answer while the gate is on is a
+`gate` entry in the project's evidence chain with outcome `allow` or `deny`; a
+denial also records the rule's key. An answer while it is off mediated nothing
+and is not evidence; the Desktop's Agents page and Diagnostics report a gate hook
+installed while the gate is off, and Diagnostics flags enabled built-in hard
+guards while `project.gate` is off. A denial
 carries `repeat`, the number of this rule's denials in the project in the last
 24 hours including this one; from the second, `reason` adds that the agent should
 stop retrying variations and follow the rule or ask the developer. Agent and
@@ -566,11 +572,12 @@ with `outcome` (`delivered` or `not_delivered`), `reason` (`delivered`,
 
 Operator `context.resolve {project}` answers the same question for every key
 the project's agents could receive at once, without a request's selector: each
-key that has a confirmed Profile rule in the project's scopes or a repository
-rule file, as `{key, rules}` with each rule worded as `context.explain` words it
-but without its `value`, plus `contract_status` and `complete` (false once the
-reply would describe more than 2000 rules). It is read-only and operator-only;
-an agent credential gets `Unsupported`, and any other field is `InvalidRequest`.
+key that has a confirmed Profile rule in the project's scopes, a repository rule
+file, or an enabled built-in rule (`source: "built_in"`), as `{key, rules}` with
+each rule worded as `context.explain` words it but without its `value`, plus
+`contract_status` and `complete` (false once the reply would describe more than
+2000 rules). It is read-only and operator-only; an agent credential gets
+`Unsupported`, and any other field is `InvalidRequest`.
 
 Work sessions: `start_session {goal, conversation_id?, resume_session_id?,
 expected_rev?, items?}`, `update_work_state {session_id, expected_rev, goal?,
@@ -826,7 +833,10 @@ The [repository rule boundary](architecture.md#repository-contracts-and-context-
 specifies `.precept/rules/`. It is enforced even when `include_documents` is false.
 `repository_rules` lists the committed rules that apply (id, key, text, file,
 sha256, tags, enforcement, optional title, allowed values, priority, applies_to,
-guard count, and `checks`); `pending_rules` lists uncommitted files by id and key.
+guard count, and `checks`); `builtin_rules` lists the enabled built-in rules
+not outranked by a repository rule or confirmed preference (`id`, `key`, `title`,
+`text`, `tags`, `category`, `enforcement`, `source`, optional `guards`);
+`pending_rules` lists uncommitted files by id and key.
 `contract_resolution.status` distinguishes `ready`, `partial`, `not_configured`,
 `invalid_source` (with `invalid_files`), `source_unavailable`, `source_changed`.
 For a parsed rule source, `contract_resolution.check_io` reports `reads`, `bytes`,
@@ -836,8 +846,8 @@ each checked file is at most 256 KiB. A check that cannot read a file, including
 because the aggregate budget is exhausted, is `unavailable`; budget exhaustion
 also sets `budget_exhausted` and an `unavailable` count on that rule's checks and
 is never reported as `verified`.
-Whole-source refusal returns empty `preferences` and `repository_rules`; partial
-resolution suppresses affected unresolved keys only. Absence does not mean ordinary
+Whole-source refusal returns empty `preferences`, `repository_rules` and
+`builtin_rules`; partial resolution suppresses affected unresolved keys only. Absence does not mean ordinary
 AGENTS/ADRs have no authority. Each projected preference carries its `tags`, so an
 agent can find the ones relevant to a task; tags never remove a confirmed preference
 from the context. Agent projections omit origin, review history, losing values and
@@ -882,8 +892,11 @@ first heading, tags, options, the text), the current text, its digest, and
 new file, or an update of a file that parses, keeping the allowed values, checks
 and guards only the file declares; an invalid file is never touched. Expected bytes
 are rechecked immediately before replacement and absent-file creation is no-replace;
-unrelated concurrent editors are not serialized. Disabled, it takes back a file
-still exactly as Precept would write it. Nothing is committed; agents cannot call either.
+unrelated concurrent editors are not serialized. Disabled, it takes back a file still exactly as Precept would write it.
+`rules.builtin.export {project, id}` and `rules.builtin.export.apply {project,
+id, enabled, expected_sha256?}` provide the same preview and digest-checked export
+for an enabled or catalog built-in rule. Nothing is committed; agents cannot
+call either.
 
 ### Agent activity
 

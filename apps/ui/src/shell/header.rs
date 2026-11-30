@@ -251,15 +251,14 @@ pub(super) fn task_input(model: Signal<Model>, task_ref: ElementRef) -> impl Int
 }
 
 pub(super) fn preference_input(model: Signal<Model>, filter_ref: ElementRef) -> impl IntoElement {
+    let hidden = move || {
+        let m = model.get();
+        current(&m) != Destination::Rules || m.operator.open || m.rules_builtin_open
+    };
     view()
         .gap_1()
-        .style_when(
-            move || current(&model.get()) != Destination::Rules || model.get().operator.open,
-            |s| s.hidden(),
-        )
-        .accessibility_elements_hidden(move || {
-            current(&model.get()) != Destination::Rules || model.get().operator.open
-        })
+        .style_when(hidden, |s| s.hidden())
+        .accessibility_elements_hidden(hidden)
         .gap_2()
         .child(
             ui::input(model, "")

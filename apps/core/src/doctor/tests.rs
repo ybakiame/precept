@@ -16,6 +16,7 @@ fn ready() -> Model {
         agents: true,
         propose: false,
         gate: false,
+        builtins: Vec::new(),
     }];
     m.data = Some(std::sync::Arc::new(data));
     m.phase = Phase::Ready;

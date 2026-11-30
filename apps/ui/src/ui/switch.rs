@@ -76,9 +76,32 @@ pub fn switch(
     disabled: impl Fn() -> bool + 'static,
     on_change: impl Fn(bool) + 'static,
 ) -> impl IntoElement {
+    switch_inner(model, None, label, on, disabled, on_change)
+}
+
+/// A plain switch with a static automation identifier.
+pub fn switch_id(
+    model: Signal<Model>,
+    test_id: impl Into<SharedString>,
+    label: impl Fn() -> SharedString + 'static,
+    on: impl Fn() -> bool + 'static,
+    disabled: impl Fn() -> bool + 'static,
+    on_change: impl Fn(bool) + 'static,
+) -> impl IntoElement {
+    switch_inner(model, Some(test_id.into()), label, on, disabled, on_change)
+}
+
+fn switch_inner(
+    model: Signal<Model>,
+    test_id: Option<SharedString>,
+    label: impl Fn() -> SharedString + 'static,
+    on: impl Fn() -> bool + 'static,
+    disabled: impl Fn() -> bool + 'static,
+    on_change: impl Fn(bool) + 'static,
+) -> impl IntoElement {
     let on: Rc<dyn Fn() -> bool> = Rc::new(on);
     let checked = on.clone();
-    nsh_base::switch()
+    let sw = nsh_base::switch()
         .checked(move || checked())
         .disabled(disabled)
         .accessibility_label(move || Some(label()))
@@ -90,7 +113,11 @@ pub fn switch(
                 .ring_color(palette(model).primary.opacity(0.55))
         })
         .rounded(px(scale::radius::PILL))
-        .disabled_style(|s| s.opacity(0.45))
+        .disabled_style(|s| s.opacity(0.45));
+    match test_id {
+        Some(id) => sw.test_id(&id),
+        None => sw,
+    }
 }
 
 /// A switch with its label drawn beside it, inside the control: pressing the

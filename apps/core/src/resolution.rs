@@ -40,6 +40,12 @@ impl Rule {
             .then(|| self.id.as_ref().and_then(serde_json::Value::as_str))
             .flatten()
     }
+    /// A built-in rule's id.
+    pub fn builtin_id(&self) -> Option<&str> {
+        (self.source == "built_in")
+            .then(|| self.id.as_ref().and_then(serde_json::Value::as_str))
+            .flatten()
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -91,6 +97,15 @@ impl Resolved {
             k.rules
                 .iter()
                 .find(|r| r.repository_id() == Some(id))
+                .map(|r| (k, r))
+        })
+    }
+    /// How an enabled built-in rule resolves, with the other rules of its key.
+    pub fn builtin(&self, id: &str) -> Option<(&Key, &Rule)> {
+        self.keys.iter().find_map(|k| {
+            k.rules
+                .iter()
+                .find(|r| r.builtin_id() == Some(id))
                 .map(|r| (k, r))
         })
     }
@@ -311,5 +326,28 @@ mod tests {
             .map(|i| json!({"source":"profile","id":i,"outcome":"delivered","reason":"delivered"}))
             .collect();
         assert!(Resolved::parse(json!({"keys":[{"key":"k","rules":rules}]})).is_err());
+    }
+
+    #[test]
+    fn builtin_rules_resolve_by_id_and_surface_override_reasons() {
+        let r = Resolved::parse(json!({"contract_status":"ready","complete":true,"keys":[
+            {"key":"retry-memory-discipline","rules":[
+                {"source":"built_in","id":"retry-memory-discipline","outcome":"delivered","reason":"delivered","detail":""}
+            ]},
+            {"key":"destructive-git-guard","rules":[
+                {"source":"repository","id":"destructive-git-guard","file":".precept/rules/destructive-git-guard.md","outcome":"delivered","reason":"delivered","detail":""},
+                {"source":"built_in","id":"destructive-git-guard","outcome":"not_delivered","reason":"replaced_by_repository_rule","detail":".precept/rules/destructive-git-guard.md decides this key"}
+            ]}
+        ]}))
+        .unwrap();
+        let (_, active) = r.builtin("retry-memory-discipline").unwrap();
+        assert_eq!(State::of(&active.reason), State::Applies);
+        let (key, overridden) = r.builtin("destructive-git-guard").unwrap();
+        assert_eq!(State::of(&overridden.reason), State::Replaced);
+        let m = crate::Model::fixture();
+        assert_eq!(
+            m.resolution_reason(key, overridden).unwrap(),
+            ".precept/rules/destructive-git-guard.md decides this key."
+        );
     }
 }

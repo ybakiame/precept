@@ -487,6 +487,7 @@ async fn fetch(
                     documents: Vec::new(),
                     warnings: Vec::new(),
                     repository_rules: Vec::new(),
+                    builtin_rules: Vec::new(),
                     pending_rules: Vec::new(),
                     contract_resolution: serde_json::Value::Null,
                 },

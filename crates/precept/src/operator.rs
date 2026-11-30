@@ -303,6 +303,17 @@ pub enum Project {
     },
     /// How an MCP client starts precept-mcp for this project (paths, no token).
     Mcp { name: String },
+    /// List or toggle built-in workflow and safety rules for a project.
+    Builtins {
+        name: String,
+        #[arg(long = "enable")]
+        enable: Vec<String>,
+        #[arg(long = "disable")]
+        disable: Vec<String>,
+        /// Enable every recommended built-in rule for this project.
+        #[arg(long)]
+        recommended: bool,
+    },
     /// The project's AGENTS.md pointer: its status and the exact block, or with
     /// --add / --remove a write guarded by the digest the status reported.
     Pointer {
@@ -419,6 +430,55 @@ pub async fn project(location: &Location, command: Project) -> Result<Value> {
         }
         Project::Mcp { name } => {
             precept_ipc::operator::control(location, "project.mcp", json!({"name":name})).await
+        }
+        Project::Builtins {
+            name,
+            mut enable,
+            disable,
+            recommended,
+        } => {
+            if enable.is_empty() && disable.is_empty() && !recommended {
+                let list =
+                    precept_ipc::operator::control(location, "project.list", json!({})).await?;
+                let active: std::collections::BTreeSet<String> = list
+                    .as_array()
+                    .and_then(|arr| arr.iter().find(|p| p["name"].as_str() == Some(&name)))
+                    .ok_or(Error::NotFound)?["builtins"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect();
+                let entries: Vec<Value> = precept_core::builtins::ALL
+                    .iter()
+                    .map(|b| {
+                        json!({
+                            "id": b.id,
+                            "key": b.key,
+                            "title": b.title,
+                            "category": b.category.as_str(),
+                            "enforcement": b.enforcement,
+                            "recommended": b.recommended,
+                            "guards": b.guards.len(),
+                            "enabled": active.contains(b.id),
+                        })
+                    })
+                    .collect();
+                return Ok(json!({"name": name, "builtins": entries}));
+            }
+            if recommended {
+                for id in precept_core::builtins::recommended_ids() {
+                    if !disable.iter().any(|d| d == id) && !enable.iter().any(|e| e == id) {
+                        enable.push(id.to_owned());
+                    }
+                }
+            }
+            precept_ipc::operator::control(
+                location,
+                "project.builtins",
+                json!({"name": name, "enable": enable, "disable": disable}),
+            )
+            .await
         }
     }
 }

@@ -450,6 +450,7 @@ fn list(model: Signal<Model>) -> impl IntoElement {
                     agents: true,
                     propose: false,
                     gate: false,
+                    builtins: Vec::new(),
                 })
                 .collect(),
             None => Vec::new(),

@@ -584,7 +584,12 @@ fn rules(m: &Model) -> Vec<Check> {
     let guarded = rules
         .iter()
         .filter(|r| r.guards > 0 && r.enforcement.as_deref() == Some("hard"))
-        .count();
+        .count()
+        + p.context
+            .builtin_rules
+            .iter()
+            .filter(|r| r.guards > 0 && r.enforcement == "hard")
+            .count();
     let gate_on = m
         .data
         .as_ref()

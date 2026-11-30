@@ -2,6 +2,7 @@
 pub(crate) mod agents;
 pub(crate) mod assess;
 pub mod brand_preview;
+pub(crate) mod builtins;
 pub(crate) mod connection;
 pub(crate) mod doctor;
 pub(crate) mod handoff;
@@ -54,6 +55,8 @@ enum PageKey {
         phase: Phase,
         data: usize,
         project: Option<String>,
+        builtin_open: bool,
+        builtin_error: Option<String>,
         filter: String,
         tags: Vec<String>,
         locale: precept_ui_core::i18n::Locale,
@@ -142,6 +145,8 @@ pub(crate) fn section_page(model: Signal<Model>) -> impl IntoElement {
                 phase: m.phase.clone(),
                 data,
                 project: m.selected_project.clone(),
+                builtin_open: m.rules_builtin_open,
+                builtin_error: m.builtin_error.clone(),
                 filter: m.filter.clone(),
                 tags: m.tag_filter.clone(),
                 locale: m.locale,
@@ -243,6 +248,9 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
         return body.child(dashboard(model));
     }
     if current.section == Section::Rules {
+        if current.rules_builtin_open {
+            return body.child(builtins::page(model));
+        }
         return body.child(preferences(model));
     }
     if current.section == Section::Handoff {

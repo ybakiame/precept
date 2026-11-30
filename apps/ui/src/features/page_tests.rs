@@ -225,3 +225,71 @@ fn opacity_preview_updates_percentage_without_invalidating_palette() {
         "committing opacity should update model subscribers once"
     );
 }
+
+#[component]
+fn BuiltinRulesView() -> impl IntoElement {
+    let mut initial = Model::fixture();
+    initial.live = true;
+    initial.section = Section::Rules;
+    let snapshot = Arc::make_mut(initial.data.as_mut().unwrap());
+    snapshot.directory = vec![precept_ui_core::ProjectEntry {
+        name: "alpha".into(),
+        label: None,
+        root: "/home/u/alpha".into(),
+        state: "ready".into(),
+        agents: true,
+        propose: false,
+        gate: false,
+        builtins: vec!["destructive-git-guard".into()],
+    }];
+    snapshot.projects[0].context.builtin_rules = vec![precept_ui_core::BuiltinRule {
+        id: "destructive-git-guard".into(),
+        key: "destructive-git-guard".into(),
+        title: "Block destructive Git history rewrites".into(),
+        text: "Never rewrite shared Git history.".into(),
+        tags: vec!["git".into(), "safety".into()],
+        category: "safety".into(),
+        enforcement: "hard".into(),
+        guards: 7,
+    }];
+    let model = signal(initial);
+    nsh_core::element::desktop::window()
+        .id("main")
+        .content(move || {
+            view()
+                .flex_1()
+                .child(features::review::rules_tabs(model))
+                .child(
+                    view()
+                        .h(px(600.0))
+                        .child(scroll().child(section_page(model))),
+                )
+                .child(features::builtins::recommend_dialog(model))
+                .child(features::preferences::detail_dialog(model))
+                .into_element()
+        })
+        .into_element()
+}
+
+#[test]
+fn builtin_rules_tab_renders_catalog_gate_warning_and_recommend_preview() {
+    let mut app =
+        nsh_testing::Headless::start(EngineConfig::new(Root::of::<BuiltinRulesView>())).unwrap();
+    // Effective view renders the active built-in rule.
+    app.wait_for("Built-in rules").unwrap();
+    assert!(app.screen().shows("Block destructive Git history rewrites"));
+
+    // Switch to the Built-in tab and inspect the catalog, counts, and gate-off warning.
+    app.press("id:rules.builtin").unwrap();
+    app.wait_for("Workflow & memory discipline").unwrap();
+    assert!(app.screen().shows("Safety guards (pre-tool gate)"));
+    assert!(app.screen().shows("1/7 enabled"));
+    assert!(app.screen().shows(
+        "Pre-tool gate is off for this workspace — turn it on in Agents to enforce safety guards."
+    ));
+
+    // Pressing Enable recommended opens the preview dialog listing the rules.
+    app.press("id:rules.builtin.enable-recommended").unwrap();
+    app.wait_for("Enable recommended built-in rules").unwrap();
+    assert!(app.screen().shows("Enable 7 rules"));
+}
