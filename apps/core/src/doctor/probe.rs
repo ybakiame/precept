@@ -379,6 +379,33 @@ fn pointer(m: &Model) -> Check {
     }
 }
 
+/// Qoder's project file names this machine's paths: a row only while it is
+/// installed and Git could put it in a commit.
+fn qoder_git(m: &Model) -> Option<Check> {
+    let installed = m.agents.mcp.as_ref().is_some_and(|entries| {
+        entries
+            .clients
+            .iter()
+            .any(|e| matches!(e.client.as_str(), "qoder" | "qoder_cn") && e.installed)
+    });
+    let exclude = m
+        .agents
+        .exclude
+        .as_ref()
+        .filter(|_| installed && for_project(m, m.selected_project.as_deref()))?;
+    let (level, words) = match exclude.git()? {
+        "tracked" => (Level::Problem, Msg::QoderGitTracked),
+        "not_ignored" => (Level::Attention, Msg::QoderGitExposed),
+        _ => return None,
+    };
+    Some(check(
+        Msg::FeatureGitExclude,
+        level,
+        m.word(words),
+        Some(Fix::Agents),
+    ))
+}
+
 fn activity(m: &Model) -> Check {
     let title = Msg::DoctorActivity;
     let a = &m.agents.activity;
@@ -723,6 +750,7 @@ pub fn checks(m: &Model) -> Vec<Check> {
     out.extend(hooks(m));
     out.push(level(m));
     out.push(pointer(m));
+    out.extend(qoder_git(m));
     out.push(activity(m));
     out
 }

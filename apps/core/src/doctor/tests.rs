@@ -323,6 +323,25 @@ fn unread_is_never_a_pass_and_each_state_has_its_fix() {
         assert_eq!(find(&cs, title).level, Level::Off, "{title:?}");
     }
     assert_eq!(find(&cs, Msg::TileAgentsMd).level, Level::Off);
+    // The installed Qoder file: a row only while Git could commit it.
+    assert!(!cs.iter().any(|c| c.title == Msg::FeatureGitExclude));
+    for (git, level) in [
+        ("not_ignored", Some(Level::Attention)),
+        ("tracked", Some(Level::Problem)),
+        ("ignored", None),
+    ] {
+        m.agents.exclude = Some(crate::mcp::Exclude {
+            supported: true,
+            files: vec![crate::mcp::ExcludeFile {
+                path: ".qoder/settings.local.json".into(),
+                git: Some(git.into()),
+            }],
+            ..Default::default()
+        });
+        let cs = checks(&m);
+        let row = cs.iter().find(|c| c.title == Msg::FeatureGitExclude);
+        assert_eq!(row.map(|c| c.level), level, "{git}");
+    }
     let prefs = find(&cs, Msg::DoctorPreferences);
     assert_eq!(
         (prefs.level, prefs.fix),
