@@ -89,6 +89,9 @@ pub(super) fn mcp_checks(mcp: &Option<Result<Value>>, blocker: Blocker) -> Vec<C
         ("integration.mcp.antigravity", "antigravity"),
         ("integration.mcp.qoder", "qoder"),
         ("integration.mcp.qoder_cn", "qoder_cn"),
+        ("integration.mcp.workbuddy", "workbuddy"),
+        ("integration.mcp.workbuddy_ai", "workbuddy_ai"),
+        ("integration.mcp.codebuddy", "codebuddy"),
     ] {
         checks.push(integration_entry_check(
             id,
@@ -128,6 +131,9 @@ pub(super) fn hook_checks(hooks: &Option<Result<Value>>, blocker: Blocker) -> Ve
                 ("integration.hooks.antigravity", "antigravity"),
                 ("integration.hooks.qoder", "qoder"),
                 ("integration.hooks.qoder_cn", "qoder_cn"),
+                ("integration.hooks.workbuddy", "workbuddy"),
+                ("integration.hooks.workbuddy_ai", "workbuddy_ai"),
+                ("integration.hooks.codebuddy", "codebuddy"),
             ],
         ),
         (
@@ -138,6 +144,9 @@ pub(super) fn hook_checks(hooks: &Option<Result<Value>>, blocker: Blocker) -> Ve
                 ("integration.gate.antigravity", "antigravity"),
                 ("integration.gate.qoder", "qoder"),
                 ("integration.gate.qoder_cn", "qoder_cn"),
+                ("integration.gate.workbuddy", "workbuddy"),
+                ("integration.gate.workbuddy_ai", "workbuddy_ai"),
+                ("integration.gate.codebuddy", "codebuddy"),
             ],
         ),
     ] {

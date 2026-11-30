@@ -169,18 +169,41 @@ pub enum Vendor {
     Qoder,
     /// Qoder CN: `~/.qoder-cn/settings.json`, the same shape as Qoder.
     QoderCn,
+    /// WorkBuddy: `~/.workbuddy/settings.json`, Claude Code's hook shape.
+    /// Its MCP entry lives in `~/.workbuddy/mcp.json`.
+    #[serde(rename = "workbuddy")]
+    WorkBuddy,
+    /// WorkBuddy AI (international): `~/.workbuddy-ai/settings.json`, the same
+    /// shape in its own data root; MCP in `~/.workbuddy-ai/mcp.json`.
+    #[serde(rename = "workbuddy_ai")]
+    WorkBuddyAi,
+    /// CodeBuddy: `~/.codebuddy/settings.json`, Claude Code's hook shape.
+    /// Its CN and international editions share this root; MCP lives in
+    /// `~/.codebuddy/mcp.json`.
+    #[serde(rename = "codebuddy")]
+    CodeBuddy,
 }
 impl Vendor {
-    pub const ALL: [Vendor; 5] = [
+    pub const ALL: [Vendor; 8] = [
         Vendor::Claude,
         Vendor::Codex,
         Vendor::Antigravity,
         Vendor::Qoder,
         Vendor::QoderCn,
+        Vendor::WorkBuddy,
+        Vendor::WorkBuddyAi,
+        Vendor::CodeBuddy,
     ];
     /// The harnesses that read Claude Code's full hook shape, including the
     /// post-read warning and the pre-compaction reminder.
-    pub const CLAUDE_SHAPED: [Vendor; 3] = [Vendor::Claude, Vendor::Qoder, Vendor::QoderCn];
+    pub const CLAUDE_SHAPED: [Vendor; 6] = [
+        Vendor::Claude,
+        Vendor::Qoder,
+        Vendor::QoderCn,
+        Vendor::WorkBuddy,
+        Vendor::WorkBuddyAi,
+        Vendor::CodeBuddy,
+    ];
     fn file(self) -> (&'static str, &'static str) {
         match self {
             Vendor::Claude => (".claude", "settings.json"),
@@ -188,6 +211,9 @@ impl Vendor {
             Vendor::Antigravity => (".gemini/config", "hooks.json"),
             Vendor::Qoder => (".qoder", "settings.json"),
             Vendor::QoderCn => (".qoder-cn", "settings.json"),
+            Vendor::WorkBuddy => (".workbuddy", "settings.json"),
+            Vendor::WorkBuddyAi => (".workbuddy-ai", "settings.json"),
+            Vendor::CodeBuddy => (".codebuddy", "settings.json"),
         }
     }
     pub fn name(self) -> &'static str {
@@ -197,6 +223,9 @@ impl Vendor {
             Vendor::Antigravity => "antigravity",
             Vendor::Qoder => "qoder",
             Vendor::QoderCn => "qoder_cn",
+            Vendor::WorkBuddy => "workbuddy",
+            Vendor::WorkBuddyAi => "workbuddy_ai",
+            Vendor::CodeBuddy => "codebuddy",
         }
     }
 }
@@ -209,11 +238,12 @@ pub enum HookEvent {
     #[default]
     SessionStart,
     PreTool,
-    /// After a file read: warn when committed claims about it fail (Claude
-    /// Code only; other harnesses document no read hook that passes context).
+    /// After a file read: warn when committed claims about it fail (the
+    /// Claude-shaped harnesses; other harnesses document no read hook that
+    /// passes context).
     PostRead,
     /// Before the harness compacts the conversation: remind the agent to
-    /// keep its work session current (Claude Code).
+    /// keep its work session current (the Claude-shaped harnesses).
     PreCompact,
 }
 impl HookEvent {
@@ -231,7 +261,10 @@ impl HookEvent {
     fn matcher(self, vendor: Vendor) -> Option<&'static str> {
         match (self, vendor) {
             (Self::SessionStart, _) => None,
-            (Self::PreTool, Vendor::Claude) => Some("Bash|Write|Edit|MultiEdit|NotebookEdit"),
+            (
+                Self::PreTool,
+                Vendor::Claude | Vendor::WorkBuddy | Vendor::WorkBuddyAi | Vendor::CodeBuddy,
+            ) => Some("Bash|Write|Edit|MultiEdit|NotebookEdit"),
             (Self::PreTool, Vendor::Codex) => Some("Bash|apply_patch"),
             (Self::PreTool, Vendor::Antigravity) => Some(
                 "run_command|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content",
@@ -584,8 +617,9 @@ pub(crate) fn read_config(path: &Path) -> Result<Option<String>, Error> {
         .map_err(|_| Error::InvalidRequest)
 }
 
-/// Claude Code's and Codex's shape: `hooks.<Event>` groups of handlers (a
-/// tool event's group names its matcher).
+/// The grouped `hooks.<Event>` shape Claude Code, Codex, Qoder, WorkBuddy,
+/// WorkBuddy AI and CodeBuddy share: groups of handlers (a tool event's group
+/// names its matcher).
 fn edit_grouped(
     config: &mut crate::ojson::J,
     vendor: Vendor,
@@ -982,6 +1016,64 @@ mod tests {
             assert_eq!(
                 hook_status(home, vendor, "alpha", &start, HookEvent::SessionStart).unwrap()["current"],
                 true
+            );
+        }
+    }
+
+    #[test]
+    fn workbuddy_and_codebuddy_vendors_use_their_own_data_roots_and_claude_shape() {
+        for (vendor, dir_name, name) in [
+            (Vendor::WorkBuddy, ".workbuddy", "workbuddy"),
+            (Vendor::WorkBuddyAi, ".workbuddy-ai", "workbuddy_ai"),
+            (Vendor::CodeBuddy, ".codebuddy", "codebuddy"),
+        ] {
+            assert_eq!(vendor.name(), name);
+            assert_eq!(serde_json::to_value(vendor).unwrap(), json!(name));
+            assert_eq!(vendor.file(), (dir_name, "settings.json"));
+            assert!(Vendor::CLAUDE_SHAPED.contains(&vendor));
+            assert_eq!(
+                HookEvent::PreTool.matcher(vendor),
+                Some("Bash|Write|Edit|MultiEdit|NotebookEdit")
+            );
+            let dir = tempfile::tempdir().unwrap();
+            let home = dir.path();
+            let file = config_file(home, vendor);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(
+                &file,
+                r#"{"theme":"dark","hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo other"}]}]}}"#,
+            )
+            .unwrap();
+            let l = launch(Path::new("/r"));
+            for event in [
+                HookEvent::SessionStart,
+                HookEvent::PreTool,
+                HookEvent::PostRead,
+                HookEvent::PreCompact,
+            ] {
+                let cmd = command(&l, vendor, "alpha", event);
+                let d = hook_status(home, vendor, "alpha", &cmd, event).unwrap()["sha256"]
+                    .as_str()
+                    .map(str::to_owned);
+                let on =
+                    hook_apply(home, vendor, "alpha", &cmd, true, d.as_deref(), event).unwrap();
+                assert_eq!(on["installed"], true, "{name} {event:?}");
+                assert_eq!(on["file"], format!("~/{dir_name}/settings.json"));
+            }
+            let text = fs::read_to_string(&file).unwrap();
+            let v: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(v["theme"], "dark");
+            assert_eq!(
+                v["hooks"]["SessionStart"][0]["hooks"][0]["command"],
+                "echo other"
+            );
+            for key in ["SessionStart", "PreToolUse", "PostToolUse", "PreCompact"] {
+                assert!(v["hooks"][key].is_array(), "{name} {key}");
+            }
+            assert!(text.contains(&format!("--vendor {name} --project alpha")));
+            assert!(
+                home.join(format!("{dir_name}/settings.json.precept.bak"))
+                    .exists()
             );
         }
     }

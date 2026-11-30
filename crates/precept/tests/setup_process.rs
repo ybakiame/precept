@@ -262,7 +262,7 @@ fn guided_setup_applies_previewed_integrations_and_mcp_returns_context() {
             .unwrap()
             .success()
     );
-    let applied = fixture.setup_mode(false, &"yes\n".repeat(20), true, true);
+    let applied = fixture.setup_mode(false, &"yes\n".repeat(40), true, true);
     assert!(
         applied.status.success(),
         "{}",
@@ -273,7 +273,7 @@ fn guided_setup_applies_previewed_integrations_and_mcp_returns_context() {
     assert_eq!(applied["write_enabled"], false);
     assert_eq!(applied["cooperative_gate"], true);
     assert_eq!(applied["enforcement_claimed"], false);
-    assert_eq!(applied["changes"].as_array().unwrap().len(), 17);
+    assert_eq!(applied["changes"].as_array().unwrap().len(), 26);
     for file in [
         ".claude.json",
         ".claude/settings.json",
@@ -283,6 +283,12 @@ fn guided_setup_applies_previewed_integrations_and_mcp_returns_context() {
         ".gemini/config/hooks.json",
         ".qoder/settings.json",
         ".qoder-cn/settings.json",
+        ".workbuddy/settings.json",
+        ".workbuddy/mcp.json",
+        ".workbuddy-ai/settings.json",
+        ".workbuddy-ai/mcp.json",
+        ".codebuddy/settings.json",
+        ".codebuddy/mcp.json",
     ] {
         assert!(fixture.home.join(file).is_file(), "missing {file}");
     }
@@ -304,6 +310,25 @@ fn guided_setup_applies_previewed_integrations_and_mcp_returns_context() {
     for file in [".qoder/settings.json", ".qoder-cn/settings.json"] {
         let text = fs::read_to_string(fixture.home.join(file)).unwrap();
         assert!(text.contains("PreToolUse"), "{file}");
+        assert!(text.contains("mcpServers"), "{file}");
+    }
+    // WorkBuddy, WorkBuddy AI and CodeBuddy keep hooks and MCP in separate
+    // files inside their own data roots.
+    for file in [
+        ".workbuddy/settings.json",
+        ".workbuddy-ai/settings.json",
+        ".codebuddy/settings.json",
+    ] {
+        let text = fs::read_to_string(fixture.home.join(file)).unwrap();
+        assert!(text.contains("PreToolUse"), "{file}");
+        assert!(!text.contains("mcpServers"), "{file}");
+    }
+    for file in [
+        ".workbuddy/mcp.json",
+        ".workbuddy-ai/mcp.json",
+        ".codebuddy/mcp.json",
+    ] {
+        let text = fs::read_to_string(fixture.home.join(file)).unwrap();
         assert!(text.contains("mcpServers"), "{file}");
     }
 
@@ -332,6 +357,9 @@ fn guided_setup_applies_previewed_integrations_and_mcp_returns_context() {
     assert_eq!(check("integration.gate.antigravity")["status"], "ok");
     assert_eq!(check("integration.gate.qoder")["status"], "ok");
     assert_eq!(check("integration.gate.qoder_cn")["status"], "ok");
+    assert_eq!(check("integration.gate.workbuddy")["status"], "ok");
+    assert_eq!(check("integration.gate.workbuddy_ai")["status"], "ok");
+    assert_eq!(check("integration.gate.codebuddy")["status"], "ok");
     assert!(!doctor_text.contains("enforced"));
     assert!(!doctor_text.contains(&fixture.home.to_string_lossy().to_string()));
 

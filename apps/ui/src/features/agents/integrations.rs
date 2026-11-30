@@ -16,6 +16,9 @@ fn refresh_banner(model: Signal<Model>) -> impl IntoElement {
                 "antigravity" => Msg::TileAntigravity,
                 "qoder" => Msg::TileQoder,
                 "qoder_cn" => Msg::TileQoderCn,
+                "workbuddy" => Msg::TileWorkBuddy,
+                "workbuddy_ai" => Msg::TileWorkBuddyAi,
+                "codebuddy" => Msg::TileCodeBuddy,
                 _ => Msg::TileClaude,
             })
             .to_owned()
@@ -123,7 +126,8 @@ fn agent_card_header(model: Signal<Model>, agent: &'static str, title: Msg) -> i
 }
 
 /// A Claude-shaped harness: MCP plus the session-start, gate, post-read and
-/// pre-compact hooks (Claude Code, Qoder and Qoder CN read the same shape).
+/// pre-compact hooks (Claude Code, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI and
+/// CodeBuddy read the same shape).
 fn full_agent_card(model: Signal<Model>, vendor: &'static str, title: Msg) -> impl IntoElement {
     surface(model)
         .child(agent_card_header(model, vendor, title))
@@ -223,6 +227,26 @@ pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
             "antigravity",
             Msg::TileAntigravity,
         )));
+    let workbuddy_row = view()
+        .flex_row()
+        .flex_wrap()
+        .items_start()
+        .gap_4()
+        .child(view().flex_1().min_w(px(340.0)).child(full_agent_card(
+            model,
+            "workbuddy",
+            Msg::TileWorkBuddy,
+        )))
+        .child(view().flex_1().min_w(px(340.0)).child(full_agent_card(
+            model,
+            "workbuddy_ai",
+            Msg::TileWorkBuddyAi,
+        )))
+        .child(view().flex_1().min_w(px(340.0)).child(full_agent_card(
+            model,
+            "codebuddy",
+            Msg::TileCodeBuddy,
+        )));
     let shared = surface(model)
         .title_fn(word(model, Msg::SharedIntegrationsTitle))
         .child(
@@ -258,6 +282,7 @@ pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
         .child(full_agent_card(model, "claude", Msg::TileClaude))
         .child(qoder_pair)
         .child(pair)
+        .child(workbuddy_row)
         .child(shared)
 }
 
@@ -289,7 +314,7 @@ pub(super) fn hook_command(model: Signal<Model>) -> impl IntoElement {
                     .map(|h| {
                         h.command.replace(
                             "--vendor claude",
-                            "--vendor <claude|codex|antigravity|qoder|qoder_cn>",
+                            "--vendor <claude|codex|antigravity|qoder|qoder_cn|workbuddy|workbuddy_ai|codebuddy>",
                         )
                     })
                     .unwrap_or_default()

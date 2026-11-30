@@ -131,7 +131,7 @@ fn session_start_briefing_reaches_each_harness_shape_and_fails_open() {
     // A harness that reads Claude Code's shape names itself with --client.
     let (ok, out, _) = hook(
         &f,
-        "claude --client codebuddy",
+        "claude --client cursor",
         &cap,
         r#"{"source":"startup"}"#,
     );
@@ -145,8 +145,15 @@ fn session_start_briefing_reaches_each_harness_shape_and_fails_open() {
             .contains("# Precept")
     );
 
-    // Qoder and Qoder CN read Claude Code's shape under their own vendor.
-    for vendor in ["qoder", "qoder_cn"] {
+    // Qoder, Qoder CN, WorkBuddy, WorkBuddy AI and CodeBuddy read Claude
+    // Code's shape under their own vendor.
+    for vendor in [
+        "qoder",
+        "qoder_cn",
+        "workbuddy",
+        "workbuddy_ai",
+        "codebuddy",
+    ] {
         let (ok, out, _) = hook(&f, vendor, &cap, r#"{"source":"startup"}"#);
         assert!(ok, "{vendor}");
         let v: Value = serde_json::from_str(&out).unwrap();
@@ -189,9 +196,12 @@ fn session_start_briefing_reaches_each_harness_shape_and_fails_open() {
         clients,
         [
             "antigravity hook",
+            "codebuddy hook",
+            "workbuddy_ai hook",
+            "workbuddy hook",
             "qoder_cn hook",
             "qoder hook",
-            "codebuddy hook",
+            "cursor hook",
             "codex hook",
             "claude-code hook"
         ]
@@ -268,7 +278,7 @@ fn pre_compact_reminds_the_agent_to_keep_its_work_session_current() {
         .unwrap();
     // Every Claude-shaped harness offers the event; only Claude's is on.
     let compact = status["compact_hooks"].as_array().unwrap();
-    assert_eq!(compact.len(), 3);
+    assert_eq!(compact.len(), 6);
     let installed: Vec<&str> = compact
         .iter()
         .filter(|h| h["installed"] == true)

@@ -61,8 +61,8 @@ fn hooks_switch_on_brief_inside_the_project_only_and_switch_off() {
     assert_eq!(claude["file"], "~/.claude/settings.json");
     assert_eq!(
         status["hooks"].as_array().unwrap().len(),
-        5,
-        "Claude Code, Codex, Antigravity, Qoder and Qoder CN"
+        8,
+        "Claude Code, Codex, Antigravity, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI and CodeBuddy"
     );
 
     let agent = f.daemon.credential("agent-alpha.cap");
@@ -163,7 +163,10 @@ fn one_mcp_entry_per_client_serves_the_project_of_the_session_folder() {
             "~/.codex/config.toml",
             "~/.gemini/config/mcp_config.json",
             "~/.qoder/settings.json",
-            "~/.qoder-cn/settings.json"
+            "~/.qoder-cn/settings.json",
+            "~/.workbuddy/mcp.json",
+            "~/.workbuddy-ai/mcp.json",
+            "~/.codebuddy/mcp.json"
         ]
     );
     assert_eq!(status["clients"][0]["legacy"], 1);
@@ -178,9 +181,18 @@ fn one_mcp_entry_per_client_serves_the_project_of_the_session_folder() {
             .control("integration.mcp", json!({"project":"alpha"})),
         Err(Error::InvalidRequest)
     );
-    for (i, client) in ["claude", "codex", "antigravity", "qoder", "qoder_cn"]
-        .iter()
-        .enumerate()
+    for (i, client) in [
+        "claude",
+        "codex",
+        "antigravity",
+        "qoder",
+        "qoder_cn",
+        "workbuddy",
+        "workbuddy_ai",
+        "codebuddy",
+    ]
+    .iter()
+    .enumerate()
     {
         let on = f
             .daemon

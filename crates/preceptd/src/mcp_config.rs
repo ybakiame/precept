@@ -29,14 +29,26 @@ pub enum Client {
     Qoder,
     /// Qoder CN: `~/.qoder-cn/settings.json`, `mcpServers`.
     QoderCn,
+    /// WorkBuddy: `~/.workbuddy/mcp.json`, `mcpServers`.
+    #[serde(rename = "workbuddy")]
+    WorkBuddy,
+    /// WorkBuddy AI (international): `~/.workbuddy-ai/mcp.json`, `mcpServers`.
+    #[serde(rename = "workbuddy_ai")]
+    WorkBuddyAi,
+    /// CodeBuddy: `~/.codebuddy/mcp.json`, `mcpServers` (both editions).
+    #[serde(rename = "codebuddy")]
+    CodeBuddy,
 }
 impl Client {
-    pub const ALL: [Client; 5] = [
+    pub const ALL: [Client; 8] = [
         Client::Claude,
         Client::Codex,
         Client::Antigravity,
         Client::Qoder,
         Client::QoderCn,
+        Client::WorkBuddy,
+        Client::WorkBuddyAi,
+        Client::CodeBuddy,
     ];
     fn file(self) -> &'static str {
         match self {
@@ -45,6 +57,9 @@ impl Client {
             Client::Antigravity => ".gemini/config/mcp_config.json",
             Client::Qoder => ".qoder/settings.json",
             Client::QoderCn => ".qoder-cn/settings.json",
+            Client::WorkBuddy => ".workbuddy/mcp.json",
+            Client::WorkBuddyAi => ".workbuddy-ai/mcp.json",
+            Client::CodeBuddy => ".codebuddy/mcp.json",
         }
     }
     pub(crate) fn config_path(self, home: &Path) -> std::path::PathBuf {
@@ -455,6 +470,55 @@ mod tests {
             Err(Error::InvalidRequest)
         );
         assert_eq!(fs::read_to_string(&file).unwrap(), inline);
+    }
+
+    #[test]
+    fn workbuddy_and_codebuddy_mcp_entries_are_written_to_their_own_mcp_json() {
+        for (client, file, name) in [
+            (Client::WorkBuddy, ".workbuddy/mcp.json", "workbuddy"),
+            (
+                Client::WorkBuddyAi,
+                ".workbuddy-ai/mcp.json",
+                "workbuddy_ai",
+            ),
+            (Client::CodeBuddy, ".codebuddy/mcp.json", "codebuddy"),
+        ] {
+            assert_eq!(serde_json::to_value(client).unwrap(), json!(name));
+            let dir = tempfile::tempdir().unwrap();
+            let home = dir.path();
+            let path = home.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(
+                &path,
+                r#"{"mcpServers":{"other":{"url":"https://example.com/mcp"}},"disabledMcpServers":[]}"#,
+            )
+            .unwrap();
+            let l = launch("/r");
+            let s = status(home, client, &l).unwrap();
+            assert_eq!(s["file"], format!("~/{file}"));
+            assert_eq!(s["client"], name);
+            assert_eq!(s["installed"], false);
+            let on = apply(home, client, &l, true, digest(&path).as_deref()).unwrap();
+            assert_eq!(on["action"], "added");
+            assert_eq!(on["current"], true);
+            let text = fs::read_to_string(&path).unwrap();
+            let v: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(
+                v["mcpServers"]["precept"]["command"],
+                "/usr/bin/precept-mcp"
+            );
+            assert!(v["mcpServers"]["precept"].get("type").is_none());
+            assert_eq!(v["mcpServers"]["other"]["url"], "https://example.com/mcp");
+            assert_eq!(v["disabledMcpServers"], json!([]));
+            assert!(home.join(format!("{file}.precept.bak")).exists());
+            let off = apply(home, client, &l, false, digest(&path).as_deref()).unwrap();
+            assert_eq!(off["installed"], false);
+            let v: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+            assert_eq!(
+                v["mcpServers"],
+                json!({"other": {"url": "https://example.com/mcp"}})
+            );
+        }
     }
 
     #[test]

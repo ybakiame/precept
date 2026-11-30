@@ -398,7 +398,10 @@ fn integration_layers_cover_unavailable_off_outdated_malformed_and_unknown() {
             {"client":"codex","installed":false,"current":false,"malformed":false},
             {"client":"antigravity","installed":true,"current":true,"malformed":false,"broken":false},
             {"client":"qoder","installed":true,"current":true,"malformed":false,"broken":false},
-            {"client":"qoder_cn","installed":false,"current":false,"malformed":false,"broken":false}
+            {"client":"qoder_cn","installed":false,"current":false,"malformed":false,"broken":false},
+            {"client":"workbuddy","installed":true,"current":true,"malformed":false,"broken":false},
+            {"client":"workbuddy_ai","installed":false,"current":false,"malformed":false,"broken":false},
+            {"client":"codebuddy","installed":true,"current":true,"malformed":false,"broken":false}
         ]})));
         let checks = mcp_checks(&value, Blocker::None);
         assert_eq!(find(&checks, "integration.mcp.claude").status, status);
@@ -411,6 +414,18 @@ fn integration_layers_cover_unavailable_off_outdated_malformed_and_unknown() {
         assert_eq!(
             find(&checks, "integration.mcp.qoder_cn").status,
             Status::Off
+        );
+        assert_eq!(
+            find(&checks, "integration.mcp.workbuddy").status,
+            Status::Ok
+        );
+        assert_eq!(
+            find(&checks, "integration.mcp.workbuddy_ai").status,
+            Status::Off
+        );
+        assert_eq!(
+            find(&checks, "integration.mcp.codebuddy").status,
+            Status::Ok
         );
     }
     let checks = mcp_checks(
@@ -429,14 +444,20 @@ fn integration_layers_cover_unavailable_off_outdated_malformed_and_unknown() {
             {"vendor":"codex","installed":true,"current":false,"malformed":false},
             {"vendor":"antigravity","installed":true,"current":true,"malformed":false},
             {"vendor":"qoder","installed":true,"current":true,"malformed":false},
-            {"vendor":"qoder_cn","installed":false,"current":false,"malformed":false}
+            {"vendor":"qoder_cn","installed":false,"current":false,"malformed":false},
+            {"vendor":"workbuddy","installed":true,"current":true,"malformed":false},
+            {"vendor":"workbuddy_ai","installed":false,"current":false,"malformed":false},
+            {"vendor":"codebuddy","installed":true,"current":true,"malformed":false}
         ],
         "gate_hooks":[
             {"vendor":"claude","installed":false,"current":false,"malformed":false},
             {"vendor":"codex","installed":false,"current":false,"malformed":true},
             {"vendor":"antigravity","installed":true,"current":true,"malformed":false},
             {"vendor":"qoder","installed":true,"current":true,"malformed":false},
-            {"vendor":"qoder_cn","installed":false,"current":false,"malformed":false}
+            {"vendor":"qoder_cn","installed":false,"current":false,"malformed":false},
+            {"vendor":"workbuddy","installed":true,"current":true,"malformed":false},
+            {"vendor":"workbuddy_ai","installed":false,"current":false,"malformed":false},
+            {"vendor":"codebuddy","installed":true,"current":true,"malformed":false}
         ]
     })));
     let checks = hook_checks(&hooks, Blocker::None);
@@ -468,6 +489,30 @@ fn integration_layers_cover_unavailable_off_outdated_malformed_and_unknown() {
         Status::Off
     );
     assert_eq!(find(&checks, "integration.gate.qoder").status, Status::Ok);
+    assert_eq!(
+        find(&checks, "integration.hooks.workbuddy").status,
+        Status::Ok
+    );
+    assert_eq!(
+        find(&checks, "integration.hooks.workbuddy_ai").status,
+        Status::Off
+    );
+    assert_eq!(
+        find(&checks, "integration.hooks.codebuddy").status,
+        Status::Ok
+    );
+    assert_eq!(
+        find(&checks, "integration.gate.workbuddy").status,
+        Status::Ok
+    );
+    assert_eq!(
+        find(&checks, "integration.gate.workbuddy_ai").status,
+        Status::Off
+    );
+    assert_eq!(
+        find(&checks, "integration.gate.codebuddy").status,
+        Status::Ok
+    );
 
     for (malformed, state, status, reason) in [
         (false, "current", Status::Ok, Reason::PointerCurrent),

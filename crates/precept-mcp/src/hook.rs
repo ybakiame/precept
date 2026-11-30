@@ -28,6 +28,15 @@ enum Vendor {
     /// Qoder CN: `~/.qoder-cn/settings.json`, the same shape as Qoder.
     #[value(name = "qoder_cn")]
     QoderCn,
+    /// WorkBuddy: `~/.workbuddy/settings.json`, Claude Code's hook shape.
+    #[value(name = "workbuddy")]
+    WorkBuddy,
+    /// WorkBuddy AI (international): `~/.workbuddy-ai/settings.json`.
+    #[value(name = "workbuddy_ai")]
+    WorkBuddyAi,
+    /// CodeBuddy: `~/.codebuddy/settings.json`, Claude Code's hook shape.
+    #[value(name = "codebuddy")]
+    CodeBuddy,
 }
 impl Vendor {
     fn label(self) -> &'static str {
@@ -37,7 +46,15 @@ impl Vendor {
             Self::Antigravity => "antigravity hook",
             Self::Qoder => "qoder hook",
             Self::QoderCn => "qoder_cn hook",
+            Self::WorkBuddy => "workbuddy hook",
+            Self::WorkBuddyAi => "workbuddy_ai hook",
+            Self::CodeBuddy => "codebuddy hook",
         }
+    }
+    /// Harnesses that read Claude Code's full hook shape, including the
+    /// post-read warning and the pre-compaction reminder.
+    fn claude_shaped(self) -> bool {
+        !matches!(self, Self::Codex | Self::Antigravity)
     }
 }
 
@@ -219,11 +236,12 @@ async fn read_check(args: &Args, stdin: &[u8]) -> precept_ipc::Result<Option<Str
 
 /// The post-read warning in `vendor`'s shape (`None`: say nothing).
 fn read_output(vendor: Vendor, warning: &str) -> Option<Value> {
-    match vendor {
-        Vendor::Claude | Vendor::Qoder | Vendor::QoderCn => Some(json!({
+    if vendor.claude_shaped() {
+        Some(json!({
             "hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": warning}
-        })),
-        Vendor::Codex | Vendor::Antigravity => None,
+        }))
+    } else {
+        None
     }
 }
 
@@ -260,11 +278,12 @@ async fn compact_note(args: &Args, stdin: &[u8]) -> precept_ipc::Result<String> 
 
 /// The pre-compaction reminder in `vendor`'s shape (`None`: say nothing).
 fn compact_output(vendor: Vendor, note: &str) -> Option<Value> {
-    match vendor {
-        Vendor::Claude | Vendor::Qoder | Vendor::QoderCn => Some(json!({
+    if vendor.claude_shaped() {
+        Some(json!({
             "hookSpecificOutput": {"hookEventName": "PreCompact", "additionalContext": note}
-        })),
-        Vendor::Codex | Vendor::Antigravity => None,
+        }))
+    } else {
+        None
     }
 }
 
@@ -322,15 +341,16 @@ fn lexical_relative(root: &std::path::Path, cwd: &std::path::Path, path: &str) -
 
 /// The gate's denial in `vendor`'s PreToolUse shape.
 fn deny_output(vendor: Vendor, reason: &str) -> Value {
-    match vendor {
-        Vendor::Claude | Vendor::Codex | Vendor::Qoder | Vendor::QoderCn => json!({
+    if vendor == Vendor::Antigravity {
+        json!({"decision": "deny", "reason": reason})
+    } else {
+        json!({
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "deny",
                 "permissionDecisionReason": reason
             }
-        }),
-        Vendor::Antigravity => json!({"decision": "deny", "reason": reason}),
+        })
     }
 }
 
@@ -438,13 +458,14 @@ fn moment(stdin: &[u8]) -> Moment {
 
 /// The briefing in `vendor`'s SessionStart shape.
 fn output(vendor: Vendor, briefing: &str) -> Value {
-    match vendor {
-        Vendor::Claude | Vendor::Codex | Vendor::Qoder | Vendor::QoderCn => json!({
-            "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": briefing}
-        }),
-        Vendor::Antigravity => json!({
+    if vendor == Vendor::Antigravity {
+        json!({
             "injectSteps": [{"systemMessage": {"systemMessage": briefing}}]
-        }),
+        })
+    } else {
+        json!({
+            "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": briefing}
+        })
     }
 }
 
@@ -716,6 +737,34 @@ mod tests {
             output(Vendor::Claude, "b")["hookSpecificOutput"]["additionalContext"],
             "b"
         );
+        // WorkBuddy, WorkBuddy AI and CodeBuddy read Claude Code's full shape.
+        for (vendor, label) in [
+            (Vendor::WorkBuddy, "workbuddy hook"),
+            (Vendor::WorkBuddyAi, "workbuddy_ai hook"),
+            (Vendor::CodeBuddy, "codebuddy hook"),
+        ] {
+            assert_eq!(vendor.label(), label);
+            assert_eq!(
+                output(vendor, "b")["hookSpecificOutput"]["additionalContext"],
+                "b"
+            );
+            assert_eq!(
+                deny_output(vendor, "no")["hookSpecificOutput"]["permissionDecision"],
+                "deny"
+            );
+            assert_eq!(
+                read_output(vendor, "w"),
+                Some(json!({
+                    "hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "w"}
+                }))
+            );
+            assert_eq!(
+                compact_output(vendor, "n"),
+                Some(json!({
+                    "hookSpecificOutput": {"hookEventName": "PreCompact", "additionalContext": "n"}
+                }))
+            );
+        }
         assert_eq!(
             output(Vendor::Antigravity, "b"),
             json!({"injectSteps": [{"systemMessage": {"systemMessage": "b"}}]})

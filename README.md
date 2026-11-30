@@ -30,7 +30,8 @@ an MCP server, harness hooks and an NSH desktop operator app.
   repository rule and full rule text on demand through MCP, an opt-in pre-tool
   gate and a stale-document warning through harness hooks, and repository rules
   (`.precept/rules/`) with checks.
-  Precept sets up Claude Code, Codex, Antigravity, Qoder and Qoder CN; other agents connect themselves with
+  Precept sets up Claude Code, Codex, Antigravity, Qoder, Qoder CN, WorkBuddy,
+  WorkBuddy AI and CodeBuddy; other agents connect themselves with
   the [`precept-connect` skill](skills/precept-connect/SKILL.md) (`precept skill`
   fills in this machine's values).
 - Project memory that agents keep themselves (this machine's environment,

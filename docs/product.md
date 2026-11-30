@@ -21,7 +21,8 @@ permits is not implemented until those documents describe it.
 ## User and problem
 
 The primary user is a developer working in local Git checkouts with one or more
-coding agents (Claude Code, Codex, Antigravity, Qoder and others). Rules live in
+coding agents (Claude Code, Codex, Antigravity, Qoder, WorkBuddy, CodeBuddy and
+others). Rules live in
 per-tool files and memories that drift apart; agents do not reliably ask for
 context; documentation rots; switching agents loses the goal, the to-do list and
 the constraints; an old test claim turns into a false current PASS. The developer
@@ -96,7 +97,7 @@ Two channels carry rules to an agent; use both where the harness allows it.
 | What the agent reads | Confirmed preferences, a bounded index entry for every applicable repository rule (key, title, enforcement, check state and full-text pointer), open work sessions (at most 12 KiB, then cut), and project memory in its own 3 KiB | Everything, narrowed by path, language or task; documents on request; Handoffs | Both |
 | Can the agent give back | No (read-only) | Yes: rule suggestions and updates, its work session, project memory | Yes |
 | Continuity across agents and compaction | Sees work others left, cannot record its own | Records its work, may not read others' | The full loop |
-| Harnesses | Claude Code, Codex, Antigravity, Qoder and Qoder CN, set up by Precept; others with Claude Code's hook format connect themselves through the `precept-connect` skill | Any MCP client | Claude Code, Codex, Antigravity, Qoder and Qoder CN |
+| Harnesses | Claude Code, Codex, Antigravity, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI and CodeBuddy, set up by Precept; others with Claude Code's hook format connect themselves through the `precept-connect` skill | Any MCP client | Claude Code, Codex, Antigravity, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI and CodeBuddy |
 
 The MCP channel binds only when the harness delivers the session folder (MCP roots,
 or starting the server in the project folder). Qoder CN currently does neither, so
@@ -110,7 +111,12 @@ of replacing whole lists. Another conversation can read the full session, resume
 it explicitly, or append work without deleting unrelated items. Briefings group
 items by state, and an operator-saved Handoff preserves their metadata.
 
-Precept sets up and supports Claude Code, Codex, Antigravity, Qoder and Qoder CN. Any other agent connects
+Precept sets up and supports Claude Code, Codex, Antigravity, Qoder, Qoder CN,
+WorkBuddy, WorkBuddy AI and CodeBuddy. WorkBuddy and WorkBuddy AI keep separate
+data roots; CodeBuddy's CN and international editions share one. WorkBuddy and
+WorkBuddy AI ask the operator to trust a newly written MCP server in their
+connector settings; CodeBuddy Code asks for a one-time review of hooks written
+directly into `settings.json` in its `/hooks` menu. Any other agent connects
 itself: `precept skill` prints the `precept-connect` skill with this machine's
 MCP command and hook commands, and the agent follows it with the developer's
 approval. Such connections are the developer's own configuration; Precept does
@@ -121,7 +127,7 @@ Add-ons, for the cases that need them:
 | Add-on | What it adds | When to use it | Cost |
 | --- | --- | --- | --- |
 | Pre-tool gate | Denies shell commands and file writes that break a hard rule's guard | Things that must not happen (force pushes, editing a lock file), with those rules committed | One local question per mediated tool call; only calls routed through the hook; not a sandbox |
-| Stale-document warning | After a file read, tells the agent when committed rule checks on that file fail | Documents that drift from the code, with checks committed | One local question per read; Claude Code, Qoder and Qoder CN; never blocks |
+| Stale-document warning | After a file read, tells the agent when committed rule checks on that file fail | Documents that drift from the code, with checks committed | One local question per read; Claude Code, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI and CodeBuddy; never blocks |
 | AGENTS.md pointer | Tells agents that read AGENTS.md to call the `precept` MCP server | Agents without a session-start hook, or MCP-only setups | Committed: teammates without Precept see a pointer to a server they do not have; best for solo repositories or teams that all use Precept |
 | Rules in Git (`.precept/rules`) | Conventions that travel with the repository, reviewed like code, for every person and machine; checks and guards | Shared conventions; checks ("verified"); the gate, whose guards come only from committed rule files | Kept and committed in the repository; uncommitted files do not apply |
 

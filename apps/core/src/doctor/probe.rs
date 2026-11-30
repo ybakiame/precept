@@ -2,20 +2,26 @@ use super::presentation::{Check, Fix, Level, check};
 use crate::{Model, Phase, i18n::Msg};
 
 /// The harnesses with a one-switch session-start hook, in page order.
-pub const HOOKS: [(&str, Msg); 5] = [
+pub const HOOKS: [(&str, Msg); 8] = [
     ("claude", Msg::DoctorHookClaude),
     ("codex", Msg::DoctorHookCodex),
     ("antigravity", Msg::DoctorHookAntigravity),
     ("qoder", Msg::DoctorHookQoder),
     ("qoder_cn", Msg::DoctorHookQoderCn),
+    ("workbuddy", Msg::DoctorHookWorkBuddy),
+    ("workbuddy_ai", Msg::DoctorHookWorkBuddyAi),
+    ("codebuddy", Msg::DoctorHookCodeBuddy),
 ];
 /// The clients with a one-switch MCP entry, in page order.
-pub const MCP: [(&str, Msg); 5] = [
+pub const MCP: [(&str, Msg); 8] = [
     ("claude", Msg::DoctorMcpClaude),
     ("codex", Msg::DoctorMcpCodex),
     ("antigravity", Msg::DoctorMcpAntigravity),
     ("qoder", Msg::DoctorMcpQoder),
     ("qoder_cn", Msg::DoctorMcpQoderCn),
+    ("workbuddy", Msg::DoctorMcpWorkBuddy),
+    ("workbuddy_ai", Msg::DoctorMcpWorkBuddyAi),
+    ("codebuddy", Msg::DoctorMcpCodeBuddy),
 ];
 
 fn daemon(m: &Model) -> Check {
@@ -580,6 +586,9 @@ fn rules(m: &Model) -> Vec<Check> {
                 ("antigravity", Msg::TileAntigravity),
                 ("qoder", Msg::TileQoder),
                 ("qoder_cn", Msg::TileQoderCn),
+                ("workbuddy", Msg::TileWorkBuddy),
+                ("workbuddy_ai", Msg::TileWorkBuddyAi),
+                ("codebuddy", Msg::TileCodeBuddy),
             ]
             .iter()
             .filter(|(v, _)| h.of(v, "pre_tool").is_some_and(|s| s.installed))
@@ -664,6 +673,9 @@ fn level(m: &Model) -> Check {
         Msg::TileAntigravity,
         Msg::TileQoder,
         Msg::TileQoderCn,
+        Msg::TileWorkBuddy,
+        Msg::TileWorkBuddyAi,
+        Msg::TileCodeBuddy,
     ];
     let mut parts = vec![];
     let mut levels = vec![];

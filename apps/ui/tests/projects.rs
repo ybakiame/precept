@@ -272,6 +272,9 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     app.sees("Antigravity").unwrap();
     app.sees("Qoder").unwrap();
     app.sees("Qoder CN").unwrap();
+    app.sees("WorkBuddy").unwrap();
+    app.sees("WorkBuddy AI").unwrap();
+    app.sees("CodeBuddy").unwrap();
     contains(&mut app, "SessionStart hook");
     assert!(!app.screen().shows("Configure · precept"), "folded");
     app.presses("Advanced: manual setup").unwrap();
@@ -558,6 +561,17 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     let v: Value = serde_json::from_str(&qoder_text).unwrap();
     assert!(v["mcpServers"]["precept"]["command"].is_string());
     assert!(qoder_text.contains("--vendor qoder --project delta"));
+    // WorkBuddy keeps hooks and MCP in separate files inside its data root.
+    let wb_mcp = f.root.path().join(".workbuddy/mcp.json");
+    app.presses("WorkBuddy MCP server").unwrap();
+    contains(&mut app, "Listed in every session · ~/.workbuddy/mcp.json");
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(&wb_mcp).unwrap()).unwrap();
+    assert!(v["mcpServers"]["precept"]["command"].is_string());
+    let wb_hooks = f.root.path().join(".workbuddy/settings.json");
+    app.presses("WorkBuddy session-start hook").unwrap();
+    contains(&mut app, "Briefs each session · ~/.workbuddy/settings.json");
+    let text = std::fs::read_to_string(&wb_hooks).unwrap();
+    assert!(text.contains("--vendor workbuddy --project delta"));
     // The AGENTS.md switch: previewed before writing, removed at once.
     let agents_md = f.root.path().join("delta/AGENTS.md");
     assert!(!agents_md.exists());

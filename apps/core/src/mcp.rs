@@ -1,5 +1,5 @@
-//! MCP client configuration for one project: what to paste into Claude Code,
-//! Codex or any MCP client so it starts `precept-mcp` (a stdio program: no port,
+//! MCP client configuration for one project: what to paste into a supported
+//! agent or any MCP client so it starts `precept-mcp` (a stdio program: no port,
 //! no listener). The daemon supplies the executable and exact arguments
 //! (`project.mcp`); this only formats them. Paths only, never a token: the
 //! capability file is read by `precept-mcp` itself, inside the daemon's system.
@@ -31,15 +31,21 @@ pub enum Client {
     Antigravity,
     Qoder,
     QoderCn,
+    WorkBuddy,
+    WorkBuddyAi,
+    CodeBuddy,
     Json,
 }
 impl Client {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 9] = [
         Self::ClaudeCode,
         Self::Codex,
         Self::Antigravity,
         Self::Qoder,
         Self::QoderCn,
+        Self::WorkBuddy,
+        Self::WorkBuddyAi,
+        Self::CodeBuddy,
         Self::Json,
     ];
 }
@@ -54,7 +60,6 @@ pub enum Host {
     WindowsToWsl { distribution: String, user: String },
 }
 
-/// The MCP server name a client lists: `precept-<project>`.
 /// The one server name every client lists.
 pub const SERVER: &str = "precept";
 
@@ -138,6 +143,18 @@ pub fn snippet(client: Client, launch: &Launch, host: &Host) -> Option<String> {
             .unwrap_or_default();
             format!("# {file}: merge into its \"mcpServers\"\n{json}")
         }
+        Client::WorkBuddy | Client::WorkBuddyAi | Client::CodeBuddy => {
+            let file = match client {
+                Client::WorkBuddy => "~/.workbuddy/mcp.json",
+                Client::WorkBuddyAi => "~/.workbuddy-ai/mcp.json",
+                _ => "~/.codebuddy/mcp.json",
+            };
+            let json = serde_json::to_string_pretty(&serde_json::json!({
+                "mcpServers": { name: { "command": cmd, "args": args } }
+            }))
+            .unwrap_or_default();
+            format!("# {file}: merge into its \"mcpServers\"\n{json}")
+        }
         Client::Json => serde_json::to_string_pretty(&serde_json::json!({
             "mcpServers": { name: { "command": cmd, "args": args } }
         }))
@@ -154,6 +171,9 @@ pub fn hook_snippet(client: Client, launch: &Launch, host: &Host) -> Option<Stri
         Client::Antigravity => ("antigravity", "~/.gemini/config/hooks.json"),
         Client::Qoder => ("qoder", "~/.qoder/settings.json"),
         Client::QoderCn => ("qoder_cn", "~/.qoder-cn/settings.json"),
+        Client::WorkBuddy => ("workbuddy", "~/.workbuddy/settings.json"),
+        Client::WorkBuddyAi => ("workbuddy_ai", "~/.workbuddy-ai/settings.json"),
+        Client::CodeBuddy => ("codebuddy", "~/.codebuddy/settings.json"),
         Client::Json => return None,
     };
     let hook = Launch {
@@ -204,7 +224,7 @@ pub struct Pointer {
 /// One harness's session-start hook for a project (`integration.hooks`).
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 pub struct HookState {
-    /// `claude` or `codex`.
+    /// The hook vendor's name.
     pub vendor: String,
     /// Where it lives, `~/`-relative for display.
     pub file: String,
@@ -235,7 +255,8 @@ pub struct Hooks {
     /// Pre-tool gate entries.
     #[serde(default)]
     pub gate_hooks: Vec<HookState>,
-    /// Stale-document warning entries (after a file read; Claude Code only).
+    /// Stale-document warning entries (after a file read; the Claude-shaped
+    /// harnesses).
     #[serde(default)]
     pub read_hooks: Vec<HookState>,
     /// Compaction reminder entries (before the conversation is compacted).
@@ -262,10 +283,10 @@ impl Hooks {
     }
 }
 
-/// One client's `precept-<project>` MCP entry (`integration.mcp`).
+/// One client's `precept` MCP entry (`integration.mcp`).
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 pub struct McpEntry {
-    /// `claude` or `codex`.
+    /// The MCP client's name.
     pub client: String,
     /// Where it lives, `~/`-relative for display.
     pub file: String,
@@ -353,7 +374,16 @@ pub enum Level {
     None,
 }
 /// The agents a level is shown for: (hook vendor and MCP client name).
-pub const AGENTS: [&str; 5] = ["claude", "codex", "antigravity", "qoder", "qoder_cn"];
+pub const AGENTS: [&str; 8] = [
+    "claude",
+    "codex",
+    "antigravity",
+    "qoder",
+    "qoder_cn",
+    "workbuddy",
+    "workbuddy_ai",
+    "codebuddy",
+];
 impl AgentsPage {
     /// `agent`'s level from its session-start hook and MCP entry; `None`
     /// until both were read (never guessed).
@@ -518,6 +548,48 @@ mod tests {
         // A shell word with a space is quoted.
         let claude = snippet(Client::ClaudeCode, &launch(), &host).unwrap();
         assert!(claude.contains("-d 'Ubuntu 24.04' -u u"));
+    }
+    #[test]
+    fn workbuddy_and_codebuddy_snippets_use_separate_hooks_and_mcp_files() {
+        for (client, mcp_file, hook_file, vendor) in [
+            (
+                Client::WorkBuddy,
+                "~/.workbuddy/mcp.json",
+                "~/.workbuddy/settings.json",
+                "workbuddy",
+            ),
+            (
+                Client::WorkBuddyAi,
+                "~/.workbuddy-ai/mcp.json",
+                "~/.workbuddy-ai/settings.json",
+                "workbuddy_ai",
+            ),
+            (
+                Client::CodeBuddy,
+                "~/.codebuddy/mcp.json",
+                "~/.codebuddy/settings.json",
+                "codebuddy",
+            ),
+        ] {
+            let mcp = snippet(client, &launch(), &Host::Same).unwrap();
+            assert!(mcp.starts_with(&format!("# {mcp_file}")), "{mcp}");
+            let json: serde_json::Value =
+                serde_json::from_str(mcp.split_once('\n').unwrap().1).unwrap();
+            assert_eq!(
+                json["mcpServers"]["precept"]["command"],
+                "/usr/bin/precept-mcp"
+            );
+            let hook = hook_snippet(client, &launch(), &Host::Same).unwrap();
+            assert!(hook.starts_with(&format!("// {hook_file}")), "{hook}");
+            let json: serde_json::Value =
+                serde_json::from_str(hook.split_once('\n').unwrap().1).unwrap();
+            let cmd = json["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+                .as_str()
+                .unwrap();
+            assert!(cmd.starts_with(&format!("/usr/bin/precept-hook --vendor {vendor} ")));
+        }
+        assert_eq!(AGENTS.len(), 8);
+        assert!(Client::ALL.contains(&Client::WorkBuddyAi));
     }
     #[test]
     fn no_executable_means_no_snippet() {

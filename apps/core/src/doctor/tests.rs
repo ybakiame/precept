@@ -47,6 +47,9 @@ fn connection_level_needs_both_reads_and_names_each_agent() {
             hook("antigravity", false),
             hook("qoder", true),
             hook("qoder_cn", false),
+            hook("workbuddy", true),
+            hook("workbuddy_ai", false),
+            hook("codebuddy", true),
         ],
         ..Default::default()
     });
@@ -65,13 +68,16 @@ fn connection_level_needs_both_reads_and_names_each_agent() {
             entry("antigravity", true),
             entry("qoder", true),
             entry("qoder_cn", true),
+            entry("workbuddy", true),
+            entry("workbuddy_ai", true),
+            entry("codebuddy", true),
         ],
     });
     let c = find(&checks(&m), Msg::DoctorLevel).clone();
     assert_eq!(c.level, Level::Ok);
     assert_eq!(
         c.detail,
-        "Claude Code: Hooks + MCP; Codex: MCP only; Antigravity: MCP only; Qoder: Hooks + MCP; Qoder CN: MCP only"
+        "Claude Code: Hooks + MCP; Codex: MCP only; Antigravity: MCP only; Qoder: Hooks + MCP; Qoder CN: MCP only; WorkBuddy: Hooks + MCP; WorkBuddy AI: MCP only; CodeBuddy: Hooks + MCP"
     );
     m.agents.mcp = Some(McpEntries {
         available: true,
@@ -81,6 +87,9 @@ fn connection_level_needs_both_reads_and_names_each_agent() {
             entry("antigravity", false),
             entry("qoder", false),
             entry("qoder_cn", false),
+            entry("workbuddy", false),
+            entry("workbuddy_ai", false),
+            entry("codebuddy", false),
         ],
     });
     assert_eq!(find(&checks(&m), Msg::DoctorLevel).level, Level::Attention);
@@ -209,6 +218,18 @@ fn unread_is_never_a_pass_and_each_state_has_its_fix() {
                 vendor: "qoder_cn".into(),
                 ..Default::default()
             },
+            HookState {
+                vendor: "workbuddy".into(),
+                ..Default::default()
+            },
+            HookState {
+                vendor: "workbuddy_ai".into(),
+                ..Default::default()
+            },
+            HookState {
+                vendor: "codebuddy".into(),
+                ..Default::default()
+            },
         ],
         ..Default::default()
     });
@@ -249,6 +270,18 @@ fn unread_is_never_a_pass_and_each_state_has_its_fix() {
                 client: "qoder_cn".into(),
                 ..Default::default()
             },
+            crate::mcp::McpEntry {
+                client: "workbuddy".into(),
+                ..Default::default()
+            },
+            crate::mcp::McpEntry {
+                client: "workbuddy_ai".into(),
+                ..Default::default()
+            },
+            crate::mcp::McpEntry {
+                client: "codebuddy".into(),
+                ..Default::default()
+            },
         ],
     });
     let cs = checks(&m);
@@ -257,6 +290,13 @@ fn unread_is_never_a_pass_and_each_state_has_its_fix() {
     assert_eq!(find(&cs, Msg::DoctorMcpAntigravity).level, Level::Ok);
     assert_eq!(find(&cs, Msg::DoctorMcpQoder).level, Level::Ok);
     assert_eq!(find(&cs, Msg::DoctorMcpQoderCn).level, Level::Off);
+    for title in [
+        Msg::DoctorMcpWorkBuddy,
+        Msg::DoctorMcpWorkBuddyAi,
+        Msg::DoctorMcpCodeBuddy,
+    ] {
+        assert_eq!(find(&cs, title).level, Level::Off, "{title:?}");
+    }
     let profile = find(&cs, Msg::DoctorProfile);
     assert_eq!(
         (profile.level, profile.fix),
@@ -268,6 +308,13 @@ fn unread_is_never_a_pass_and_each_state_has_its_fix() {
     assert_eq!(find(&cs, Msg::DoctorHookAntigravity).level, Level::Ok);
     assert_eq!(find(&cs, Msg::DoctorHookQoder).level, Level::Ok);
     assert_eq!(find(&cs, Msg::DoctorHookQoderCn).level, Level::Off);
+    for title in [
+        Msg::DoctorHookWorkBuddy,
+        Msg::DoctorHookWorkBuddyAi,
+        Msg::DoctorHookCodeBuddy,
+    ] {
+        assert_eq!(find(&cs, title).level, Level::Off, "{title:?}");
+    }
     assert_eq!(find(&cs, Msg::TileAgentsMd).level, Level::Off);
     let prefs = find(&cs, Msg::DoctorPreferences);
     assert_eq!(

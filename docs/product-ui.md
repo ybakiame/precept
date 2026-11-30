@@ -181,6 +181,12 @@ or `Not checked`) and supported switches:
   placed side-by-side when wide: each reads Claude Code's hook shape and offers
   the same five switches as Claude Code. Their one `settings.json` holds both the
   MCP entry and the hooks, so toggling either re-reads both.
+- **WorkBuddy** (`~/.workbuddy/settings.json`, `~/.workbuddy/mcp.json`), **WorkBuddy
+  AI** (`~/.workbuddy-ai/settings.json`, `~/.workbuddy-ai/mcp.json`) and
+  **CodeBuddy** (`~/.codebuddy/settings.json`, `~/.codebuddy/mcp.json`), in one
+  wrapping row: each reads Claude Code's hook shape and offers the same five
+  switches as Claude Code. WorkBuddy and WorkBuddy AI are separate editions with
+  separate data roots; CodeBuddy's CN and international editions share one root.
 - **Codex** (`~/.codex/config.toml`, `~/.codex/hooks.json`) and **Antigravity**
   (`~/.gemini/config/mcp_config.json`, `~/.gemini/config/hooks.json`), placed
   side-by-side when wide: each offers its MCP server, SessionStart hook, and
@@ -193,7 +199,7 @@ When entries in the agents' configuration still name an older Precept
 installation, a banner above the agent cards lists each outdated or broken entry
 (agent, project, event, old and new program) and offers **Update all**. Manual
 setup — JSON/TOML snippets for Windows or other MCP clients and the exact
-hook command (`--vendor <claude|codex|antigravity|qoder|qoder_cn>`) — is folded under
+hook command (`--vendor <claude|codex|antigravity|qoder|qoder_cn|workbuddy|workbuddy_ai|codebuddy>`) — is folded under
 **Advanced: manual setup**, whose open state persists across tab switches.
 Settings with only two states use switches, not button pairs.
 

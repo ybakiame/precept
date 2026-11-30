@@ -182,8 +182,10 @@ commits or writes any other file. `precept project pointer` exposes both.
 
 Operator-only `integration.hooks {project}` reports, for Claude Code
 (`~/.claude/settings.json`), Codex (`~/.codex/hooks.json`), Antigravity
-(`~/.gemini/config/hooks.json`), Qoder (`~/.qoder/settings.json`) and Qoder CN
-(`~/.qoder-cn/settings.json`), the harnesses
+(`~/.gemini/config/hooks.json`), Qoder (`~/.qoder/settings.json`), Qoder CN
+(`~/.qoder-cn/settings.json`), WorkBuddy (`~/.workbuddy/settings.json`),
+WorkBuddy AI (`~/.workbuddy-ai/settings.json`) and CodeBuddy
+(`~/.codebuddy/settings.json`), the harnesses
 Precept sets up itself, in the daemon user's home: `file`, `exists`, `sha256`, `malformed` (not a JSON object), `installed`,
 `current` (installed exactly as written now) and the exact `command`, or
 `available: false` when no `precept-hook` ships beside `precept-mcp`.
@@ -195,16 +197,22 @@ when its command runs `precept-hook` with `--project <name>`; every other key, h
 and their order are kept, the previous file is kept as `<file>.precept.bak`,
 writes are atomic, a new file is owner-only. The command passes `--root`, so the
 hook prints nothing in sessions outside the project. Codex asks the user to
-approve a new hook once.
+approve a new hook once. CodeBuddy Code snapshots its hooks at startup, so an
+entry written into `settings.json` must be reviewed once in its `/hooks` menu
+before it runs. WorkBuddy and WorkBuddy AI keep separate data roots
+(`~/.workbuddy` and `~/.workbuddy-ai`) and are managed as separate vendors;
+CodeBuddy's CN and international editions share `~/.codebuddy`, so one vendor
+serves both.
 
 The same methods take `event: "pre_tool"` (default `session_start`) for the
 pre-tool gate entry: its command adds `--event pre-tool`, and it sits under
 `PreToolUse` in a group with a tool matcher (Claude Code
 `Bash|Write|Edit|MultiEdit|NotebookEdit`, Codex `Bash|apply_patch`,
 Antigravity `run_command|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content`,
-Qoder and Qoder CN `Bash|Write|Edit|NotebookEdit`).
-`event: "post_read"` (the Claude-shaped harnesses — Claude Code, Qoder and
-Qoder CN; other vendors are `Unsupported`) adds the
+Qoder and Qoder CN `Bash|Write|Edit|NotebookEdit`; WorkBuddy, WorkBuddy AI and
+CodeBuddy `Bash|Write|Edit|MultiEdit|NotebookEdit`).
+`event: "post_read"` (the Claude-shaped harnesses — Claude Code, Qoder, Qoder CN,
+WorkBuddy, WorkBuddy AI and CodeBuddy; other vendors are `Unsupported`) adds the
 stale-document warning: `--event post-read` under `PostToolUse` with matcher
 `Read`, listed under `read_hooks`. `event: "pre_compact"` (the same Claude-shaped
 harnesses; Codex and Antigravity are `Unsupported`) adds the work-state reminder
@@ -281,14 +289,22 @@ Operator-only `integration.mcp {}` reports, for Claude Code
 (`~/.claude.json`, `mcpServers`), Codex (`~/.codex/config.toml`,
 `[mcp_servers."precept"]`), Antigravity
 (`~/.gemini/config/mcp_config.json`, `mcpServers`), Qoder
-(`~/.qoder/settings.json`, `mcpServers`) and Qoder CN
-(`~/.qoder-cn/settings.json`, `mcpServers`) in the daemon user's home:
+(`~/.qoder/settings.json`, `mcpServers`), Qoder CN
+(`~/.qoder-cn/settings.json`, `mcpServers`), WorkBuddy
+(`~/.workbuddy/mcp.json`, `mcpServers`), WorkBuddy AI
+(`~/.workbuddy-ai/mcp.json`, `mcpServers`) and CodeBuddy
+(`~/.codebuddy/mcp.json`, `mcpServers`) in the daemon user's home:
 `file`, `server`, `exists`, `sha256`, `malformed`, `installed` and `current` (the
 entry starts this daemon's `precept-mcp` exactly) and `legacy` (older per-project
 `precept-<name>` entries launching `precept-mcp`), or `available: false` without
 `precept-mcp`. Qoder's and Qoder CN's `settings.json` is the same file that holds
 their hooks; `integration.refresh.apply` threads the hook write's new digest into
-the MCP edit's guard so the batch never conflicts with itself.
+the MCP edit's guard so the batch never conflicts with itself. WorkBuddy and
+WorkBuddy AI require the operator to trust a newly written MCP server in their
+connector settings; Precept writes only the entry. CodeBuddy Code prefers
+`~/.codebuddy/.mcp.json` over `~/.codebuddy/mcp.json` when the former exists;
+Precept manages `mcp.json` only, so an existing `.mcp.json` has to be merged by
+hand.
 `integration.mcp.apply {client, enabled, expected_sha256}` adds,
 updates in place or removes the one `precept` entry, and removes the legacy
 entries, if the file still has the reported digest, otherwise `Conflict`; an exact
@@ -700,7 +716,7 @@ connect MCP only. Precept does not report or manage such connections.
 `get_effective_context` before planning or editing and again after compaction,
 and that repository files and contracts outrank preferences.
 
-`precept-hook --vendor claude|codex|antigravity|qoder|qoder_cn --project NAME --capability-file FILE
+`precept-hook --vendor claude|codex|antigravity|qoder|qoder_cn|workbuddy|workbuddy_ai|codebuddy --project NAME --capability-file FILE
 [--root DIR] [--client NAME]` takes the same `--runtime-dir` and `--endpoint`
 location arguments as `precept-mcp` and is the read-only session-start hook. It
 reads the harness's hook input (`source`, or Antigravity `workspacePaths` /
@@ -732,7 +748,7 @@ file, failure}`. When there are any, it prints
 out of date, with each failing claim. Otherwise, and on any error, it prints
 nothing.
 
-`precept-hook --event pre-compact` (Claude Code, Qoder, Qoder CN) calls agent
+`precept-hook --event pre-compact` (the Claude-shaped harnesses) calls agent
 `context.get` and prints `hookSpecificOutput.additionalContext` (event
 `PreCompact`): the conversation is about to be compacted, so read the open
 session with `get_work_session`, then bring it current with single-item

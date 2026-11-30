@@ -6,6 +6,14 @@ data between schemas with the versioned Profile export and import.
 
 ## Unreleased
 
+- **WorkBuddy, WorkBuddy AI and CodeBuddy are supported agents.** Agents and the
+  CLI set up their MCP server, session-start briefing, pre-tool gate,
+  stale-document warning and pre-compaction reminder from a preview, as for
+  Claude Code, and Doctor reports their connection. All three read Claude Code's
+  hook shape. WorkBuddy and WorkBuddy AI keep separate data roots
+  (`~/.workbuddy` and `~/.workbuddy-ai`); CodeBuddy's CN and international
+  editions share `~/.codebuddy`, so they are one integration. Each keeps hooks in
+  `settings.json` and the `precept` MCP entry in `mcp.json` inside its data root.
 - **Qoder and Qoder CN are supported agents.** Agents and the CLI set up their
   MCP server, session-start briefing, pre-tool gate, stale-document warning and
   pre-compaction reminder from a preview, as for Claude Code, and Doctor reports
