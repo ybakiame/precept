@@ -10,6 +10,7 @@ pub mod documents;
 pub mod fingerprint;
 pub mod git_head;
 pub mod import;
+pub mod marked;
 pub mod pointer;
 pub mod repo_fs;
 pub mod typed_context;

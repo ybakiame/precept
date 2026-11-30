@@ -12,19 +12,12 @@ pub const END: &str = "<!-- precept:end -->";
 /// The largest AGENTS.md Precept edits.
 pub const MAX_BYTES: usize = 1024 * 1024;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum State {
-    /// No file, or a file without the block.
-    Absent,
-    /// The current block.
-    Current,
-    /// A Precept block of another version or text.
-    Outdated,
-}
+pub use crate::marked::{Malformed, State};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Malformed;
+const MARKERS: crate::marked::Markers = crate::marked::Markers {
+    begin_prefix: BEGIN_PREFIX,
+    end: END,
+};
 
 /// The block (no trailing newline); the same for every project, since one
 /// `precept` server serves the project of the session's folder.
@@ -46,60 +39,20 @@ pub fn digest(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// The byte range of the existing block (markers included), if exactly one.
-fn span(text: &str) -> Result<Option<(usize, usize)>, Malformed> {
-    let begins: Vec<usize> = text.match_indices(BEGIN_PREFIX).map(|(i, _)| i).collect();
-    let ends: Vec<usize> = text.match_indices(END).map(|(i, _)| i).collect();
-    match (begins.as_slice(), ends.as_slice()) {
-        ([], []) => Ok(None),
-        ([b], [e]) if b < e => Ok(Some((*b, e + END.len()))),
-        _ => Err(Malformed),
-    }
-}
-
 pub fn state(existing: Option<&str>) -> Result<State, Malformed> {
-    let Some(text) = existing else {
-        return Ok(State::Absent);
-    };
-    Ok(match span(text)? {
-        None => State::Absent,
-        Some((b, e)) if text[b..e] == block() => State::Current,
-        Some(_) => State::Outdated,
-    })
+    MARKERS.state(existing, &block())
 }
 
 /// `existing` (or a new file) with the current block in place of an old one,
 /// or appended after a blank line.
 pub fn upsert(existing: Option<&str>) -> Result<String, Malformed> {
-    let block = block();
-    let Some(text) = existing else {
-        return Ok(format!("{block}\n"));
-    };
-    Ok(match span(text)? {
-        Some((b, e)) => format!("{}{block}{}", &text[..b], &text[e..]),
-        None if text.trim().is_empty() => format!("{block}\n"),
-        None => {
-            let base = text.trim_end_matches('\n');
-            format!("{base}\n\n{block}\n")
-        }
-    })
+    MARKERS.upsert(existing, &block())
 }
 
 /// `existing` without the block (and the blank line before it), or `None`
 /// when nothing else would remain (the file can be deleted).
 pub fn remove(existing: &str) -> Result<Option<String>, Malformed> {
-    let Some((b, e)) = span(existing)? else {
-        return Ok(Some(existing.to_owned()));
-    };
-    let before = existing[..b].trim_end_matches('\n');
-    let after = existing[e..].trim_start_matches('\n');
-    let joined = match (before.is_empty(), after.is_empty()) {
-        (true, true) => return Ok(None),
-        (true, false) => after.to_owned(),
-        (false, true) => format!("{before}\n"),
-        (false, false) => format!("{before}\n\n{after}"),
-    };
-    Ok(Some(joined))
+    MARKERS.remove(existing)
 }
 
 #[cfg(test)]
