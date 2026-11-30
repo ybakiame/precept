@@ -1,10 +1,12 @@
-use super::{HookEvent, Vendor, config_file, ours, program_exists, read_config};
-use precept_core::pointer;
+//! Kimi Code's TOML hook configuration: an array of `[[hooks]]` tables with
+//! `event`, `matcher` and `command`. Precept's tables are found by parsing and
+//! cut out as text, so the user's other tables and comments stay verbatim.
+use super::hooks::{HookEvent, ours};
+use precept_core::agents::Agent;
 use precept_ipc::Error;
-use serde_json::{Value, json};
-use std::path::Path;
 
-fn commands(text: &str, event: HookEvent) -> Option<Vec<String>> {
+/// Every command of `event` hooks, or `None` for text that is not TOML.
+pub(super) fn commands(text: &str, event: HookEvent) -> Option<Vec<String>> {
     if text.trim().is_empty() {
         return Some(vec![]);
     }
@@ -16,7 +18,7 @@ fn commands(text: &str, event: HookEvent) -> Option<Vec<String>> {
     let mut out = Vec::new();
     for hook in hooks {
         let hook = hook.as_table()?;
-        if hook.get("event").and_then(toml::Value::as_str) != Some(event.key(Vendor::Kimi)) {
+        if hook.get("event").and_then(toml::Value::as_str) != Some(event.key()) {
             continue;
         }
         if let Some(command) = hook.get("command") {
@@ -24,37 +26,6 @@ fn commands(text: &str, event: HookEvent) -> Option<Vec<String>> {
         }
     }
     Some(out)
-}
-
-pub(super) fn status(
-    home: &Path,
-    project: &str,
-    expected: &str,
-    event: HookEvent,
-) -> Result<Value, Error> {
-    let current = read_config(&config_file(home, Vendor::Kimi))?;
-    let parsed = current.as_deref().map(|text| commands(text, event));
-    let malformed = matches!(&parsed, Some(None));
-    let mine: Vec<String> = parsed
-        .flatten()
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|command| ours(command, project, event))
-        .collect();
-    let installed = !mine.is_empty();
-    Ok(json!({
-        "vendor": Vendor::Kimi,
-        "event": event,
-        "file": "~/.kimi-code/config.toml",
-        "exists": current.is_some(),
-        "sha256": current.as_ref().map(|text| pointer::digest(text.as_bytes())),
-        "malformed": malformed,
-        "installed": installed,
-        "current": mine.len() == 1 && mine[0] == expected,
-        "command": expected,
-        "installed_command": mine.first(),
-        "broken": installed && mine.iter().any(|command| !program_exists(command)),
-    }))
 }
 
 fn hooks_header(line: &str) -> bool {
@@ -76,7 +47,7 @@ fn block_command(block: &str, event: HookEvent) -> Result<Option<String>, Error>
         .and_then(|entries| entries.last())
         .and_then(toml::Value::as_table)
         .ok_or(Error::InvalidRequest)?;
-    if entry.get("event").and_then(toml::Value::as_str) != Some(event.key(Vendor::Kimi)) {
+    if entry.get("event").and_then(toml::Value::as_str) != Some(event.key()) {
         return Ok(None);
     }
     entry
@@ -90,7 +61,10 @@ fn block_command(block: &str, event: HookEvent) -> Result<Option<String>, Error>
         .transpose()
 }
 
+/// `current` with `project`'s `[[hooks]]` table of `event` removed (any
+/// version) and, when `enabled`, the new one appended.
 pub(super) fn edit(
+    agent: &Agent,
     current: &str,
     project: &str,
     command: &str,
@@ -112,10 +86,21 @@ pub(super) fn edit(
         while index < lines.len() && !lines[index].trim_start().starts_with('[') {
             index += 1;
         }
-        let block = lines[start..index].join("\n");
+        // Comments and blank lines before the next table belong to it, not
+        // to this one: a removed table gives them back.
+        let mut own = index;
+        while own > start + 1 && {
+            let line = lines[own - 1].trim_start();
+            line.is_empty() || line.starts_with('#')
+        } {
+            own -= 1;
+        }
+        let block = lines[start..own].join("\n");
         let remove =
             block_command(&block, event)?.is_some_and(|installed| ours(&installed, project, event));
-        if !remove {
+        if remove {
+            out.extend(&lines[own..index]);
+        } else {
             out.extend(&lines[start..index]);
         }
     }
@@ -131,11 +116,8 @@ pub(super) fn edit(
             next.push_str("\n\n");
         }
         let quote = |value: &str| toml::Value::String(value.to_owned()).to_string();
-        next.push_str(&format!(
-            "[[hooks]]\nevent = {}\n",
-            quote(event.key(Vendor::Kimi))
-        ));
-        if let Some(matcher) = event.matcher(Vendor::Kimi) {
+        next.push_str(&format!("[[hooks]]\nevent = {}\n", quote(event.key())));
+        if let Some(matcher) = event.matcher(agent) {
             next.push_str(&format!("matcher = {}\n", quote(matcher)));
         }
         next.push_str(&format!("command = {}\ntimeout = 10\n", quote(command)));
@@ -156,8 +138,9 @@ pub(super) fn edit(
 
 #[cfg(test)]
 mod tests {
-    use super::super::{HookLaunch, command, hook_apply, hook_refresh, hook_status};
+    use super::super::{HookLaunch, command, config_file, hook_apply, hook_refresh, hook_status};
     use super::*;
+    use precept_core::{agents::named, pointer};
     use std::fs;
 
     fn launch() -> HookLaunch {
@@ -174,7 +157,7 @@ mod tests {
     fn toml_hooks_preserve_other_configuration_and_refresh_one_entry() {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path();
-        let file = config_file(home, Vendor::Kimi);
+        let file = config_file(home, named("kimi"));
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         let theirs = r#"default_model = "keep/model"
 
@@ -188,18 +171,24 @@ timeout = 5
 type = "kimi"
 "#;
         fs::write(&file, theirs).unwrap();
-        let start = command(&launch(), Vendor::Kimi, "alpha", HookEvent::SessionStart);
-        let gate = command(&launch(), Vendor::Kimi, "alpha", HookEvent::PreTool);
+        let start = command(&launch(), named("kimi"), "alpha", HookEvent::SessionStart);
+        let gate = command(&launch(), named("kimi"), "alpha", HookEvent::PreTool);
         assert!(start.contains("--vendor kimi"));
-        let status =
-            hook_status(home, Vendor::Kimi, "alpha", &start, HookEvent::SessionStart).unwrap();
+        let status = hook_status(
+            home,
+            named("kimi"),
+            "alpha",
+            &start,
+            HookEvent::SessionStart,
+        )
+        .unwrap();
         assert_eq!(status["file"], "~/.kimi-code/config.toml");
         assert_eq!(status["installed"], false);
         assert_eq!(status["malformed"], false);
 
         let on = hook_apply(
             home,
-            Vendor::Kimi,
+            named("kimi"),
             "alpha",
             &start,
             true,
@@ -211,7 +200,7 @@ type = "kimi"
         assert_eq!(on["current"], true);
         let gated = hook_apply(
             home,
-            Vendor::Kimi,
+            named("kimi"),
             "alpha",
             &gate,
             true,
@@ -234,19 +223,19 @@ type = "kimi"
         fs::write(&file, &stale_text).unwrap();
         let refreshed = hook_refresh(
             home,
-            Vendor::Kimi,
+            named("kimi"),
             &[("alpha".into(), HookEvent::PreTool, gate.clone())],
             Some(&pointer::digest(stale_text.as_bytes())),
             None,
         )
         .unwrap();
         assert_eq!(refreshed.0, 1);
-        let current = hook_status(home, Vendor::Kimi, "alpha", &gate, HookEvent::PreTool).unwrap();
+        let current = hook_status(home, named("kimi"), "alpha", &gate, HookEvent::PreTool).unwrap();
         assert_eq!(current["current"], true);
 
         let off = hook_apply(
             home,
-            Vendor::Kimi,
+            named("kimi"),
             "alpha",
             &start,
             false,
@@ -262,16 +251,56 @@ type = "kimi"
     }
 
     #[test]
+    fn removing_a_table_keeps_the_next_sections_comments() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path();
+        let kimi = named("kimi");
+        let file = config_file(home, kimi);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let start = command(&launch(), kimi, "alpha", HookEvent::SessionStart);
+        let added = hook_apply(
+            home,
+            kimi,
+            "alpha",
+            &start,
+            true,
+            None,
+            HookEvent::SessionStart,
+        )
+        .unwrap();
+        let mut text = fs::read_to_string(&file).unwrap();
+        text.push_str(
+            "\n# The providers below are the user's.\n[providers.local]\ntype = \"kimi\"\n",
+        );
+        fs::write(&file, &text).unwrap();
+        let digest = pointer::digest(text.as_bytes());
+        assert_ne!(added["sha256"].as_str(), Some(digest.as_str()));
+        hook_apply(
+            home,
+            kimi,
+            "alpha",
+            &start,
+            false,
+            Some(&digest),
+            HookEvent::SessionStart,
+        )
+        .unwrap();
+        let after = fs::read_to_string(&file).unwrap();
+        assert!(!after.contains("precept-hook"));
+        assert!(after.contains("# The providers below are the user's.\n[providers.local]"));
+    }
+
+    #[test]
     fn malformed_toml_and_stale_previews_never_write() {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path();
-        let file = config_file(home, Vendor::Kimi);
+        let file = config_file(home, named("kimi"));
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(&file, "[[hooks").unwrap();
-        let command = command(&launch(), Vendor::Kimi, "alpha", HookEvent::SessionStart);
+        let command = command(&launch(), named("kimi"), "alpha", HookEvent::SessionStart);
         let status = hook_status(
             home,
-            Vendor::Kimi,
+            named("kimi"),
             "alpha",
             &command,
             HookEvent::SessionStart,
@@ -281,7 +310,7 @@ type = "kimi"
         assert_eq!(
             hook_apply(
                 home,
-                Vendor::Kimi,
+                named("kimi"),
                 "alpha",
                 &command,
                 true,
@@ -295,7 +324,7 @@ type = "kimi"
         assert_eq!(
             hook_apply(
                 home,
-                Vendor::Kimi,
+                named("kimi"),
                 "alpha",
                 &command,
                 true,
