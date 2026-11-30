@@ -1013,4 +1013,9 @@ text_catalog! {
     RuleAuthorErrPriority => "Priority must be an integer between -1000 and 1000.",
     RuleAuthorGitNotice => "Review the generated file carefully. Writing updates your working tree only and leaves Git commits to you.",
     ToastRuleWritten => "Wrote repository rule {path}.",
+    SessionsShowClosed => "Show closed ({n})",
+    SessionsHideClosed => "Hide closed ({n})",
+    SessionsActiveSummary => "{active} active · {closed} closed",
+    SessionsNoActive => "No active work sessions",
+    SessionsNoActiveHelp => "{n} closed session(s) are hidden by default.",
 }

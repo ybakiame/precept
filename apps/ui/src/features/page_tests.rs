@@ -482,3 +482,69 @@ fn rule_author_wizard_composes_preset_and_validates() {
     app.wait_for_gone("Author repository rule", std::time::Duration::from_secs(5))
         .unwrap();
 }
+
+#[component]
+fn SessionsWorkbenchView() -> impl IntoElement {
+    let mut initial = Model::fixture();
+    initial.live = true;
+    initial.sessions_page = true;
+    initial.select(0);
+    initial.sessions.project = initial.selected_project.clone();
+    initial.sessions.list = Some(
+        precept_ui_core::work::parse(serde_json::json!({
+            "sessions": [
+                {
+                    "id": "aaaaaaaaaaaaaaaa",
+                    "goal": "Active rollout session",
+                    "status": "open",
+                    "agent": "antigravity-client v1.0.0",
+                    "started_ms": 1,
+                    "updated_ms": 2,
+                    "items": []
+                },
+                {
+                    "id": "bbbbbbbbbbbbbbbb",
+                    "goal": "Completed historical session",
+                    "status": "closed",
+                    "agent": "claude-code 2.1",
+                    "started_ms": 1,
+                    "updated_ms": 2,
+                    "items": []
+                }
+            ]
+        }))
+        .unwrap(),
+    );
+    let model = signal(initial);
+    nsh_core::element::desktop::window()
+        .id("main")
+        .content(move || {
+            view()
+                .flex_1()
+                .child(scroll().child(features::sessions::page(model)))
+                .into_element()
+        })
+        .into_element()
+}
+
+#[test]
+fn sessions_card_has_title_and_hides_closed_by_default() {
+    let mut cfg = EngineConfig::new(Root::of::<SessionsWorkbenchView>());
+    cfg.viewport = Size::new(px(1180.0), px(780.0));
+    let mut app = nsh_testing::Headless::start(cfg).unwrap();
+    app.wait_for("Active rollout session").unwrap();
+    assert!(app.screen().shows("Sessions"));
+    assert!(app.screen().shows("1 active · 1 closed"));
+    assert!(!app.screen().shows("Completed historical session"));
+
+    app.press("id:sessions.toggle-closed").unwrap();
+    app.wait_for("Completed historical session").unwrap();
+    assert!(app.screen().shows("Hide closed (1)"));
+
+    app.press("id:sessions.toggle-closed").unwrap();
+    app.wait_for_gone(
+        "Completed historical session",
+        std::time::Duration::from_secs(5),
+    )
+    .unwrap();
+}

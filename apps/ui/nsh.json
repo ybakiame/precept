@@ -12,6 +12,7 @@
   "window": {
     "title": "Precept",
     "frame": "none",
+    "defaultPosition": "center",
     "defaultSize": {
       "width": 1180,
       "height": 780

@@ -32,7 +32,9 @@ fn the_top_bar_shows_the_version_and_hides_the_sidebar() {
 
 #[test]
 fn settings_derive_a_custom_theme_and_offer_window_materials_where_they_exist() {
-    let mut app = nsh_testing::Headless::start(EngineConfig::new(Root::of::<App>())).unwrap();
+    let mut cfg = EngineConfig::new(Root::of::<App>());
+    cfg.viewport = Size::new(px(1180.0), px(780.0));
+    let mut app = nsh_testing::Headless::start(cfg).unwrap();
     let within = std::time::Duration::from_secs(5);
     let having = |part: &'static str, at_least: usize| {
         move |s: &nsh_testing::Screen| {
@@ -57,11 +59,49 @@ fn settings_derive_a_custom_theme_and_offer_window_materials_where_they_exist() 
         having("Shown as #", 3),
     )
     .unwrap();
-    // A seed's picker opens inline and closes again.
+    // A seed's picker opens inline, drags to preview, and Cancel restores the old color.
+    let accent_before = {
+        let texts: Vec<String> = app
+            .screen()
+            .texts()
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        texts
+            .iter()
+            .find(|t| t.contains("oklch("))
+            .cloned()
+            .unwrap_or_else(|| panic!("accent oklch readout missing in {texts:?}"))
+    };
     app.press("id:custom-seed-accent").unwrap();
-    app.wait_for("Done").unwrap();
+    app.wait_for("id:custom-seed-cancel").unwrap();
+    app.drag(
+        "id:color-picker-area",
+        nsh_core::geometry::point(px(60.0), px(-35.0)),
+        nsh_testing::DragOptions::default(),
+    )
+    .unwrap();
+    let accent_before_cancel = accent_before.clone();
+    app.wait_until("accent preview changed on drag", within, move |s| {
+        s.texts()
+            .into_iter()
+            .find(|t| t.contains("oklch("))
+            .is_some_and(|now| now != accent_before_cancel)
+    })
+    .unwrap();
+    app.press("id:custom-seed-cancel").unwrap();
+    app.wait_until("picker cancelled", within, |s| !s.shows("Done"))
+        .unwrap();
+    app.wait_until("original accent restored", within, move |s| {
+        s.texts().into_iter().any(|t| t == accent_before)
+    })
+    .unwrap();
+    // Re-opening, picking a swatch, and applying keeps the new color.
     app.press("id:custom-seed-accent").unwrap();
-    app.wait_until("picker closed", within, |s| !s.shows("Done"))
+    app.wait_for("id:custom-seed-apply").unwrap();
+    app.press("oklch(68% 0.13 36)").unwrap();
+    app.press("id:custom-seed-apply").unwrap();
+    app.wait_until("picker applied", within, |s| !s.shows("Done"))
         .unwrap();
     // Window materials: offered where the platform draws them, otherwise
     // the reason is shown and the window stays solid.

@@ -328,4 +328,5 @@ msg_keys! {
     RuleAuthorBack, RuleAuthorWriteBtn, RuleAuthorUpdateBtn, RuleAuthorStateAbsent,
     RuleAuthorStateSame, RuleAuthorStateDifferent, RuleAuthorStateInvalid, RuleAuthorErrId,
     RuleAuthorErrKey, RuleAuthorErrBody, RuleAuthorErrPriority, RuleAuthorGitNotice, ToastRuleWritten,
+    SessionsShowClosed, SessionsHideClosed, SessionsActiveSummary, SessionsNoActive, SessionsNoActiveHelp,
 }

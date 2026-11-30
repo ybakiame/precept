@@ -6,13 +6,16 @@
 //! or in high contrast, the window stays opaque and the choice is kept.
 //!
 //! Whether the window can show a material is fixed when it is made. NSH lets
-//! a system backdrop through a frameless window only while it is see-through
-//! (made composed, its frame extended through the client area), and a
-//! see-through window goes without the system shadow and rounded corners;
-//! neither can change once the window exists. So the main window is made
-//! see-through only when the saved appearance asks for a material: then
-//! switching between materials and the opacity is live, while switching
-//! between Solid and a material takes effect at the next start.
+//! a system backdrop through a frameless window when it is created as a
+//! composed window (`backdrop != None` without `WS_EX_NOREDIRECTIONBITMAP` being
+//! skipped). Setting `attributes.backdrop` (without setting
+//! `attributes.transparent = Some(true)`) creates a composed window with the
+//! DWM backdrop active while preserving native Windows 11 rounded corners and
+//! shadow (`DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_DEFAULT`); neither
+//! composition nor redirection can change once the window exists. So the main
+//! window enables a launch backdrop when the saved appearance asks for a
+//! material: then switching between materials and the opacity is live, while
+//! switching between Solid and a material takes effect at the next start.
 use nsh_core::desktop::{Backdrop, MainWindowOptions, WindowAttributes};
 use nsh_core::prelude::*;
 use precept_ui_core::{Model, appearance::Material};
@@ -25,13 +28,30 @@ pub fn supported() -> bool {
 
 static SEE_THROUGH: AtomicBool = AtomicBool::new(false);
 
-/// The main window's launch options: see-through when `material` (the saved
-/// appearance asks for one) and the platform draws materials.
-pub fn main_window(mut options: MainWindowOptions, material: bool) -> MainWindowOptions {
-    let see_through = supported() && material;
-    SEE_THROUGH.store(see_through, Ordering::Relaxed);
-    if see_through {
-        options.attributes.transparent = Some(true);
+/// Maps an operator [`Material`] choice to the system [`Backdrop`] attribute.
+pub fn backdrop_for_material(material: Material) -> Backdrop {
+    match material {
+        Material::Solid => Backdrop::None,
+        // Windows: DWMSBT_MAINWINDOW, _TABBEDWINDOW, _TRANSIENTWINDOW.
+        Material::Mica => Backdrop::Window,
+        Material::MicaAlt => Backdrop::Sidebar,
+        Material::Acrylic => Backdrop::Popover,
+    }
+}
+
+/// The main window's launch options: composed for a backdrop when `initial` asks
+/// for a material (`!= Backdrop::None`) and the platform draws materials.
+/// Keeps `transparent` unset (`false`) so Windows 11 keeps native rounded
+/// corners and shadow.
+pub fn main_window(mut options: MainWindowOptions, initial: Option<Backdrop>) -> MainWindowOptions {
+    let initial = if supported() {
+        initial.filter(|b| *b != Backdrop::None)
+    } else {
+        None
+    };
+    SEE_THROUGH.store(initial.is_some(), Ordering::Relaxed);
+    if let Some(b) = initial {
+        options.attributes.backdrop = Some(b);
     }
     options
 }
@@ -52,13 +72,7 @@ pub fn backdrop(m: &Model) -> Backdrop {
     if !shows_materials() || m.translucency().is_none() {
         return Backdrop::None;
     }
-    match m.material {
-        Material::Solid => Backdrop::None,
-        // Windows: DWMSBT_MAINWINDOW, _TABBEDWINDOW, _TRANSIENTWINDOW.
-        Material::Mica => Backdrop::Window,
-        Material::MicaAlt => Backdrop::Sidebar,
-        Material::Acrylic => Backdrop::Popover,
-    }
+    backdrop_for_material(m.material)
 }
 
 /// The live background-opacity drag preview (app-wide, kept out of `Model` so

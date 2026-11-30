@@ -825,4 +825,9 @@ text_catalog! {
     RuleAuthorErrPriority => "优先级必须是 -1000 到 1000 之间的整数。",
     RuleAuthorGitNotice => "请仔细核对生成的文件内容：写入仅修改本地工作区文件，不会自动提交 Git。",
     ToastRuleWritten => "已写入仓库规则 {path}。",
+    SessionsShowClosed => "显示已结束 ({n})",
+    SessionsHideClosed => "隐藏已结束 ({n})",
+    SessionsActiveSummary => "进行中 {active} · 已结束 {closed}",
+    SessionsNoActive => "当前没有进行中的工作会话",
+    SessionsNoActiveHelp => "已默认隐藏 {n} 个已结束会话，可点击上方按钮查看历史记录。",
 }

@@ -7,6 +7,10 @@ fn the_window_settings_come_from_nsh_json() {
         o.attributes.frame,
         Some(nsh_core::desktop::WindowFrameStyle::None)
     );
+    assert_eq!(
+        o.default_position,
+        Some(nsh_core::desktop::WindowPosition::Center)
+    );
     let min = o.attributes.min_size.flatten().unwrap();
     assert_eq!((min.width.0, min.height.0), (960.0, 600.0));
     assert_eq!(default_size(), (1180, 780));

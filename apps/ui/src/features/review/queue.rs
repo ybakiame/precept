@@ -446,6 +446,6 @@ pub(super) fn loaded_list(
         list = list.on_load_more(move || load());
     }
     body.child(list)
-        .child(view().w_full().items_start().child(footer))
+        .child(view().w_full().items_center().py_2().child(footer))
         .into_element()
 }

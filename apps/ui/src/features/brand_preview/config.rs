@@ -93,7 +93,7 @@ pub fn configure() -> Result<bool, &'static str> {
     Ok(true)
 }
 /// The main window's launch settings, from `nsh.json` `"window"` (the one
-/// place they are set): no system frame, its default and least size.
+/// place they are set): no system frame, centered, its default and least size.
 pub fn window_options() -> nsh_core::desktop::MainWindowOptions {
     let manifest: serde_json::Value =
         serde_json::from_str(include_str!("../../../nsh.json")).expect("nsh.json is JSON");

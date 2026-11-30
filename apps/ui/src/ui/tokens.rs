@@ -30,6 +30,7 @@ type ColorKey = (
     precept_ui_core::appearance::ThemeId,
     precept_ui_core::appearance::CustomTheme,
     Option<precept_ui_core::appearance::CustomTheme>,
+    Option<precept_ui_core::appearance::CustomTheme>,
     bool,
     bool,
 );
@@ -37,6 +38,25 @@ thread_local! {
     static COLOR_CACHE: std::cell::Cell<Option<(ColorKey, precept_ui_core::appearance::Colors)>> =
         const { std::cell::Cell::new(None) };
 }
+/// Live custom-theme seed preview while dragging or picking a color (kept out
+/// of `Model` so dragging does not cascade through unrelated subscribers or
+/// touch `settings.toml` until explicitly applied).
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct CustomPreview(Option<precept_ui_core::appearance::CustomTheme>);
+
+/// Current uncommitted custom-theme seed preview, if any.
+pub(crate) fn custom_preview() -> Option<precept_ui_core::appearance::CustomTheme> {
+    global::<CustomPreview>().get().0
+}
+
+/// Updates the uncommitted custom-theme seed preview only when it changes.
+pub(crate) fn set_custom_preview(next: Option<precept_ui_core::appearance::CustomTheme>) {
+    let sig = global::<CustomPreview>();
+    if sig.get_untracked().0 != next {
+        sig.set(CustomPreview(next));
+    }
+}
+
 /// Whether the window shows the dark form of its theme now.
 pub fn is_dark(m: &Model) -> bool {
     match m.color_mode {
@@ -46,12 +66,14 @@ pub fn is_dark(m: &Model) -> bool {
     }
 }
 fn base_colors(model: Signal<Model>) -> precept_ui_core::appearance::Colors {
+    let live_custom = custom_preview();
     model.with(|m| {
         let dark_mode = is_dark(m);
         let key = (
             m.theme,
             m.custom_theme,
             m.custom_preview,
+            live_custom,
             dark_mode,
             m.high_contrast,
         );
@@ -60,7 +82,15 @@ fn base_colors(model: Signal<Model>) -> precept_ui_core::appearance::Colors {
         {
             return colors;
         }
-        let colors = m.colors(dark_mode);
+        let colors = if let Some(preview) = live_custom.or(m.custom_preview) {
+            precept_ui_core::appearance::ThemeId::Custom.colors(
+                &preview,
+                dark_mode,
+                m.high_contrast,
+            )
+        } else {
+            m.colors(dark_mode)
+        };
         COLOR_CACHE.set(Some((key, colors)));
         colors
     })

@@ -298,9 +298,11 @@ fn row(model: Signal<Model>, e: &Entry) -> AnyElement {
         .flex_row()
         .items_start()
         .gap_2()
-        .px_2()
-        .py_2()
-        .rounded(px(scale::radius::CONTROL))
+        .px_3()
+        .py_2p5()
+        .rounded(px(scale::radius::CONTAINER))
+        .border_1()
+        .border_color(move || palette(model).hairline)
         .bg(move || palette(model).panel)
         .hover(move |s| {
             s.bg(ui::tokens::mix(
@@ -945,8 +947,8 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                     let items = items.clone();
                     dynamic(move || match items.get(at.index()) {
                         Some(Item::Heading(title)) => view()
-                            .pt_4()
-                            .pb_1()
+                            .style_when(move || at.index() == 0, |s| s.pt_1().pb_0())
+                            .style_when(move || at.index() > 0, |s| s.pt_3().pb_0())
                             .child(text(title.clone()).font_weight(FontWeight::SEMIBOLD))
                             .into_element(),
                         Some(Item::Note(e)) => row(model, e),
@@ -954,7 +956,8 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                     })
                 })
                 .viewport(ListViewport::Parent)
-                .estimated_item_size(px(72.0))
+                .estimated_item_size(px(84.0))
+                .separator(|| view().h(px(8.0)))
                 .into_element()
             };
             view()

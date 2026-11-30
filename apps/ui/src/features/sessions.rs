@@ -25,6 +25,7 @@ pub(crate) fn load(model: Signal<Model>, project: String) {
             s.delete = None;
             s.handoff = None;
             s.task.clear();
+            s.show_closed = false;
         }
         s.project = Some(project.clone());
         s.busy = true;
@@ -883,20 +884,73 @@ fn delete_dialog(model: Signal<Model>) -> impl IntoElement {
 pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
     let state = computed(move || {
         let m = model.get();
-        (m.sessions.list.clone(), m.sessions.error.clone(), m.locale)
+        (
+            m.sessions.list.clone(),
+            m.sessions.error.clone(),
+            m.sessions.show_closed,
+            m.locale,
+        )
     });
+    let counts = move |m: &Model| {
+        m.sessions.list.as_deref().map(|list| {
+            let closed = list.iter().filter(|s| s.status == "closed").count();
+            (list.len().saturating_sub(closed), closed)
+        })
+    };
     view()
         .gap_4()
         .max_w(px(scale::layout::CONTENT))
         .child(
             surface(model)
+                .title_fn(word(model, Msg::SessionsDestination))
                 .child(
                     view()
                         .flex_row()
-                        .items_start()
-                        .gap_3()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
                         // What sessions are is behind the page's info button.
-                        .child(view().flex_1())
+                        .child(
+                            text(move || {
+                                let m = model.get();
+                                match counts(&m) {
+                                    Some((active, closed)) if active + closed > 0 => m
+                                        .word(Msg::SessionsActiveSummary)
+                                        .replace("{active}", &active.to_string())
+                                        .replace("{closed}", &closed.to_string()),
+                                    _ => String::new(),
+                                }
+                            })
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(scale::text::CAPTION))
+                            .text_color(move || palette(model).muted),
+                        )
+                        .child(when(
+                            move || model.with(|m| counts(m).is_some_and(|(_, c)| c > 0)),
+                            move || {
+                                button(model, "")
+                                    .test_id("sessions.toggle-closed")
+                                    .label_fn(move || {
+                                        let m = model.get();
+                                        let closed = counts(&m).map_or(0, |(_, c)| c);
+                                        let msg = if m.sessions.show_closed {
+                                            Msg::SessionsHideClosed
+                                        } else {
+                                            Msg::SessionsShowClosed
+                                        };
+                                        m.word(msg).replace("{n}", &closed.to_string()).into()
+                                    })
+                                    .size(ButtonSize::Small)
+                                    .variant(ButtonVariant::Ghost)
+                                    .selected(move || model.get().sessions.show_closed)
+                                    .on_press(move || {
+                                        model.update(|m| {
+                                            m.sessions.show_closed = !m.sessions.show_closed
+                                        })
+                                    })
+                            },
+                        ))
                         .child(
                             button(model, "")
                                 .label_fn(word(model, Msg::RefreshList))
@@ -913,7 +967,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                         ),
                 )
                 .child(dynamic(move || {
-                    let (list, error, _) = state.get();
+                    let (list, error, show_closed, _) = state.get();
                     let m = model.get_untracked();
                     if let Some(code) = error {
                         return text(m.failure_words(&code))
@@ -930,13 +984,49 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                             .icon(ui::icons::AGENTS)
                             .into_element();
                     }
+                    let closed_count = list.iter().filter(|s| s.status == "closed").count();
+                    let visible: Vec<&WorkSession> = list
+                        .iter()
+                        .filter(|s| show_closed || s.status != "closed")
+                        .collect();
+                    if visible.is_empty() {
+                        return view()
+                            .gap_3()
+                            .child(
+                                ui::empty(model, m.word(Msg::SessionsNoActive))
+                                    .description(
+                                        m.word(Msg::SessionsNoActiveHelp)
+                                            .replace("{n}", &closed_count.to_string()),
+                                    )
+                                    .icon(ui::icons::AGENTS),
+                            )
+                            .child(
+                                view().flex_row().justify_center().child(
+                                    button(model, "")
+                                        .label_fn(move || {
+                                            let m = model.get();
+                                            let closed = counts(&m).map_or(0, |(_, c)| c);
+                                            m.word(Msg::SessionsShowClosed)
+                                                .replace("{n}", &closed.to_string())
+                                                .into()
+                                        })
+                                        .size(ButtonSize::Small)
+                                        .variant(ButtonVariant::Ghost)
+                                        .on_press(move || {
+                                            model.update(|m| m.sessions.show_closed = true)
+                                        }),
+                                ),
+                            )
+                            .into_element();
+                    }
                     view()
                         .children({
                             let now = std::time::SystemTime::now()
                                 .duration_since(std::time::UNIX_EPOCH)
                                 .map_or(0, |d| d.as_millis() as u64);
                             let found = precept_ui_core::work::concerns(&list, now);
-                            list.iter()
+                            visible
+                                .into_iter()
                                 .enumerate()
                                 .map(|(i, s)| {
                                     row(model, i, s, found.get(&s.id).map_or(&[], Vec::as_slice))

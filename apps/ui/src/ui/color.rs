@@ -57,6 +57,8 @@ fn thumb(
         .rounded(px(scale::radius::PILL))
         .border_2()
         .border_color(move || palette(model).raised)
+        .ring(px(1.0))
+        .ring_color(move || palette(model).border)
         .shadow_md()
 }
 
@@ -121,20 +123,24 @@ pub fn color_picker(
                 .gap_3()
                 .child(
                     color_area()
+                        .test_id("color-picker-area")
                         .accessibility_label(Some(area_label()))
                         .w_full()
                         .h(px(140.0))
+                        .fill_thumb(true)
                         .panel_style(|s| s.rounded(px(scale::radius::CONTROL)))
                         .thumb_style(move |s| thumb(s, model)),
                 )
                 .child(
                     color_slider()
+                        .test_id("color-picker-hue")
                         .color_space(ColorSpace::Oklch)
                         .channel(ColorChannel::Hue)
                         .accessibility_label(Some(hue_label()))
                         .w_full()
                         .h(px(20.0))
                         .justify_center()
+                        .fill_thumb(true)
                         .track_style(|s| s.h(px(10.0)).rounded(px(scale::radius::PILL)))
                         .thumb_style(move |s| thumb(s, model)),
                 )

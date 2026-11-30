@@ -374,6 +374,7 @@ fn an_agents_work_session_is_shown_and_deleted() {
     contains(&mut app, "Files: docs/product-ui.md");
     contains(&mut app, "ran on ef449ec");
     app.presses("Close detail").unwrap();
+    app.presses("id:sessions.toggle-closed").unwrap();
     app.presses("Polish the shell").unwrap();
     contains(
         &mut app,

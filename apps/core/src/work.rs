@@ -317,6 +317,8 @@ pub struct SessionsPage {
     /// The session being saved as a Handoff, and the task id typed for it.
     pub handoff: Option<String>,
     pub task: String,
+    /// Whether closed sessions are shown in the Sessions list (hidden by default).
+    pub show_closed: bool,
     /// Cache key `(epoch, project)` for `list`.
     pub loaded_key: Option<(u64, String)>,
 }

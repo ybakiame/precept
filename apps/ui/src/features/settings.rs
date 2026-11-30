@@ -36,9 +36,15 @@ fn set_mode(model: Signal<Model>, mode: ColorMode) {
 fn theme_choice(model: Signal<Model>, theme: ThemeId) -> impl IntoElement {
     // Only what the preview shows: the mode and (for Custom) the seeds.
     let shown = computed(move || {
-        let m = model.get();
-        let custom = m.custom_preview.unwrap_or(m.custom_theme);
-        theme.colors(&custom, tokens::is_dark(&m), false)
+        let live_custom = if theme == ThemeId::Custom {
+            tokens::custom_preview()
+        } else {
+            None
+        };
+        model.with(|m| {
+            let custom = live_custom.or(m.custom_preview).unwrap_or(m.custom_theme);
+            theme.colors(&custom, tokens::is_dark(m), false)
+        })
     });
     let preview = dynamic(move || {
         let p = shown.get();
