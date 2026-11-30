@@ -132,7 +132,11 @@ separate design with its own threat model.
   normal entry-refresh action retries only with a fresh previewed digest. The
   server uses only the capability of the registered project that holds the
   session's folder, so a session never sees another project's tools or context.
-  Project-local Qoder MCP is same-host only. The AGENTS.md pointer is written by the daemon only on an Operator
+  Project-local Qoder MCP is same-host only. Its file names this machine's paths,
+  so Precept reports whether Git ignores it, keeps its backup in the daemon's
+  private state rather than the checkout, and offers a Precept-marked block in
+  the clone's own `.git/info/exclude` (never committed), written like the pointer
+  below. The AGENTS.md pointer is written by the daemon only on an Operator
   request carrying the previewed file digest, only between Precept's markers, in a
   served project's root, never through links; Precept never commits. Repository
   writes use private temporary files (0600 on Unix and an owner-only protected DACL

@@ -25,6 +25,14 @@ data between schemas with the versioned Profile export and import.
   unrelated settings stay intact, and a cleanup conflict is reported as migration
   pending in setup, Doctor and the Agents page rather than hidden; entry refresh
   retries it with a fresh digest.
+- **Qoder's project file stays out of commits.** It names paths on this machine,
+  so Precept shows whether Git ignores it (Agents, Diagnostics, `precept setup`
+  and `precept doctor`) and can add a marked block to the clone's own
+  `.git/info/exclude`, previewed first and removable. Its backup is kept with
+  Precept's private state instead of next to it in the checkout.
+- **Writes stay on after an update.** Restarting the daemon (the WSL installer,
+  a Windows update, a service restart) no longer turns Profile writes off; an
+  explicit enablement is restored as before, under the same identity checks.
 
 ## 0.4.13
 

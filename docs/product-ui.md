@@ -184,8 +184,10 @@ or `Not checked`) and supported switches:
   entry includes the daemon-derived project `cwd`. Enabling it previews both the
   project file and removal of the old user-level MCP entry, then re-reads MCP
   and hook state; hook entries are preserved. Pending cleanup is shown as
-  attention and is retried by the normal entry-refresh action. The Qoder MCP
-  switch is disabled for a Windows client connected to a WSL daemon.
+  attention and is retried by the normal entry-refresh action. While the entry is
+  installed and Git does not ignore the file, or it is already committed, a
+  warning under the Qoder cards says so; Diagnostics shows the same as a row. The
+  Qoder MCP switch is disabled for a Windows client connected to a WSL daemon.
 - **WorkBuddy** (`~/.workbuddy/settings.json`, `~/.workbuddy/mcp.json`), **WorkBuddy
   AI** (`~/.workbuddy-ai/settings.json`, `~/.workbuddy-ai/mcp.json`) and
   **CodeBuddy** (`~/.codebuddy/settings.json`, `~/.codebuddy/mcp.json`), in one
@@ -197,7 +199,11 @@ or `Not checked`) and supported switches:
   side-by-side when wide: each offers its MCP server, SessionStart hook, and
   PreTool gate hook.
 - **Repository & other agents**: the repository's fixed `AGENTS.md` pointer
-  switch (whose enable action opens a preview dialog before writing) and a
+  switch (whose enable action opens a preview dialog before writing), the
+  **Keep Qoder's file out of Git** switch (Precept's lines in the clone's
+  `.git/info/exclude`; both turning it on and off open a dialog first, and its
+  caption says how Git treats `.qoder/settings.local.json`: ignored, a commit
+  could include it, or already committed), and a
   concise `precept skill --out <skills>/precept-connect` hint for other harnesses.
 
 When entries in the agents' configuration still name an older Precept

@@ -177,7 +177,26 @@ does not serialize unrelated concurrent editors. The block is fixed text between
 and `<!-- precept:end -->`; everything outside the markers is kept byte for byte,
 a block-only file is deleted on removal, and writes are atomic and keep the file
 mode. Links, non-regular and oversized (> 1 MiB) files are refused. The daemon never
-commits or writes any other file. `precept project pointer` exposes both.
+commits. `precept project pointer` exposes both.
+
+### Git exclude block
+
+Qoder's project-local MCP file names this machine's `precept-mcp`, runtime paths
+and checkout, so it must never be committed. Operator-only `integration.exclude
+{project}` reports the served project's `.git/info/exclude` as the pointer reports
+`AGENTS.md` (`exists`, `sha256`, `state`, `malformed`, the exact `block`), plus
+`supported` (false for a linked worktree, whose exclude file lives outside the
+checkout) and `files`: each covered path (`.qoder/settings.local.json`) with `git`,
+how Git treats it: `tracked` (already in the index, so ignore rules no longer
+apply), `ignored`, `not_ignored`, or `null` when Git cannot answer. The daemon asks
+Git with bounded `ls-files` and `check-ignore` runs that execute no filters, without
+the user's global Git configuration, so an exclude file named only there is not
+seen. `integration.exclude.apply {project, enabled, expected_sha256}` adds or
+removes the block exactly as the pointer apply does: fixed lines between `#
+precept:begin v1` and `# precept:end`, each path anchored at the checkout root,
+everything else kept byte for byte. `.git/info/exclude` is never committed or
+shared, so the block changes only this clone. The Qoder MCP status carries the same
+`git` answer for its file. `precept project git-exclude` exposes both.
 
 ### Session-start hooks in the agents' configuration
 
@@ -325,7 +344,9 @@ JSON files keep every other key and their order. Codex's TOML is edited as text:
 only Precept's own table goes or comes, other tables and their comments stay, and
 the result must parse with exactly the intended entry, else nothing is written
 (an inline `mcp_servers = {…}` is refused). Backups and atomic writes as for
-hooks. Qoder's project file is written through the pinned repository writer with
+hooks, except that the replaced Qoder project file is kept in the daemon's private
+state (`qoder-mcp-<project>.json.precept.bak`), never as a file in the checkout.
+Qoder's project file is written through the pinned repository writer with
 an expected-byte recheck and no-follow traversal; only then is the old user-level
 `precept` entry removed, guarded by `legacy_expected_sha256` (a map keyed by
 `qoder` and/or `qoder_cn` to the previewed digest or `null`), while hooks and
