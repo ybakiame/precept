@@ -163,8 +163,10 @@ and masks nothing. Any invalid file refuses the whole source, naming the file.
 A served rule replaces Profile preferences and enabled built-in rules of its key
 where it applies; one with `allowed` values keeps preferences whose value it
 allows and reports unresolved conflicts. Confirmed preferences outrank enabled
-built-in rules on the same key. Built-in shell guards use token-boundary segment
-matching (`;`, `&&`, `||`, `|`) rather than raw substring prefix accidents. Checks
+built-in rules on the same key. Shell guards match a command's tokens, not raw
+substrings: consecutively, or as the same program with the guard's words in order
+and its flags in any order within one segment (`;`, `&&`, `||`, `|`); see
+[Interfaces](interfaces.md). Checks
 (a file exists, contains or lacks a substring, or a TOML/JSON
 value equals an expected one) run read-only against the repository on every read.
 One resolution shares a pinned-root checked-file cache, including parsed TOML/JSON,

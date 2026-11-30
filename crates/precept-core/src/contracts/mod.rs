@@ -6,6 +6,7 @@ mod checks;
 pub mod gate;
 mod lint;
 mod parser;
+mod shell;
 mod snapshot;
 
 pub use bridge::{Projection, RESOLVE_LIMIT, SelectorQuery, explain, project, resolve};

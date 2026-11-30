@@ -285,9 +285,14 @@ Agent `gate.check {tool: "shell", command}` or `{tool: "write", paths}`
 while the gate is off. Otherwise it reads the committed rule files first, then
 evaluates enabled built-in hard guards not replaced by a repository rule of the
 same key, and answers `deny` with `reason` and `rule {id, key, file}` when a
-hard rule's guard matches (a shell command containing its committed `deny` text
-whitespace-normalized, a built-in shell segment matching on command boundaries,
-or a written path equal to, or under, one of its `paths`), else `allow`.
+hard rule's guard matches (for a shell `deny`, repository or built-in alike: its
+tokens appear consecutively in the command, or one segment between `;`, `&&`,
+`||` and `|` runs the same program, after `sudo`/`env`-style wrappers and
+`NAME=value` prefixes, with the guard's other words in order and each of its flags
+anywhere, short flags compared as letters (`-fd` = `-df` = `-f -d`) and a long flag
+also as `--flag=...`; a `deny` starting with `|` needs a piped segment; a trailing
+`/` and `$HOME` are normalized and `sh -c`/`eval` scripts are matched too; for a
+write, a path equal to, or under, one of its `paths`), else `allow`.
 Uncommitted repository rules never deny. Each answer while the gate is on is a
 `gate` entry in the project's evidence chain with outcome `allow` or `deny`; a
 denial also records the rule's key. An answer while it is off mediated nothing
