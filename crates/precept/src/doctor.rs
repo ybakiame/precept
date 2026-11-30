@@ -490,12 +490,23 @@ pub async fn run(location: &Location, project: Option<&str>, json: bool) -> Stri
         .iter()
         .find(|check| check.id == "project.sharing")
         .is_some_and(|check| check.status == Status::Ok);
+    let project_root = projects
+        .as_ref()
+        .and_then(|result| result.as_ref().ok())
+        .and_then(|value| value.as_array())
+        .and_then(|list| {
+            list.iter()
+                .find(|entry| entry["name"] == project.unwrap_or_default())
+        })
+        .and_then(|entry| entry["root"].as_str())
+        .map(std::path::PathBuf::from);
     checks.extend(project_checks);
     checks.extend(project_mcp_check(
         &project_mcp,
         project,
         location,
         root.as_deref().ok(),
+        project_root.as_deref(),
         blocker.clone(),
     ));
     checks.extend(agent_credential_check(

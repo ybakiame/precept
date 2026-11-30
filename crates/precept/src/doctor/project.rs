@@ -320,6 +320,7 @@ pub(super) fn project_mcp_check(
     project: Option<&str>,
     location: &Location,
     root: Option<&Path>,
+    project_root: Option<&Path>,
     blocker: Blocker,
 ) -> Vec<Check> {
     let Some(name) = project else {
@@ -379,7 +380,7 @@ pub(super) fn project_mcp_check(
             let cwd_ok = value
                 .get("cwd")
                 .and_then(Value::as_str)
-                .is_some_and(|cwd| root.is_some_and(|root| same_path_argument(root, cwd)));
+                .is_some_and(|cwd| project_root.is_some_and(|root| same_path_argument(root, cwd)));
             match (available, args_ok, project_args_ok, cwd_ok, shared) {
                 (false, _, _, _, _) => Check::new(
                     "project.mcp",

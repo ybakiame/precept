@@ -571,10 +571,12 @@ fn project_mcp_accepts_equivalent_windows_separator_spellings() {
         endpoint: "doctor".into(),
     };
     let root = location.root().unwrap();
+    let project_root = temp.0.join("checkout");
+    fs::create_dir_all(&project_root).unwrap();
     let capability = location.credential_path(Some("alpha")).unwrap();
     let native_runtime = runtime.to_string_lossy().replace('/', "\\");
     let slash_capability = capability.to_string_lossy().replace('\\', "/");
-    let slash_root = root.to_string_lossy().replace('\\', "/");
+    let slash_root = project_root.to_string_lossy().replace('\\', "/");
     assert!(same_path_argument(&location.runtime_dir, &native_runtime));
     assert!(same_path_argument(&capability, &slash_capability));
     let value = json!({
@@ -590,6 +592,7 @@ fn project_mcp_accepts_equivalent_windows_separator_spellings() {
         Some("alpha"),
         &location,
         Some(&root),
+        Some(&project_root),
         Blocker::None,
     );
     assert_eq!(find(&checks, "project.mcp").status, Status::Ok);
@@ -601,6 +604,7 @@ fn project_mcp_accepts_equivalent_windows_separator_spellings() {
         Some("alpha"),
         &location,
         Some(&root),
+        Some(&project_root),
         Blocker::None,
     );
     assert_eq!(find(&checks, "project.mcp").status, Status::Problem);
