@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::PathBuf};
 
+pub mod agents;
 pub mod briefing;
 pub mod contracts;
 pub mod documents;
