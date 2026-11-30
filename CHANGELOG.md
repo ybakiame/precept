@@ -4,6 +4,37 @@ Precept follows [semantic versioning](https://semver.org/). While the version is
 0.x, a minor release may change the Profile schema or the local interfaces; move
 data between schemas with the versioned Profile export and import.
 
+## 0.5.0
+
+- **Built-in rules.** Rules → Built-in offers a curated set of workflow and
+  safety rules you turn on per project (all off until you do, or confirm the
+  recommended set from a preview): failure-retry memory, honest verification,
+  session and handoff tracking, project memory upkeep, suggesting lasting
+  preferences, scoped changes, outward actions only on request, no secrets in
+  output, and pre-tool guards against destructive Git and shell commands and
+  writes to secret and Git metadata files. Repository rules and confirmed
+  preferences of the same key outrank them, and any of them can be written into
+  `.precept/rules/` with a preview to adapt for a repository. CLI:
+  `precept project builtins`.
+- **Guards catch the usual variants.** A shell guard now matches the same
+  command with its flags in any order or position (`git push origin main
+  --force`, `git clean -xdf`, `rm -fr ~/`), behind `sudo` or `env`, in `sh -c`
+  and `eval` scripts, and a pipe into any shell, while neighbouring commands
+  (`rm -rf ./build`, `| sha256sum`) still pass. This applies to repository rules
+  too.
+- **Write a repository rule visually.** New repository rule… is a two-step
+  editor with starter presets, enforcement, tags, where it applies and guard
+  inputs, then a preview of the exact file before it is written (never
+  committed).
+- **Find anything with Ctrl+K.** A command palette jumps to pages, workspaces,
+  rules and quick actions.
+- **A calmer workspace.** The Dashboard leads with one recommended next step
+  and a status strip (active and built-in rules, pending review, the gate) that
+  opens each surface; Sessions, Handoff and Assess share one Activity page;
+  Memory filters by text and state and deletes picked notes together after
+  confirming; Set up folds away once you are set up; window framing, the theme
+  picker, memory cards and the session views are tidier.
+
 ## 0.4.14
 
 - **Kimi Code is a supported agent.** Agents and the CLI set up its `precept`
