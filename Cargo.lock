@@ -1054,6 +1054,7 @@ name = "precept"
 version = "0.4.13"
 dependencies = [
  "clap",
+ "precept-core",
  "precept-ipc",
  "precept-sync",
  "serde",

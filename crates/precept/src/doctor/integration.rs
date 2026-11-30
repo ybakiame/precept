@@ -1,6 +1,7 @@
 use super::daemon::daemon_failure;
 use super::runtime::{Blocker, not_checked};
 use super::{Check, Facts, Reason, Remediation, Status};
+use precept_core::agents::{self, AGENTS, McpFormat};
 use precept_ipc::{Error, Result};
 use serde_json::Value;
 pub(super) fn integration_checks(
@@ -84,23 +85,13 @@ pub(super) fn mcp_checks(mcp: &Option<Result<Value>>, blocker: Blocker) -> Vec<C
         Remediation::ReviewMcpIntegration,
     );
     let mut checks = vec![available];
-    for (id, client) in [
-        ("integration.mcp.claude", "claude"),
-        ("integration.mcp.codex", "codex"),
-        ("integration.mcp.kimi", "kimi"),
-        ("integration.mcp.antigravity", "antigravity"),
-        ("integration.mcp.qoder", "qoder"),
-        ("integration.mcp.qoder_cn", "qoder_cn"),
-        ("integration.mcp.workbuddy", "workbuddy"),
-        ("integration.mcp.workbuddy_ai", "workbuddy_ai"),
-        ("integration.mcp.codebuddy", "codebuddy"),
-    ] {
+    for client in AGENTS {
         checks.push(integration_entry_check(
-            id,
+            format!("integration.mcp.{}", client.name),
             mcp,
             blocker.clone(),
             "clients",
-            client,
+            client.name,
             Reason::McpUnavailable,
             Reason::McpCurrent,
             Reason::McpNotInstalled,
@@ -124,43 +115,15 @@ pub(super) fn hook_checks(hooks: &Option<Result<Value>>, blocker: Blocker) -> Ve
         Reason::HookStateUnknown,
         Remediation::ReviewHookIntegration,
     )];
-    for (key, entries) in [
-        (
-            "hooks",
-            [
-                ("integration.hooks.claude", "claude"),
-                ("integration.hooks.codex", "codex"),
-                ("integration.hooks.kimi", "kimi"),
-                ("integration.hooks.antigravity", "antigravity"),
-                ("integration.hooks.qoder", "qoder"),
-                ("integration.hooks.qoder_cn", "qoder_cn"),
-                ("integration.hooks.workbuddy", "workbuddy"),
-                ("integration.hooks.workbuddy_ai", "workbuddy_ai"),
-                ("integration.hooks.codebuddy", "codebuddy"),
-            ],
-        ),
-        (
-            "gate_hooks",
-            [
-                ("integration.gate.claude", "claude"),
-                ("integration.gate.codex", "codex"),
-                ("integration.gate.kimi", "kimi"),
-                ("integration.gate.antigravity", "antigravity"),
-                ("integration.gate.qoder", "qoder"),
-                ("integration.gate.qoder_cn", "qoder_cn"),
-                ("integration.gate.workbuddy", "workbuddy"),
-                ("integration.gate.workbuddy_ai", "workbuddy_ai"),
-                ("integration.gate.codebuddy", "codebuddy"),
-            ],
-        ),
-    ] {
-        for (id, vendor) in entries {
+    // Session start and the gate are offered for every agent.
+    for (key, kind) in [("hooks", "hooks"), ("gate_hooks", "gate")] {
+        for vendor in AGENTS {
             checks.push(integration_entry_check(
-                id,
+                format!("integration.{kind}.{}", vendor.name),
                 hooks,
                 blocker.clone(),
                 key,
-                vendor,
+                vendor.name,
                 Reason::HookUnavailable,
                 Reason::HookCurrent,
                 Reason::HookNotInstalled,
@@ -177,7 +140,7 @@ pub(super) fn hook_checks(hooks: &Option<Result<Value>>, blocker: Blocker) -> Ve
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn integration_entry_check(
-    id: &'static str,
+    id: String,
     result: &Option<Result<Value>>,
     blocker: Blocker,
     array_key: &'static str,
@@ -282,7 +245,12 @@ pub(super) fn qoder_git_check(mcp: &Option<Result<Value>>) -> Option<Check> {
     let clients = mcp.as_ref()?.as_ref().ok()?.get("clients")?.as_array()?;
     let git = clients
         .iter()
-        .filter(|c| matches!(c["client"].as_str(), Some("qoder" | "qoder_cn")))
+        .filter(|c| {
+            c["client"]
+                .as_str()
+                .and_then(agents::agent)
+                .is_some_and(|agent| agent.mcp == McpFormat::QoderProject)
+        })
         .filter(|c| c["installed"] == true)
         .find_map(|c| c["git"].as_str())?;
     let (status, reason, remediation) = match git {

@@ -19,7 +19,10 @@ pub(super) enum Blocker {
     Daemon(Error),
 }
 
-pub(super) fn not_checked(id: &'static str, blocker: Blocker) -> Check {
+pub(super) fn not_checked(
+    id: impl Into<std::borrow::Cow<'static, str>>,
+    blocker: Blocker,
+) -> Check {
     let (reason, remediation) = match blocker {
         Blocker::Runtime => (
             Reason::DaemonNotChecked,

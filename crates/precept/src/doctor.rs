@@ -261,7 +261,8 @@ struct Facts {
 
 #[derive(Clone, Debug, Serialize)]
 struct Check {
-    id: &'static str,
+    /// Fixed text, or an agent's id built from the agent catalog.
+    id: std::borrow::Cow<'static, str>,
     status: Status,
     reason: Reason,
     remediation: Remediation,
@@ -270,9 +271,14 @@ struct Check {
 }
 
 impl Check {
-    fn new(id: &'static str, status: Status, reason: Reason, remediation: Remediation) -> Self {
+    fn new(
+        id: impl Into<std::borrow::Cow<'static, str>>,
+        status: Status,
+        reason: Reason,
+        remediation: Remediation,
+    ) -> Self {
         Self {
-            id,
+            id: id.into(),
             status,
             reason,
             remediation,

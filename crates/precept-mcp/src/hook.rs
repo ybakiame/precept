@@ -7,59 +7,20 @@
 //! prints nothing the harness would act on, exits 0 and leaves one sanitized
 //! line on stderr. Hooks are cooperative compliance, not a sandbox.
 use clap::{Parser, ValueEnum};
-use precept_core::briefing::{Moment, render};
+use precept_core::{
+    agents::{self, Agent, HookOutput},
+    briefing::{Moment, render},
+};
 use precept_ipc::{Access, Client, Location, load_credential};
 use serde_json::{Value, json};
 use std::io::Read;
 
-#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
-enum Vendor {
-    /// Claude Code's hook shape (also what other harnesses that copy it read;
-    /// name them with `--client`).
-    Claude,
-    /// Codex: the same shape, without the compaction hook.
-    Codex,
-    /// Kimi Code: SessionStart context and PreToolUse denial in the same JSON
-    /// shape; its other events do not accept Precept's context output.
-    Kimi,
-    /// Antigravity: `~/.gemini/config/hooks.json`, `injectSteps` and
-    /// `toolCall` / `workspacePaths`.
-    Antigravity,
-    /// Qoder: `~/.qoder/settings.json`, Claude Code's hook shape.
-    #[value(name = "qoder")]
-    Qoder,
-    /// Qoder CN: `~/.qoder-cn/settings.json`, the same shape as Qoder.
-    #[value(name = "qoder_cn")]
-    QoderCn,
-    /// WorkBuddy: `~/.workbuddy/settings.json`, Claude Code's hook shape.
-    #[value(name = "workbuddy")]
-    WorkBuddy,
-    /// WorkBuddy AI (international): `~/.workbuddy-ai/settings.json`.
-    #[value(name = "workbuddy_ai")]
-    WorkBuddyAi,
-    /// CodeBuddy: `~/.codebuddy/settings.json`, Claude Code's hook shape.
-    #[value(name = "codebuddy")]
-    CodeBuddy,
-}
-impl Vendor {
-    fn label(self) -> &'static str {
-        match self {
-            Self::Claude => "claude-code hook",
-            Self::Codex => "codex hook",
-            Self::Kimi => "kimi hook",
-            Self::Antigravity => "antigravity hook",
-            Self::Qoder => "qoder hook",
-            Self::QoderCn => "qoder_cn hook",
-            Self::WorkBuddy => "workbuddy hook",
-            Self::WorkBuddyAi => "workbuddy_ai hook",
-            Self::CodeBuddy => "codebuddy hook",
-        }
-    }
-    /// Harnesses that read Claude Code's full hook shape, including the
-    /// post-read warning and the pre-compaction reminder.
-    fn claude_shaped(self) -> bool {
-        !matches!(self, Self::Codex | Self::Kimi | Self::Antigravity)
-    }
+/// The agent named by `--vendor`: any harness in the catalog.
+fn vendor(name: &str) -> Result<&'static Agent, String> {
+    agents::agent(name).ok_or_else(|| {
+        let names: Vec<&str> = agents::AGENTS.iter().map(|a| a.name).collect();
+        format!("expected one of {}", names.join(", "))
+    })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -82,8 +43,10 @@ struct Args {
     project: String,
     #[arg(long)]
     capability_file: std::path::PathBuf,
-    #[arg(long, value_enum)]
-    vendor: Vendor,
+    /// The harness, by its catalog name (`claude`, `codex`, `kimi`, ...); its
+    /// own output shape and events follow.
+    #[arg(long, value_parser = vendor)]
+    vendor: &'static Agent,
     /// The project's root. A user-level hook runs in every session; outside
     /// this root it prints nothing at all.
     #[arg(long)]
@@ -101,7 +64,7 @@ impl Args {
     fn label(&self) -> String {
         match &self.client {
             Some(c) => format!("{} hook", c.chars().take(48).collect::<String>()),
-            None => self.vendor.label().to_owned(),
+            None => format!("{} hook", self.vendor.activity),
         }
     }
 }
@@ -239,8 +202,8 @@ async fn read_check(args: &Args, stdin: &[u8]) -> precept_ipc::Result<Option<Str
 }
 
 /// The post-read warning in `vendor`'s shape (`None`: say nothing).
-fn read_output(vendor: Vendor, warning: &str) -> Option<Value> {
-    if vendor.claude_shaped() {
+fn read_output(vendor: &Agent, warning: &str) -> Option<Value> {
+    if vendor.full_events {
         Some(json!({
             "hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": warning}
         }))
@@ -281,8 +244,8 @@ async fn compact_note(args: &Args, stdin: &[u8]) -> precept_ipc::Result<String> 
 }
 
 /// The pre-compaction reminder in `vendor`'s shape (`None`: say nothing).
-fn compact_output(vendor: Vendor, note: &str) -> Option<Value> {
-    if vendor.claude_shaped() {
+fn compact_output(vendor: &Agent, note: &str) -> Option<Value> {
+    if vendor.full_events {
         Some(json!({
             "hookSpecificOutput": {"hookEventName": "PreCompact", "additionalContext": note}
         }))
@@ -344,8 +307,8 @@ fn lexical_relative(root: &std::path::Path, cwd: &std::path::Path, path: &str) -
 }
 
 /// The gate's denial in `vendor`'s PreToolUse shape.
-fn deny_output(vendor: Vendor, reason: &str) -> Value {
-    if vendor == Vendor::Antigravity {
+fn deny_output(vendor: &Agent, reason: &str) -> Value {
+    if vendor.output == HookOutput::Antigravity {
         json!({"decision": "deny", "reason": reason})
     } else {
         json!({
@@ -461,8 +424,8 @@ fn moment(stdin: &[u8]) -> Moment {
 }
 
 /// The briefing in `vendor`'s SessionStart shape.
-fn output(vendor: Vendor, briefing: &str) -> Value {
-    if vendor == Vendor::Antigravity {
+fn output(vendor: &Agent, briefing: &str) -> Value {
+    if vendor.output == HookOutput::Antigravity {
         json!({
             "injectSteps": [{"systemMessage": {"systemMessage": briefing}}]
         })
@@ -724,30 +687,30 @@ mod tests {
 
     #[test]
     fn shapes_and_moments() {
-        let denied = deny_output(Vendor::Claude, "no");
+        let denied = deny_output(agents::named("claude"), "no");
         assert_eq!(denied["hookSpecificOutput"]["permissionDecision"], "deny");
         assert_eq!(
             denied["hookSpecificOutput"]["permissionDecisionReason"],
             "no"
         );
         assert_eq!(
-            deny_output(Vendor::Antigravity, "no"),
+            deny_output(agents::named("antigravity"), "no"),
             json!({"decision": "deny", "reason": "no"})
         );
         assert_eq!(moment(br#"{"source":"compact"}"#), Moment::Compact);
         assert_eq!(moment(br#"{"source":"startup"}"#), Moment::Start);
         assert_eq!(moment(b"not json"), Moment::Start);
         assert_eq!(
-            output(Vendor::Claude, "b")["hookSpecificOutput"]["additionalContext"],
+            output(agents::named("claude"), "b")["hookSpecificOutput"]["additionalContext"],
             "b"
         );
         // WorkBuddy, WorkBuddy AI and CodeBuddy read Claude Code's full shape.
         for (vendor, label) in [
-            (Vendor::WorkBuddy, "workbuddy hook"),
-            (Vendor::WorkBuddyAi, "workbuddy_ai hook"),
-            (Vendor::CodeBuddy, "codebuddy hook"),
+            (agents::named("workbuddy"), "workbuddy hook"),
+            (agents::named("workbuddy_ai"), "workbuddy_ai hook"),
+            (agents::named("codebuddy"), "codebuddy hook"),
         ] {
-            assert_eq!(vendor.label(), label);
+            assert_eq!(format!("{} hook", vendor.activity), label);
             assert_eq!(
                 output(vendor, "b")["hookSpecificOutput"]["additionalContext"],
                 "b"
@@ -770,19 +733,19 @@ mod tests {
             );
         }
         assert_eq!(
-            output(Vendor::Antigravity, "b"),
+            output(agents::named("antigravity"), "b"),
             json!({"injectSteps": [{"systemMessage": {"systemMessage": "b"}}]})
         );
         assert_eq!(
-            compact_output(Vendor::Claude, "n"),
+            compact_output(agents::named("claude"), "n"),
             Some(json!({
                 "hookSpecificOutput": {"hookEventName": "PreCompact", "additionalContext": "n"}
             }))
         );
-        assert_eq!(compact_output(Vendor::Codex, "n"), None);
-        assert_eq!(compact_output(Vendor::Antigravity, "n"), None);
-        assert_eq!(read_output(Vendor::Codex, "w"), None);
-        assert_eq!(read_output(Vendor::Antigravity, "w"), None);
+        assert_eq!(compact_output(agents::named("codex"), "n"), None);
+        assert_eq!(compact_output(agents::named("antigravity"), "n"), None);
+        assert_eq!(read_output(agents::named("codex"), "w"), None);
+        assert_eq!(read_output(agents::named("antigravity"), "w"), None);
         assert_eq!(
             conversation(br#"{"conversationId":"conv-123"}"#).as_deref(),
             Some("conv-123")

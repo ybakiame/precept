@@ -129,8 +129,15 @@ async fn flow(location: &Location, options: &Options, state: &mut State) -> Resu
         )
     });
     let integrate = options.integrate.unwrap_or_else(|| {
+        let agents: Vec<&str> = precept_core::agents::AGENTS
+            .iter()
+            .map(|agent| agent.label)
+            .collect();
         confirm(
-            "Install the previewed MCP entry and session-start hooks for Claude Code/Codex/Kimi Code/Antigravity/Qoder/Qoder CN/WorkBuddy/WorkBuddy AI/CodeBuddy?",
+            &format!(
+                "Install the previewed MCP entry and session-start hooks for {}?",
+                agents.join("/")
+            ),
             true,
         )
     });
