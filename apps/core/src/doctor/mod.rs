@@ -8,7 +8,7 @@ mod probe;
 mod report;
 
 pub use presentation::{Check, Fix, Level};
-pub use probe::{HOOKS, MCP, checks};
+pub use probe::checks;
 pub use report::{level_word, report, tally};
 
 #[cfg(test)]

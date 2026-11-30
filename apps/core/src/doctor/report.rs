@@ -31,7 +31,7 @@ pub fn report(m: &Model, checks: &[Check]) -> String {
         out.push_str(&format!(
             "[{}] {}: {}\n",
             m.word(level_word(c.level)),
-            m.word(c.title),
+            c.heading(m),
             crate::presentation::sanitize(&c.detail, 240)
         ));
     }

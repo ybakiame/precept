@@ -4,21 +4,15 @@ use super::*;
 
 pub(super) fn configure(model: Signal<Model>) -> impl IntoElement {
     let mut client_tabs = tabs(model);
-    for client in Client::ALL {
-        let key = match client {
-            Client::ClaudeCode => Msg::ClientClaude,
-            Client::Codex => Msg::ClientCodex,
-            Client::Kimi => Msg::ClientKimi,
-            Client::Antigravity => Msg::ClientAntigravity,
-            Client::Qoder => Msg::ClientQoder,
-            Client::QoderCn => Msg::ClientQoderCn,
-            Client::WorkBuddy => Msg::ClientWorkBuddy,
-            Client::WorkBuddyAi => Msg::ClientWorkBuddyAi,
-            Client::CodeBuddy => Msg::ClientCodeBuddy,
-            Client::Json => Msg::ClientJson,
+    for client in Client::all() {
+        let label = move || -> SharedString {
+            match client {
+                Client::Agent(agent) => agent.label.into(),
+                Client::Json => model.get().word(Msg::ClientJson).into(),
+            }
         };
         client_tabs = client_tabs.add_fn(
-            word(model, key),
+            label,
             move || model.get().agents.client == client,
             move || {
                 model.update(|m| {
@@ -66,20 +60,11 @@ pub(super) fn configure(model: Signal<Model>) -> impl IntoElement {
                         )
                         .child(host_tabs),
                 )
-                .child(caption(model, |m| {
-                    Some(match m.agents.client {
-                        Client::ClaudeCode => Msg::HowClaude,
-                        Client::Codex => Msg::HowCodex,
-                        Client::Kimi => Msg::HowKimi,
-                        Client::Antigravity => Msg::HowAntigravity,
-                        Client::Qoder => Msg::HowQoder,
-                        Client::QoderCn => Msg::HowQoderCn,
-                        Client::WorkBuddy => Msg::HowWorkBuddy,
-                        Client::WorkBuddyAi => Msg::HowWorkBuddyAi,
-                        Client::CodeBuddy => Msg::HowCodeBuddy,
-                        Client::Json => Msg::HowJson,
-                    })
-                }))
+                .child(
+                    text(move || how_to(&model.get()))
+                        .text_size(px(scale::text::CAPTION))
+                        .text_color(move || palette(model).muted),
+                )
                 .child(
                     view()
                         .p_3()
@@ -178,11 +163,11 @@ pub(super) fn hook_detail(m: &Model, vendor: &str, event: &str) -> String {
 
 pub(super) fn hook_tile(
     model: Signal<Model>,
-    vendor: &'static str,
+    agent: &'static Agent,
     event: &'static str,
     feature_title: Msg,
-    agent_title: Msg,
 ) -> impl IntoElement {
+    let vendor = agent.name;
     let installed = move || {
         model
             .get()
@@ -204,7 +189,7 @@ pub(super) fn hook_tile(
     .title_fn(word(model, feature_title))
     .spoken(move || {
         let m = model.get();
-        m.word(spoken).replace("{name}", m.word(agent_title)).into()
+        m.word(spoken).replace("{name}", agent.label).into()
     })
     .detail(move || hook_detail(&model.get(), vendor, event).into())
     .disabled(move || {
@@ -347,6 +332,33 @@ pub(super) fn exclude_tile(model: Signal<Model>) -> impl IntoElement {
     })
 }
 
+/// How to use the copied configuration: an agent's own note, or where its
+/// file is when it has none.
+fn how_to(m: &Model) -> String {
+    let Client::Agent(agent) = m.agents.client else {
+        return m.word(Msg::HowJson).into();
+    };
+    let own = match agent.name {
+        "claude" => Some(Msg::HowClaude),
+        "codex" => Some(Msg::HowCodex),
+        "kimi" => Some(Msg::HowKimi),
+        "antigravity" => Some(Msg::HowAntigravity),
+        "qoder" => Some(Msg::HowQoder),
+        "qoder_cn" => Some(Msg::HowQoderCn),
+        "workbuddy" => Some(Msg::HowWorkBuddy),
+        "workbuddy_ai" => Some(Msg::HowWorkBuddyAi),
+        "codebuddy" => Some(Msg::HowCodeBuddy),
+        _ => None,
+    };
+    match own {
+        Some(key) => m.word(key).into(),
+        None => m
+            .word(Msg::HowMcpFile)
+            .replace("{file}", &format!("~/{}", agent.mcp_file))
+            .replace("{agent}", agent.label),
+    }
+}
+
 /// Live connection level badge for one agent harness.
 pub(super) fn level_badge(model: Signal<Model>, agent: &'static str) -> impl IntoElement {
     use precept_ui_core::mcp::Level;
@@ -368,7 +380,7 @@ pub(super) fn level_badge(model: Signal<Model>, agent: &'static str) -> impl Int
 pub(crate) fn level_rows(model: Signal<Model>, heading: bool) -> View {
     // A narrow card (the Dashboard's half row) wraps the level under the name
     // instead of clipping it.
-    let row = move |agent: &'static str, name: Msg| {
+    let row = move |agent: &'static Agent| {
         view()
             .flex_row()
             .flex_wrap()
@@ -376,11 +388,11 @@ pub(crate) fn level_rows(model: Signal<Model>, heading: bool) -> View {
             .gap_x_3()
             .gap_y_1()
             .child(
-                text(word(model, name))
+                text(agent.label)
                     .font_weight(FontWeight::MEDIUM)
                     .w(px(120.0)),
             )
-            .child(level_badge(model, agent))
+            .child(level_badge(model, agent.name))
     };
     view()
         .gap_2()
@@ -390,13 +402,5 @@ pub(crate) fn level_rows(model: Signal<Model>, heading: bool) -> View {
                 .font_weight(FontWeight::SEMIBOLD)
                 .style_when(move || !heading, |s| s.hidden()),
         )
-        .child(row("claude", Msg::TileClaude))
-        .child(row("codex", Msg::TileCodex))
-        .child(row("kimi", Msg::TileKimi))
-        .child(row("antigravity", Msg::TileAntigravity))
-        .child(row("qoder", Msg::TileQoder))
-        .child(row("qoder_cn", Msg::TileQoderCn))
-        .child(row("workbuddy", Msg::TileWorkBuddy))
-        .child(row("workbuddy_ai", Msg::TileWorkBuddyAi))
-        .child(row("codebuddy", Msg::TileCodeBuddy))
+        .children(AGENTS.iter().map(row))
 }

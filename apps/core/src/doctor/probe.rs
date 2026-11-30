@@ -1,30 +1,6 @@
 use super::presentation::{Check, Fix, Level, check};
 use crate::{Model, Phase, i18n::Msg};
-
-/// The harnesses with a one-switch session-start hook, in page order.
-pub const HOOKS: [(&str, Msg); 9] = [
-    ("claude", Msg::DoctorHookClaude),
-    ("codex", Msg::DoctorHookCodex),
-    ("kimi", Msg::DoctorHookKimi),
-    ("antigravity", Msg::DoctorHookAntigravity),
-    ("qoder", Msg::DoctorHookQoder),
-    ("qoder_cn", Msg::DoctorHookQoderCn),
-    ("workbuddy", Msg::DoctorHookWorkBuddy),
-    ("workbuddy_ai", Msg::DoctorHookWorkBuddyAi),
-    ("codebuddy", Msg::DoctorHookCodeBuddy),
-];
-/// The clients with a one-switch MCP entry, in page order.
-pub const MCP: [(&str, Msg); 9] = [
-    ("claude", Msg::DoctorMcpClaude),
-    ("codex", Msg::DoctorMcpCodex),
-    ("kimi", Msg::DoctorMcpKimi),
-    ("antigravity", Msg::DoctorMcpAntigravity),
-    ("qoder", Msg::DoctorMcpQoder),
-    ("qoder_cn", Msg::DoctorMcpQoderCn),
-    ("workbuddy", Msg::DoctorMcpWorkBuddy),
-    ("workbuddy_ai", Msg::DoctorMcpWorkBuddyAi),
-    ("codebuddy", Msg::DoctorMcpCodeBuddy),
-];
+use precept_core::agents::AGENTS;
 
 fn daemon(m: &Model) -> Check {
     if !m.live {
@@ -215,132 +191,138 @@ fn for_project(m: &Model, project: Option<&str>) -> bool {
 
 fn hooks(m: &Model) -> Vec<Check> {
     let current = for_project(m, m.selected_project.as_deref());
-    HOOKS
+    AGENTS
         .iter()
-        .map(|(vendor, title)| {
-            let unknown = |m: &Model| {
-                check(
-                    *title,
-                    Level::Unknown,
-                    m.word(Msg::DoctorNotRead),
-                    Some(Fix::Agents),
-                )
-            };
-            let Some(hooks) = m.agents.hooks.as_ref().filter(|_| current) else {
-                return unknown(m);
-            };
-            if !hooks.available {
-                return check(*title, Level::Problem, m.word(Msg::HookUnavailable), None);
-            }
-            let Some(h) = hooks.get(vendor) else {
-                return unknown(m);
-            };
-            if h.malformed {
-                check(
-                    *title,
-                    Level::Problem,
-                    m.word(Msg::HookMalformed).replace("{file}", &h.file),
-                    None,
-                )
-            } else if !h.installed {
-                check(
-                    *title,
-                    Level::Off,
-                    m.word(Msg::DoctorHookOff),
-                    Some(Fix::Agents),
-                )
-            } else if h.broken {
-                check(
-                    *title,
-                    Level::Problem,
-                    m.word(Msg::HookBroken),
-                    Some(Fix::Agents),
-                )
-            } else if !h.current {
-                check(
-                    *title,
-                    Level::Attention,
-                    m.word(Msg::HookOutdated),
-                    Some(Fix::Agents),
-                )
-            } else {
-                let key = if *vendor == "codex" {
-                    Msg::HookOnCodex
-                } else {
-                    Msg::HookOn
-                };
-                check(
-                    *title,
-                    Level::Ok,
-                    m.word(key).replace("{file}", &h.file),
-                    None,
-                )
-            }
-        })
+        .map(|agent| hook_row(m, current, agent.name, Msg::DoctorHookOf).for_agent(agent))
         .collect()
+}
+
+fn hook_row(m: &Model, current: bool, vendor: &str, title: Msg) -> Check {
+    let unknown = |m: &Model| {
+        check(
+            title,
+            Level::Unknown,
+            m.word(Msg::DoctorNotRead),
+            Some(Fix::Agents),
+        )
+    };
+    let Some(hooks) = m.agents.hooks.as_ref().filter(|_| current) else {
+        return unknown(m);
+    };
+    if !hooks.available {
+        return check(title, Level::Problem, m.word(Msg::HookUnavailable), None);
+    }
+    let Some(h) = hooks.get(vendor) else {
+        return unknown(m);
+    };
+    if h.malformed {
+        check(
+            title,
+            Level::Problem,
+            m.word(Msg::HookMalformed).replace("{file}", &h.file),
+            None,
+        )
+    } else if !h.installed {
+        check(
+            title,
+            Level::Off,
+            m.word(Msg::DoctorHookOff),
+            Some(Fix::Agents),
+        )
+    } else if h.broken {
+        check(
+            title,
+            Level::Problem,
+            m.word(Msg::HookBroken),
+            Some(Fix::Agents),
+        )
+    } else if !h.current {
+        check(
+            title,
+            Level::Attention,
+            m.word(Msg::HookOutdated),
+            Some(Fix::Agents),
+        )
+    } else {
+        // Codex asks to approve a new hook once.
+        let key = if vendor == "codex" {
+            Msg::HookOnCodex
+        } else {
+            Msg::HookOn
+        };
+        check(
+            title,
+            Level::Ok,
+            m.word(key).replace("{file}", &h.file),
+            None,
+        )
+    }
 }
 
 fn mcp(m: &Model) -> Vec<Check> {
     let current = for_project(m, m.selected_project.as_deref());
-    MCP.iter()
-        .map(|(client, title)| {
-            let Some(entries) = m.agents.mcp.as_ref().filter(|_| current) else {
-                return check(
-                    *title,
-                    Level::Unknown,
-                    m.word(Msg::DoctorNotRead),
-                    Some(Fix::Agents),
-                );
-            };
-            if !entries.available {
-                return check(*title, Level::Problem, m.word(Msg::McpUnavailable), None);
-            }
-            match entries.get(client) {
-                Some(e) if e.malformed => check(
-                    *title,
-                    Level::Problem,
-                    m.word(Msg::HookMalformed).replace("{file}", &e.file),
-                    None,
-                ),
-                Some(e) if e.installed && e.broken => check(
-                    *title,
-                    Level::Problem,
-                    m.word(Msg::HookBroken),
-                    Some(Fix::Agents),
-                ),
-                Some(e) if e.installed && !e.current => check(
-                    *title,
-                    Level::Attention,
-                    m.word(Msg::HookOutdated),
-                    Some(Fix::Agents),
-                ),
-                Some(e) if e.installed && e.migration.as_deref() == Some("pending") => check(
-                    *title,
-                    Level::Attention,
-                    m.word(Msg::McpMigrationPending),
-                    Some(Fix::Agents),
-                ),
-                Some(e) if e.installed => check(
-                    *title,
-                    Level::Ok,
-                    m.word(Msg::McpOn).replace("{file}", &e.file),
-                    None,
-                ),
-                Some(_) => check(
-                    *title,
-                    Level::Off,
-                    m.word(Msg::DoctorMcpOff),
-                    Some(Fix::Agents),
-                ),
-                None => check(
-                    *title,
-                    Level::Unknown,
-                    m.word(Msg::DoctorNotRead),
-                    Some(Fix::Agents),
-                ),
-            }
-        })
+    AGENTS
+        .iter()
+        .map(|agent| mcp_row(m, current, agent.name, Msg::DoctorMcpOf).for_agent(agent))
         .collect()
+}
+
+fn mcp_row(m: &Model, current: bool, client: &str, title: Msg) -> Check {
+    let Some(entries) = m.agents.mcp.as_ref().filter(|_| current) else {
+        return check(
+            title,
+            Level::Unknown,
+            m.word(Msg::DoctorNotRead),
+            Some(Fix::Agents),
+        );
+    };
+    if !entries.available {
+        return check(title, Level::Problem, m.word(Msg::McpUnavailable), None);
+    }
+    match entries.get(client) {
+        Some(e) if e.malformed => check(
+            title,
+            Level::Problem,
+            m.word(Msg::HookMalformed).replace("{file}", &e.file),
+            None,
+        ),
+        Some(e) if e.installed && e.broken => check(
+            title,
+            Level::Problem,
+            m.word(Msg::HookBroken),
+            Some(Fix::Agents),
+        ),
+        Some(e) if e.installed && !e.current => check(
+            title,
+            Level::Attention,
+            m.word(Msg::HookOutdated),
+            Some(Fix::Agents),
+        ),
+        Some(e) if e.installed && e.migration.as_deref() == Some("pending") => check(
+            title,
+            Level::Attention,
+            m.word(Msg::McpMigrationPending),
+            Some(Fix::Agents),
+        ),
+        Some(e) if e.installed => check(
+            title,
+            Level::Ok,
+            m.word(Msg::McpOn).replace("{file}", &e.file),
+            None,
+        ),
+        Some(_) => check(
+            title,
+            Level::Off,
+            m.word(Msg::DoctorMcpOff),
+            Some(Fix::Agents),
+        ),
+        None => check(
+            title,
+            Level::Unknown,
+            m.word(Msg::DoctorNotRead),
+            Some(Fix::Agents),
+        ),
+    }
 }
 
 fn pointer(m: &Model) -> Check {
@@ -615,21 +597,11 @@ fn rules(m: &Model) -> Vec<Check> {
         .as_ref()
         .filter(|_| for_project(m, m.selected_project.as_deref()))
         .map(|h| {
-            [
-                ("claude", Msg::TileClaude),
-                ("codex", Msg::TileCodex),
-                ("kimi", Msg::TileKimi),
-                ("antigravity", Msg::TileAntigravity),
-                ("qoder", Msg::TileQoder),
-                ("qoder_cn", Msg::TileQoderCn),
-                ("workbuddy", Msg::TileWorkBuddy),
-                ("workbuddy_ai", Msg::TileWorkBuddyAi),
-                ("codebuddy", Msg::TileCodeBuddy),
-            ]
-            .iter()
-            .filter(|(v, _)| h.of(v, "pre_tool").is_some_and(|s| s.installed))
-            .map(|(_, t)| m.word(*t))
-            .collect()
+            AGENTS
+                .iter()
+                .filter(|a| h.of(a.name, "pre_tool").is_some_and(|s| s.installed))
+                .map(|a| a.label)
+                .collect()
         });
     let idle_hooks = gate_hooks.as_ref().filter(|n| !gate_on && !n.is_empty());
     let gate = if let Some(names) = idle_hooks {
@@ -690,7 +662,7 @@ fn rules(m: &Model) -> Vec<Check> {
 /// How each agent is connected, in one row: OK when at least one has the
 /// recommended hooks + MCP; never guessed before both were read.
 fn level(m: &Model) -> Check {
-    use crate::mcp::{AGENTS, Level as Connection};
+    use crate::mcp::Level as Connection;
     let title = Msg::DoctorLevel;
     let unread = |m: &Model| {
         check(
@@ -703,21 +675,10 @@ fn level(m: &Model) -> Check {
     if !for_project(m, m.selected_project.as_deref()) {
         return unread(m);
     }
-    let names = [
-        Msg::TileClaude,
-        Msg::TileCodex,
-        Msg::TileKimi,
-        Msg::TileAntigravity,
-        Msg::TileQoder,
-        Msg::TileQoderCn,
-        Msg::TileWorkBuddy,
-        Msg::TileWorkBuddyAi,
-        Msg::TileCodeBuddy,
-    ];
     let mut parts = vec![];
     let mut levels = vec![];
-    for (agent, name) in AGENTS.iter().zip(names) {
-        let Some(l) = m.agents.level(agent) else {
+    for agent in AGENTS {
+        let Some(l) = m.agents.level(agent.name) else {
             return unread(m);
         };
         let word = match l {
@@ -726,7 +687,7 @@ fn level(m: &Model) -> Check {
             Connection::Mcp => Msg::LevelMcp,
             Connection::None => Msg::LevelNone,
         };
-        parts.push(format!("{}: {}", m.word(name), m.word(word)));
+        parts.push(format!("{}: {}", agent.label, m.word(word)));
         levels.push(l);
     }
     if levels.contains(&Connection::Full) {

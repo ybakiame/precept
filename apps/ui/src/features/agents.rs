@@ -7,6 +7,7 @@
 //! formats it. Sharing is switched per project by the daemon (`project.agents`),
 //! which withdraws or republishes that project's agent credential.
 use crate::*;
+use precept_ui_core::agents::{AGENTS, Agent, McpFormat};
 use precept_ui_core::{
     ProjectEntry,
     connection::Target,

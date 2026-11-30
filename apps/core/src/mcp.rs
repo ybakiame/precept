@@ -3,6 +3,7 @@
 //! no listener). The daemon supplies the executable and exact arguments
 //! (`project.mcp`); this only formats them. Paths only, never a token: the
 //! capability file is read by `precept-mcp` itself, inside the daemon's system.
+use precept_core::agents::{AGENTS, Agent, HookFormat, McpFormat};
 use serde::Deserialize;
 
 /// The daemon's launch line for a project (`project.mcp`).
@@ -25,34 +26,26 @@ pub struct Launch {
     pub cwd: Option<String>,
 }
 
-/// Which client the snippet is for.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Which client the snippet is for: an agent from the catalog, or any other
+/// MCP client (a plain `mcpServers` object).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Client {
-    #[default]
-    ClaudeCode,
-    Codex,
-    Kimi,
-    Antigravity,
-    Qoder,
-    QoderCn,
-    WorkBuddy,
-    WorkBuddyAi,
-    CodeBuddy,
+    Agent(&'static Agent),
     Json,
 }
+impl Default for Client {
+    fn default() -> Self {
+        Client::Agent(&AGENTS[0])
+    }
+}
 impl Client {
-    pub const ALL: [Self; 10] = [
-        Self::ClaudeCode,
-        Self::Codex,
-        Self::Kimi,
-        Self::Antigravity,
-        Self::Qoder,
-        Self::QoderCn,
-        Self::WorkBuddy,
-        Self::WorkBuddyAi,
-        Self::CodeBuddy,
-        Self::Json,
-    ];
+    /// Every agent in catalog order, then the generic JSON form.
+    pub fn all() -> impl Iterator<Item = Client> {
+        AGENTS
+            .iter()
+            .map(Client::Agent)
+            .chain(std::iter::once(Client::Json))
+    }
 }
 
 /// Where the MCP client runs relative to the daemon.
@@ -115,73 +108,53 @@ pub fn snippet(client: Client, launch: &Launch, host: &Host) -> Option<String> {
         .map(word)
         .collect::<Vec<_>>()
         .join(" ");
-    Some(match client {
-        Client::ClaudeCode => format!("claude mcp add --scope user {name} -- {line}"),
-        Client::Codex => {
+    let servers = |entry: serde_json::Value| {
+        serde_json::to_string_pretty(&serde_json::json!({ "mcpServers": { name: entry } }))
+            .unwrap_or_default()
+    };
+    let Client::Agent(agent) = client else {
+        return Some(servers(serde_json::json!({ "command": cmd, "args": args })));
+    };
+    Some(match agent.mcp {
+        McpFormat::ClaudeJson => format!("claude mcp add --scope user {name} -- {line}"),
+        McpFormat::CodexToml => {
             let args = args
                 .iter()
                 .map(|a| toml_string(a))
                 .collect::<Vec<_>>()
                 .join(", ");
             format!(
-                "# ~/.codex/config.toml\n[mcp_servers.{}]\ncommand = {}\nargs = [{args}]\n",
+                "# ~/{}\n[mcp_servers.{}]\ncommand = {}\nargs = [{args}]\n",
+                agent.mcp_file,
                 toml_string(name),
                 toml_string(&cmd)
             )
         }
-        Client::Antigravity => {
-            let json = serde_json::to_string_pretty(&serde_json::json!({
-                "mcpServers": { name: { "command": cmd, "args": args } }
-            }))
-            .unwrap_or_default();
-            format!("# ~/.gemini/config/mcp_config.json\n{json}")
-        }
-        Client::Qoder | Client::QoderCn => {
+        McpFormat::QoderProject => {
             if matches!(host, &Host::WindowsToWsl { .. }) {
                 return None;
             }
             let cwd = launch.cwd.as_deref()?;
-            let json = serde_json::to_string_pretty(&serde_json::json!({
-                "mcpServers": { name: { "command": cmd, "args": args, "cwd": cwd } }
-            }))
-            .unwrap_or_default();
+            let json = servers(serde_json::json!({ "command": cmd, "args": args, "cwd": cwd }));
             format!("# <project>/.qoder/settings.local.json: merge into its \"mcpServers\"\n{json}")
         }
-        Client::Kimi | Client::WorkBuddy | Client::WorkBuddyAi | Client::CodeBuddy => {
-            let file = match client {
-                Client::Kimi => "~/.kimi-code/mcp.json",
-                Client::WorkBuddy => "~/.workbuddy/mcp.json",
-                Client::WorkBuddyAi => "~/.workbuddy-ai/mcp.json",
-                _ => "~/.codebuddy/mcp.json",
-            };
-            let json = serde_json::to_string_pretty(&serde_json::json!({
-                "mcpServers": { name: { "command": cmd, "args": args } }
-            }))
-            .unwrap_or_default();
-            format!("# {file}: merge into its \"mcpServers\"\n{json}")
+        McpFormat::ServersJson => {
+            let json = servers(serde_json::json!({ "command": cmd, "args": args }));
+            format!(
+                "# ~/{}: merge into its \"mcpServers\"\n{json}",
+                agent.mcp_file
+            )
         }
-        Client::Json => serde_json::to_string_pretty(&serde_json::json!({
-            "mcpServers": { name: { "command": cmd, "args": args } }
-        }))
-        .unwrap_or_default(),
     })
 }
 
 /// The session-start hook configuration for `client`, or `None` when the
 /// daemon reported no hook or the client has no session-start hook.
 pub fn hook_snippet(client: Client, launch: &Launch, host: &Host) -> Option<String> {
-    let (vendor, file) = match client {
-        Client::ClaudeCode => ("claude", "~/.claude/settings.json"),
-        Client::Codex => ("codex", "~/.codex/hooks.json"),
-        Client::Kimi => ("kimi", "~/.kimi-code/config.toml"),
-        Client::Antigravity => ("antigravity", "~/.gemini/config/hooks.json"),
-        Client::Qoder => ("qoder", "~/.qoder/settings.json"),
-        Client::QoderCn => ("qoder_cn", "~/.qoder-cn/settings.json"),
-        Client::WorkBuddy => ("workbuddy", "~/.workbuddy/settings.json"),
-        Client::WorkBuddyAi => ("workbuddy_ai", "~/.workbuddy-ai/settings.json"),
-        Client::CodeBuddy => ("codebuddy", "~/.codebuddy/settings.json"),
-        Client::Json => return None,
+    let Client::Agent(agent) = client else {
+        return None;
     };
+    let (vendor, file) = (agent.name, format!("~/{}", agent.hook_path()));
     let hook = Launch {
         executable: launch.hook.clone(),
         args: std::iter::once("--vendor".to_owned())
@@ -197,14 +170,14 @@ pub fn hook_snippet(client: Client, launch: &Launch, host: &Host) -> Option<Stri
         .map(word)
         .collect::<Vec<_>>()
         .join(" ");
-    if client == Client::Kimi {
+    if agent.hooks == HookFormat::KimiToml {
         return Some(format!(
             "# {file}\n[[hooks]]\nevent = \"SessionStart\"\ncommand = {}\ntimeout = 10\n",
             toml_string(&line)
         ));
     }
-    let body = match client {
-        Client::Antigravity => serde_json::json!({
+    let body = match agent.hooks {
+        HookFormat::Named => serde_json::json!({
             format!("precept-{}", launch.name): {
                 "SessionStart": [ { "type": "command", "command": line, "timeout": 10 } ]
             }
@@ -460,18 +433,6 @@ pub enum Level {
     Mcp,
     None,
 }
-/// The agents a level is shown for: (hook vendor and MCP client name).
-pub const AGENTS: [&str; 9] = [
-    "claude",
-    "codex",
-    "kimi",
-    "antigravity",
-    "qoder",
-    "qoder_cn",
-    "workbuddy",
-    "workbuddy_ai",
-    "codebuddy",
-];
 impl AgentsPage {
     /// `agent`'s level from its session-start hook and MCP entry; `None`
     /// until both were read (never guessed).
@@ -544,6 +505,9 @@ pub struct AgentsPage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn agent(name: &str) -> Client {
+        Client::Agent(precept_core::agents::named(name))
+    }
     fn launch() -> Launch {
         Launch {
             name: "alpha".into(),
@@ -571,7 +535,7 @@ mod tests {
     }
     #[test]
     fn hooks_name_the_vendor_wrap_wsl_and_skip_other_clients() {
-        let same = hook_snippet(Client::ClaudeCode, &launch(), &Host::Same).unwrap();
+        let same = hook_snippet(agent("claude"), &launch(), &Host::Same).unwrap();
         assert!(same.starts_with("// ~/.claude/settings.json"));
         let json: serde_json::Value =
             serde_json::from_str(same.split_once('\n').unwrap().1).unwrap();
@@ -584,7 +548,7 @@ mod tests {
             distribution: "archlinux".into(),
             user: "u".into(),
         };
-        let win = hook_snippet(Client::Codex, &launch(), &host).unwrap();
+        let win = hook_snippet(agent("codex"), &launch(), &host).unwrap();
         assert!(
             win.contains("wsl.exe -d archlinux -u u --exec /usr/bin/precept-hook --vendor codex")
         );
@@ -593,11 +557,11 @@ mod tests {
             hook: None,
             ..launch()
         };
-        assert!(hook_snippet(Client::ClaudeCode, &none, &Host::Same).is_none());
+        assert!(hook_snippet(agent("claude"), &none, &Host::Same).is_none());
     }
     #[test]
     fn claude_code_gets_one_command_and_windows_wraps_wsl_exe() {
-        let same = snippet(Client::ClaudeCode, &launch(), &Host::Same).unwrap();
+        let same = snippet(agent("claude"), &launch(), &Host::Same).unwrap();
         assert!(same.starts_with(
             "claude mcp add --scope user precept -- /usr/bin/precept-mcp --runtime-dir "
         ));
@@ -607,7 +571,7 @@ mod tests {
             distribution: "archlinux".into(),
             user: "u".into(),
         };
-        let win = snippet(Client::ClaudeCode, &launch(), &host).unwrap();
+        let win = snippet(agent("claude"), &launch(), &host).unwrap();
         assert!(
             win.contains("-- wsl.exe -d archlinux -u u --exec /usr/bin/precept-mcp --runtime-dir")
         );
@@ -618,7 +582,7 @@ mod tests {
             distribution: "Ubuntu 24.04".into(),
             user: "u".into(),
         };
-        let toml = snippet(Client::Codex, &launch(), &host).unwrap();
+        let toml = snippet(agent("codex"), &launch(), &host).unwrap();
         assert!(toml.contains("[mcp_servers.\"precept\"]"));
         assert!(toml.contains("command = \"wsl.exe\""));
         assert!(toml.contains("\"Ubuntu 24.04\""));
@@ -628,10 +592,12 @@ mod tests {
             json["mcpServers"]["precept"]["command"],
             "/usr/bin/precept-mcp"
         );
-        let ag = snippet(Client::Antigravity, &launch(), &Host::Same).unwrap();
-        assert!(ag.starts_with("# ~/.gemini/config/mcp_config.json\n"));
+        let ag = snippet(agent("antigravity"), &launch(), &Host::Same).unwrap();
+        assert!(
+            ag.starts_with("# ~/.gemini/config/mcp_config.json: merge into its \"mcpServers\"\n")
+        );
         assert!(ag.contains("\"precept\""));
-        let ag_hook = hook_snippet(Client::Antigravity, &launch(), &Host::Same).unwrap();
+        let ag_hook = hook_snippet(agent("antigravity"), &launch(), &Host::Same).unwrap();
         assert!(ag_hook.starts_with("// ~/.gemini/config/hooks.json"));
         assert!(ag_hook.contains("precept-alpha"));
         assert_eq!(
@@ -642,26 +608,26 @@ mod tests {
             4
         );
         // A shell word with a space is quoted.
-        let claude = snippet(Client::ClaudeCode, &launch(), &host).unwrap();
+        let claude = snippet(agent("claude"), &launch(), &host).unwrap();
         assert!(claude.contains("-d 'Ubuntu 24.04' -u u"));
     }
     #[test]
     fn workbuddy_and_codebuddy_snippets_use_separate_hooks_and_mcp_files() {
         for (client, mcp_file, hook_file, vendor) in [
             (
-                Client::WorkBuddy,
+                agent("workbuddy"),
                 "~/.workbuddy/mcp.json",
                 "~/.workbuddy/settings.json",
                 "workbuddy",
             ),
             (
-                Client::WorkBuddyAi,
+                agent("workbuddy_ai"),
                 "~/.workbuddy-ai/mcp.json",
                 "~/.workbuddy-ai/settings.json",
                 "workbuddy_ai",
             ),
             (
-                Client::CodeBuddy,
+                agent("codebuddy"),
                 "~/.codebuddy/mcp.json",
                 "~/.codebuddy/settings.json",
                 "codebuddy",
@@ -685,11 +651,11 @@ mod tests {
             assert!(cmd.starts_with(&format!("/usr/bin/precept-hook --vendor {vendor} ")));
         }
         assert_eq!(AGENTS.len(), 9);
-        assert!(Client::ALL.contains(&Client::WorkBuddyAi));
+        assert!(Client::all().any(|c| c == agent("workbuddy_ai")));
     }
     #[test]
     fn kimi_snippets_use_mcp_json_and_toml_hooks() {
-        let mcp = snippet(Client::Kimi, &launch(), &Host::Same).unwrap();
+        let mcp = snippet(agent("kimi"), &launch(), &Host::Same).unwrap();
         assert!(mcp.starts_with("# ~/.kimi-code/mcp.json"));
         let json: serde_json::Value =
             serde_json::from_str(mcp.split_once('\n').unwrap().1).unwrap();
@@ -697,7 +663,7 @@ mod tests {
             json["mcpServers"]["precept"]["command"],
             "/usr/bin/precept-mcp"
         );
-        let hook = hook_snippet(Client::Kimi, &launch(), &Host::Same).unwrap();
+        let hook = hook_snippet(agent("kimi"), &launch(), &Host::Same).unwrap();
         assert!(hook.starts_with("# ~/.kimi-code/config.toml\n[[hooks]]\n"));
         assert!(hook.contains("event = \"SessionStart\""));
         assert!(hook.contains("--vendor kimi"));
@@ -707,13 +673,13 @@ mod tests {
     fn no_executable_means_no_snippet() {
         let mut l = launch();
         l.executable = None;
-        assert!(snippet(Client::Codex, &l, &Host::Same).is_none());
+        assert!(snippet(agent("codex"), &l, &Host::Same).is_none());
     }
     #[test]
     fn qoder_clients_share_project_local_mcp_and_keep_user_hooks() {
         for (client, file, vendor) in [
-            (Client::Qoder, "~/.qoder/settings.json", "qoder"),
-            (Client::QoderCn, "~/.qoder-cn/settings.json", "qoder_cn"),
+            (agent("qoder"), "~/.qoder/settings.json", "qoder"),
+            (agent("qoder_cn"), "~/.qoder-cn/settings.json", "qoder_cn"),
         ] {
             let mcp = snippet(client, &launch(), &Host::Same).unwrap();
             assert!(
@@ -739,7 +705,7 @@ mod tests {
         }
         assert!(
             snippet(
-                Client::Qoder,
+                agent("qoder"),
                 &launch(),
                 &Host::WindowsToWsl {
                     distribution: "Ubuntu".into(),

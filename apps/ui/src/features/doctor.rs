@@ -48,7 +48,7 @@ fn recheck(model: Signal<Model>) {
 
 fn row(model: Signal<Model>, index: usize, c: Check) -> impl IntoElement {
     let m = model.get_untracked();
-    let title = m.word(c.title);
+    let title = c.heading(&m);
     let mut row = view()
         .flex_row()
         .items_center()
@@ -62,7 +62,7 @@ fn row(model: Signal<Model>, index: usize, c: Check) -> impl IntoElement {
                 .flex_1()
                 .min_w_0()
                 .gap_0p5()
-                .child(text(title).font_weight(FontWeight::SEMIBOLD))
+                .child(text(title.clone()).font_weight(FontWeight::SEMIBOLD))
                 .child(
                     text(c.detail.clone())
                         .text_size(px(scale::text::CAPTION))
@@ -71,7 +71,7 @@ fn row(model: Signal<Model>, index: usize, c: Check) -> impl IntoElement {
         )
         .child(badge(model, m.word(doctor::level_word(c.level))).variant(variant(c.level)));
     if let Some(to) = c.fix {
-        let spoken = m.word(Msg::DoctorFixSpoken).replace("{name}", title);
+        let spoken = m.word(Msg::DoctorFixSpoken).replace("{name}", &title);
         row = row.child(
             button(model, "")
                 .label_fn(word(model, Msg::DoctorFix))

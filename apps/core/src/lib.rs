@@ -12,6 +12,8 @@ mod target_tests;
 #[cfg(test)]
 mod tests;
 
+/// The agent harnesses Precept connects (`precept_core::agents`).
+pub use precept_core::agents;
 pub mod activity;
 pub mod appearance;
 pub mod assess;

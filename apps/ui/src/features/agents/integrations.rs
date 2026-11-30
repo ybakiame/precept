@@ -11,18 +11,9 @@ fn refresh_banner(model: Signal<Model>) -> impl IntoElement {
             return view().into_element();
         };
         let agent = |v: &str| {
-            m.word(match v {
-                "codex" => Msg::TileCodex,
-                "kimi" => Msg::TileKimi,
-                "antigravity" => Msg::TileAntigravity,
-                "qoder" => Msg::TileQoder,
-                "qoder_cn" => Msg::TileQoderCn,
-                "workbuddy" => Msg::TileWorkBuddy,
-                "workbuddy_ai" => Msg::TileWorkBuddyAi,
-                "codebuddy" => Msg::TileCodeBuddy,
-                _ => Msg::TileClaude,
-            })
-            .to_owned()
+            precept_ui_core::agents::agent(v)
+                .map_or(v, |a| a.label)
+                .to_owned()
         };
         let event = |e: &str| {
             m.word(match e {
@@ -112,7 +103,7 @@ fn refresh_banner(model: Signal<Model>) -> impl IntoElement {
     })
 }
 
-fn agent_card_header(model: Signal<Model>, agent: &'static str, title: Msg) -> impl IntoElement {
+fn agent_card_header(model: Signal<Model>, agent: &'static Agent) -> impl IntoElement {
     view()
         .flex_row()
         .flex_wrap()
@@ -120,140 +111,61 @@ fn agent_card_header(model: Signal<Model>, agent: &'static str, title: Msg) -> i
         .justify_between()
         .gap_2()
         .child(
-            text(word(model, title))
+            text(agent.label)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(scale::text::SUBTITLE)),
         )
-        .child(level_badge(model, agent))
+        .child(level_badge(model, agent.name))
 }
 
-/// A Claude-shaped harness: MCP plus the session-start, gate, post-read and
-/// pre-compact hooks (Claude Code, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI and
-/// CodeBuddy read the same shape).
-fn full_agent_card(model: Signal<Model>, vendor: &'static str, title: Msg) -> impl IntoElement {
+/// One agent's card: MCP, the session-start and gate hooks and, for a harness
+/// that reads Claude Code's full hook shape, the post-read warning and the
+/// pre-compaction reminder.
+fn agent_card(model: Signal<Model>, agent: &'static Agent) -> impl IntoElement {
+    let mut tiles = view()
+        .flex_row()
+        .flex_wrap()
+        .gap_2()
+        .child(mcp_tile(model, agent))
+        .child(hook_tile(
+            model,
+            agent,
+            "session_start",
+            Msg::FeatureSessionStart,
+        ))
+        .child(hook_tile(model, agent, "pre_tool", Msg::FeaturePreToolGate));
+    if agent.full_events {
+        tiles = tiles
+            .child(hook_tile(model, agent, "post_read", Msg::FeaturePostRead))
+            .child(hook_tile(
+                model,
+                agent,
+                "pre_compact",
+                Msg::FeaturePreCompact,
+            ));
+    }
     surface(model)
-        .child(agent_card_header(model, vendor, title))
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .gap_2()
-                .child(mcp_tile(model, vendor, title))
-                .child(hook_tile(
-                    model,
-                    vendor,
-                    "session_start",
-                    Msg::FeatureSessionStart,
-                    title,
-                ))
-                .child(hook_tile(
-                    model,
-                    vendor,
-                    "pre_tool",
-                    Msg::FeaturePreToolGate,
-                    title,
-                ))
-                .child(hook_tile(
-                    model,
-                    vendor,
-                    "post_read",
-                    Msg::FeaturePostRead,
-                    title,
-                ))
-                .child(hook_tile(
-                    model,
-                    vendor,
-                    "pre_compact",
-                    Msg::FeaturePreCompact,
-                    title,
-                )),
-        )
-}
-
-fn standard_agent_card(model: Signal<Model>, vendor: &'static str, title: Msg) -> impl IntoElement {
-    surface(model)
-        .child(agent_card_header(model, vendor, title))
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .gap_2()
-                .child(mcp_tile(model, vendor, title))
-                .child(hook_tile(
-                    model,
-                    vendor,
-                    "session_start",
-                    Msg::FeatureSessionStart,
-                    title,
-                ))
-                .child(hook_tile(
-                    model,
-                    vendor,
-                    "pre_tool",
-                    Msg::FeaturePreToolGate,
-                    title,
-                )),
-        )
+        .child(agent_card_header(model, agent))
+        .child(tiles)
 }
 
 /// Per-agent integrations grouped by agent card, followed by shared repository
 /// integration and concise instructions for other agents.
 pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
-    let qoder_pair = view()
+    // The first agent (Claude Code) spans the page; the others wrap two or
+    // three to a row when wide.
+    let (first, rest) = AGENTS.split_first().expect("the catalog lists agents");
+    let others = view()
         .flex_row()
         .flex_wrap()
         .items_start()
         .gap_4()
-        .child(view().flex_1().min_w(px(340.0)).child(full_agent_card(
-            model,
-            "qoder",
-            Msg::TileQoder,
-        )))
-        .child(view().flex_1().min_w(px(340.0)).child(full_agent_card(
-            model,
-            "qoder_cn",
-            Msg::TileQoderCn,
-        )));
-    let pair = view()
-        .flex_row()
-        .flex_wrap()
-        .items_start()
-        .gap_4()
-        .child(view().flex_1().min_w(px(340.0)).child(standard_agent_card(
-            model,
-            "codex",
-            Msg::TileCodex,
-        )))
-        .child(view().flex_1().min_w(px(340.0)).child(standard_agent_card(
-            model,
-            "antigravity",
-            Msg::TileAntigravity,
-        )))
-        .child(view().flex_1().min_w(px(340.0)).child(standard_agent_card(
-            model,
-            "kimi",
-            Msg::TileKimi,
-        )));
-    let workbuddy_row = view()
-        .flex_row()
-        .flex_wrap()
-        .items_start()
-        .gap_4()
-        .child(view().flex_1().min_w(px(340.0)).child(full_agent_card(
-            model,
-            "workbuddy",
-            Msg::TileWorkBuddy,
-        )))
-        .child(view().flex_1().min_w(px(340.0)).child(full_agent_card(
-            model,
-            "workbuddy_ai",
-            Msg::TileWorkBuddyAi,
-        )))
-        .child(view().flex_1().min_w(px(340.0)).child(full_agent_card(
-            model,
-            "codebuddy",
-            Msg::TileCodeBuddy,
-        )));
+        .children(rest.iter().map(|agent| {
+            view()
+                .flex_1()
+                .min_w(px(340.0))
+                .child(agent_card(model, agent))
+        }));
     let shared = surface(model)
         .title_fn(word(model, Msg::SharedIntegrationsTitle))
         .child(
@@ -288,11 +200,9 @@ pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
             .text_size(px(scale::text::CAPTION))
             .text_color(move || palette(model).error),
         )
-        .child(full_agent_card(model, "claude", Msg::TileClaude))
-        .child(qoder_pair)
+        .child(agent_card(model, first))
+        .child(others)
         .child(qoder_git_warning(model))
-        .child(pair)
-        .child(workbuddy_row)
         .child(shared)
 }
 
@@ -302,10 +212,11 @@ fn qoder_git_warning(model: Signal<Model>) -> impl IntoElement {
     let message = move || {
         let m = model.get();
         let installed = m.agents.mcp.as_ref().is_some_and(|entries| {
-            entries
-                .clients
-                .iter()
-                .any(|e| matches!(e.client.as_str(), "qoder" | "qoder_cn") && e.installed)
+            entries.clients.iter().any(|e| {
+                e.installed
+                    && precept_ui_core::agents::agent(&e.client)
+                        .is_some_and(|a| a.mcp == McpFormat::QoderProject)
+            })
         });
         let key = match m.agents.exclude.as_ref().and_then(|e| e.git()) {
             _ if !installed => None,

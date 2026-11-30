@@ -23,8 +23,24 @@ fn ready() -> Model {
     m.selected_project = Some("alpha".into());
     m
 }
-fn find(cs: &[Check], title: Msg) -> &Check {
-    cs.iter().find(|c| c.title == title).unwrap()
+/// A row by its title, or an agent's row as `(title, agent name)`.
+fn find(cs: &[Check], title: impl Into<Row>) -> &Check {
+    let Row(title, agent) = title.into();
+    cs.iter()
+        .find(|c| c.title == title && c.agent.map(|a| a.name) == agent)
+        .unwrap()
+}
+#[derive(Debug)]
+struct Row(Msg, Option<&'static str>);
+impl From<Msg> for Row {
+    fn from(title: Msg) -> Self {
+        Row(title, None)
+    }
+}
+impl From<(Msg, &'static str)> for Row {
+    fn from((title, agent): (Msg, &'static str)) -> Self {
+        Row(title, Some(agent))
+    }
 }
 
 #[test]
@@ -171,14 +187,15 @@ fn unread_is_never_a_pass_and_each_state_has_its_fix() {
     assert_eq!(find(&cs, Msg::DoctorDaemon).level, Level::Ok);
     assert_eq!(find(&cs, Msg::DoctorWorkspace).level, Level::Ok);
     for title in [
-        Msg::DoctorProfile,
-        Msg::DoctorHookClaude,
-        Msg::DoctorMcpClaude,
-        Msg::TileAgentsMd,
-        Msg::DoctorActivity,
-        Msg::DoctorPreferences,
+        Row::from(Msg::DoctorProfile),
+        Row::from((Msg::DoctorHookOf, "claude")),
+        Row::from((Msg::DoctorMcpOf, "claude")),
+        Row::from(Msg::TileAgentsMd),
+        Row::from(Msg::DoctorActivity),
+        Row::from(Msg::DoctorPreferences),
     ] {
-        assert_eq!(find(&cs, title).level, Level::Unknown, "{title:?}");
+        let name = format!("{title:?}");
+        assert_eq!(find(&cs, title).level, Level::Unknown, "{name}");
     }
 
     *m.profile_info = Some(crate::operator::ProfileInfo {
@@ -295,15 +312,18 @@ fn unread_is_never_a_pass_and_each_state_has_its_fix() {
         ],
     });
     let cs = checks(&m);
-    assert_eq!(find(&cs, Msg::DoctorMcpClaude).level, Level::Ok);
-    assert_eq!(find(&cs, Msg::DoctorMcpCodex).level, Level::Off);
-    assert_eq!(find(&cs, Msg::DoctorMcpAntigravity).level, Level::Ok);
-    assert_eq!(find(&cs, Msg::DoctorMcpQoder).level, Level::Ok);
-    assert_eq!(find(&cs, Msg::DoctorMcpQoderCn).level, Level::Ok);
+    assert_eq!(find(&cs, (Msg::DoctorMcpOf, "claude")).level, Level::Ok);
+    assert_eq!(find(&cs, (Msg::DoctorMcpOf, "codex")).level, Level::Off);
+    assert_eq!(
+        find(&cs, (Msg::DoctorMcpOf, "antigravity")).level,
+        Level::Ok
+    );
+    assert_eq!(find(&cs, (Msg::DoctorMcpOf, "qoder")).level, Level::Ok);
+    assert_eq!(find(&cs, (Msg::DoctorMcpOf, "qoder_cn")).level, Level::Ok);
     for title in [
-        Msg::DoctorMcpWorkBuddy,
-        Msg::DoctorMcpWorkBuddyAi,
-        Msg::DoctorMcpCodeBuddy,
+        (Msg::DoctorMcpOf, "workbuddy"),
+        (Msg::DoctorMcpOf, "workbuddy_ai"),
+        (Msg::DoctorMcpOf, "codebuddy"),
     ] {
         assert_eq!(find(&cs, title).level, Level::Off, "{title:?}");
     }
@@ -313,15 +333,21 @@ fn unread_is_never_a_pass_and_each_state_has_its_fix() {
         (Level::Attention, Some(Fix::Profile))
     );
     assert_eq!(find(&cs, Msg::DoctorWrites).level, Level::Off);
-    assert_eq!(find(&cs, Msg::DoctorHookClaude).level, Level::Ok);
-    assert_eq!(find(&cs, Msg::DoctorHookCodex).level, Level::Attention);
-    assert_eq!(find(&cs, Msg::DoctorHookAntigravity).level, Level::Ok);
-    assert_eq!(find(&cs, Msg::DoctorHookQoder).level, Level::Ok);
-    assert_eq!(find(&cs, Msg::DoctorHookQoderCn).level, Level::Off);
+    assert_eq!(find(&cs, (Msg::DoctorHookOf, "claude")).level, Level::Ok);
+    assert_eq!(
+        find(&cs, (Msg::DoctorHookOf, "codex")).level,
+        Level::Attention
+    );
+    assert_eq!(
+        find(&cs, (Msg::DoctorHookOf, "antigravity")).level,
+        Level::Ok
+    );
+    assert_eq!(find(&cs, (Msg::DoctorHookOf, "qoder")).level, Level::Ok);
+    assert_eq!(find(&cs, (Msg::DoctorHookOf, "qoder_cn")).level, Level::Off);
     for title in [
-        Msg::DoctorHookWorkBuddy,
-        Msg::DoctorHookWorkBuddyAi,
-        Msg::DoctorHookCodeBuddy,
+        (Msg::DoctorHookOf, "workbuddy"),
+        (Msg::DoctorHookOf, "workbuddy_ai"),
+        (Msg::DoctorHookOf, "codebuddy"),
     ] {
         assert_eq!(find(&cs, title).level, Level::Off, "{title:?}");
     }
@@ -361,7 +387,7 @@ fn unread_is_never_a_pass_and_each_state_has_its_fix() {
         }
     }
     let cs = checks(&m);
-    for title in [Msg::DoctorMcpQoder, Msg::DoctorMcpQoderCn] {
+    for title in [(Msg::DoctorMcpOf, "qoder"), (Msg::DoctorMcpOf, "qoder_cn")] {
         let check = find(&cs, title);
         assert_eq!(check.level, Level::Attention);
         assert_eq!(check.fix, Some(Fix::Agents));
@@ -371,7 +397,10 @@ fn unread_is_never_a_pass_and_each_state_has_its_fix() {
     // Another project's integration reads are not this project's.
     m.selected_project = Some("beta".into());
     let cs = checks(&m);
-    assert_eq!(find(&cs, Msg::DoctorHookClaude).level, Level::Unknown);
+    assert_eq!(
+        find(&cs, (Msg::DoctorHookOf, "claude")).level,
+        Level::Unknown
+    );
     assert_eq!(find(&cs, Msg::DoctorWorkspace).level, Level::Unknown);
 }
 

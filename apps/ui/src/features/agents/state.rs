@@ -238,7 +238,9 @@ pub(super) fn mcp_detail(m: &Model, client: &str) -> String {
     if !entries.available {
         return m.word(Msg::McpUnavailable).into();
     }
-    if matches!(client, "qoder" | "qoder_cn") && matches!(host(m), Host::WindowsToWsl { .. }) {
+    if precept_ui_core::agents::agent(client).is_some_and(|a| a.mcp == McpFormat::QoderProject)
+        && matches!(host(m), Host::WindowsToWsl { .. })
+    {
         return m.word(Msg::McpSameHostOnly).into();
     }
     match entries.get(client) {
@@ -252,7 +254,9 @@ pub(super) fn mcp_detail(m: &Model, client: &str) -> String {
     }
 }
 
-pub(super) fn mcp_tile(model: Signal<Model>, client: &'static str, title: Msg) -> impl IntoElement {
+pub(super) fn mcp_tile(model: Signal<Model>, agent: &'static Agent) -> impl IntoElement {
+    let client = agent.name;
+    let project_local = agent.mcp == McpFormat::QoderProject;
     let installed = move || {
         model
             .get()
@@ -268,16 +272,13 @@ pub(super) fn mcp_tile(model: Signal<Model>, client: &'static str, title: Msg) -
     .title_fn(word(model, Msg::FeatureMcp))
     .spoken(move || {
         let m = model.get();
-        m.word(Msg::McpSpoken)
-            .replace("{name}", m.word(title))
-            .into()
+        m.word(Msg::McpSpoken).replace("{name}", agent.label).into()
     })
     .detail(move || mcp_detail(&model.get(), client).into())
     .disabled(move || {
         let m = model.get();
         m.agents.mcp_busy.is_some()
-            || (matches!(client, "qoder" | "qoder_cn")
-                && matches!(host(&m), Host::WindowsToWsl { .. }))
+            || (project_local && matches!(host(&m), Host::WindowsToWsl { .. }))
             || m.agents
                 .mcp
                 .as_ref()
