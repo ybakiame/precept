@@ -38,7 +38,7 @@ resolution.
 
 | Component | Responsibility | Must not own |
 | --- | --- | --- |
-| `crates/precept-core` | Preference/Handoff resolution, typed context and conflict resolution, bounded repository document and fingerprint adapters | SQLite connections, UI, process execution, protocol transport or authorization grants |
+| `crates/precept-core` | Preference/Handoff resolution, typed context and conflict resolution, bounded repository document and fingerprint adapters, the agent catalog | SQLite connections, UI, process execution, protocol transport or authorization grants |
 | `crates/precept-store` | Explicit-path, strict read-only access to fresh Rust-native Profile v1 | Writes, schema migration or legacy compatibility |
 | `crates/precept-ipc`, `preceptd` | Local transport, peer/capability checks, scoped reads, project state, leases and daemon-owned writes | TCP listener or caller-selected wider scope |
 | `crates/precept-mcp` | Project-bound stdio bridge for context reads and permitted rule proposals, work sessions and memory | Direct Profile writes, operator decisions or caller-selected scope |
@@ -48,6 +48,18 @@ resolution.
 
 The root product crates and operator app are separate Cargo workspaces with separate
 lockfiles. NSH dependencies do not enter the daemon's dependency closure.
+
+### Agent integrations
+
+`precept_core::agents` lists every harness Precept connects as data: its wire name
+(the `--vendor` and IPC value), label, hook and MCP files, how each file is edited
+(grouped or named JSON hooks, Kimi TOML hooks; Claude Code JSON, Codex TOML, plain
+`mcpServers` JSON or Qoder's project-local entry), the events its hooks accept, its
+gate matcher and its hook output shape. The daemon's integration requests, the
+entry refresh, `precept-hook`, `precept doctor` and `setup`, and the Desktop's
+Agents page and Diagnostics all iterate this list. A new harness is one entry;
+only a configuration format no entry uses yet needs a new edit module in
+`preceptd/src/integration` or `mcp_config`, plus its translated how-to note.
 
 ## Windows GUI → WSL2
 
