@@ -4,6 +4,27 @@ Precept follows [semantic versioning](https://semver.org/). While the version is
 0.x, a minor release may change the Profile schema or the local interfaces; move
 data between schemas with the versioned Profile export and import.
 
+## 0.5.1
+
+- **Work is recorded under the agent that did it.** Precept now names the agent
+  in every MCP entry it writes, so a session, check or memory note is filed
+  under WorkBuddy, CodeBuddy or Codex rather than the name their MCP client
+  reports for itself (WorkBuddy's reported "precept", CodeBuddy's "Copilot").
+  Entries written by earlier versions show as outdated on the Agents page;
+  Update all rewrites them.
+- **One conversation, one work session.** An agent that does not pass its
+  conversation id no longer opens a new session for every request: each MCP
+  connection keeps its own conversation, and agents are told to keep the
+  session open across turns and close it only when the goal is done or handed
+  over.
+- **Who acted, at a glance.** Sessions, checks, decisions, activity, memory and
+  Assess name supported agents by their product name with the reported client
+  as detail; any other agent shows as "Other agent" with its own label. A
+  session that shares its conversation with others shows its place in it and
+  lists the others.
+- **NSH 0.8.0.** The Desktop runs on NSH 0.8.0; opening a dialog now focuses
+  its first control.
+
 ## 0.5.0
 
 - **Built-in rules.** Rules → Built-in offers a curated set of workflow and
