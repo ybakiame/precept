@@ -1,8 +1,12 @@
 use crate::{
-    binding::{root_dirs, root_dirs_in},
+    Args,
+    binding::{MAX_CLIENT_LABEL, client_label, format_client_label, root_dirs, root_dirs_in},
+    bridge::Bridge,
     protocol::{info, memory_reply, suggestion_reply, tools},
 };
-use precept_ipc::Error;
+use clap::Parser;
+use precept_core::agents::{AGENTS, named};
+use precept_ipc::{Error, Location};
 use serde_json::json;
 
 #[test]
@@ -150,4 +154,110 @@ fn suggestion_replies_say_it_is_not_active_and_whether_to_retry() {
             .iter()
             .any(|t| t["name"] == "suggest_rule")
     );
+}
+
+#[test]
+fn agent_flag_accepts_catalog_names_and_rejects_unknown_ones() {
+    let base = ["precept-mcp", "--runtime-dir", "/r", "--endpoint", "/r/c"];
+    let none = Args::try_parse_from(base).unwrap();
+    assert!(none.agent.is_none());
+
+    for known in AGENTS {
+        let mut argv = base.to_vec();
+        argv.extend(["--agent", known.name]);
+        let parsed = Args::try_parse_from(argv).unwrap();
+        assert_eq!(parsed.agent, Some(known));
+    }
+
+    let mut bad = base.to_vec();
+    bad.extend(["--agent", "unknown-agent"]);
+    let err = Args::try_parse_from(bad).err().unwrap().to_string();
+    assert!(err.contains("expected one of"), "{err}");
+    for known in AGENTS {
+        assert!(err.contains(known.name), "{err}");
+    }
+}
+
+#[test]
+fn client_label_combines_agent_and_client_info_within_64_chars() {
+    let info = client_label(&json!({"clientInfo":{"name":"precept","version":"1.0.0"}}));
+    assert_eq!(info.as_deref(), Some("precept 1.0.0"));
+    assert_eq!(
+        format_client_label(Some("workbuddy"), info.as_deref()).as_deref(),
+        Some("workbuddy · precept 1.0.0")
+    );
+    assert_eq!(
+        format_client_label(Some("workbuddy"), None).as_deref(),
+        Some("workbuddy")
+    );
+    assert_eq!(
+        format_client_label(None, info.as_deref()).as_deref(),
+        Some("precept 1.0.0")
+    );
+    assert_eq!(format_client_label(None, None), None);
+
+    // Truncates only clientInfo to keep the 64-character bound, never the agent name.
+    let long = "x".repeat(80);
+    let combined = format_client_label(Some("workbuddy_ai"), Some(&long)).unwrap();
+    assert_eq!(combined.chars().count(), MAX_CLIENT_LABEL);
+    assert!(combined.starts_with("workbuddy_ai · "));
+    assert_eq!(
+        combined.strip_prefix("workbuddy_ai · ").unwrap().len(),
+        MAX_CLIENT_LABEL - "workbuddy_ai · ".chars().count()
+    );
+}
+
+#[test]
+fn process_conversation_key_reuses_one_key_and_preserves_explicit_id() {
+    let location = Location {
+        runtime_dir: "/r".into(),
+        endpoint: "/r/c".into(),
+    };
+    let bridge = Bridge::new(location.clone(), Some(named("codex"))).unwrap();
+
+    let (m1, p1) = bridge
+        .build_request(&json!("start_session"), &json!({"goal":"First turn"}))
+        .unwrap();
+    assert_eq!(m1, "session.start");
+    let key1 = p1["conversation"].as_str().unwrap();
+    assert!(key1.starts_with("mcp-"), "{key1}");
+    let hex = key1.strip_prefix("mcp-").unwrap();
+    assert_eq!(hex.len(), 16, "{key1}");
+    assert!(
+        hex.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+        "{key1}"
+    );
+    assert_eq!(p1["client"], "codex");
+
+    // Second start_session without conversation_id sends the exact same key.
+    let (m2, p2) = bridge
+        .build_request(&json!("start_session"), &json!({"goal":"Second turn"}))
+        .unwrap();
+    assert_eq!(m2, "session.start");
+    assert_eq!(p2["conversation"].as_str(), Some(key1));
+
+    // get_effective_context sends the same key too.
+    let (mc, pc) = bridge
+        .build_request(&json!("get_effective_context"), &json!({}))
+        .unwrap();
+    assert_eq!(mc, "context.get");
+    assert_eq!(pc["conversation"].as_str(), Some(key1));
+
+    // Explicit conversation_id always wins.
+    let (me, pe) = bridge
+        .build_request(
+            &json!("start_session"),
+            &json!({"goal":"Explicit","conversation_id":"explicit-conv-42"}),
+        )
+        .unwrap();
+    assert_eq!(me, "session.start");
+    assert_eq!(pe["conversation"], "explicit-conv-42");
+
+    // A separate bridge gets its own key.
+    let other = Bridge::new(location, None).unwrap();
+    let (_, po) = other
+        .build_request(&json!("start_session"), &json!({"goal":"Other"}))
+        .unwrap();
+    assert_ne!(po["conversation"].as_str(), Some(key1));
 }

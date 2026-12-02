@@ -11,14 +11,27 @@ mod work_session;
 
 use bridge::Bridge;
 use clap::Parser;
+use precept_core::agents::{self, Agent};
 use precept_ipc::{Error, Location, MAX_FRAME};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+/// The harness named by `--agent`: any agent in the catalog.
+fn agent(name: &str) -> Result<&'static Agent, String> {
+    agents::agent(name).ok_or_else(|| {
+        let names: Vec<&str> = agents::AGENTS.iter().map(|a| a.name).collect();
+        format!("expected one of {}", names.join(", "))
+    })
+}
 
 #[derive(Parser)]
 struct Args {
     #[command(flatten)]
     location: Location,
+    /// The harness this server runs for, by its catalog name (`claude`,
+    /// `codex`, `workbuddy`, ...).
+    #[arg(long, value_parser = agent)]
+    agent: Option<&'static Agent>,
 }
 
 // Bounded newline framing; unlike read_line this cannot allocate an unbounded line.
@@ -57,7 +70,7 @@ async fn line(reader: &mut BufReader<tokio::io::Stdin>) -> std::io::Result<Optio
 
 async fn run(args: Args) -> precept_ipc::Result<()> {
     args.location.root()?;
-    let mut bridge = Bridge::new(args.location);
+    let mut bridge = Bridge::new(args.location, args.agent)?;
     // Until the client names its workspace folders, the working directory
     // the client started this server in decides.
     let cwd: Vec<_> = std::env::current_dir().into_iter().collect();

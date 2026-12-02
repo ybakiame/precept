@@ -2,6 +2,10 @@ use precept_ipc::{Access, Client, Credential, Location, load_credential};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
+/// Maximum client label length kept, in characters.
+pub(super) const MAX_CLIENT_LABEL: usize = 64;
+const LABEL_SEP: &str = " · ";
+
 /// `name version` from `clientInfo`, bounded and printable, or none.
 pub(super) fn client_label(params: &Value) -> Option<String> {
     let info = params.get("clientInfo")?;
@@ -10,10 +14,37 @@ pub(super) fn client_label(params: &Value) -> Option<String> {
     let label: String = format!("{name} {version}")
         .chars()
         .filter(|c| !c.is_control())
-        .take(64)
+        .take(MAX_CLIENT_LABEL)
         .collect();
     let label = label.trim();
     (!label.is_empty()).then(|| label.to_owned())
+}
+
+/// Combines the `--agent` catalog name (if given) with the client's
+/// self-reported `clientInfo` label, bounded to 64 characters. Truncates only
+/// the `clientInfo` part, never the agent name.
+pub(super) fn format_client_label(agent: Option<&str>, info: Option<&str>) -> Option<String> {
+    let info = info.map(str::trim).filter(|s| !s.is_empty());
+    match (agent, info) {
+        (Some(agent), Some(info)) => {
+            let prefix = format!("{agent}{LABEL_SEP}");
+            let budget = MAX_CLIENT_LABEL.saturating_sub(prefix.chars().count());
+            let suffix: String = info.chars().take(budget).collect();
+            let suffix = suffix.trim_end();
+            if suffix.is_empty() {
+                Some(agent.to_owned())
+            } else {
+                Some(format!("{prefix}{suffix}"))
+            }
+        }
+        (Some(agent), None) => Some(agent.to_owned()),
+        (None, Some(info)) => {
+            let label: String = info.chars().take(MAX_CLIENT_LABEL).collect();
+            let label = label.trim_end();
+            (!label.is_empty()).then(|| label.to_owned())
+        }
+        (None, None) => None,
+    }
 }
 
 /// What every tool says outside a registered project.

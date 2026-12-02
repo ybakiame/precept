@@ -335,11 +335,12 @@ Antigravity
 (`~/.workbuddy-ai/mcp.json`, `mcpServers`) and CodeBuddy
 (`~/.codebuddy/mcp.json`, `mcpServers`): `file`, `project?`, `cwd?`, `server`,
 `exists`, `sha256`, `malformed`, `installed` and `current` (the entry starts this
-daemon's `precept-mcp` exactly, including Qoder's `cwd`) and `legacy` (older
+daemon's `precept-mcp` exactly, including `--agent <client>` on user-level entries
+and `cwd` without `--agent` on Qoder's shared project-local entry) and `legacy` (older
 per-project `precept-<name>` entries launching `precept-mcp`), or `available:
 false` without `precept-mcp`. Qoder and Qoder CN require `project`; they share one
 physical `precept` entry in that project's `.qoder/settings.local.json`, with
-`cwd` set by the daemon to the canonical registered root. Their status also
+`cwd` set by the daemon to the canonical registered root and no `--agent`. Their status also
 carries `legacy_users` (keyed by `qoder` and `qoder_cn`, each with `file`,
 `sha256`, `installed`, `malformed`, `legacy` and optional `error`) for the old
 user-level entries in `~/.qoder/settings.json` and `~/.qoder-cn/settings.json`.
@@ -525,8 +526,9 @@ passphrase. The CLI includes the operation id in mutation error output.
 ## MCP stdio
 
 The Rust `precept-mcp` binary uses newline-delimited UTF-8 JSON-RPC; stdout contains only
-protocol output and failures are sanitized. One `precept` server, started with only
-the runtime directory and endpoint, serves every registered project: it binds to the
+protocol output and failures are sanitized. One `precept` server, started with
+the runtime directory, endpoint and optional `--agent NAME` (a wire name in the
+agent catalog), serves every registered project: it binds to the
 project whose registered root holds the session's folder. The folder is the
 client's MCP roots when the client offers them in `initialize` (the server asks
 `roots/list` after `notifications/initialized` and again on
@@ -585,15 +587,21 @@ each rule worded as `context.explain` words it but without its `value`, plus
 `Unsupported`, and any other field is `InvalidRequest`.
 
 Work sessions: `start_session {goal, conversation_id?, resume_session_id?,
-expected_rev?, items?}`, `update_work_state {session_id, expected_rev, goal?,
-operations?}`, `close_session {session_id, expected_rev, summary?}` and
+expected_rev?, items?, constraints?}`, `update_work_state {session_id, expected_rev, goal?,
+operations?}`, `close_session {session_id, expected_rev, outcome?, summary?, claims?}` and
 `get_work_session {session_id}` call agent `session.start` / `session.update` /
 `session.close` / `session.get`. They are accepted only where the operator allows
 the project's agents to write (`project.propose`), need no write grant and never
-touch the Profile. A start with a conversation id returns the agent's open session
+touch the Profile. Each `precept-mcp` process generates one random conversation key
+(`mcp-<16 lowercase hex>`) at start and sends it as `conversation` on `start_session`
+and `get_effective_context` whenever the caller omits `conversation_id` (an explicit
+`conversation_id` always wins). A start with a conversation id returns the agent's open session
 for it; `resume_session_id` explicitly resumes any open session in the same
 project and requires its `expected_rev`; with a conversation id it also binds the
-session to that conversation. Optional fields may be omitted, not
+session to that conversation. An open session lasts across the turns of one
+conversation: record progress with `update_work_state` at the end of a turn that
+leaves the goal open, and call `close_session` when the goal is finished (`done`) or
+another agent or conversation should continue (`handover`). Optional fields may be omitted, not
 explicitly `null`. The session's `goal` is the large objective; work is a flat
 list of at most 36 items, not a parent/child tree.
 
@@ -679,7 +687,8 @@ commit it was recorded on is `moved` while HEAD differs from `ran_on` and
 `level: reported`.
 
 Agent `context.get` takes an optional `conversation` (the session-start and
-pre-compaction hooks pass the harness's conversation id) and adds `work_hint
+pre-compaction hooks pass the harness's conversation id, and `precept-mcp` passes
+its per-process conversation key) and adds `work_hint
 {may_record, conversation_session?, waiting}`: whether the project's agents may
 record work, this conversation's open session, and up to three sessions
 waiting for pickup. Each listed work session adds `levels`: reported counts by
@@ -917,9 +926,11 @@ The daemon keeps an in-memory log of agent requests for the operator (the newest
 (`mcp`), duration and outcome code, plus refused handshakes without a
 project. A context read records only counts (preferences, contracts, documents)
 and the contract-resolution status. Never values, selectors, task ids, paths,
-tokens or response bodies. `precept-mcp` forwards the MCP client's self-reported
-`clientInfo` name and version as an optional `client` label on agent `context.get`
-and `handoff.get` (bounded, printable, never authentication). `precept-mcp` also attaches the id of the work session it started
+tokens or response bodies. `precept-mcp` sends an optional `client` label on agent
+requests (bounded to 64 characters, printable, never authentication):
+`<agent> · <clientInfo>` when both `--agent` and `clientInfo` are known (truncating
+only the `clientInfo` part), `<agent>` without `clientInfo`, or the `clientInfo`
+name and version without `--agent`. `precept-mcp` also attaches the id of the work session it started
 (`session`), which the daemon removes from the parameters and records as
 evidence only. Operator-only `activity.list` takes optional `project` and `before`
 (an entry number). With a project it returns that project's persisted evidence

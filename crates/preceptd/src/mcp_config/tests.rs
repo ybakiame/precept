@@ -40,6 +40,10 @@ fn json_clients_get_one_entry_and_lose_old_per_project_ones() {
     assert_eq!(on["legacy"], 0);
     let v: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
     assert_eq!(v["mcpServers"]["precept"]["type"], "stdio");
+    assert_eq!(
+        v["mcpServers"]["precept"]["args"],
+        json!(["--runtime-dir", "/r", "--agent", "claude"])
+    );
     assert!(v["mcpServers"].get("precept-alpha").is_none());
     assert!(v["mcpServers"].get("precept-beta").is_none());
     // Someone else's server that happens to share the prefix stays.
@@ -83,6 +87,16 @@ fn codex_toml_changes_only_precepts_tables() {
     assert_eq!(on["current"], true);
     let text = fs::read_to_string(&file).unwrap();
     assert!(text.starts_with("model = \"gpt\"\n\n[mcp_servers.node]\ncommand = \"node\"\n\n# their comment\n[profiles.fast]\nmodel = \"mini\"\n\n[mcp_servers.\"precept\"]\n"), "{text}");
+    let parsed: toml::Table = toml::from_str(&text).unwrap();
+    assert_eq!(
+        parsed["mcp_servers"]["precept"]["args"],
+        toml::Value::Array(vec![
+            "--runtime-dir".into(),
+            "/home/u/it's here".into(),
+            "--agent".into(),
+            "codex".into(),
+        ])
+    );
     assert!(!text.contains("precept-alpha"));
     let off = apply(home, named("codex"), &l, false, digest(&file).as_deref()).unwrap();
     assert_eq!(off["installed"], false);
@@ -135,6 +149,10 @@ fn json_mcp_entries_are_written_to_each_clients_own_mcp_json() {
         assert_eq!(
             v["mcpServers"]["precept"]["command"],
             "/usr/bin/precept-mcp"
+        );
+        assert_eq!(
+            v["mcpServers"]["precept"]["args"],
+            json!(["--runtime-dir", "/r", "--agent", name])
         );
         assert!(v["mcpServers"]["precept"].get("type").is_none());
         assert_eq!(v["mcpServers"]["other"]["url"], "https://example.com/mcp");
@@ -226,6 +244,7 @@ fn qoder_project_mcp_uses_cwd_and_migrates_both_user_files() {
         project["mcpServers"]["precept"]["command"],
         "/usr/bin/precept-mcp"
     );
+    assert_eq!(project["mcpServers"]["precept"]["args"], json!(launch.args));
     for dir in [".qoder", ".qoder-cn"] {
         let path = home.join(dir).join("settings.json");
         let user: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
@@ -445,6 +464,10 @@ fn antigravity_json_config_adds_cleans_legacy_backs_up_and_removes() {
         v["mcpServers"]["precept"]["command"],
         "/usr/bin/precept-mcp"
     );
+    assert_eq!(
+        v["mcpServers"]["precept"]["args"],
+        json!(["--runtime-dir", "/r", "--agent", "antigravity"])
+    );
     assert!(v["mcpServers"]["precept"].get("type").is_none());
     assert!(v["mcpServers"].get("precept-alpha").is_none());
     assert_eq!(v["mcpServers"]["other"]["url"], "https://example.com/mcp");
@@ -471,5 +494,75 @@ fn antigravity_json_config_adds_cleans_legacy_backs_up_and_removes() {
     assert_eq!(
         v["mcpServers"],
         json!({"other": {"url": "https://example.com/mcp"}})
+    );
+}
+
+#[test]
+fn entry_without_agent_flag_is_outdated_and_rewritten_with_agent() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let l = launch("/r");
+
+    // Claude JSON without --agent.
+    let claude = home.join(".claude.json");
+    fs::write(
+        &claude,
+        json!({"mcpServers":{"precept":{"type":"stdio","command":"/usr/bin/precept-mcp","args":["--runtime-dir","/r"],"env":{}}}}).to_string(),
+    )
+    .unwrap();
+    let st = status(home, named("claude"), &l).unwrap();
+    assert_eq!(st["installed"], true);
+    assert_eq!(st["current"], false);
+    let updated = apply(home, named("claude"), &l, true, st["sha256"].as_str()).unwrap();
+    assert_eq!(updated["action"], "added");
+    assert_eq!(updated["current"], true);
+    let v: Value = serde_json::from_str(&fs::read_to_string(&claude).unwrap()).unwrap();
+    assert_eq!(
+        v["mcpServers"]["precept"]["args"],
+        json!(["--runtime-dir", "/r", "--agent", "claude"])
+    );
+
+    // Codex TOML without --agent.
+    let codex = home.join(".codex/config.toml");
+    fs::create_dir_all(codex.parent().unwrap()).unwrap();
+    fs::write(
+        &codex,
+        "[mcp_servers.\"precept\"]\ncommand = \"/usr/bin/precept-mcp\"\nargs = [\"--runtime-dir\", \"/r\"]\n",
+    )
+    .unwrap();
+    let st = status(home, named("codex"), &l).unwrap();
+    assert_eq!(st["installed"], true);
+    assert_eq!(st["current"], false);
+    let updated = apply(home, named("codex"), &l, true, st["sha256"].as_str()).unwrap();
+    assert_eq!(updated["current"], true);
+    let table: toml::Table = toml::from_str(&fs::read_to_string(&codex).unwrap()).unwrap();
+    assert_eq!(
+        table["mcp_servers"]["precept"]["args"],
+        toml::Value::Array(vec![
+            "--runtime-dir".into(),
+            "/r".into(),
+            "--agent".into(),
+            "codex".into(),
+        ])
+    );
+
+    // Plain mcpServers JSON (WorkBuddy) without --agent.
+    let wb = home.join(".workbuddy/mcp.json");
+    fs::create_dir_all(wb.parent().unwrap()).unwrap();
+    fs::write(
+        &wb,
+        json!({"mcpServers":{"precept":{"command":"/usr/bin/precept-mcp","args":["--runtime-dir","/r"]}}})
+            .to_string(),
+    )
+    .unwrap();
+    let st = status(home, named("workbuddy"), &l).unwrap();
+    assert_eq!(st["installed"], true);
+    assert_eq!(st["current"], false);
+    let updated = apply(home, named("workbuddy"), &l, true, st["sha256"].as_str()).unwrap();
+    assert_eq!(updated["current"], true);
+    let v: Value = serde_json::from_str(&fs::read_to_string(&wb).unwrap()).unwrap();
+    assert_eq!(
+        v["mcpServers"]["precept"]["args"],
+        json!(["--runtime-dir", "/r", "--agent", "workbuddy"])
     );
 }

@@ -522,3 +522,106 @@ fn a_closed_session_becomes_a_structured_handoff_the_next_agent_resumes() {
         Err(Error::InvalidRequest)
     );
 }
+
+#[test]
+fn mcp_agent_flag_labels_activity_and_keeps_one_session_per_process() {
+    let f = Fixture::created();
+    let b = f.daemon.enable();
+    f.register(&b, "alpha");
+    f.daemon
+        .control("project.propose", json!({"name":"alpha","enabled":true}))
+        .unwrap();
+
+    let mut mcp = Mcp::start_with_agent(&f.daemon, "alpha", "workbuddy");
+    let init = mcp
+        .send(json!({
+            "jsonrpc":"2.0","id":1,"method":"initialize",
+            "params":{"protocolVersion":"2025-11-25","capabilities":{},
+                "clientInfo":{"name":"precept","version":"1.0.0"}}
+        }))
+        .unwrap();
+    assert!(init["result"].is_object());
+    mcp.send(json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
+
+    // Start without conversation_id: process generates and sends mcp-<16 hex>.
+    let first = mcp
+        .send(json!({
+            "jsonrpc":"2.0","id":2,"method":"tools/call",
+            "params":{"name":"start_session","arguments":{"goal":"Turn one"}}
+        }))
+        .unwrap();
+    assert_eq!(first["result"]["isError"], false, "{first}");
+
+    // get_effective_context sends the same conversation key and sees the open session.
+    let ctx_reply = mcp
+        .send(json!({
+            "jsonrpc":"2.0","id":3,"method":"tools/call",
+            "params":{"name":"get_effective_context","arguments":{}}
+        }))
+        .unwrap();
+    assert_eq!(ctx_reply["result"]["isError"], false, "{ctx_reply}");
+    let ctx: Value =
+        serde_json::from_str(ctx_reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    let listed = f
+        .daemon
+        .control("sessions.list", json!({"project":"alpha"}))
+        .unwrap();
+    let sessions = listed["sessions"].as_array().unwrap();
+    assert_eq!(sessions.len(), 1);
+    let session_id = sessions[0]["id"].as_str().unwrap().to_owned();
+    let conv = sessions[0]["conversation"].as_str().unwrap().to_owned();
+    assert!(conv.starts_with("mcp-") && conv.len() == 20, "{conv}");
+    assert_eq!(sessions[0]["agent"], "workbuddy · precept 1.0.0");
+    assert_eq!(ctx["work_hint"]["conversation_session"]["id"], session_id);
+
+    // Second start_session without conversation_id resumes the same session.
+    let second = mcp
+        .send(json!({
+            "jsonrpc":"2.0","id":4,"method":"tools/call",
+            "params":{"name":"start_session","arguments":{"goal":"Turn two"}}
+        }))
+        .unwrap();
+    assert_eq!(second["result"]["isError"], false, "{second}");
+    let listed = f
+        .daemon
+        .control("sessions.list", json!({"project":"alpha"}))
+        .unwrap();
+    assert_eq!(listed["sessions"].as_array().unwrap().len(), 1);
+    assert_eq!(listed["sessions"][0]["id"], session_id);
+    assert_eq!(listed["sessions"][0]["rev"], 2);
+    assert_eq!(listed["sessions"][0]["goal"], "Turn two");
+
+    // Explicit conversation_id passes through unchanged and opens its own session.
+    let explicit = mcp
+        .send(json!({
+            "jsonrpc":"2.0","id":5,"method":"tools/call",
+            "params":{"name":"start_session","arguments":{"goal":"Explicit","conversation_id":"custom-conv-1"}}
+        }))
+        .unwrap();
+    assert_eq!(explicit["result"]["isError"], false, "{explicit}");
+    let listed = f
+        .daemon
+        .control("sessions.list", json!({"project":"alpha"}))
+        .unwrap();
+    assert_eq!(listed["sessions"].as_array().unwrap().len(), 2);
+    assert!(
+        listed["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["conversation"] == "custom-conv-1")
+    );
+
+    // Activity records the combined label.
+    let activity = f
+        .daemon
+        .control("activity.list", json!({"project":"alpha"}))
+        .unwrap();
+    assert!(
+        activity["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["kind"] == "started" && e["client"] == "workbuddy · precept 1.0.0")
+    );
+}

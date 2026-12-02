@@ -262,6 +262,14 @@ fn one_mcp_entry_per_client_serves_the_project_of_the_session_folder() {
         project["mcpServers"]["precept"]["cwd"],
         f.temp.path().join("alpha").to_string_lossy().as_ref()
     );
+    assert!(
+        !project["mcpServers"]["precept"]["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a == "--agent"),
+        "shared Qoder project entry must not carry --agent"
+    );
     let ag_mcp: Value = serde_json::from_str(
         &fs::read_to_string(f.temp.path().join(".gemini/config/mcp_config.json")).unwrap(),
     )
@@ -272,10 +280,22 @@ fn one_mcp_entry_per_client_serves_the_project_of_the_session_folder() {
             .unwrap()
             .ends_with("precept-mcp")
     );
+    assert!(
+        ag_mcp["mcpServers"]["precept"]["args"]
+            .as_array()
+            .unwrap()
+            .ends_with(&[json!("--agent"), json!("antigravity")])
+    );
     let claude: Value =
         serde_json::from_str(&fs::read_to_string(f.temp.path().join(".claude.json")).unwrap())
             .unwrap();
     assert!(claude["mcpServers"].get("precept-alpha").is_none());
+    assert!(
+        claude["mcpServers"]["precept"]["args"]
+            .as_array()
+            .unwrap()
+            .ends_with(&[json!("--agent"), json!("claude")])
+    );
     // The Codex entry, read back with a TOML parser, starts the server.
     let text = fs::read_to_string(f.temp.path().join(".codex/config.toml")).unwrap();
     let table: toml::Table = toml::from_str(&text).unwrap();
@@ -286,6 +306,7 @@ fn one_mcp_entry_per_client_serves_the_project_of_the_session_folder() {
         .iter()
         .map(|a| a.as_str().unwrap().to_owned())
         .collect();
+    assert!(args.ends_with(&["--agent".into(), "codex".into()]));
     let command = entry["command"].as_str().unwrap().to_owned();
     // What the agent reads, started in `dir` (subfolders included).
     let read = |dir: &std::path::Path| -> String {
@@ -1047,5 +1068,105 @@ fn qoder_project_mcp_migrates_user_entries_and_refreshes_without_self_conflict()
     assert_eq!(kept["mcpServers"]["precept"]["cwd"], "/old");
     let again = f.daemon.control("integration.refresh", json!({})).unwrap();
     assert!(again["hooks"].as_array().unwrap().is_empty());
+    assert!(again["mcp"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn mcp_entry_without_agent_is_reported_outdated_and_refreshed() {
+    let f = Fixture::created();
+    let b = f.daemon.enable();
+    f.register(&b, "alpha");
+    let launch = f
+        .daemon
+        .control("project.mcp", json!({"name":"alpha"}))
+        .unwrap();
+    let exe = launch["executable"].as_str().unwrap();
+    let base_args: Vec<String> = launch["args"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a.as_str().unwrap().to_owned())
+        .collect();
+
+    // Entries written by an older Precept without --agent (WorkBuddy JSON and Codex TOML).
+    let wb = f.temp.path().join(".workbuddy/mcp.json");
+    fs::create_dir_all(wb.parent().unwrap()).unwrap();
+    fs::write(
+        &wb,
+        json!({"mcpServers":{"precept":{"command":exe,"args":base_args}}}).to_string(),
+    )
+    .unwrap();
+    let codex = f.temp.path().join(".codex/config.toml");
+    fs::create_dir_all(codex.parent().unwrap()).unwrap();
+    let quote = |s: &str| toml::Value::String(s.to_owned()).to_string();
+    let toml_args: Vec<String> = base_args.iter().map(|a| quote(a)).collect();
+    fs::write(
+        &codex,
+        format!(
+            "[mcp_servers.\"precept\"]\ncommand = {}\nargs = [{}]\n",
+            quote(exe),
+            toml_args.join(", ")
+        ),
+    )
+    .unwrap();
+
+    let status = f
+        .daemon
+        .control("integration.mcp", json!({"project":"alpha"}))
+        .unwrap();
+    for client in ["codex", "workbuddy"] {
+        let entry = status["clients"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["client"] == client)
+            .unwrap();
+        assert_eq!(entry["installed"], true, "{client}");
+        assert_eq!(entry["current"], false, "{client}");
+        assert_eq!(entry["broken"], false, "{client}");
+    }
+
+    let preview = f.daemon.control("integration.refresh", json!({})).unwrap();
+    let mcp = preview["mcp"].as_array().unwrap();
+    assert_eq!(mcp.len(), 2, "{preview}");
+    let clients: Vec<&str> = mcp.iter().map(|e| e["client"].as_str().unwrap()).collect();
+    assert_eq!(clients, ["codex", "workbuddy"]);
+
+    let request: Vec<Value> = mcp
+        .iter()
+        .map(|entry| {
+            json!({
+                "client": entry["client"],
+                "project": entry["project"],
+                "sha256": entry["sha256"],
+            })
+        })
+        .collect();
+    let done = f
+        .daemon
+        .control(
+            "integration.refresh.apply",
+            json!({"hooks":preview["hook_files"],"mcp":request}),
+        )
+        .unwrap();
+    assert_eq!(done["updated"], 2);
+
+    let wb_after: Value = serde_json::from_str(&fs::read_to_string(&wb).unwrap()).unwrap();
+    assert!(
+        wb_after["mcpServers"]["precept"]["args"]
+            .as_array()
+            .unwrap()
+            .ends_with(&[json!("--agent"), json!("workbuddy")])
+    );
+    let codex_after: toml::Table = toml::from_str(&fs::read_to_string(&codex).unwrap()).unwrap();
+    let codex_args: Vec<&str> = codex_after["mcp_servers"]["precept"]["args"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a.as_str().unwrap())
+        .collect();
+    assert!(codex_args.ends_with(&["--agent", "codex"]));
+
+    let again = f.daemon.control("integration.refresh", json!({})).unwrap();
     assert!(again["mcp"].as_array().unwrap().is_empty());
 }

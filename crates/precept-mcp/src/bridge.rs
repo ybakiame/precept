@@ -1,11 +1,12 @@
 use crate::{
-    binding::{UNBOUND, client_label, resolve, root_dirs},
+    binding::{UNBOUND, client_label, format_client_label, resolve, root_dirs},
     protocol::{
         INSTRUCTIONS, LEGACY, STATELESS, error, info, memory_reply, suggestion_reply, tool_error,
         tools,
     },
     work_session,
 };
+use precept_core::agents::Agent;
 use precept_ipc::{Access, Client, Credential, Error, Location, load_credential};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -13,8 +14,25 @@ use std::path::PathBuf;
 /// The id of the one request this server sends: `roots/list`.
 const ROOTS_REQUEST: &str = "precept-roots";
 
+/// One random conversation key per `precept-mcp` process: `mcp-<16 lowercase hex>`.
+pub(super) fn conversation_key() -> precept_ipc::Result<String> {
+    let mut nonce = [0_u8; 8];
+    getrandom::fill(&mut nonce).map_err(|_| Error::Unavailable)?;
+    let mut key = String::with_capacity(20);
+    key.push_str("mcp-");
+    for b in nonce {
+        use std::fmt::Write;
+        let _ = write!(&mut key, "{b:02x}");
+    }
+    Ok(key)
+}
+
 pub(super) struct Bridge {
     location: Location,
+    /// The harness named by `--agent`, when configured.
+    agent: Option<&'static Agent>,
+    /// Per-process conversation key used when a tool call omits `conversation_id`.
+    conversation: String,
     /// The served project and the capability that resolved it; `None` serves
     /// nothing. Tool calls reload the project's current capability.
     bound: Option<(String, Credential)>,
@@ -24,8 +42,8 @@ pub(super) struct Bridge {
     started: bool,
     initialized: bool,
     ready: bool,
-    /// The client's self-reported `clientInfo` name and version, passed to
-    /// the daemon's activity log only (bounded, printable).
+    /// The client label passed to the daemon's activity log and session
+    /// attribution (bounded, printable; `--agent` combined with `clientInfo`).
     client: Option<String>,
     /// The work session this connection started, attached to later calls
     /// so the daemon's evidence knows which session they belong to.
@@ -37,23 +55,36 @@ pub(super) struct Bridge {
 }
 
 impl Bridge {
-    pub(super) fn new(location: Location) -> Self {
-        Self {
+    pub(super) fn new(
+        location: Location,
+        agent: Option<&'static Agent>,
+    ) -> precept_ipc::Result<Self> {
+        Ok(Self {
             location,
+            agent,
+            conversation: conversation_key()?,
             bound: None,
             roots: false,
             started: false,
             initialized: false,
             ready: false,
-            client: None,
+            client: format_client_label(agent.map(|a| a.name), None),
             session: None,
             dirs: Vec::new(),
-        }
+        })
     }
 
-    async fn tool(&mut self, name: &Value, args: &Value) -> Result<Value, Value> {
+    pub(super) fn build_request(
+        &self,
+        name: &Value,
+        args: &Value,
+    ) -> Result<(&'static str, Value), Result<Value, Value>> {
         let Some(args) = args.as_object() else {
-            return Err(error(Value::Null, -32700, "Malformed input: ValueError"));
+            return Err(Err(error(
+                Value::Null,
+                -32700,
+                "Malformed input: ValueError",
+            )));
         };
         let (method, params) = match name.as_str() {
             Some("get_effective_context") => {
@@ -66,7 +97,7 @@ impl Bridge {
                         .is_boolean()
                 {
                     diagnose("get_effective_context refused: invalid arguments");
-                    return Ok(tool_error("include_documents must be boolean"));
+                    return Err(Ok(tool_error("include_documents must be boolean")));
                 }
                 let mut params = json!({"include_documents":args.get("include_documents").unwrap_or(&Value::Bool(false))});
                 if let Some(selector) = args.get("selector") {
@@ -76,7 +107,7 @@ impl Bridge {
                     .is_ok_and(|q| q.validate().is_ok());
                     if !valid {
                         diagnose("get_effective_context refused: invalid selector");
-                        return Ok(tool_error("Invalid selector"));
+                        return Err(Ok(tool_error("Invalid selector")));
                     }
                     params["selector"] = selector.clone();
                 }
@@ -89,9 +120,9 @@ impl Bridge {
                     .is_some_and(|k| !k.is_empty() && k.chars().count() <= 120);
                 if !key_ok || args.keys().any(|k| k != "key" && k != "selector") {
                     diagnose("explain_rule refused: invalid arguments");
-                    return Ok(tool_error(
+                    return Err(Ok(tool_error(
                         "key (a rule key) is required; selector is optional",
-                    ));
+                    )));
                 }
                 let mut params = json!({"key":args["key"]});
                 if let Some(selector) = args.get("selector") {
@@ -101,7 +132,7 @@ impl Bridge {
                     .is_ok_and(|q| q.validate().is_ok());
                     if !valid {
                         diagnose("explain_rule refused: invalid selector");
-                        return Ok(tool_error("Invalid selector"));
+                        return Err(Ok(tool_error("Invalid selector")));
                     }
                     params["selector"] = selector.clone();
                 }
@@ -131,9 +162,9 @@ impl Bridge {
                     || replaces.is_some_and(|r| r.as_i64().is_none_or(|n| n <= 0))
                 {
                     diagnose("suggest_rule refused: invalid arguments");
-                    return Ok(tool_error(
+                    return Err(Ok(tool_error(
                         "scope and value are required strings, and key unless replaces names the rule to update; only tags, applies_to, enforcement and replaces may be added",
-                    ));
+                    )));
                 }
                 ("preference.suggest", Value::Object(args.clone()))
             }
@@ -160,7 +191,7 @@ impl Bridge {
                     || !exclusive
                 {
                     diagnose("memory tool refused: invalid arguments");
-                    return Ok(tool_error("Invalid arguments: see the tool's schema"));
+                    return Err(Ok(tool_error("Invalid arguments: see the tool's schema")));
                 }
                 (
                     match tool {
@@ -180,26 +211,34 @@ impl Bridge {
                 Ok(request) => request,
                 Err(message) => {
                     diagnose("session tool refused: invalid arguments");
-                    return Ok(tool_error(&message));
+                    return Err(Ok(tool_error(&message)));
                 }
             },
             Some("get_handoff") => {
                 if args.len() != 1 || !args.get("task_id").is_some_and(Value::is_string) {
                     diagnose("get_handoff refused: invalid arguments");
-                    return Ok(tool_error("task_id string required"));
+                    return Err(Ok(tool_error("task_id string required")));
                 }
                 ("handoff.get", json!({"task_id":args["task_id"]}))
             }
             _ => {
                 diagnose("unknown tool requested");
-                return Err(error(
+                return Err(Err(error(
                     Value::Null,
                     -32602,
                     &format!("Unknown tool: {}", name.as_str().unwrap_or("None")),
-                ));
+                )));
             }
         };
         let mut params = params;
+        if matches!(method, "session.start" | "context.get")
+            && params
+                .get("conversation")
+                .and_then(Value::as_str)
+                .is_none_or(|s| s.trim().is_empty())
+        {
+            params["conversation"] = json!(self.conversation);
+        }
         if let Some(client) = &self.client {
             params["client"] = json!(client);
         }
@@ -208,6 +247,14 @@ impl Bridge {
         {
             params["session"] = json!(session);
         }
+        Ok((method, params))
+    }
+
+    async fn tool(&mut self, name: &Value, args: &Value) -> Result<Value, Value> {
+        let (method, params) = match self.build_request(name, args) {
+            Ok(request) => request,
+            Err(response) => return response,
+        };
         if self.bound.is_none() && !self.dirs.is_empty() {
             let dirs = self.dirs.clone();
             self.bind(&dirs).await;
@@ -360,7 +407,10 @@ impl Bridge {
                 }
                 self.initialized = true;
                 self.ready = false;
-                self.client = client_label(&params);
+                self.client = format_client_label(
+                    self.agent.map(|a| a.name),
+                    client_label(&params).as_deref(),
+                );
                 self.record_started().await;
                 self.roots = params
                     .pointer("/capabilities/roots")

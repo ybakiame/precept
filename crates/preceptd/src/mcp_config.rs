@@ -47,6 +47,18 @@ pub struct Launch {
 /// The one server name Precept writes.
 pub const SERVER: &str = "precept";
 
+/// The launch for `client`'s user-level entry: appends `--agent <name>` so
+/// `precept-mcp` identifies the harness regardless of `clientInfo`. Qoder's
+/// shared project-local entry is used by two editions and omits it.
+fn agent_launch(launch: &Launch, client: &Agent) -> Launch {
+    let mut out = launch.clone();
+    if !project_local(client) {
+        out.args.push("--agent".into());
+        out.args.push(client.name.into());
+    }
+    out
+}
+
 /// Older per-project entries: `precept-<name>` launching `precept-mcp`.
 fn legacy(client: &Agent, text: Option<&str>) -> Vec<String> {
     let Some(text) = text.filter(|t| !t.trim().is_empty()) else {
@@ -226,11 +238,12 @@ pub(crate) fn strip_user_entries(client: &Agent, text: &str) -> Result<Option<St
 /// One client's `precept` entry, and how many older per-project entries a
 /// switch would remove.
 pub fn status(home: &Path, client: &Agent, launch: &Launch) -> Result<Value, Error> {
+    let effective = agent_launch(launch, client);
     let current = read_config(&config_path(home, client))?;
     let name = SERVER.to_owned();
     let state = found(client, current.as_deref(), &name);
     let installed = matches!(state, Some(Some(_)));
-    let current_entry = exact(&state, launch);
+    let current_entry = exact(&state, &effective);
     Ok(json!({
         "client": client,
         "file": format!("~/{}", client.mcp_file),
@@ -337,6 +350,7 @@ pub fn apply(
     enabled: bool,
     expected: Option<&str>,
 ) -> Result<Value, Error> {
+    let effective = agent_launch(launch, client);
     let path = config_path(home, client);
     let current = read_config(&path)?;
     let actual = current.as_ref().map(|t| pointer::digest(t.as_bytes()));
@@ -345,7 +359,7 @@ pub fn apply(
     }
     let name = SERVER.to_owned();
     let present = found(client, current.as_deref(), &name).ok_or(Error::InvalidRequest)?;
-    let already = exact(&Some(present), launch);
+    let already = exact(&Some(present), &effective);
     let old = legacy(client, current.as_deref());
     let next = match client.mcp {
         // Already exactly as written: nothing moves.
@@ -355,15 +369,15 @@ pub fn apply(
             for n in &old {
                 text = toml_edit(&text, n, None);
             }
-            let next = toml_edit(&text, &name, enabled.then_some(launch));
+            let next = toml_edit(&text, &name, enabled.then_some(&effective));
             if !legacy(client, Some(&next)).is_empty() {
                 return Err(Error::InvalidRequest);
             }
             // The edit must leave exactly the intended entry, else nothing is written.
             let wanted = enabled.then(|| {
                 Some(JsonLaunch {
-                    command: launch.command.clone(),
-                    args: launch.args.clone(),
+                    command: effective.command.clone(),
+                    args: effective.args.clone(),
                     cwd: None,
                 })
             });
@@ -372,7 +386,7 @@ pub fn apply(
             }
             next
         }
-        _ => json_edit(client, current.as_deref(), launch, enabled)?,
+        _ => json_edit(client, current.as_deref(), &effective, enabled)?,
     };
     let unchanged = current.as_deref() == Some(next.as_str()) || (current.is_none() && !enabled);
     let action = if unchanged {

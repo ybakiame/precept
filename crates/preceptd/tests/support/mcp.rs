@@ -18,6 +18,13 @@ impl Mcp {
     /// folder would; a project without a working agent capability starts it
     /// at `/`, outside every project.
     pub fn start(daemon: &Daemon, project: &str) -> Self {
+        Self::start_with_args(daemon, project, &[])
+    }
+    #[allow(dead_code)]
+    pub fn start_with_agent(daemon: &Daemon, project: &str, agent: &str) -> Self {
+        Self::start_with_args(daemon, project, &["--agent", agent])
+    }
+    fn start_with_args(daemon: &Daemon, project: &str, extra: &[&str]) -> Self {
         // On its own thread and runtime: callers may be inside one already.
         let location = daemon.location.clone();
         let project = project.to_owned();
@@ -44,15 +51,20 @@ impl Mcp {
         .join()
         .unwrap()
         .unwrap_or_else(|| "/".into());
-        Self::start_in(daemon, &root)
+        Self::start_in_with_args(daemon, &root, extra)
     }
     /// `precept-mcp` started in `dir`.
+    #[allow(dead_code)]
     pub fn start_in(daemon: &Daemon, dir: &std::path::Path) -> Self {
+        Self::start_in_with_args(daemon, dir, &[])
+    }
+    fn start_in_with_args(daemon: &Daemon, dir: &std::path::Path, extra: &[&str]) -> Self {
         let mut child = Process::new(exe("precept-mcp"))
             .arg("--runtime-dir")
             .arg(&daemon.location.runtime_dir)
             .arg("--endpoint")
             .arg(&daemon.location.endpoint)
+            .args(extra)
             .current_dir(dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
