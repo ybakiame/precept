@@ -1,6 +1,6 @@
 use super::workflow::writes_on;
 use crate::*;
-use precept_ui_core::{i18n::Msg, personal_sync::*};
+use precept_ui_core::{i18n::Msg, personal_sync::Dialog};
 use tokens::palette;
 use ui::{DialogSize, dialog};
 

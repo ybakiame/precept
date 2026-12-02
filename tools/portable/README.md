@@ -114,7 +114,7 @@ an explicitly approved release stage.
 Run on a clean committed checkout inside a native Linux x86_64 builder with the
 pinned stock toolchain and Node. The default musl build ships only daemon/CLI/MCP
 binaries; pass `x86_64-unknown-linux-gnu` to include the GTK4 Desktop. Precept uses
-no media playback, so NSH 0.7.1 does not require GStreamer development packages:
+no media playback, so NSH 0.8.0 does not require GStreamer development packages:
 
 ```sh
 node tools/portable/linux-package.mjs "$PWD" "$PWD/.tmp/artifacts/local-p1-m5" musl-attempt-01 "$HOME/.cargo/bin/cargo"

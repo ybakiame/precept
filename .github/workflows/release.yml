@@ -119,10 +119,10 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: NSH 0.7.1 (pinned binary)
+      - name: NSH 0.8.0 (pinned binary)
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/nsh.tar.gz" https://github.com/longbridge/nsh/releases/download/v0.7.1/nsh-linux-x86_64.tar.gz
-          echo "04457ad3a53c91b66efcee537968c5af7c90df25cf61c18d51135ecc051e22b3  $RUNNER_TEMP/nsh.tar.gz" | sha256sum -c -
+          curl -fsSL -o "$RUNNER_TEMP/nsh.tar.gz" https://github.com/longbridge/nsh/releases/download/v0.8.0/nsh-linux-x86_64.tar.gz
+          echo "fe6790b05448eae72c31638d998022c11053e5eeca8d01f3a846088e8d266f8c  $RUNNER_TEMP/nsh.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/nsh.tar.gz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/nsh/bin" >>"$GITHUB_PATH"
       - name: Checksums, notes and the signed update manifest

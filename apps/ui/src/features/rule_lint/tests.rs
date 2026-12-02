@@ -321,7 +321,7 @@ fn template_entry_and_choices_are_keyboard_reachable_with_accessible_names() {
             .unwrap()
             .selected
     );
-    app.press_key("Tab").unwrap();
+    // Opening the dialog focuses its first control, the selected tab.
     app.press_key("ArrowRight").unwrap();
     app.press_key("Enter").unwrap();
     app.wait_for(".precept/rules/git.md").unwrap();
