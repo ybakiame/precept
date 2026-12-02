@@ -58,7 +58,11 @@ fn claude_code_gets_one_command_and_windows_wraps_wsl_exe() {
             "claude mcp add --scope user precept -- /usr/bin/precept-mcp --runtime-dir "
         )
     );
-    assert!(same.ends_with("--endpoint /home/u/.local/state/precept/runtime/control.sock"));
+    assert!(
+        same.ends_with(
+            "--endpoint /home/u/.local/state/precept/runtime/control.sock --agent claude"
+        )
+    );
     assert!(!same.contains("--project"));
     let host = Host::WindowsToWsl {
         distribution: "archlinux".into(),
@@ -66,6 +70,7 @@ fn claude_code_gets_one_command_and_windows_wraps_wsl_exe() {
     };
     let win = snippet(agent("claude"), &launch(), &host).unwrap();
     assert!(win.contains("-- wsl.exe -d archlinux -u u --exec /usr/bin/precept-mcp --runtime-dir"));
+    assert!(win.ends_with("--agent claude"));
 }
 #[test]
 fn codex_toml_and_json_carry_the_same_command() {
@@ -77,6 +82,7 @@ fn codex_toml_and_json_carry_the_same_command() {
     assert!(toml.contains("[mcp_servers.\"precept\"]"));
     assert!(toml.contains("command = \"wsl.exe\""));
     assert!(toml.contains("\"Ubuntu 24.04\""));
+    assert!(toml.contains("\"--agent\", \"codex\"]"));
     let json: serde_json::Value =
         serde_json::from_str(&snippet(Client::Json, &launch(), &Host::Same).unwrap()).unwrap();
     assert_eq!(
@@ -86,16 +92,22 @@ fn codex_toml_and_json_carry_the_same_command() {
     let ag = snippet(agent("antigravity"), &launch(), &Host::Same).unwrap();
     assert!(ag.starts_with("# ~/.gemini/config/mcp_config.json: merge into its \"mcpServers\"\n"));
     assert!(ag.contains("\"precept\""));
+    let ag_json: serde_json::Value = serde_json::from_str(ag.split_once('\n').unwrap().1).unwrap();
+    assert!(
+        ag_json["mcpServers"]["precept"]["args"]
+            .as_array()
+            .unwrap()
+            .ends_with(&[
+                serde_json::json!("--agent"),
+                serde_json::json!("antigravity")
+            ])
+    );
     let ag_hook = hook_snippet(agent("antigravity"), &launch(), &Host::Same).unwrap();
     assert!(ag_hook.starts_with("// ~/.gemini/config/hooks.json"));
     assert!(ag_hook.contains("precept-alpha"));
-    assert_eq!(
-        json["mcpServers"]["precept"]["args"]
-            .as_array()
-            .unwrap()
-            .len(),
-        4
-    );
+    let generic_args = json["mcpServers"]["precept"]["args"].as_array().unwrap();
+    assert_eq!(generic_args.len(), 4);
+    assert!(!generic_args.iter().any(|a| a == "--agent"));
     // A shell word with a space is quoted.
     let claude = snippet(agent("claude"), &launch(), &host).unwrap();
     assert!(claude.contains("-d 'Ubuntu 24.04' -u u"));
@@ -130,6 +142,12 @@ fn workbuddy_and_codebuddy_snippets_use_separate_hooks_and_mcp_files() {
             json["mcpServers"]["precept"]["command"],
             "/usr/bin/precept-mcp"
         );
+        assert!(
+            json["mcpServers"]["precept"]["args"]
+                .as_array()
+                .unwrap()
+                .ends_with(&[serde_json::json!("--agent"), serde_json::json!(vendor)])
+        );
         let hook = hook_snippet(client, &launch(), &Host::Same).unwrap();
         assert!(hook.starts_with(&format!("// {hook_file}")), "{hook}");
         let json: serde_json::Value =
@@ -150,6 +168,12 @@ fn kimi_snippets_use_mcp_json_and_toml_hooks() {
     assert_eq!(
         json["mcpServers"]["precept"]["command"],
         "/usr/bin/precept-mcp"
+    );
+    assert!(
+        json["mcpServers"]["precept"]["args"]
+            .as_array()
+            .unwrap()
+            .ends_with(&[serde_json::json!("--agent"), serde_json::json!("kimi")])
     );
     let hook = hook_snippet(agent("kimi"), &launch(), &Host::Same).unwrap();
     assert!(hook.starts_with("# ~/.kimi-code/config.toml\n[[hooks]]\n"));
@@ -181,6 +205,14 @@ fn qoder_clients_share_project_local_mcp_and_keep_user_hooks() {
             "/usr/bin/precept-mcp"
         );
         assert_eq!(json["mcpServers"]["precept"]["cwd"], "/home/u/alpha");
+        assert!(
+            !json["mcpServers"]["precept"]["args"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|a| a == "--agent"),
+            "shared Qoder project snippet must omit --agent"
+        );
         let hook = hook_snippet(client, &launch(), &Host::Same).unwrap();
         assert!(hook.starts_with(&format!("// {file}")), "{hook}");
         let json: serde_json::Value =

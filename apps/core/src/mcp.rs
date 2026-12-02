@@ -101,13 +101,8 @@ fn toml_string(s: &str) -> String {
 /// The text to copy for `client`, or `None` when the daemon did not report an
 /// `precept-mcp` executable.
 pub fn snippet(client: Client, launch: &Launch, host: &Host) -> Option<String> {
-    let (cmd, args) = command(launch, host)?;
+    let (cmd, mut args) = command(launch, host)?;
     let name = SERVER;
-    let line = std::iter::once(cmd.as_str())
-        .chain(args.iter().map(String::as_str))
-        .map(word)
-        .collect::<Vec<_>>()
-        .join(" ");
     let servers = |entry: serde_json::Value| {
         serde_json::to_string_pretty(&serde_json::json!({ "mcpServers": { name: entry } }))
             .unwrap_or_default()
@@ -115,6 +110,15 @@ pub fn snippet(client: Client, launch: &Launch, host: &Host) -> Option<String> {
     let Client::Agent(agent) = client else {
         return Some(servers(serde_json::json!({ "command": cmd, "args": args })));
     };
+    if agent.mcp != McpFormat::QoderProject {
+        args.push("--agent".to_owned());
+        args.push(agent.name.to_owned());
+    }
+    let line = std::iter::once(cmd.as_str())
+        .chain(args.iter().map(String::as_str))
+        .map(word)
+        .collect::<Vec<_>>()
+        .join(" ");
     Some(match agent.mcp {
         McpFormat::ClaudeJson => format!("claude mcp add --scope user {name} -- {line}"),
         McpFormat::CodexToml => {
