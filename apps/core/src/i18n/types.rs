@@ -333,4 +333,5 @@ msg_keys! {
     RuleAuthorStateSame, RuleAuthorStateDifferent, RuleAuthorStateInvalid, RuleAuthorErrId,
     RuleAuthorErrKey, RuleAuthorErrBody, RuleAuthorErrPriority, RuleAuthorGitNotice, ToastRuleWritten,
     SessionsShowClosed, SessionsHideClosed, SessionsActiveSummary, SessionsNoActive, SessionsNoActiveHelp,
+    ActorOtherAgent, ActorHook, SessionSameConversation, SessionConversationOf,
 }

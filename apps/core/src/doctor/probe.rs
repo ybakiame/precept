@@ -414,7 +414,8 @@ fn activity(m: &Model) -> Check {
     if let Some(last) = page.last_read() {
         let client = last
             .client
-            .clone()
+            .as_deref()
+            .map(|c| crate::presentation::who(c).display(m.locale))
             .unwrap_or_else(|| m.word(Msg::DoctorUnnamedClient).into());
         let mut detail = m
             .word(Msg::DoctorLastRead)

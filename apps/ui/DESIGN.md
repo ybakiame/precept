@@ -539,6 +539,7 @@ work is called done. "RM" is what reduced motion does.
 | Assess data arrives or changes project | The page body replaces in place; no entrance replay per revision card | — |
 | A session becomes Stale or Same goal | Its badges and the remedy sentence appear with the list's rebuild; no motion on data | — |
 | A session's decisions, continuations or ran-on commits arrive | They appear with the sheet's body as plain lines under their own headings; no motion on data | — |
+| A Same conversation row is pressed | The sheet stays open and switches to that session's content in place; no extra entrance | Instant |
 
 **Connection, Profile, Workspaces page, Agents**
 

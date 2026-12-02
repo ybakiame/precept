@@ -357,7 +357,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     }
     app.presses("Refresh activity").unwrap();
     contains(&mut app, "Last read ");
-    contains(&mut app, "by headless-agent 2.0");
+    contains(&mut app, "by Other agent · headless-agent 2.0");
     contains(
         &mut app,
         "Read context: 0 preferences, 0 contracts, 1 documents",

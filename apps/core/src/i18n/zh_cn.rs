@@ -838,4 +838,8 @@ text_catalog! {
     SessionsActiveSummary => "进行中 {active} · 已结束 {closed}",
     SessionsNoActive => "当前没有进行中的工作会话",
     SessionsNoActiveHelp => "已默认隐藏 {n} 个已结束会话，可点击上方按钮查看历史记录。",
+    ActorOtherAgent => "其他 Agent",
+    ActorHook => "hook",
+    SessionSameConversation => "同一对话",
+    SessionConversationOf => "同一对话中的第 {n} / {total} 个会话",
 }

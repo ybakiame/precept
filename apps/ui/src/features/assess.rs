@@ -235,14 +235,12 @@ fn revision(model: Signal<Model>, m: &Model, r: &Revision) -> AnyElement {
             "handover" => Msg::SessionHandover,
             _ => Msg::SessionClosed,
         });
-        card = card.child(caption(
-            model,
-            format!(
-                "{} · {status} · {}",
-                s.goal,
-                s.agent.as_deref().unwrap_or("?")
-            ),
-        ));
+        let actor = s
+            .agent
+            .as_deref()
+            .map(|a| precept_ui_core::presentation::who(a).display(m.locale))
+            .unwrap_or_else(|| m.word(Msg::SessionUnnamed).to_owned());
+        card = card.child(caption(model, format!("{} · {status} · {actor}", s.goal)));
     }
     card.into_element()
 }

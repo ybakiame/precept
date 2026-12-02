@@ -463,7 +463,7 @@ fn workspace_sharing_and_activity_name_the_break() {
     let a = find(&checks(&m), Msg::DoctorActivity).clone();
     assert_eq!(a.level, Level::Ok);
     assert!(a.detail.contains("01:00:00 UTC"));
-    assert!(a.detail.contains("qoder hook"));
+    assert!(a.detail.contains("Qoder · hook"));
 }
 
 #[test]

@@ -548,3 +548,84 @@ fn sessions_card_has_title_and_hides_closed_by_default() {
     )
     .unwrap();
 }
+
+#[component]
+fn SessionsConversationView() -> impl IntoElement {
+    let mut initial = Model::fixture();
+    initial.live = true;
+    initial.sessions_page = true;
+    initial.select(0);
+    initial.sessions.project = initial.selected_project.clone();
+    initial.sessions.list = Some(
+        precept_ui_core::work::parse(serde_json::json!({
+            "sessions": [
+                {
+                    "id": "1111111111111111",
+                    "goal": "Follow-up rollout check",
+                    "status": "open",
+                    "agent": "my-script 1",
+                    "conversation": "conv-shared",
+                    "started_ms": 1_763_640_120_000u64,
+                    "updated_ms": 1_763_640_180_000u64,
+                    "items": []
+                },
+                {
+                    "id": "2222222222222222",
+                    "goal": "Initial rollout setup",
+                    "status": "closed",
+                    "agent": "workbuddy · precept 1.0.0",
+                    "conversation": "conv-shared",
+                    "started_ms": 1_763_640_000_000u64,
+                    "updated_ms": 1_763_640_060_000u64,
+                    "items": []
+                }
+            ]
+        }))
+        .unwrap(),
+    );
+    let model = signal(initial);
+    nsh_core::element::desktop::window()
+        .id("main")
+        .content(move || {
+            view()
+                .flex_1()
+                .child(scroll().child(features::sessions::page(model)))
+                .into_element()
+        })
+        .into_element()
+}
+
+#[test]
+fn sessions_group_same_conversation_and_format_unknown_agent() {
+    let mut cfg = EngineConfig::new(Root::of::<SessionsConversationView>());
+    cfg.viewport = Size::new(px(1180.0), px(780.0));
+    let mut app = nsh_testing::Headless::start(cfg).unwrap();
+    app.wait_for("Follow-up rollout check").unwrap();
+    assert!(app.screen().shows("2 of 2 in this conversation"));
+    assert!(
+        app.screen()
+            .texts()
+            .iter()
+            .any(|t| t.contains("Other agent · my-script 1")),
+        "expected formatted unknown agent in {:?}",
+        app.screen().texts()
+    );
+
+    app.press("Follow-up rollout check").unwrap();
+    app.wait_for("Same conversation").unwrap();
+    assert!(app.screen().shows("Initial rollout setup"));
+
+    app.press("Initial rollout setup · Closed · Started 2025-11-20 12:00 UTC")
+        .unwrap();
+    app.wait_until(
+        "switched to sibling session",
+        std::time::Duration::from_secs(5),
+        |s| {
+            s.texts()
+                .iter()
+                .any(|t| t.contains("WorkBuddy · precept 1.0.0"))
+        },
+    )
+    .unwrap();
+    assert!(app.screen().shows("Same conversation"));
+}

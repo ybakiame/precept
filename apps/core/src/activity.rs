@@ -214,10 +214,10 @@ impl crate::Model {
             None => (word.to_owned(), tone),
         })
     }
-    /// Who asked: the client's own name, else how it arrived.
+    /// Who asked: the formatted actor label, else how it arrived.
     pub fn activity_who(&self, e: &Event) -> String {
         let who = match (&e.client, e.via.as_str()) {
-            (Some(c), _) => c.clone(),
+            (Some(c), _) => crate::presentation::who(c).display(self.locale),
             (None, "session") => self.word(Msg::ActivityViaSession).to_owned(),
             (None, "unknown") => self.word(Msg::ActivityUnknownClient).to_owned(),
             (None, _) => self.word(Msg::ActivityViaMcp).to_owned(),
@@ -253,6 +253,7 @@ mod tests {
             m.activity_summary(&page.events[0]),
             "Read context: 2 preferences, 0 contracts, 3 documents"
         );
+        assert_eq!(m.activity_who(&page.events[0]), "Other agent · agy 1.2");
         assert_eq!(m.activity_who(&page.events[1]), "MCP client");
         assert!(m.activity_summary(&page.events[2]).contains("refused"));
         assert_eq!(clock(page.events[0].at_ms), "12:01:01 UTC");

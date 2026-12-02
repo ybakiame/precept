@@ -1026,4 +1026,8 @@ text_catalog! {
     SessionsActiveSummary => "{active} active · {closed} closed",
     SessionsNoActive => "No active work sessions",
     SessionsNoActiveHelp => "{n} closed session(s) are hidden by default.",
+    ActorOtherAgent => "Other agent",
+    ActorHook => "hook",
+    SessionSameConversation => "Same conversation",
+    SessionConversationOf => "{n} of {total} in this conversation",
 }

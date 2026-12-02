@@ -577,3 +577,251 @@ mod display_name_tests {
         assert!(m.visible_lines()[0].ends_with(": Precept"));
     }
 }
+
+/// Who acted, parsed from the daemon's single actor label string.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Who {
+    pub agent: Option<&'static precept_core::agents::Agent>,
+    pub via_hook: bool,
+    pub client: Option<String>,
+}
+
+fn looks_like_version(v: &str) -> bool {
+    let v = v.strip_prefix(['v', 'V']).unwrap_or(v);
+    v.chars().next().is_some_and(|c| c.is_ascii_digit()) && !v.chars().any(char::is_whitespace)
+}
+
+/// Parses an actor label recorded by the daemon (`<agent> · <clientInfo>`,
+/// `<agent>`, `<activity> hook`, a known `mcp_clients` name with a version,
+/// or any unknown label). Sanitizes control/bidi characters and bounds length.
+pub fn who(label: &str) -> Who {
+    let clean = sanitize(label, 64);
+    let clean = clean.trim();
+    if clean.is_empty() {
+        return Who {
+            agent: None,
+            via_hook: false,
+            client: None,
+        };
+    }
+    if let Some((head, rest)) = clean.split_once(" · ")
+        && let Some(a) = precept_core::agents::agent(head.trim())
+    {
+        let client = rest.trim();
+        return Who {
+            agent: Some(a),
+            via_hook: false,
+            client: (!client.is_empty()).then(|| client.to_owned()),
+        };
+    }
+    if let Some(a) = precept_core::agents::agent(clean) {
+        return Who {
+            agent: Some(a),
+            via_hook: false,
+            client: None,
+        };
+    }
+    if let Some(prefix) = clean.strip_suffix(" hook")
+        && let Some(a) = precept_core::agents::AGENTS
+            .iter()
+            .find(|a| a.activity == prefix || a.name == prefix)
+    {
+        return Who {
+            agent: Some(a),
+            via_hook: true,
+            client: None,
+        };
+    }
+    if let Some((head, version)) = clean.split_once(' ') {
+        let version = version.trim();
+        if looks_like_version(version)
+            && let Some(a) = precept_core::agents::AGENTS
+                .iter()
+                .find(|a| a.mcp_clients.contains(&head))
+        {
+            return Who {
+                agent: Some(a),
+                via_hook: false,
+                client: Some(clean.to_owned()),
+            };
+        }
+    }
+    if let Some(a) = precept_core::agents::AGENTS
+        .iter()
+        .find(|a| a.mcp_clients.contains(&clean))
+    {
+        return Who {
+            agent: Some(a),
+            via_hook: false,
+            client: Some(clean.to_owned()),
+        };
+    }
+    Who {
+        agent: None,
+        via_hook: false,
+        client: Some(clean.to_owned()),
+    }
+}
+
+impl Who {
+    /// Primary display name and optional secondary detail (client/version, hook
+    /// word, or raw label for an unrecognized harness).
+    pub fn parts(&self, locale: Locale) -> (&str, Option<&str>) {
+        use crate::i18n::tr;
+        match self.agent {
+            Some(a) if self.via_hook => (a.label, Some(tr(locale, Msg::ActorHook))),
+            Some(a) => {
+                let detail = self.client.as_deref().filter(|c| {
+                    !c.eq_ignore_ascii_case(a.name) && !c.eq_ignore_ascii_case(a.label)
+                });
+                (a.label, detail)
+            }
+            None => (tr(locale, Msg::ActorOtherAgent), self.client.as_deref()),
+        }
+    }
+
+    /// Plain text form: `primary · secondary`, or `primary` alone.
+    pub fn display(&self, locale: Locale) -> String {
+        match self.parts(locale) {
+            (primary, Some(secondary)) => format!("{primary} · {secondary}"),
+            (primary, None) => primary.to_owned(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod who_tests {
+    use super::*;
+    use precept_core::agents::named;
+
+    #[test]
+    fn parses_agent_with_client_info_and_bare_catalog_names() {
+        for (raw, expected_agent, expected_client, expected_en) in [
+            (
+                "workbuddy · precept 1.0.0",
+                "workbuddy",
+                Some("precept 1.0.0"),
+                "WorkBuddy · precept 1.0.0",
+            ),
+            (
+                "codebuddy · Copilot 1.0.0",
+                "codebuddy",
+                Some("Copilot 1.0.0"),
+                "CodeBuddy · Copilot 1.0.0",
+            ),
+            (
+                "codex · codex-mcp-client 0.173.0",
+                "codex",
+                Some("codex-mcp-client 0.173.0"),
+                "Codex · codex-mcp-client 0.173.0",
+            ),
+            ("workbuddy", "workbuddy", None, "WorkBuddy"),
+            ("claude", "claude", None, "Claude Code"),
+            ("qoder_cn", "qoder_cn", None, "Qoder CN"),
+            ("codex · codex", "codex", Some("codex"), "Codex"),
+            (
+                "workbuddy · WorkBuddy",
+                "workbuddy",
+                Some("WorkBuddy"),
+                "WorkBuddy",
+            ),
+        ] {
+            let parsed = who(raw);
+            assert_eq!(parsed.agent, Some(named(expected_agent)), "{raw}");
+            assert!(!parsed.via_hook, "{raw}");
+            assert_eq!(parsed.client.as_deref(), expected_client, "{raw}");
+            assert_eq!(parsed.display(Locale::En), expected_en, "{raw}");
+        }
+    }
+
+    #[test]
+    fn parses_hook_labels_for_every_catalog_agent() {
+        for a in precept_core::agents::AGENTS {
+            let raw = format!("{} hook", a.activity);
+            let parsed = who(&raw);
+            assert_eq!(parsed.agent, Some(a), "{raw}");
+            assert!(parsed.via_hook, "{raw}");
+            assert_eq!(parsed.client, None, "{raw}");
+            assert_eq!(parsed.display(Locale::En), format!("{} · hook", a.label));
+            assert_eq!(parsed.display(Locale::ZhCn), format!("{} · hook", a.label));
+        }
+        assert_eq!(
+            who("workbuddy hook").display(Locale::En),
+            "WorkBuddy · hook"
+        );
+        assert_eq!(
+            who("claude-code hook").display(Locale::En),
+            "Claude Code · hook"
+        );
+    }
+
+    #[test]
+    fn parses_bare_client_info_labels_from_known_mcp_clients() {
+        for (raw, expected_agent, expected_en) in [
+            (
+                "claude-code 2.1.332",
+                "claude",
+                "Claude Code · claude-code 2.1.332",
+            ),
+            (
+                "codex-mcp-client 0.172.0",
+                "codex",
+                "Codex · codex-mcp-client 0.172.0",
+            ),
+            ("kimi-code 0.0.0", "kimi", "Kimi Code · kimi-code 0.0.0"),
+            (
+                "qoderclicn 1.1.96-hotfix.9",
+                "qoder_cn",
+                "Qoder CN · qoderclicn 1.1.96-hotfix.9",
+            ),
+            (
+                "antigravity-client v1.0.0",
+                "antigravity",
+                "Antigravity · antigravity-client v1.0.0",
+            ),
+            ("qoder 0.5.17", "qoder", "Qoder · qoder 0.5.17"),
+        ] {
+            let parsed = who(raw);
+            assert_eq!(parsed.agent, Some(named(expected_agent)), "{raw}");
+            assert!(!parsed.via_hook, "{raw}");
+            assert_eq!(parsed.client.as_deref(), Some(raw), "{raw}");
+            assert_eq!(parsed.display(Locale::En), expected_en, "{raw}");
+        }
+    }
+
+    #[test]
+    fn unknown_and_control_character_labels_stay_generic_and_bounded() {
+        for raw in ["Copilot 1.0.0", "my-script 1", "cursor hook"] {
+            let parsed = who(raw);
+            assert_eq!(parsed.agent, None, "{raw}");
+            assert!(!parsed.via_hook, "{raw}");
+            assert_eq!(parsed.client.as_deref(), Some(raw), "{raw}");
+            assert_eq!(parsed.display(Locale::En), format!("Other agent · {raw}"));
+            assert_eq!(parsed.display(Locale::ZhCn), format!("其他 Agent · {raw}"));
+        }
+
+        let dirty = who("workbuddy\u{7} · precept\u{202e} 1.0.0");
+        assert_eq!(dirty.agent, Some(named("workbuddy")));
+        assert_eq!(dirty.client.as_deref(), Some("precept 1.0.0"));
+        assert_eq!(dirty.display(Locale::En), "WorkBuddy · precept 1.0.0");
+
+        let empty = who("\x00\x1b \n\t");
+        assert_eq!(
+            empty,
+            Who {
+                agent: None,
+                via_hook: false,
+                client: None,
+            }
+        );
+        assert_eq!(empty.display(Locale::En), "Other agent");
+        assert_eq!(empty.display(Locale::ZhCn), "其他 Agent");
+
+        let long = "x".repeat(200);
+        let bounded = who(&long);
+        assert_eq!(bounded.agent, None);
+        let client = bounded.client.as_deref().unwrap();
+        assert_eq!(client.chars().count(), 65);
+        assert!(client.ends_with('…'));
+    }
+}

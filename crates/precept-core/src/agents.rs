@@ -49,6 +49,9 @@ pub struct Agent {
     pub label: &'static str,
     /// The caller name in the activity log (`<activity> hook`).
     pub activity: &'static str,
+    /// `clientInfo.name` values this agent's MCP client is known to send;
+    /// used only to recognize labels that lack an explicit `--agent` prefix.
+    pub mcp_clients: &'static [&'static str],
     /// The hook configuration: home-relative directory and file name.
     pub hook_dir: &'static str,
     pub hook_file: &'static str,
@@ -73,6 +76,7 @@ pub const AGENTS: &[Agent] = &[
         name: "claude",
         label: "Claude Code",
         activity: "claude-code",
+        mcp_clients: &["claude-code"],
         hook_dir: ".claude",
         hook_file: "settings.json",
         hooks: HookFormat::Grouped,
@@ -86,6 +90,7 @@ pub const AGENTS: &[Agent] = &[
         name: "codex",
         label: "Codex",
         activity: "codex",
+        mcp_clients: &["codex-mcp-client"],
         hook_dir: ".codex",
         hook_file: "hooks.json",
         hooks: HookFormat::Grouped,
@@ -99,6 +104,7 @@ pub const AGENTS: &[Agent] = &[
         name: "kimi",
         label: "Kimi Code",
         activity: "kimi",
+        mcp_clients: &["kimi-code"],
         hook_dir: ".kimi-code",
         hook_file: "config.toml",
         hooks: HookFormat::KimiToml,
@@ -112,6 +118,7 @@ pub const AGENTS: &[Agent] = &[
         name: "antigravity",
         label: "Antigravity",
         activity: "antigravity",
+        mcp_clients: &["antigravity-client"],
         hook_dir: ".gemini/config",
         hook_file: "hooks.json",
         hooks: HookFormat::Named,
@@ -125,6 +132,7 @@ pub const AGENTS: &[Agent] = &[
         name: "qoder",
         label: "Qoder",
         activity: "qoder",
+        mcp_clients: &["qoder"],
         hook_dir: ".qoder",
         hook_file: "settings.json",
         hooks: HookFormat::Grouped,
@@ -138,6 +146,7 @@ pub const AGENTS: &[Agent] = &[
         name: "qoder_cn",
         label: "Qoder CN",
         activity: "qoder_cn",
+        mcp_clients: &["qoderclicn"],
         hook_dir: ".qoder-cn",
         hook_file: "settings.json",
         hooks: HookFormat::Grouped,
@@ -151,6 +160,7 @@ pub const AGENTS: &[Agent] = &[
         name: "workbuddy",
         label: "WorkBuddy",
         activity: "workbuddy",
+        mcp_clients: &[],
         hook_dir: ".workbuddy",
         hook_file: "settings.json",
         hooks: HookFormat::Grouped,
@@ -164,6 +174,7 @@ pub const AGENTS: &[Agent] = &[
         name: "workbuddy_ai",
         label: "WorkBuddy AI",
         activity: "workbuddy_ai",
+        mcp_clients: &[],
         hook_dir: ".workbuddy-ai",
         hook_file: "settings.json",
         hooks: HookFormat::Grouped,
@@ -177,6 +188,7 @@ pub const AGENTS: &[Agent] = &[
         name: "codebuddy",
         label: "CodeBuddy",
         activity: "codebuddy",
+        mcp_clients: &[],
         hook_dir: ".codebuddy",
         hook_file: "settings.json",
         hooks: HookFormat::Grouped,
@@ -250,5 +262,23 @@ mod tests {
             assert_eq!(a.hooks, HookFormat::Grouped, "{}", a.name);
             assert_eq!(a.output, HookOutput::Claude, "{}", a.name);
         }
+    }
+
+    #[test]
+    fn mcp_clients_are_unique_and_non_empty() {
+        let mut seen = std::collections::BTreeSet::new();
+        for a in AGENTS {
+            for &client in a.mcp_clients {
+                assert!(!client.is_empty(), "empty mcp_client for {}", a.name);
+                assert!(
+                    seen.insert(client),
+                    "mcp_client {client:?} appears twice (again on {})",
+                    a.name
+                );
+            }
+        }
+        assert!(named("workbuddy").mcp_clients.is_empty());
+        assert!(named("workbuddy_ai").mcp_clients.is_empty());
+        assert!(named("codebuddy").mcp_clients.is_empty());
     }
 }

@@ -239,9 +239,14 @@ writes are off.
 
 **Sessions** (in the Workspace group) lists the selected project's work sessions
 as agents recorded them: the goal, open or closed, which agent and when, and how
-many items are doing, next and done. A session opens a sheet grouped by Doing,
-Blocked, Next, Deferred and Done. Each item shows its stable id, milestone/task
-kind, dependencies, owner and blocked reason; the summary follows. **Save as
+many items are doing, next and done. A row whose non-empty conversation has
+other sessions adds a short position caption (for example `1 of 4 in this
+conversation`); sessions without a conversation or in different conversations
+are never merged. A session opens a sheet grouped by Doing, Blocked, Next,
+Deferred and Done. Each item shows its stable id, milestone/task kind,
+dependencies, owner and blocked reason; the summary follows. When other sessions
+share the same non-empty conversation, **Same conversation** lists them (goal,
+status, start time), newest first, and pressing one opens it. **Save as
 Handoff…** (a task id prefilled from the goal; saving turns writes on for the run
 first when they are off, and a taken id says so) preserves that structured item
 metadata in the Handoff text. **Delete session…** stays behind a confirmation;
@@ -266,12 +271,17 @@ it files an ordinary suggestion to confirm, and the note stays.
 
 The Agents page is setup only. Agent activity is on the **Sessions** page: when an
 MCP client started `precept-mcp`, what it read (by count), suggestions and work
-session calls, who asked (the client's self-reported name, or how it arrived) and
-each outcome, including refused stale credentials. A headline says when the
-project was last read, or that a client started but never called a tool; a line
-says whether the evidence chain is intact (with how many entries) or broken at
-which entry. It persists across daemon restarts. A session's sheet lists the calls
-made in that session. Refresh is explicit.
+session calls, who asked and each outcome, including refused stale credentials.
+Wherever the app names who acted (Sessions bylines and detail including claims,
+decisions and takeovers, recent activity, Diagnostics, Memory authors and
+Assess), a catalog agent shows its product name followed by any distinct
+reported client and version or localized hook word as secondary text; any other
+label shows **Other agent** followed by the raw label (or how it arrived when
+unnamed). A headline says when the project was last read, or that a client
+started but never called a tool; a line says whether the evidence chain is
+intact (with how many entries) or broken at which entry. It persists across
+daemon restarts. A session's sheet lists the calls made in that session. Refresh
+is explicit.
 
 ### Personal sync
 

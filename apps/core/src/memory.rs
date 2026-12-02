@@ -161,11 +161,11 @@ pub fn rule_key(title: &str) -> String {
     }
 }
 
-/// Who wrote it, in words: an agent's label, "you", or "an agent".
+/// Who wrote it, in words: "you" for the operator, an agent's formatted label, or "an agent".
 pub fn author(locale: Locale, by: Option<&str>) -> String {
     match by {
         Some("operator") => tr(locale, Msg::MemoryByYou).to_owned(),
-        Some(b) => b.to_owned(),
+        Some(b) => crate::presentation::who(b).display(locale),
         None => tr(locale, Msg::MemoryByAgent).to_owned(),
     }
 }
@@ -342,6 +342,15 @@ mod tests {
         assert_eq!(e.title, "Run tests");
         assert_eq!(e.body, "a\nb");
         assert_eq!(author(Locale::En, e.by.as_deref()), "you");
+        assert_eq!(
+            author(Locale::En, Some("workbuddy · precept 1.0.0")),
+            "WorkBuddy · precept 1.0.0"
+        );
+        assert_eq!(
+            author(Locale::En, Some("my-script 1")),
+            "Other agent · my-script 1"
+        );
+        assert_eq!(author(Locale::En, None), "an agent");
         let text = why(Locale::En, e);
         assert!(text.starts_with("Weight 1064: Lessons 40 · pinned +1000 · 3 confirmations +12 · 2 recalls +2 · edited by you +10"), "{text}");
         assert!(parse(json!({"entries":"x"})).is_err());

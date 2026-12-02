@@ -205,7 +205,7 @@ fn an_agents_work_session_is_shown_and_deleted() {
     app.sees("Daemon status").unwrap();
     app.presses("Activity").unwrap();
     contains(&mut app, "Add import from files");
-    contains(&mut app, "claude-code 2.1 · updated ");
+    contains(&mut app, "Claude Code · claude-code 2.1 · updated ");
     contains(&mut app, "1 doing · 2 next · 1 done");
     app.presses("Add import from files").unwrap();
     app.sees("Doing").unwrap();

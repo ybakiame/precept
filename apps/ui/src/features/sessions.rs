@@ -252,14 +252,15 @@ fn status_badge(model: Signal<Model>, s: &WorkSession) -> AnyElement {
     badge(model, m.word(key)).variant(variant).into_element()
 }
 
+fn actor(m: &Model, label: Option<&str>) -> String {
+    label
+        .map(|raw| precept_ui_core::presentation::who(raw).display(m.locale))
+        .unwrap_or_else(|| m.word(Msg::SessionUnnamed).to_owned())
+}
+
 fn byline(m: &Model, s: &WorkSession) -> String {
     m.word(Msg::SessionUpdated)
-        .replace(
-            "{agent}",
-            s.agent
-                .as_deref()
-                .unwrap_or_else(|| m.word(Msg::SessionUnnamed)),
-        )
+        .replace("{agent}", &actor(m, s.agent.as_deref()))
         .replace("{time}", &date_time(s.updated_ms))
 }
 
@@ -270,6 +271,7 @@ fn row(
     index: usize,
     s: &WorkSession,
     concerns: &[precept_ui_core::work::Concern],
+    conversation_pos: Option<(usize, usize)>,
 ) -> AnyElement {
     let m = model.get_untracked();
     let id = s.id.clone();
@@ -358,6 +360,16 @@ fn row(
                 .text_size(px(scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         )
+        .children(conversation_pos.map(|(n, total)| {
+            text(
+                m.word(Msg::SessionConversationOf)
+                    .replace("{n}", &n.to_string())
+                    .replace("{total}", &total.to_string()),
+            )
+            .text_size(px(scale::text::CAPTION))
+            .text_color(move || palette(model).muted)
+            .into_element()
+        }))
         // What to do about each concern, in a sentence.
         .children(concerns.iter().map(|c| {
             text(match c {
@@ -480,7 +492,10 @@ fn decisions_section(model: Signal<Model>, m: &Model, s: &WorkSession) -> Option
         }
         let mut meta = vec![m.word(Msg::LevelReported).to_string(), stamp_words(&d.on)];
         if let Some(by) = &d.by {
-            meta.push(m.word(Msg::ClaimBy).replace("{by}", by));
+            meta.push(
+                m.word(Msg::ClaimBy)
+                    .replace("{by}", &actor(m, Some(by.as_str()))),
+            );
         }
         detail = detail.child(caption_line(model, meta.join(" · ")));
         out = out.child(detail);
@@ -565,7 +580,10 @@ fn levels_section(model: Signal<Model>, m: &Model, s: &WorkSession) -> Option<An
             }
             meta.push(currency.into());
             if let Some(by) = &c.by {
-                meta.push(m.word(Msg::ClaimBy).replace("{by}", by));
+                meta.push(
+                    m.word(Msg::ClaimBy)
+                        .replace("{by}", &actor(m, Some(by.as_str()))),
+                );
             }
             let mut detail = view().gap_0p5().flex_1().min_w_0().child(
                 text(match &c.scope {
@@ -649,7 +667,7 @@ fn levels_section(model: Signal<Model>, m: &Model, s: &WorkSession) -> Option<An
             out = out.child(caption_line(
                 model,
                 m.word(Msg::TakeoverLine)
-                    .replace("{by}", t.by.as_deref().unwrap_or("?"))
+                    .replace("{by}", &actor(m, t.by.as_deref()))
                     .replace("{from}", from)
                     .replace("{time}", &date_time(t.at_ms))
                     .replace("{stamp}", &stamp_words(&t.on)),
@@ -666,6 +684,75 @@ fn summary_section(model: Signal<Model>, summary: &str) -> AnyElement {
         .child(text(m.word(Msg::SessionSummary)).font_weight(FontWeight::SEMIBOLD))
         .child(text(format!("• {summary}")).text_size(px(scale::text::BODY)))
         .into_element()
+}
+
+/// Other sessions in the same non-empty conversation, newest first; pressing
+/// one opens it in this sheet.
+fn same_conversation_section(
+    model: Signal<Model>,
+    m: &Model,
+    s: &WorkSession,
+) -> Option<AnyElement> {
+    let list = m.sessions.list.as_deref()?;
+    let others = precept_ui_core::work::same_conversation(list, s);
+    if others.is_empty() {
+        return None;
+    }
+    let mut out = view()
+        .gap_2()
+        .child(text(m.word(Msg::SessionSameConversation)).font_weight(FontWeight::SEMIBOLD));
+    for other in others {
+        let id = other.id.clone();
+        let status = m.word(match other.status.as_str() {
+            "open" => Msg::SessionOpen,
+            "handover" => Msg::SessionHandover,
+            _ => Msg::SessionClosed,
+        });
+        let started = m
+            .word(Msg::SessionStarted)
+            .replace("{time}", &date_time(other.started_ms));
+        let accessible = format!("{} · {status} · {started}", other.goal);
+        out = out.child(
+            view()
+                .role(AccessibilityRole::Button)
+                .label(accessible)
+                .on_press(move || model.update(|m| m.sessions.open = Some(id.clone())))
+                .gap_0p5()
+                .px_2()
+                .py_1p5()
+                .rounded(px(scale::radius::CONTROL))
+                .border_1()
+                .border_color(move || palette(model).hairline)
+                .bg(move || palette(model).panel)
+                .hover(move |s| {
+                    s.bg(ui::tokens::mix(
+                        palette(model).panel,
+                        palette(model).text,
+                        0.06,
+                    ))
+                })
+                .focus(move |s| {
+                    s.ring(px(2.0))
+                        .ring_color(palette(model).primary.opacity(0.55))
+                })
+                .child(
+                    view()
+                        .flex_row()
+                        .items_start()
+                        .gap_2()
+                        .child(
+                            text(other.goal.clone())
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_size(px(scale::text::BODY))
+                                .flex_1()
+                                .min_w_0(),
+                        )
+                        .child(status_badge(model, other)),
+                )
+                .child(caption_line(model, started)),
+        );
+    }
+    Some(out.into_element())
 }
 
 /// The open session's detail, in a sheet.
@@ -687,12 +774,13 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
         })
         .on_close(move || model.update(|m| m.sessions.open = None))
         .body(move || {
-            // Rebuilt when the open session, its recorded calls or the
-            // language change only.
+            // Rebuilt when the open session, the session list, its recorded
+            // calls or the language change only.
             let shown = computed(move || {
                 let m = model.get();
                 (
                     m.sessions.opened().cloned(),
+                    m.sessions.list.clone(),
                     m.agents.activity.page.clone(),
                     m.locale,
                 )
@@ -802,6 +890,9 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
                 }
                 if let Some(levels) = levels_section(model, &m, &s) {
                     body = body.child(levels);
+                }
+                if let Some(siblings) = same_conversation_section(model, &m, &s) {
+                    body = body.child(siblings);
                 }
                 // The calls this session made, from the project's evidence.
                 let calls: Vec<precept_ui_core::activity::Event> = m
@@ -1029,7 +1120,13 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                                 .into_iter()
                                 .enumerate()
                                 .map(|(i, s)| {
-                                    row(model, i, s, found.get(&s.id).map_or(&[], Vec::as_slice))
+                                    row(
+                                        model,
+                                        i,
+                                        s,
+                                        found.get(&s.id).map_or(&[], Vec::as_slice),
+                                        precept_ui_core::work::conversation_position(&list, s),
+                                    )
                                 })
                                 .collect::<Vec<_>>()
                         })

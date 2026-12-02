@@ -213,6 +213,12 @@ pub fn parse(v: serde_json::Value) -> Result<Vec<WorkSession>, &'static str> {
     for session in &mut list {
         session.id = sanitize(&session.id, 32);
         session.agent = session.agent.as_deref().map(|a| sanitize(a, 64));
+        session.conversation = session
+            .conversation
+            .as_deref()
+            .map(|c| sanitize(c, 128))
+            .map(|c| c.trim().to_owned())
+            .filter(|c| !c.is_empty());
         session.goal = sanitize(&session.goal, 500);
         if session.items.len() > 36 {
             return Err("Unavailable");
@@ -386,6 +392,62 @@ pub fn concerns(
     out
 }
 
+/// Non-empty trimmed conversation id of `session`, if any.
+fn conversation_id(session: &WorkSession) -> Option<&str> {
+    session
+        .conversation
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+}
+
+/// Other sessions in `list` that share `session`'s non-empty `conversation`,
+/// ordered newest first (`started_ms` descending).
+pub fn same_conversation<'a>(
+    list: &'a [WorkSession],
+    session: &WorkSession,
+) -> Vec<&'a WorkSession> {
+    let Some(conv) = conversation_id(session) else {
+        return Vec::new();
+    };
+    let mut others: Vec<&WorkSession> = list
+        .iter()
+        .filter(|other| other.id != session.id && conversation_id(other) == Some(conv))
+        .collect();
+    others.sort_by(|a, b| {
+        b.started_ms
+            .cmp(&a.started_ms)
+            .then_with(|| b.updated_ms.cmp(&a.updated_ms))
+            .then_with(|| b.id.cmp(&a.id))
+    });
+    others
+}
+
+/// `Some((position, total))` (1-based chronological order by `started_ms`) when
+/// `session` has a non-empty `conversation` shared with at least one other
+/// session in `list`; `None` otherwise.
+pub fn conversation_position(
+    list: &[WorkSession],
+    session: &WorkSession,
+) -> Option<(usize, usize)> {
+    let conv = conversation_id(session)?;
+    let mut group: Vec<&WorkSession> = list
+        .iter()
+        .filter(|other| conversation_id(other) == Some(conv))
+        .collect();
+    if group.len() <= 1 {
+        return None;
+    }
+    group.sort_by(|a, b| {
+        a.started_ms
+            .cmp(&b.started_ms)
+            .then_with(|| a.updated_ms.cmp(&b.updated_ms))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    let index = group.iter().position(|other| other.id == session.id)?;
+    Some((index + 1, group.len()))
+}
+
 impl SessionsPage {
     pub fn opened(&self) -> Option<&WorkSession> {
         let id = self.open.as_deref()?;
@@ -471,5 +533,58 @@ mod tests {
         assert_eq!(found["b"], vec![Concern::SameGoal], "waiting is not stale");
         assert!(!found.contains_key("c"), "a closed session raises nothing");
         assert!(!found.contains_key("d"));
+    }
+
+    #[test]
+    fn conversation_grouping_orders_siblings_and_leaves_unlinked_alone() {
+        let session = |id: &str, conv: Option<&str>, started_ms: u64, status: &str| {
+            parse(serde_json::json!({"sessions":[{
+                "id": id,
+                "conversation": conv,
+                "status": status,
+                "goal": format!("Goal {id}"),
+                "started_ms": started_ms,
+                "updated_ms": started_ms + 1,
+                "items": []
+            }]}))
+            .unwrap()
+            .remove(0)
+        };
+        let list = vec![
+            session("s3", Some("conv-a\u{7}"), 300, "open"),
+            session("s1", Some("conv-a"), 100, "closed"),
+            session("s2", Some("conv-a"), 200, "closed"),
+            session("solo", Some("conv-b"), 400, "open"),
+            session("none1", None, 500, "open"),
+            session("none2", Some("   "), 600, "open"),
+        ];
+        assert_eq!(list[0].conversation.as_deref(), Some("conv-a"));
+        assert_eq!(list[5].conversation, None);
+
+        // Position is 1-based chronological within the conversation.
+        assert_eq!(conversation_position(&list, &list[1]), Some((1, 3)));
+        assert_eq!(conversation_position(&list, &list[2]), Some((2, 3)));
+        assert_eq!(conversation_position(&list, &list[0]), Some((3, 3)));
+        // Single-session or no-conversation rows get no caption.
+        assert_eq!(conversation_position(&list, &list[3]), None);
+        assert_eq!(conversation_position(&list, &list[4]), None);
+        assert_eq!(conversation_position(&list, &list[5]), None);
+
+        // Other sessions in the same conversation are listed newest first.
+        let siblings: Vec<&str> = same_conversation(&list, &list[1])
+            .into_iter()
+            .map(|s| s.id.as_str())
+            .collect();
+        assert_eq!(siblings, vec!["s3", "s2"]);
+        let from_newest: Vec<&str> = same_conversation(&list, &list[0])
+            .into_iter()
+            .map(|s| s.id.as_str())
+            .collect();
+        assert_eq!(from_newest, vec!["s2", "s1"]);
+
+        // Different conversations (e.g. after takeover) and empty conversations never merge.
+        assert!(same_conversation(&list, &list[3]).is_empty());
+        assert!(same_conversation(&list, &list[4]).is_empty());
+        assert!(same_conversation(&list, &list[5]).is_empty());
     }
 }
