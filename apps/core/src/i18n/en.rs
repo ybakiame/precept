@@ -1030,4 +1030,7 @@ text_catalog! {
     ActorHook => "hook",
     SessionSameConversation => "Same conversation",
     SessionConversationOf => "{n} of {total} in this conversation",
+    AgentsConnectedHeading => "Connected harnesses",
+    AgentsAvailableHeading => "Available harnesses ({n})",
+    AgentsConfigure => "Configure",
 }

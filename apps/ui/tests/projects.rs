@@ -536,6 +536,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
         std::thread::sleep(Duration::from_millis(20));
     }
     // Kimi Code uses its user MCP JSON and TOML hook tables.
+    app.presses("Configure Kimi Code").unwrap();
     let kimi_mcp = f.root.path().join(".kimi-code/mcp.json");
     app.presses("Kimi Code MCP server").unwrap();
     contains(&mut app, "Listed in every session · ~/.kimi-code/mcp.json");
@@ -548,6 +549,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     assert!(hook_text.contains("event = \"SessionStart\""));
     assert!(hook_text.contains("--vendor kimi --project delta"));
     // Antigravity MCP + SessionStart switches create Precept entries under ~/.gemini/config/.
+    app.presses("Configure Antigravity").unwrap();
     let agy_mcp = f.root.path().join(".gemini/config/mcp_config.json");
     app.presses("Antigravity MCP server").unwrap();
     contains(
@@ -565,6 +567,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     let hook_text = std::fs::read_to_string(&agy_hooks).unwrap();
     assert!(hook_text.contains("--vendor antigravity --project delta"));
     // Qoder editions share project-local MCP; hooks stay in user settings.
+    app.presses("Configure Qoder").unwrap();
     let qoder_settings = f.root.path().join(".qoder/settings.json");
     let qoder_mcp = delta.join(".qoder/settings.local.json");
     app.presses("Qoder MCP server").unwrap();
@@ -584,6 +587,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     assert!(v["mcpServers"].is_null());
     assert!(qoder_text.contains("--vendor qoder --project delta"));
     // WorkBuddy keeps hooks and MCP in separate files inside its data root.
+    app.presses("Configure WorkBuddy").unwrap();
     let wb_mcp = f.root.path().join(".workbuddy/mcp.json");
     app.presses("WorkBuddy MCP server").unwrap();
     contains(&mut app, "Listed in every session · ~/.workbuddy/mcp.json");

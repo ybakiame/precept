@@ -373,7 +373,7 @@ fn console(model: Signal<Model>) -> impl IntoElement {
     );
     bind(
         "page.copy",
-        auto,
+        global,
         Box::new(move || {
             copy_page(model);
         }),

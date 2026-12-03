@@ -1,6 +1,6 @@
 use super::{
     chrome, control,
-    navigation::{Destination, copyable_destination, current, title_key},
+    navigation::{Destination, current, title_key},
     workspace_scoped,
 };
 use crate::*;
@@ -100,8 +100,9 @@ fn title_cluster(model: Signal<Model>) -> impl IntoElement {
 }
 
 /// The top bar of the page column: show or hide the sidebar, the page's
-/// title, the version, then the window's buttons. Its empty space moves the
-/// window. With the sidebar hidden, the brand mark leads it.
+/// title, optional scope pill, info button, Reconnect, then the window's
+/// buttons. Its empty space moves the window. With the sidebar hidden, the
+/// brand mark leads it.
 pub(super) fn top_bar(model: Signal<Model>) -> impl IntoElement {
     let collapsed = move || model.get().sidebar_collapsed;
     view()
@@ -142,98 +143,20 @@ pub(super) fn top_bar(model: Signal<Model>) -> impl IntoElement {
                 .child(title_cluster(model)),
         )
         .child(page_actions(model))
-        .child(version_badge(model))
         .child(chrome::window_buttons(model))
 }
 
-/// The app's version, quiet, beside the window's buttons.
-fn version_badge(model: Signal<Model>) -> impl IntoElement {
-    let version = env!("CARGO_PKG_VERSION");
-    view()
-        .accessible(true)
-        .label(move || {
-            model
-                .get()
-                .word(Msg::VersionLabel)
-                .replace("{version}", version)
-        })
-        .px_2()
-        .py_0p5()
-        .mr_2()
-        .rounded(px(ui::scale::radius::PILL))
-        .bg(move || palette(model).inset)
-        .child(
-            text(format!("v{version}"))
-                .text_size(px(ui::scale::text::CAPTION))
-                .text_color(move || palette(model).muted),
-        )
-}
-
-/// The page-wide actions, in the top bar beside the title so they take no
-/// row of their own. Target and read details stay in the sidebar status
-/// tooltip rather than a second status line in the content area.
+/// The page-wide actions on the right of the top bar: Reconnect beside the
+/// window controls. Target details stay in the sidebar status tooltip.
 fn page_actions(model: Signal<Model>) -> impl IntoElement {
-    view().flex_row().items_center().gap_3().child(
-        view()
-            .flex_row()
-            .gap_2()
-            .child(
-                ui::icon_button(model, icons::SEARCH, move || {
-                    model.get().word(Msg::KeyPaletteOpen).into()
-                })
-                .test_id("palette.open")
-                .variant(ui::ButtonVariant::Ghost)
-                .size(ui::ButtonSize::Small)
-                .tooltip(ui::tooltip(
-                    model,
-                    ui::keycaps(
-                        model,
-                        model
-                            .get_untracked()
-                            .keymap
-                            .primary("palette.open")
-                            .as_deref()
-                            .unwrap_or("mod+k"),
-                    ),
-                ))
-                .on_press(move || features::palette::open(model)),
-            )
-            .child(
-                ui::button(model, "")
-                    .test_id("page.reconnect")
-                    .label_fn(move || model.get().word(Msg::Reconnect).into())
-                    .icon(icons::REFRESH)
-                    .variant(ui::ButtonVariant::Ghost)
-                    .size(ui::ButtonSize::Small)
-                    .on_press(move || reconnect(model)),
-            )
-            .child(
-                view()
-                    .style_when(
-                        move || {
-                            let m = model.get();
-                            m.operator.open || !copyable_destination(current(&m))
-                        },
-                        |s| s.hidden(),
-                    )
-                    .child(
-                        ui::copy_button(
-                            model,
-                            move || model.get().word(Msg::CopyPage).into(),
-                            move || model.get().word(Msg::CopiedShort).into(),
-                            move || copy_page(model),
-                        )
-                        .test_id("page.copy")
-                        .variant(ui::ButtonVariant::Ghost)
-                        .size(ui::ButtonSize::Small)
-                        .disabled(move || {
-                            let m = model.get();
-                            m.phase != Phase::Ready
-                                || m.operator.open
-                                || !copyable_destination(current(&m))
-                        }),
-                    ),
-            ),
+    view().flex_row().items_center().gap_2().pr_1().child(
+        ui::button(model, "")
+            .test_id("page.reconnect")
+            .label_fn(move || model.get().word(Msg::Reconnect).into())
+            .icon(icons::REFRESH)
+            .variant(ui::ButtonVariant::Ghost)
+            .size(ui::ButtonSize::Small)
+            .on_press(move || reconnect(model)),
     )
 }
 

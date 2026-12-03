@@ -2,7 +2,7 @@ use super::*;
 use crate::ui::gallery::Gallery;
 use nsh_engine::{EngineConfig, Root};
 #[test]
-fn the_top_bar_shows_the_version_and_hides_the_sidebar() {
+fn the_top_bar_stays_clean_and_toggles_the_sidebar() {
     // A desktop window (the least nsh.json allows is wider than the
     // narrow layout, where the sidebar becomes a top row).
     let mut cfg = EngineConfig::new(Root::of::<App>());
@@ -10,8 +10,13 @@ fn the_top_bar_shows_the_version_and_hides_the_sidebar() {
     let mut app = nsh_testing::Headless::start(cfg).unwrap();
     app.wait_for("Project: alpha").unwrap();
     assert!(
-        app.screen()
-            .shows(&format!("v{}", env!("CARGO_PKG_VERSION")))
+        !app.screen()
+            .shows(&format!("v{}", env!("CARGO_PKG_VERSION"))),
+        "version badge must not occupy the persistent top bar"
+    );
+    assert!(
+        !app.screen().shows("Copy visible page"),
+        "debug copy-page button must not occupy the persistent top bar"
     );
     assert!(app.screen().shows("Rules"));
     app.press("Hide the sidebar").unwrap();
@@ -28,6 +33,15 @@ fn the_top_bar_shows_the_version_and_hides_the_sidebar() {
         |s| !s.shows("Rules"),
     )
     .unwrap();
+    app.press_key("mod+b").unwrap();
+    app.wait_for("Rules").unwrap();
+    app.press("Settings").unwrap();
+    app.wait_for("Software updates").unwrap();
+    assert!(
+        app.screen()
+            .shows(&format!("Installed version v{}", env!("CARGO_PKG_VERSION"))),
+        "product version belongs in Settings -> Software updates"
+    );
 }
 
 #[test]
@@ -194,8 +208,16 @@ fn component_inputs_selection_empty_scope_and_explicit_copy() {
     app.press("Lookup").unwrap();
     app.wait_for("Recorded checks").unwrap();
     app.wait_for("Before you continue").unwrap();
-    app.press("Copy visible page").unwrap();
-    assert!(app.screen().clipboard().unwrap().contains("Handoff shared"));
+    app.press_key("mod+shift+c").unwrap();
+    app.wait_until(
+        "page copied via shortcut",
+        std::time::Duration::from_secs(5),
+        |s| {
+            s.clipboard()
+                .is_some_and(|clip| clip.contains("Handoff shared"))
+        },
+    )
+    .unwrap();
     // The project menu: its trigger shows the current project.
     app.press("alpha").unwrap();
     app.press("beta").unwrap();
@@ -408,7 +430,13 @@ fn navigation_separates_workspaces_review_rules_and_diagnostics() {
     app.wait_for("Project: alpha").unwrap();
     let texts = app.screen().texts();
     let position = |name: &str| texts.iter().position(|text| *text == name).unwrap();
-    assert!(position("Workspace") < position("Set up"));
+    assert!(!app.screen().shows("Context"));
+    assert!(position("Workspace") < position("Dashboard"));
+    assert!(position("Dashboard") < position("Review"));
+    assert!(position("Review") < position("Rules"));
+    assert!(position("Rules") < position("Activity"));
+    assert!(position("Activity") < position("Memory"));
+    assert!(position("Memory") < position("Set up"));
     assert!(position("Set up") < position("Workspaces"));
     assert!(position("Workspaces") < position("Agents"));
     assert!(position("Agents") < position("Personal sync"));
@@ -495,4 +523,47 @@ fn personal_sync_is_a_separate_setup_destination_with_honest_offline_state() {
     );
     app.press("Runtime checks").unwrap();
     app.wait_for("Connection").unwrap();
+}
+
+#[component]
+fn AgentsDisclosureView() -> impl IntoElement {
+    let mut initial = Model::fixture();
+    initial.live = true;
+    std::sync::Arc::make_mut(initial.data.as_mut().unwrap()).directory =
+        vec![precept_ui_core::ProjectEntry {
+            name: "alpha".into(),
+            label: None,
+            root: String::new(),
+            state: "ready".into(),
+            agents: true,
+            propose: false,
+            gate: false,
+            builtins: Vec::new(),
+        }];
+    let model = signal(initial);
+    nsh_core::element::desktop::window()
+        .id("main")
+        .content(move || {
+            view()
+                .flex_1()
+                .child(scroll().child(features::agents::page(model)))
+                .into_element()
+        })
+        .into_element()
+}
+
+#[test]
+fn agents_active_first_folds_unconnected_harnesses_until_configured() {
+    let mut config = EngineConfig::new(Root::of::<AgentsDisclosureView>());
+    config.viewport = Size::new(px(1180.0), px(780.0));
+    let mut app = nsh_testing::Headless::start(config).unwrap();
+    app.wait_for("Connected harnesses").unwrap();
+    assert!(app.screen().shows("Available harnesses (8)"));
+    // Unconnected harnesses keep their switch controls folded until expanded.
+    assert!(!app.screen().shows("Codex · MCP"));
+    app.press("Configure Codex").unwrap();
+    app.wait_for("Available harnesses (7)").unwrap();
+    assert!(app.screen().shows("Claude Code"));
+    assert!(app.screen().shows("Codex"));
+    assert!(app.screen().shows("MCP server"));
 }

@@ -842,4 +842,7 @@ text_catalog! {
     ActorHook => "hook",
     SessionSameConversation => "同一对话",
     SessionConversationOf => "同一对话中的第 {n} / {total} 个会话",
+    AgentsConnectedHeading => "已连接的代理",
+    AgentsAvailableHeading => "其他可用代理（{n}）",
+    AgentsConfigure => "配置",
 }

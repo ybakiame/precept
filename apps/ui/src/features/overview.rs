@@ -155,7 +155,7 @@ pub(crate) fn daemon(model: Signal<Model>) -> impl IntoElement {
 /// The narrowest window that sets the context and agent access side by side.
 const PAIR_MIN_WIDTH: f32 = 960.0;
 
-fn stat_tile(
+fn posture_segment(
     model: Signal<Model>,
     id: &'static str,
     label: Msg,
@@ -174,7 +174,9 @@ fn stat_tile(
             .font_weight(FontWeight::SEMIBOLD)
             .text_size(px(scale::text::SUBTITLE)),
     );
-    surface(model)
+    view()
+        .p_3()
+        .gap_1()
         .child(
             text(m.word(label))
                 .text_size(px(scale::text::CAPTION))
@@ -212,7 +214,7 @@ fn quick_status_strip(model: Signal<Model>, p: &precept_ui_core::Project) -> imp
     let review_n = m.review_count.unwrap_or(0);
     let gate_on = super::agents::active_entry(&m).is_some_and(|e| e.gate);
 
-    let rules_tile = stat_tile(
+    let rules_seg = posture_segment(
         model,
         "dashboard.stat.rules",
         Msg::DashboardStatRules,
@@ -220,7 +222,7 @@ fn quick_status_strip(model: Signal<Model>, p: &precept_ui_core::Project) -> imp
         None,
         move || shell::go(model, shell::Destination::Rules),
     );
-    let builtins_tile = stat_tile(
+    let builtins_seg = posture_segment(
         model,
         "dashboard.stat.builtins",
         Msg::DashboardStatBuiltins,
@@ -231,7 +233,7 @@ fn quick_status_strip(model: Signal<Model>, p: &precept_ui_core::Project) -> imp
             model.update(|m| m.rules_builtin_open = true);
         },
     );
-    let review_tile = stat_tile(
+    let review_seg = posture_segment(
         model,
         "dashboard.stat.review",
         Msg::DashboardStatReview,
@@ -239,7 +241,7 @@ fn quick_status_strip(model: Signal<Model>, p: &precept_ui_core::Project) -> imp
         (review_n > 0).then_some(ui::Status::Attention),
         move || shell::go(model, shell::Destination::Review),
     );
-    let gate_tile = stat_tile(
+    let gate_seg = posture_segment(
         model,
         "dashboard.stat.gate",
         Msg::DashboardStatGate,
@@ -257,31 +259,74 @@ fn quick_status_strip(model: Signal<Model>, p: &precept_ui_core::Project) -> imp
         move || shell::go(model, shell::Destination::Agents),
     );
 
+    let container = view()
+        .flex_shrink_0()
+        .rounded(px(scale::radius::CONTAINER))
+        .border_1()
+        .border_color(move || palette(model).hairline)
+        .bg(move || palette(model).panel)
+        .text_color(move || palette(model).text);
+
     if window().width.0 < PAIR_MIN_WIDTH {
-        view()
-            .gap_3()
+        container
             .child(
                 view()
                     .flex_row()
-                    .gap_3()
-                    .child(view().flex_1().min_w_0().child(rules_tile))
-                    .child(view().flex_1().min_w_0().child(builtins_tile)),
+                    .child(view().flex_1().min_w_0().child(rules_seg))
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w_0()
+                            .border_l_1()
+                            .border_color(move || palette(model).hairline)
+                            .child(builtins_seg),
+                    ),
             )
             .child(
                 view()
                     .flex_row()
-                    .gap_3()
-                    .child(view().flex_1().min_w_0().child(review_tile))
-                    .child(view().flex_1().min_w_0().child(gate_tile)),
+                    .border_t_1()
+                    .border_color(move || palette(model).hairline)
+                    .child(view().flex_1().min_w_0().child(review_seg))
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w_0()
+                            .border_l_1()
+                            .border_color(move || palette(model).hairline)
+                            .child(gate_seg),
+                    ),
             )
     } else {
-        view()
-            .flex_row()
-            .gap_3()
-            .child(view().flex_1().min_w_0().child(rules_tile))
-            .child(view().flex_1().min_w_0().child(builtins_tile))
-            .child(view().flex_1().min_w_0().child(review_tile))
-            .child(view().flex_1().min_w_0().child(gate_tile))
+        container.child(
+            view()
+                .flex_row()
+                .child(view().flex_1().min_w_0().child(rules_seg))
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w_0()
+                        .border_l_1()
+                        .border_color(move || palette(model).hairline)
+                        .child(builtins_seg),
+                )
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w_0()
+                        .border_l_1()
+                        .border_color(move || palette(model).hairline)
+                        .child(review_seg),
+                )
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w_0()
+                        .border_l_1()
+                        .border_color(move || palette(model).hairline)
+                        .child(gate_seg),
+                ),
+        )
     }
 }
 
@@ -442,36 +487,26 @@ pub(crate) fn dashboard(model: Signal<Model>) -> impl IntoElement {
         ),
     );
 
-    // The daemon's state is the sidebar's status row (details in Diagnostics):
-    // the context and agent access share the row instead, when each half still
-    // leaves its values room beside the label lane.
-    let top = if window().width.0 < PAIR_MIN_WIDTH {
-        view().gap_4().child(context).child(agent)
+    // Asymmetric split (~62% / 38%): pending review and task continuity lead on
+    // the left; effective context and agent access anchor the right column.
+    let primary = view().gap_4().child(review).child(resume);
+    let secondary = view().gap_4().child(context).child(agent);
+    let columns = if window().width.0 < PAIR_MIN_WIDTH {
+        view().gap_4().child(primary).child(secondary)
     } else {
         view()
             .flex_row()
             .items_start()
             .gap_4()
-            .child(view().flex_1().min_w_0().child(context))
-            .child(view().flex_1().min_w_0().child(agent))
-    };
-    let bottom = if window().width.0 < PAIR_MIN_WIDTH {
-        view().gap_4().child(resume).child(review)
-    } else {
-        view()
-            .flex_row()
-            .items_start()
-            .gap_4()
-            .child(view().flex_1().min_w_0().child(resume))
-            .child(view().flex_1().min_w_0().child(review))
+            .child(view().flex_1().min_w_0().flex_grow(62.0).child(primary))
+            .child(view().flex_1().min_w_0().flex_grow(38.0).child(secondary))
     };
     view()
         .flex_shrink_0()
         .gap_4()
         .child(next_step(model))
         .child(quick_status_strip(model, p))
-        .child(top)
-        .child(bottom)
+        .child(columns)
 }
 
 #[cfg(test)]

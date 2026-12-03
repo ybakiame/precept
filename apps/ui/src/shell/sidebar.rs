@@ -243,16 +243,13 @@ pub(crate) fn target_words(m: &Model) -> String {
 
 pub(super) fn sidebar(model: Signal<Model>) -> impl IntoElement {
     use Destination::*;
-    // Workspace: Dashboard, converged Activity (Sessions / Handoff / Assess), and Memory.
+    // Workspace: Overview, Review, Rules, Activity (Sessions / Handoff / Assess), and Memory.
     let work = [
         (Dashboard, icons::section_path(Section::Dashboard)),
-        (Sessions, icons::LIST),
-        (Memory, icons::MEMORY),
-    ];
-    // Context: pending review, then every rule and how it resolves.
-    let review_items = [
         (Review, icons::REVIEW),
         (Rules, icons::section_path(Section::Rules)),
+        (Sessions, icons::LIST),
+        (Memory, icons::MEMORY),
     ];
     // Set up follows the launch guide: connection and Profile, workspace
     // registration, then access for the workspace selected above.
@@ -276,11 +273,6 @@ pub(super) fn sidebar(model: Signal<Model>) -> impl IntoElement {
     let rows = &slide;
     let work_group = row().children(
         work.into_iter()
-            .map(move |(d, path)| rows.row(d, destination(model, d, path))),
-    );
-    let review_group = row().children(
-        review_items
-            .into_iter()
             .map(move |(d, path)| rows.row(d, destination(model, d, path))),
     );
     let setup_group = row().children(
@@ -364,14 +356,6 @@ pub(super) fn sidebar(model: Signal<Model>) -> impl IntoElement {
         )
         .child(
             slide.group(
-                view()
-                    .gap_1()
-                    .child(group_label(model, Msg::ReviewGroup))
-                    .child(review_group),
-            ),
-        )
-        .child(
-            slide.group(
                 view().gap_1().child(setup_header).child(
                     view()
                         .style_when(setup_collapsed, |s| s.hidden())
@@ -382,13 +366,34 @@ pub(super) fn sidebar(model: Signal<Model>) -> impl IntoElement {
         )
         .child(view().flex_1().style_when(compact, |s| s.hidden()))
         .child(slide.group(foot_group))
-        // The foot: the daemon's state, and the keyboard shortcuts.
+        // The foot: the daemon's state, command palette launcher, and keyboard shortcuts.
         .child(
             view()
                 .flex_row()
                 .items_center()
                 .gap_1()
                 .child(view().flex_1().min_w_0().child(status_row(model)))
+                .child(
+                    ui::icon_button(model, icons::SEARCH, move || {
+                        model.get().word(Msg::KeyPaletteOpen).into()
+                    })
+                    .test_id("palette.open")
+                    .variant(ui::ButtonVariant::Ghost)
+                    .size(ui::ButtonSize::Small)
+                    .tooltip(ui::tooltip(
+                        model,
+                        ui::keycaps(
+                            model,
+                            model
+                                .get_untracked()
+                                .keymap
+                                .primary("palette.open")
+                                .as_deref()
+                                .unwrap_or("mod+k"),
+                        ),
+                    ))
+                    .on_press(move || features::palette::open(model)),
+                )
                 .child(
                     ui::icon_button(model, icons::KEYBOARD, move || {
                         model.get().word(Msg::KeysTitle).into()

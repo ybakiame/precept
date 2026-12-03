@@ -149,23 +149,120 @@ fn agent_card(model: Signal<Model>, agent: &'static Agent) -> impl IntoElement {
         .child(tiles)
 }
 
-/// Per-agent integrations grouped by agent card, followed by shared repository
-/// integration and concise instructions for other agents.
+fn is_connected(m: &Model, agent: &Agent) -> bool {
+    let mcp_installed = m.agents.mcp.as_ref().is_some_and(|entries| {
+        entries
+            .clients
+            .iter()
+            .any(|e| e.installed && e.client == agent.name)
+    });
+    let hook_installed = m.agents.hooks.as_ref().is_some_and(|hooks| {
+        hooks
+            .hooks
+            .iter()
+            .any(|h| h.installed && h.vendor == agent.name)
+    });
+    mcp_installed || hook_installed
+}
+
+/// Per-agent integrations grouped active-first (connected/expanded harnesses
+/// in an active grid above a collapsed quiet directory for unused harnesses),
+/// followed by shared repository integration and manual setup.
 pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
-    // The first agent (Claude Code) spans the page; the others wrap two or
-    // three to a row when wide.
-    let (first, rest) = AGENTS.split_first().expect("the catalog lists agents");
-    let others = view()
-        .flex_row()
-        .flex_wrap()
-        .items_start()
-        .gap_4()
-        .children(rest.iter().map(|agent| {
+    let expanded = signal(std::collections::BTreeSet::<&'static str>::new());
+    let active_names = computed(move || {
+        let m = model.get();
+        let open_set = expanded.get();
+        let any_connected = AGENTS.iter().any(|agent| is_connected(&m, agent));
+        let names: Vec<&'static str> = AGENTS
+            .iter()
+            .enumerate()
+            .filter(|(idx, agent)| {
+                is_connected(&m, agent)
+                    || open_set.contains(agent.name)
+                    || (!any_connected && *idx == 0)
+            })
+            .map(|(_, agent)| agent.name)
+            .collect();
+        (names, m.locale)
+    });
+    let active_section = dynamic(move || {
+        let (names, _) = active_names.get();
+        let m = model.get_untracked();
+        let mut active_agents = Vec::new();
+        let mut available_agents = Vec::new();
+        for agent in AGENTS {
+            if names.contains(&agent.name) {
+                active_agents.push(agent);
+            } else {
+                available_agents.push(agent);
+            }
+        }
+        let cards = view()
+            .flex_row()
+            .flex_wrap()
+            .items_start()
+            .gap_4()
+            .children(active_agents.into_iter().map(|agent| {
+                view()
+                    .flex_1()
+                    .min_w(px(380.0))
+                    .child(agent_card(model, agent))
+            }));
+        let mut out = view().gap_4().child(
             view()
-                .flex_1()
-                .min_w(px(340.0))
-                .child(agent_card(model, agent))
-        }));
+                .gap_2()
+                .child(
+                    text(m.word(Msg::AgentsConnectedHeading))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(px(scale::text::SUBTITLE)),
+                )
+                .child(cards),
+        );
+        if !available_agents.is_empty() {
+            let heading = m
+                .word(Msg::AgentsAvailableHeading)
+                .replace("{n}", &available_agents.len().to_string());
+            let mut list = view();
+            for (idx, agent) in available_agents.into_iter().enumerate() {
+                let name = agent.name;
+                let spoken = format!("{} {}", m.word(Msg::AgentsConfigure), agent.label);
+                list = list.child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .py_2()
+                        .style_when(move || idx > 0, |s| s.border_t_1())
+                        .border_color(move || palette(model).hairline)
+                        .child(
+                            view()
+                                .flex_row()
+                                .flex_wrap()
+                                .items_center()
+                                .gap_2()
+                                .child(text(agent.label).font_weight(FontWeight::MEDIUM))
+                                .child(level_badge(model, agent.name)),
+                        )
+                        .child(
+                            button(model, "")
+                                .label_fn(word(model, Msg::AgentsConfigure))
+                                .spoken(move || spoken.clone().into())
+                                .variant(ButtonVariant::Ghost)
+                                .size(ui::ButtonSize::Small)
+                                .on_press(move || {
+                                    expanded.update(|set| {
+                                        set.insert(name);
+                                    });
+                                }),
+                        ),
+                );
+            }
+            out = out.child(surface(model).title(heading).child(list));
+        }
+        out.into_element()
+    });
     let shared = surface(model)
         .title_fn(word(model, Msg::SharedIntegrationsTitle))
         .child(
@@ -200,8 +297,7 @@ pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
             .text_size(px(scale::text::CAPTION))
             .text_color(move || palette(model).error),
         )
-        .child(agent_card(model, first))
-        .child(others)
+        .child(active_section)
         .child(qoder_git_warning(model))
         .child(shared)
 }
@@ -265,7 +361,7 @@ pub(super) fn hook_command(model: Signal<Model>) -> impl IntoElement {
                     })
                     .unwrap_or_default()
             })
-            .font_family("monospace")
+            .font_family(crate::ui::fonts::UI_MONO)
             .text_size(px(scale::text::CAPTION))
             .text_color(move || palette(model).muted),
         )
@@ -330,7 +426,7 @@ pub(crate) fn pointer_dialog(model: Signal<Model>) -> impl IntoElement {
                             .map(|p| p.block.clone())
                             .unwrap_or_default()
                     })
-                    .font_family("monospace")
+                    .font_family(crate::ui::fonts::UI_MONO)
                     .text_size(px(scale::text::CAPTION)),
                 )
                 .into_element()
@@ -395,7 +491,7 @@ pub(crate) fn exclude_dialog(model: Signal<Model>) -> impl IntoElement {
                             .map(|e| e.block.clone())
                             .unwrap_or_default()
                     })
-                    .font_family("monospace")
+                    .font_family(crate::ui::fonts::UI_MONO)
                     .text_size(px(scale::text::CAPTION)),
                 )
                 .into_element()
