@@ -1,105 +1,210 @@
-//! Small original outline vectors; labels always carry the same meaning.
+//! On-demand inline Lucide SVG icons (ISC licensed, 24×24 viewBox) alongside
+//! Precept's own `P.` brand mark. Labels always carry the same meaning.
 use crate::*;
 use precept_ui_core::Section;
-/// The outline path of a section's destination.
+
+/// The outline Lucide SVG body for a section's destination.
 pub(crate) fn section_path(section: Section) -> &'static str {
     match section {
-        Section::Dashboard => "M3 3H10V10H3ZM14 3H21V10H14ZM3 14H10V21H3ZM14 14H21V21H14Z",
-        Section::Projects => "M3 6H10L12 9H21V20H3Z",
-        Section::Rules => "M4 6H20M4 12H20M4 18H20M8 3V9M16 9V15M10 15V21",
-        Section::Handoff => "M4 4H14V20H4ZM9 9H21M17 5L21 9L17 13",
-        Section::Diagnostics => "M3 12H7L10 5L14 19L17 12H21",
+        // Lucide `layout-grid`
+        Section::Dashboard => {
+            "<rect width='7' height='7' x='3' y='3' rx='1' /> <rect width='7' height='7' x='14' y='3' rx='1' /> <rect width='7' height='7' x='14' y='14' rx='1' /> <rect width='7' height='7' x='3' y='14' rx='1' />"
+        }
+        // Lucide `folder`
+        Section::Projects => {
+            "<path d='M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z' />"
+        }
+        // Lucide `sliders-horizontal`
+        Section::Rules => {
+            "<path d='M10 5H3' /> <path d='M12 19H3' /> <path d='M14 3v4' /> <path d='M16 17v4' /> <path d='M21 12h-9' /> <path d='M21 19h-5' /> <path d='M21 5h-7' /> <path d='M8 10v4' /> <path d='M8 12H3' />"
+        }
+        // Lucide `arrow-right-from-line`
+        Section::Handoff => {
+            "<path d='M3 5v14' /> <path d='M21 12H7' /> <path d='m15 18 6-6-6-6' />"
+        }
+        // Lucide `activity`
+        Section::Diagnostics => {
+            "<path d='M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2' />"
+        }
     }
 }
-/// Review: an inbox of suggestions awaiting a decision.
-pub(crate) const REVIEW: &str = "M3 13H8L10 16H14L16 13H21M5 6H19L21 13V19H3V6Z";
-/// Connection: a link between the app and its daemon.
-pub(crate) const CONNECTION: &str =
-    "M9 15L15 9M10 6L12 4A4 4 0 0 1 20 12L18 14M14 18L12 20A4 4 0 0 1 4 12L6 10";
-/// Settings: sliders.
-/// A person's card: the Profile.
+
+/// Review: an inbox of suggestions awaiting a decision (Lucide `inbox`).
+pub(crate) const REVIEW: &str = "<polyline points='22 12 16 12 14 15 10 15 8 12 2 12' /> <path d='M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11' />";
+
+/// Connection: a link between the app and its daemon (Lucide `link`).
+pub(crate) const CONNECTION: &str = "<path d='m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13' /> <path d='m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11' /> <path d='m9 15 6-6' />";
+
+/// A person's card: the Profile (Lucide `user-round`).
 pub(crate) const PROFILE: &str =
-    "M4 5H20V19H4ZM9 10A2 2 0 1 0 9.01 10M6.5 16C7 14 11 14 11.5 16M14 10H18M14 14H17";
-/// A plug: agents connecting.
-pub(crate) const AGENTS: &str = "M9 3V8M15 3V8M6 8H18V12A6 6 0 0 1 6 12ZM12 18V21";
-pub(crate) const SETTINGS: &str = "M4 7H14M18 7H20M4 17H8M12 17H20M16 5V9M10 15V19";
-/// A tag: a preference's classification label.
-pub(crate) const TAG: &str = "M3 4V11L13 21L21 13L11 3H4ZM7.5 7.5H7.51";
-/// An agent: a small robot head.
-pub(crate) const AGENT: &str =
-    "M6 8H18V18H6ZM12 4V8M9.5 12.5H9.51M14.5 12.5H14.51M10 15.5H14M3 12V14M21 12V14";
-/// Re-read.
-pub(crate) const REFRESH: &str = "M20 12A8 8 0 1 1 12 4M20 4V8H16";
+    "<circle cx='12' cy='8' r='5' /> <path d='M20 21a8 8 0 0 0-16 0' />";
+
+/// A plug: agents connecting (Lucide `plug`).
+pub(crate) const AGENTS: &str = "<path d='M12 22v-5' /> <path d='M15 8V2' /> <path d='M17 8a1 1 0 0 1 1 1v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1z' /> <path d='M9 8V2' />";
+
+/// Settings (Lucide `settings`).
+pub(crate) const SETTINGS: &str = "<path d='M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915' /> <circle cx='12' cy='12' r='3' />";
+
+/// A tag: a preference's classification label (Lucide `tag`).
+pub(crate) const TAG: &str = "<path d='M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z' /> <circle cx='7.5' cy='7.5' r='.5' fill='currentColor' />";
+
+/// An agent: a small robot head (Lucide `bot`).
+pub(crate) const AGENT: &str = "<path d='M12 8V4H8' /> <rect width='16' height='12' x='4' y='8' rx='2' /> <path d='M2 14h2' /> <path d='M20 14h2' /> <path d='M15 13v2' /> <path d='M9 13v2' />";
+
+/// Re-read (Lucide `refresh-cw`).
+pub(crate) const REFRESH: &str = "<path d='M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8' /> <path d='M21 3v5h-5' /> <path d='M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16' /> <path d='M8 16H3v5' />";
+
 /// The Precept mark in one color: a P and its full stop, a stated rule that
 /// reaches the agent (the stop is a ring the stroke fills).
 pub(crate) const BRAND: &str =
     "M8 20V4h4.75a4.75 4.75 0 0 1 0 9.5H8M17.6 17.9a0.9 0.9 0 1 0 0 1.8a0.9 0.9 0 1 0 0-1.8";
-/// Personal scope: one person.
-pub(crate) const PERSON: &str = "M12 12A4 4 0 1 0 12 4A4 4 0 1 0 12 12M4 21C5 16 19 16 20 21";
-/// Copy text.
-pub(crate) const COPY: &str = "M8 8H19V19H8ZM5 15V5H15";
-/// Add something.
-pub(crate) const PLUS: &str = "M12 5V19M5 12H19";
-/// Done, confirmed.
-pub(crate) const CHECK: &str = "M5 12.5L10 17.5L19 7";
-/// Needs attention.
-pub(crate) const ALERT: &str = "M12 4L21.5 20H2.5ZM12 10V14M12 17V17.01";
-/// Failed or refused.
-pub(crate) const ERROR: &str = "M12 21A9 9 0 1 0 12 3A9 9 0 1 0 12 21M9 9L15 15M15 9L9 15";
-/// More explanation.
-pub(crate) const INFO: &str = "M12 21A9 9 0 1 0 12 3A9 9 0 1 0 12 21M12 11V16M12 8V8.01";
-/// Dismiss.
-pub(crate) const CLOSE: &str = "M6 6L18 18M18 6L6 18";
-/// Destructive removal.
+
+/// Personal scope: one person (Lucide `user`).
+pub(crate) const PERSON: &str =
+    "<path d='M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2' /> <circle cx='12' cy='7' r='4' />";
+
+/// Copy text (Lucide `copy`).
+pub(crate) const COPY: &str = "<rect width='14' height='14' x='8' y='8' rx='2' ry='2' /> <path d='M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2' />";
+
+/// Add something (Lucide `plus`).
+pub(crate) const PLUS: &str = "<path d='M5 12h14' /> <path d='M12 5v14' />";
+
+/// Done, confirmed (Lucide `check`).
+pub(crate) const CHECK: &str = "<path d='M20 6 9 17l-5-5' />";
+
+/// Needs attention (Lucide `triangle-alert`).
+pub(crate) const ALERT: &str = "<path d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3' /> <path d='M12 9v4' /> <path d='M12 17h.01' />";
+
+/// Failed or refused (Lucide `circle-x`).
+pub(crate) const ERROR: &str =
+    "<circle cx='12' cy='12' r='10' /> <path d='m15 9-6 6' /> <path d='m9 9 6 6' />";
+
+/// More explanation (Lucide `info`).
+pub(crate) const INFO: &str =
+    "<circle cx='12' cy='12' r='10' /> <path d='M12 16v-4' /> <path d='M12 8h.01' />";
+
+/// Dismiss (Lucide `x`).
+pub(crate) const CLOSE: &str = "<path d='M18 6 6 18' /> <path d='m6 6 12 12' />";
+
+/// Destructive removal (Lucide `trash-2`).
 #[allow(dead_code)]
-pub(crate) const TRASH: &str = "M4 7H20M9 7V4H15V7M6 7L7 20H17L18 7M10 11V16M14 11V16";
-/// Writes off.
+pub(crate) const TRASH: &str = "<path d='M10 11v6' /> <path d='M14 11v6' /> <path d='M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6' /> <path d='M3 6h18' /> <path d='M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2' />";
+
+/// Writes off (Lucide `lock`).
 #[allow(dead_code)]
-pub(crate) const LOCK: &str = "M6 11H18V20H6ZM8 11V8A4 4 0 0 1 16 8V11";
-/// Writes on.
+pub(crate) const LOCK: &str = "<rect width='18' height='11' x='3' y='11' rx='2' ry='2' /> <path d='M7 11V7a5 5 0 0 1 10 0v4' />";
+
+/// Writes on (Lucide `lock-open`).
 #[allow(dead_code)]
-pub(crate) const UNLOCK: &str = "M6 11H18V20H6ZM8 11V8A4 4 0 0 1 15.5 6";
-/// Filter.
-#[allow(dead_code)]
-pub(crate) const SEARCH: &str = "M11 18A7 7 0 1 0 11 4A7 7 0 1 0 11 18M16 16L20 20";
+pub(crate) const UNLOCK: &str = "<rect width='18' height='11' x='3' y='11' rx='2' ry='2' /> <path d='M7 11V7a5 5 0 0 1 9.9-1' />";
+
+/// Filter / Search (Lucide `search`).
+pub(crate) const SEARCH: &str = "<path d='m21 21-4.34-4.34' /> <circle cx='11' cy='11' r='8' />";
+
 #[allow(dead_code)]
 pub(crate) fn section(section: Section) -> impl IntoElement {
-    let path = section_path(section);
-    let markup = format!(
-        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='{path}' fill='none' stroke='currentColor' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/></svg>"
-    );
-    view().child(
-        svg(nsh_core::element::ImageSrc::svg_markup(&markup))
-            .w(px(16.0))
-            .h(px(16.0)),
-    )
+    ui::icon::glyph(section_path(section), 16.0)
 }
 
-/// Editor toolbar glyphs.
-pub(crate) const UNDO: &str = "M9 14L4 9L9 4M4 9H15A5 5 0 0 1 15 19H11";
-pub(crate) const REDO: &str = "M15 14L20 9L15 4M20 9H9A5 5 0 0 0 9 19H13";
-pub(crate) const BOLD: &str = "M7 5H13A3.5 3.5 0 0 1 13 12H7ZM7 12H14A3.5 3.5 0 0 1 14 19H7Z";
-pub(crate) const ITALIC: &str = "M10 5H18M6 19H14M14 5L10 19";
-pub(crate) const STRIKE: &str = "M5 12H19M16 7.5C15.5 6 14 5 12 5C9.5 5 8 6.3 8 8M8 16.5C8.5 18 10 19 12 19C14.5 19 16 17.7 16 16";
-pub(crate) const CODE: &str = "M9 8L5 12L9 16M15 8L19 12L15 16";
-pub(crate) const HEADING: &str = "M6 5V19M18 5V19M6 12H18";
-pub(crate) const LIST: &str = "M9 6H20M9 12H20M9 18H20M4.5 6V6.01M4.5 12V12.01M4.5 18V18.01";
-pub(crate) const LIST_ORDERED: &str =
-    "M10 6H20M10 12H20M10 18H20M4 5L5 4V9M4 14.5A1.2 1.2 0 0 1 6 15C6 16 4 17 4 18H6";
-pub(crate) const QUOTE: &str = "M5 6V18M9 8H19M9 12H19M9 16H15";
-pub(crate) const CODE_BLOCK: &str = "M4 4H20V20H4ZM10 9L7 12L10 15M14 9L17 12L14 15";
-/// The keyboard: shortcuts.
-/// A window with its left panel: show or hide the sidebar.
-pub(crate) const SIDEBAR: &str = "M3 4H21V20H3ZM9 4V20";
-pub(crate) const KEYBOARD: &str =
-    "M3 7H21V17H3ZM7 10V10.01M10 10V10.01M13 10V10.01M16 10V10.01M8 14H16";
-/// Undo a change back to its default.
-/// A file: a page with a folded corner (AGENTS.md and other repository files).
-/// A bookmark: notes kept for later.
-pub(crate) const MEMORY: &str = "M6 3H18V21L12 16.5L6 21Z";
-pub(crate) const FILE: &str = "M6 3H14L19 8V21H6ZM14 3V8H19";
-pub(crate) const RESET: &str = "M4 12A8 8 0 1 0 6.3 6.3M4 4V8H8";
-pub(crate) const CHEVRON_DOWN: &str = "M6 9L12 15L18 9";
-pub(crate) const CHEVRON_RIGHT: &str = "M9 6L15 12L9 18";
-/// Personal sync: two devices exchanging a sealed record.
-pub(crate) const SYNC: &str = "M4 8H17M14 5L17 8L14 11M20 16H7M10 13L7 16L10 19M17 4V20H4";
+/// Editor toolbar glyphs (Lucide).
+pub(crate) const UNDO: &str = "<path d='M9 14 4 9l5-5' /> <path d='M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11' />";
+pub(crate) const REDO: &str = "<path d='m15 14 5-5-5-5' /> <path d='M20 9H9.5A5.5 5.5 0 0 0 4 14.5 5.5 5.5 0 0 0 9.5 20H13' />";
+pub(crate) const BOLD: &str =
+    "<path d='M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8' />";
+pub(crate) const ITALIC: &str = "<line x1='19' x2='10' y1='4' y2='4' /> <line x1='14' x2='5' y1='20' y2='20' /> <line x1='15' x2='9' y1='4' y2='20' />";
+pub(crate) const STRIKE: &str = "<path d='M16 4H9a3 3 0 0 0-2.83 4' /> <path d='M14 12a4 4 0 0 1 0 8H6' /> <line x1='4' x2='20' y1='12' y2='12' />";
+pub(crate) const CODE: &str = "<path d='m16 18 6-6-6-6' /> <path d='m8 6-6 6 6 6' />";
+pub(crate) const HEADING: &str = "<path d='M18 20V4' /> <path d='M6 12h12' /> <path d='M6 20V4' />";
+pub(crate) const LIST: &str = "<path d='M3 5h.01' /> <path d='M3 12h.01' /> <path d='M3 19h.01' /> <path d='M8 5h13' /> <path d='M8 12h13' /> <path d='M8 19h13' />";
+pub(crate) const LIST_ORDERED: &str = "<path d='M11 5h10' /> <path d='M11 12h10' /> <path d='M11 19h10' /> <path d='M4 4h1v5' /> <path d='M4 9h2' /> <path d='M6.5 20H3.4c0-1 2.6-1.925 2.6-3.5a1.5 1.5 0 0 0-2.6-1.02' />";
+pub(crate) const QUOTE: &str = "<path d='M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z' /> <path d='M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z' />";
+pub(crate) const CODE_BLOCK: &str = "<path d='m10 9-3 3 3 3' /> <path d='m14 15 3-3-3-3' /> <rect x='3' y='3' width='18' height='18' rx='2' />";
+
+/// A window with its left panel: show or hide the sidebar (Lucide `panel-left`).
+pub(crate) const SIDEBAR: &str =
+    "<rect width='18' height='18' x='3' y='3' rx='2' /> <path d='M9 3v18' />";
+
+/// The keyboard: shortcuts (Lucide `keyboard`).
+pub(crate) const KEYBOARD: &str = "<path d='M10 8h.01' /> <path d='M12 12h.01' /> <path d='M14 8h.01' /> <path d='M16 12h.01' /> <path d='M18 8h.01' /> <path d='M6 8h.01' /> <path d='M7 16h10' /> <path d='M8 12h.01' /> <rect width='20' height='16' x='2' y='4' rx='2' />";
+
+/// A bookmark: notes kept for later (Lucide `bookmark`).
+pub(crate) const MEMORY: &str = "<path d='M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z' />";
+
+/// A file: a page with a folded corner (Lucide `file-text`).
+pub(crate) const FILE: &str = "<path d='M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z' /> <path d='M14 2v5a1 1 0 0 0 1 1h5' /> <path d='M10 9H8' /> <path d='M16 13H8' /> <path d='M16 17H8' />";
+
+/// Undo a change back to its default (Lucide `rotate-ccw`).
+pub(crate) const RESET: &str =
+    "<path d='M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8' /> <path d='M3 3v5h5' />";
+
+pub(crate) const CHEVRON_DOWN: &str = "<path d='m6 9 6 6 6-6' />";
+pub(crate) const CHEVRON_RIGHT: &str = "<path d='m9 18 6-6-6-6' />";
+
+/// Personal sync: two devices exchanging a sealed record (Lucide `arrow-left-right`).
+pub(crate) const SYNC: &str = "<path d='M8 3 4 7l4 4' /> <path d='M4 7h16' /> <path d='m16 21 4-4-4-4' /> <path d='M20 17H4' />";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_icon_renders_valid_24x24_svg_markup() {
+        let icons = [
+            REVIEW,
+            CONNECTION,
+            PROFILE,
+            AGENTS,
+            SETTINGS,
+            TAG,
+            AGENT,
+            REFRESH,
+            BRAND,
+            PERSON,
+            COPY,
+            PLUS,
+            CHECK,
+            ALERT,
+            ERROR,
+            INFO,
+            CLOSE,
+            TRASH,
+            LOCK,
+            UNLOCK,
+            SEARCH,
+            UNDO,
+            REDO,
+            BOLD,
+            ITALIC,
+            STRIKE,
+            CODE,
+            HEADING,
+            LIST,
+            LIST_ORDERED,
+            QUOTE,
+            CODE_BLOCK,
+            SIDEBAR,
+            KEYBOARD,
+            MEMORY,
+            FILE,
+            RESET,
+            CHEVRON_DOWN,
+            CHEVRON_RIGHT,
+            SYNC,
+        ];
+        for body in icons {
+            let rendered = crate::ui::icon::markup(body);
+            assert!(
+                rendered.starts_with("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'")
+            );
+            assert!(rendered.ends_with("</svg>"));
+            assert!(!body.trim().is_empty());
+        }
+        for section in Section::ALL {
+            let rendered = crate::ui::icon::markup(section_path(section));
+            assert!(
+                rendered.starts_with("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'")
+            );
+            assert!(rendered.ends_with("</svg>"));
+        }
+    }
+}

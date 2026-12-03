@@ -1,13 +1,20 @@
-//! One icon family: original outline vectors on a 24×24 grid, stroke 1.6,
-//! round caps and joins, `currentColor`. Icons supplement labels and never
-//! replace an unfamiliar action. Sizes come from [`scale::icon`].
+//! One icon family: Lucide 24×24 outline vectors (stroke 1.6, round caps and
+//! joins, `currentColor`), plus Precept's own two-color `P.` mark. Icons
+//! supplement labels and never replace an unfamiliar action. Sizes come from
+//! [`scale::icon`].
 use super::prelude::*;
 use nsh_core::element::ImageSrc;
 
-fn markup(path: &str) -> String {
-    format!(
-        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='{path}' fill='none' stroke='currentColor' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/></svg>"
-    )
+pub(crate) fn markup(body: &str) -> String {
+    if body.trim_start().starts_with('<') {
+        format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'>{body}</svg>"
+        )
+    } else {
+        format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='{body}' fill='none' stroke='currentColor' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/></svg>"
+        )
+    }
 }
 
 /// The Precept mark in its two colors: the P in the accent, the stop in the
