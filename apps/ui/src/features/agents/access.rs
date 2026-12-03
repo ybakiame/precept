@@ -36,7 +36,7 @@ pub(super) fn project_access(model: Signal<Model>) -> impl IntoElement {
                             )
                             .child(
                                 text(precept_ui_core::presentation::sanitize(&entry.root, 512))
-                                    .font_family("monospace")
+                                    .font_family(crate::ui::fonts::UI_MONO)
                                     .text_size(px(scale::text::CAPTION))
                                     .text_color(move || palette(model).muted),
                             ),

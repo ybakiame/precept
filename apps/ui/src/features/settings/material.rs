@@ -88,7 +88,7 @@ pub(super) fn window_material(model: Signal<Model>) -> impl IntoElement {
         )
         .child(
             text(move || format!("{}%", percent()))
-                .font_family("monospace")
+                .font_family(crate::ui::fonts::UI_MONO)
                 .w(px(40.0))
                 .text_color(move || {
                     if opacity_off() {

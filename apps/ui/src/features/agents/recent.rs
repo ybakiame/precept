@@ -18,7 +18,7 @@ pub(crate) fn activity_row(
         .border_color(move || palette(model).hairline)
         .child(
             text(precept_ui_core::activity::clock(e.at_ms))
-                .font_family("monospace")
+                .font_family(crate::ui::fonts::UI_MONO)
                 .text_size(px(scale::text::CAPTION))
                 .text_color(move || palette(model).muted)
                 .flex_shrink_0(),

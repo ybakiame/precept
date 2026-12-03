@@ -127,7 +127,7 @@ fn seed_row(model: Signal<Model>, open: Signal<Option<Seed>>, seed: Seed) -> imp
                 )
                 .child(
                     text(move || oklch_text(seed.get(&seeds(&model.get()))))
-                        .font_family("monospace")
+                        .font_family(crate::ui::fonts::UI_MONO)
                         .text_size(px(scale::text::CAPTION))
                         .text_color(move || palette(model).muted),
                 ),

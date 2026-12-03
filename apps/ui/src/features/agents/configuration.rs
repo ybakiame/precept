@@ -74,7 +74,7 @@ pub(super) fn configure(model: Signal<Model>) -> impl IntoElement {
                         .bg(move || palette(model).background)
                         .child(
                             text(move || current_snippet(&model.get()).unwrap_or_default())
-                                .font_family("monospace")
+                                .font_family(crate::ui::fonts::UI_MONO)
                                 .text_size(px(scale::text::CAPTION)),
                         ),
                 )

@@ -64,7 +64,7 @@ fn theme_choice(model: Signal<Model>, theme: ThemeId) -> impl IntoElement {
             .bg(c(p.background))
             .child(
                 text("Aa")
-                    .font_family("monospace")
+                    .font_family(crate::ui::fonts::UI_MONO)
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(px(scale::text::BODY))
                     .text_color(c(p.text)),

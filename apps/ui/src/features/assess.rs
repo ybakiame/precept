@@ -135,7 +135,7 @@ fn revision(model: Signal<Model>, m: &Model, r: &Revision) -> AnyElement {
     };
     let mut title = text(title).font_weight(FontWeight::SEMIBOLD);
     if r.head != "unknown" {
-        title = title.font_family("monospace");
+        title = title.font_family(crate::ui::fonts::UI_MONO);
     }
     let mut head = view()
         .flex_row()

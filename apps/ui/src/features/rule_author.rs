@@ -224,7 +224,7 @@ fn edit_view(model: Signal<Model>) -> AnyElement {
                             model.get().rule_author.effective_id()
                         )
                     })
-                    .font_family("monospace")
+                    .font_family(crate::ui::fonts::UI_MONO)
                     .text_size(px(scale::text::CAPTION)),
                 ),
         )
@@ -389,7 +389,7 @@ fn preview_view(model: Signal<Model>) -> AnyElement {
                         .gap_2()
                         .child(
                             text(sanitize(&preview.path, 160))
-                                .font_family("monospace")
+                                .font_family(crate::ui::fonts::UI_MONO)
                                 .text_size(px(scale::text::CAPTION)),
                         )
                         .child(badge(model, m.word(state_msg)).variant(state_variant)),
@@ -429,7 +429,7 @@ fn preview_view(model: Signal<Model>) -> AnyElement {
                     text(preview.text)
                         .p_3()
                         .selectable(true)
-                        .font_family("monospace")
+                        .font_family(crate::ui::fonts::UI_MONO)
                         .text_size(px(scale::text::CAPTION)),
                 ),
         );

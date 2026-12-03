@@ -448,7 +448,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
         .flex_1()
         .text_color(move || palette(model).text)
         .text_size(px(scale::text::BODY))
-        .font_family("sans-serif")
+        .font_family(crate::ui::fonts::UI_SANS)
         .child(
             view()
                 .flex_1()

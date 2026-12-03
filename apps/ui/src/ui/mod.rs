@@ -9,6 +9,7 @@
 //! light and dark.
 mod prelude;
 
+pub mod fonts;
 pub mod icon;
 pub(crate) mod icons;
 pub mod motion;

@@ -92,7 +92,7 @@ pub(super) fn detail_tab(model: Signal<Model>, delete_open: Signal<bool>) -> Any
                 // Escaped, exactly as stored: nothing is rendered or hidden.
                 let mut lines = view().gap_0p5();
                 for line in literal(&r.key).into_iter().chain(literal(&r.value)) {
-                    lines = lines.child(text(line).font_family("monospace"));
+                    lines = lines.child(text(line).font_family(crate::ui::fonts::UI_MONO));
                 }
                 lines.into_element()
             } else {
@@ -547,7 +547,7 @@ pub(crate) fn export_dialog(model: Signal<Model>) -> impl IntoElement {
                         text(p.text)
                             .p_3()
                             .selectable(true)
-                            .font_family("monospace")
+                            .font_family(crate::ui::fonts::UI_MONO)
                             .text_size(px(ui::scale::text::CAPTION)),
                     ),
             )

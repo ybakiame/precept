@@ -39,7 +39,7 @@ fn preview(model: Signal<Model>) -> impl IntoElement {
                     )
                     .child(
                         text(template.path())
-                            .font_family("monospace")
+                            .font_family(crate::ui::fonts::UI_MONO)
                             .selectable(true),
                     ),
             )
@@ -61,7 +61,7 @@ fn preview(model: Signal<Model>) -> impl IntoElement {
                     )
                     .child(
                         text(template.text())
-                            .font_family("monospace")
+                            .font_family(crate::ui::fonts::UI_MONO)
                             .text_size(px(scale::text::CAPTION))
                             .selectable(true)
                             .p_3()

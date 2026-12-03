@@ -44,7 +44,7 @@ pub(super) fn delete_dialog(
                                 m.word(Msg::ReviewDeleteId).replace("{id}", &id.to_string())
                             })
                             .flex_1()
-                            .font_family("monospace")
+                            .font_family(crate::ui::fonts::UI_MONO)
                             .text_size(px(ui::scale::text::BODY)),
                         )
                         .child(

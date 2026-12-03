@@ -43,6 +43,7 @@ fn toolbar(ui: Signal<Ui>) -> impl IntoElement {
 }
 #[component]
 pub fn BrandPreview() -> impl IntoElement {
+    crate::ui::fonts::install();
     preview(CONFIG.get().copied().unwrap_or_default())
 }
 fn preview(config: Config) -> impl IntoElement {
@@ -91,7 +92,7 @@ fn preview(config: Config) -> impl IntoElement {
     });
     view()
         .flex_1()
-        .font_family("sans-serif")
+        .font_family(crate::ui::fonts::UI_SANS)
         .text_size(px(14.0))
         .bg(move || color(ui.get().colors().background))
         .text_color(move || color(ui.get().colors().text))

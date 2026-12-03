@@ -128,7 +128,7 @@ fn preview_row(
                         .child(
                             text(key.clone())
                                 .font_weight(FontWeight::MEDIUM)
-                                .font_family("monospace"),
+                                .font_family(crate::ui::fonts::UI_MONO),
                         )
                         .child(badge(model, merge_word).variant(variant)),
                 )

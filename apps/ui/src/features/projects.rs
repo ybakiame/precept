@@ -492,7 +492,7 @@ fn list(model: Signal<Model>) -> impl IntoElement {
                             if let Some(detail) = detail_line(&entry) {
                                 info = info.child(
                                     text(detail)
-                                        .font_family("monospace")
+                                        .font_family(crate::ui::fonts::UI_MONO)
                                         .text_size(px(scale::text::CAPTION))
                                         .text_color(move || palette(model).muted),
                                 );

@@ -8,6 +8,7 @@ use precept_ui_core::Model;
 
 #[component]
 pub fn App() -> impl IntoElement {
+    ui::fonts::install();
     // Debug-only design-system gallery; never reached from normal navigation.
     if std::env::var_os("PRECEPT_UI_GALLERY").is_some() {
         return ui::gallery::gallery().into_element();

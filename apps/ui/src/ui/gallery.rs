@@ -630,7 +630,7 @@ pub fn Gallery() -> impl IntoElement {
 
     view()
         .flex_1()
-        .font_family("sans-serif")
+        .font_family(super::fonts::UI_SANS)
         .text_size(px(scale::text::BODY))
         .bg(move || palette(model).background)
         .text_color(move || palette(model).text)

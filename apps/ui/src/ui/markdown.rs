@@ -345,7 +345,7 @@ pub fn markdown_input(
         .child(
             view().px_3().py_3().flex_shrink_0().child(
                 text(move || source_text.get())
-                    .font_family("monospace")
+                    .font_family(super::fonts::UI_MONO)
                     .text_size(px(scale::text::CAPTION))
                     .text_color(move || palette(model).text),
             ),
