@@ -101,7 +101,7 @@ making them learn the navigation first.
 | Region | Size | Surface | Contents |
 | --- | --- | --- | --- |
 | Title bar | 36 high | `sidebar` above the sidebar, `background` above the page | Drag region, window caption buttons; the close button washes `danger` on hover |
-| Sidebar | 220 wide, the window's full height (a wrapped row below 900) | `sidebar`, trailing hairline | Brand mark and name; **Workspace** (with the app's single workspace switcher above Dashboard, Sessions, Memory, Handoff, Assess), **Context** (`Review` with waiting count pill, then `Rules`: how each rule resolves and the reviewed records), **Set up** (`Runtime checks` with `✓` or `n/2` progress, then `Workspaces`, `Agents`, `Personal sync`); foot destinations; the status row and the keyboard button |
+| Sidebar | 220 wide, the window's full height (a wrapped row below 900) | `sidebar`, trailing hairline | Brand mark and name; **Workspace** (with the app's single workspace switcher above Overview, Review with waiting count pill, Rules, Activity / Sessions, and Memory), **Set up** (`Runtime checks` with `✓` or `n/2` progress, then `Workspaces`, `Agents`, `Personal sync`); foot destinations (`Diagnostics`, `Settings`); the status row, command palette search button, and keyboard shortcuts button |
 | Page | the rest, inset 24 (8 when compact); content at most 960, wide multi-column layouts at most 1080 | `background` | Header, page toolbar, one scroll region (active page mounted only) |
 | Overlay layer | the window | — | Toasts (bottom-right, 16 from the edges), menus, popovers, dialogs, sheets |
 
@@ -120,12 +120,13 @@ bars. Group labels are `CAPTION` semibold `muted`, never uppercased.
 **Resize grip.** A small grip in the window's bottom-right corner, drawn over the
 page; it takes no row, so the sidebar reaches the bottom edge.
 
-**Status row.** Pinned to the sidebar foot, beside a square keyboard button that
-opens the Shortcuts panel: an 8 pt dot and a short state word, then
-the target (`Connected · WSL archlinux`). It is the persistent scope indicator for
-the daemon target, and it is a button that opens **Runtime checks → Connection**.
-Its tooltip carries the full target, last read result and successful-read time;
-keyboard focus shows the same tooltip, and the page header does not repeat them.
+**Status row.** Pinned to the sidebar foot, beside the Command Palette search
+button (`Ctrl+K`) and the keyboard shortcuts button (`Ctrl+/`): an 8 pt dot and a
+short state word, then the target (`Connected · WSL archlinux`). It is the persistent
+scope indicator for the daemon target, and it is a button that opens **Runtime
+checks → Connection**. Its tooltip carries the full target, last read result and
+successful-read time; keyboard focus shows the same tooltip, and the page header
+does not repeat them.
 
 ![Status dot states](design/live-pulse.svg)
 
@@ -141,11 +142,12 @@ keyboard focus shows the same tooltip, and the page header does not repeat them.
 **Page header.** Title (20 pt semibold, a header role), a calm read-only scope
 badge naming the active project on workspace-scoped pages (Dashboard, Rules,
 Agents, Handoff), and an information button when the page has a longer
-explanation. Target and read details live only in the sidebar status tooltip. Page-wide
-actions sit in the same top-bar row at its trailing edge, before the version, as small
-ghost buttons with icons (Reconnect, and Copy visible page on copyable snapshot
-sections), so no page spends a row on them. A page's own primary command
-(Add preference…) lives in its toolbar, not in the header.
+explanation. Target and read details live only in the sidebar status tooltip. The
+right side of the top bar holds **only** the `Reconnect` ghost button and window
+caption controls—no user avatar, no `Copy visible page` button (still bound to
+`Ctrl+Shift+C`), and no header version pill (version belongs in `Settings -> Software updates`
+and `Diagnostics`). A page's own primary command (Add preference…) lives in its
+toolbar, not in the header.
 
 **Compact (< 900 wide).** The sidebar becomes a wrapped destination row above the
 page, group labels and the brand hide, the status row stays, and dialogs keep a
@@ -258,8 +260,14 @@ Rules:
 
 ## 5. Typography
 
-The platform UI font (Segoe UI on Windows) for interface text; monospace only for
-identifiers (keys, digests, task IDs, paths), shortcuts and aligned numbers.
+Bundled **IBM Plex Sans** (`400` Regular, `500` Medium, `600` SemiBold WOFF2,
+SIL OFL-1.1) carries interface text, paired with **JetBrains Mono** (`400`
+Regular, `500` Medium WOFF2, SIL OFL-1.1) in `apps/ui/assets/fonts/` (registered
+at startup via `ui::fonts::install()`) for identifiers, paths, digests, code,
+keycaps and aligned numbers. Both stacks rely on system fallback fonts for CJK
+glyphs (`'Microsoft YaHei UI', 'PingFang SC', 'Noto Sans CJK SC'` for sans;
+`'Cascadia Mono', 'Noto Sans Mono CJK SC'` for monospace) so binary size stays
+compact without installing Nerd Fonts or full CJK font bundles.
 
 | Token | Size | Weight | Use |
 | --- | --- | --- | --- |
@@ -296,16 +304,18 @@ padding, 24 between sections and as page and dialog padding, 32 around empty sta
 
 ## 7. Iconography
 
-One family: original outline vectors on a 24 grid, stroke 1.6, round caps and
-joins, `currentColor`, defined in `src/ui/icons.rs`. The Precept mark is the
-exception: a P and a full stop (a stated rule, settled, reaching the agent),
-drawn heavier for its small sizes. Its sources are `design/icon/` (the app
-tile, its 16–24 px drawing and the bare mark); `tools/icons/render-app-icon.sh`
-renders `assets/precept.ico`, which `build.rs` embeds in `precept-desktop.exe`
-as icon 1 (window, taskbar, Explorer). Sizes: 14 in small controls,
-16 by default and inside the 28 tinted discs of toasts and dialog headers, 20 for
-the brand mark, 24 in empty states (inside a 48 tinted disc). Icons supplement labels; an icon-only control always has an
-accessible name and, when its meaning is not universal, a tooltip.
+One family: **Lucide** 24×24 outline SVG vectors (ISC licensed, stroke `1.6`,
+round caps and joins, `currentColor`), inlined on demand in `src/ui/icons.rs`
+and wrapped by `ui::icon::markup`. The Precept mark (`ui::icon::brand` /
+`icons::BRAND`) is the exception: a P and a full stop (a stated rule, settled,
+reaching the agent), drawn heavier for its small sizes. Its sources are
+`design/icon/` (the app tile, its 16–24 px drawing and the bare mark);
+`tools/icons/render-app-icon.sh` renders `assets/precept.ico`, which `build.rs`
+embeds in `precept-desktop.exe` as icon 1 (window, taskbar, Explorer). Sizes: 14
+in small controls, 16 by default and inside the 28 tinted discs of toasts and
+dialog headers, 20 for the brand mark, 24 in empty states (inside a 48 tinted
+disc). Icons supplement labels; an icon-only control always has an accessible
+name and, when its meaning is not universal, a tooltip.
 
 | Icon | Meaning | Used in |
 | --- | --- | --- |
@@ -475,6 +485,8 @@ work is called done. "RM" is what reduced motion does.
 | Guide completes | The completion check pops once, `BASE`; Open Dashboard uses the shared button feedback | Check appears |
 | Dashboard next-step card changes | The card's icon and copy cross-fade with a 4-point reveal, `BASE`; no list or page movement | Appears |
 | Dashboard next-step action opens | Existing page transition (`FAST`); no card exit animation that delays navigation | Appears |
+| Agents directory `Configure` pressed | Card moves from the collapsed directory into the connected/active grid in place | Appears |
+| Workspace posture segments | Unified hairline bar segments share button hover/press feedback without layout shift | Instant, no scale |
 
 **Rules, Personal preferences, Review**
 

@@ -52,8 +52,9 @@ than selection and never the only cue. Press and loading do not shift layout.
 Disabled and loading controls prevent duplicate submission. Destructive actions use
 the danger treatment and deliberate confirmation.
 
-Icons are original outline vectors on a 24×24 grid using `currentColor`; they
-supplement labels. Icon-only controls require accessible names.
+Icons are on-demand inline Lucide 24×24 outline SVG vectors using `currentColor`
+(alongside Precept's two-color `P.` mark); they supplement labels. Icon-only
+controls require accessible names.
 
 Navigation and primary actions carry static automation identifiers independent of
 localized labels. Windows UI Automation exposes them as `AutomationId`; automated
@@ -80,32 +81,31 @@ be skipped at any time. Completing or skipping records presentation state only.
 Runtime checks offers **Reopen launch guide…** at the first incomplete required
 step.
 
-Organize navigation around three clear operational paths plus utilities:
+Organize navigation around two main groups plus utilities:
 
 - **Workspace:** one persistent workspace switcher at the top of the group (or an
   explicit `Add workspace…` shortcut to Runtime checks when none exist), followed
-  by **Dashboard**, **Activity** (uniting **Sessions**, **Handoff** and
-  **Assess** in a top segmented bar) and **Memory** (with text/state filtering,
-  non-pinned fading/resolved quick selection and confirmed batch deletion) for that
-  active project. A session's sheet shows its constraints and its
-  achieved levels under separate headings (reported claims with their currency,
-  verified, enforced, observed) and its takeovers; a reported PASS never shares
-  the success look of a verified check, on Sessions, Handoff's recorded checks
-  and Assess alike. The Sessions list marks an open session nobody updated for
-  a day as **Stale** and unfinished sessions sharing a goal as **Same goal**,
-  each with the sentence that says what to do; it never closes or merges them. **Assess** shows the evidence chain's
-  integrity, coverage, what is still unknown and the levels by commit. There is one workspace switcher in the app; workspace-scoped headers
+  in daily-priority order by **Overview** (`Dashboard`), **Review** (pending queue
+  with personal vs current-project scope toggle and live waiting count pill),
+  **Rules** (four views via segmented bar: **Effective**, **Built-in**,
+  **Personal** preferences, and **Project conventions**), **Activity** (uniting
+  **Sessions**, **Handoff** and **Assess** in a top segmented bar) and **Memory**
+  (with text/state filtering, non-pinned fading/resolved quick selection and
+  confirmed batch deletion) for that active project. A session's sheet shows its
+  constraints and its achieved levels under separate headings (reported claims
+  with their currency, verified, enforced, observed) and its takeovers; a reported
+  PASS never shares the success look of a verified check, on Sessions, Handoff's
+  recorded checks and Assess alike. The Sessions list marks an open session nobody
+  updated for a day as **Stale** and unfinished sessions sharing a goal as **Same
+  goal**, each with the sentence that says what to do; it never closes or merges
+  them. **Assess** shows the evidence chain's integrity, coverage, what is still
+  unknown and the levels by commit. On **Overview**, the focal hierarchy leads
+  with one prioritized `Next step` card above a unified 4-segment workspace
+  posture hairline bar (`rules`, `built-in guards`, `waiting in Review`, `gate`),
+  then an asymmetric two-column layout (`~62% / 38%` when wide) putting Review and
+  Handoff continuity on the left and Effective context and Agent access on the
+  right. There is one workspace switcher in the app; workspace-scoped headers
   display a calm read-only scope badge rather than a second switcher.
-- **Context:** **Review** holds only the pending queue (with personal vs
-  current-project scope toggle) and carries its live count pill. **Rules** is the
-  one place for rules, in four views chosen by a segmented control: **Effective**
-  (how every rule of the active project resolves for its agents, with the
-  repository's contracts and enabled built-in rules), **Built-in** (curated
-  workflow and safety rules with per-project toggles, an `Enable recommended`
-  preview dialog, gate-off notice when hard guards are enabled while the gate
-  is off, Details, and Write-to-repository preview), then the reviewed records:
-  **Personal** preferences (global scope) and **Project conventions** (active
-  project scope), including hidden-by-default deprecated rows.
 - **Set up:** collapsible from its group header toggle when collapsed outside
   setup routes (re-opening automatically if a setup destination is active).
   **Runtime checks** unites **Connection** and **Profile** as two step
@@ -117,10 +117,12 @@ Organize navigation around three clear operational paths plus utilities:
   clicking a workspace row never switches the active project. A display name
   leads wherever a project is shown; the row keeps the name beside its folder.
   **Agents** follows Workspaces and keeps the launch-guide order: its first section
-  shares the workspace selected above, followed by MCP and hook integrations.
+  shares the workspace selected above, followed by active-first MCP and hook
+  integrations.
   **Personal sync** manages this Profile's manual encrypted file exchange.
 - **Foot:** **Diagnostics**, **Settings**, the persistent daemon status button
-  (opens Runtime checks → Connection) and the keyboard shortcuts button.
+  (opens Runtime checks → Connection), the **Command Palette** search button
+  (`Ctrl+K`) and the keyboard shortcuts button.
 
 Settings includes **Software updates** for a managed Windows portable installation.
 Checking is always an explicit action; startup never checks or installs automatically.
@@ -149,16 +151,19 @@ Desktop draws its own frame (`nsh.json` `"window"`: no system frame, a least siz
 of 960 × 600 so the desktop never falls back to the compact layout). The sidebar
 runs from the window's top edge, its brand level with the window buttons; the page
 column's top bar holds the sidebar toggle, the page title with its workspace scope
-and help, the page-wide actions (Quick search `Ctrl+K`, Reconnect, and Copy
-visible page where a page can be copied), the version (`v` + the product version)
-and the window buttons, and its empty space moves the window. `Ctrl+K` (Cmd+K on
-macOS) opens a global command palette indexing destinations, registered
-workspaces, active rules and quick actions (while Handoff task focus moves to
-`Ctrl+Shift+K`). The sidebar status button's tooltip holds the target,
-last read result and successful-read time, also shown on keyboard focus; page content
-does not repeat them. The sidebar hides and shows from that toggle or
-`Ctrl+B`, and the choice is saved; hidden, the brand mark leads the top bar. The
-active workspace owns one primary scroll region.
+and help on the left, **only** `Reconnect` and the window caption buttons on the
+right, and its empty space moves the window. The persistent top bar omits user
+avatars, `Copy visible page` (plain-text page copy stays available via
+`Ctrl+Shift+C` and Diagnostics **Copy report**) and permanent version pills
+(the product version lives in **Settings → Software updates** and **Diagnostics**).
+`Ctrl+K` (Cmd+K on macOS, or the sidebar footer search button) opens a global
+command palette indexing destinations, registered workspaces, active rules and
+quick actions (while Handoff task focus stays on `Ctrl+Shift+K`). The sidebar
+status button's tooltip holds the target, last read result and successful-read
+time, also shown on keyboard focus; page content does not repeat them. The sidebar
+hides and shows from that toggle or `Ctrl+B`, and the choice is saved; hidden,
+the brand mark leads the top bar. The active workspace owns one primary scroll
+region.
 Project/target switches clear stale task and record detail and invalidate
 late completions. Draft connection settings remain distinct from the applied
 target.
@@ -179,10 +184,14 @@ are never displayed.
 
 **Project access** groups the workspace's three operator switches in one card:
 project sharing, agent suggestions/sessions (`suggest_rule`, disabled while
-unshared), and the commit-scoped pre-tool gate (`project.gate`). Integrations are
-grouped into **per-agent cards**, with each card showing only that agent's
-live connection badge (`Hooks + MCP`, `Hooks only`, `MCP only`, `Not connected`,
-or `Not checked`) and supported switches:
+unshared), and the commit-scoped pre-tool gate (`project.gate`). Integrations use
+**active-first progressive disclosure**: connected harnesses (and any harness
+expanded by pressing `Configure`, defaulting to the primary Claude Code card when
+no harness is connected yet) appear in an active wrapping grid showing each
+agent's live connection badge (`Hooks + MCP`, `Hooks only`, `MCP only`,
+`Not connected`, or `Not checked`) and supported switches, while remaining
+unconnected harnesses stay folded in a quiet **Available harnesses** directory
+list below with per-harness `Configure` expansion:
 
 - **Claude Code** (full-width card): MCP server (`~/.claude.json`), SessionStart
   hook, PreTool gate hook, PostRead stale-document warning hook, and PreCompact
