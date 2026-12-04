@@ -245,7 +245,7 @@ fn real_components_profile_grant_suggestion_confirm_reject_and_disconnect() {
     // Rules → Effective shows how rules resolve; its Project conventions tab
     // manages alpha's records, and Add convention saves a suggestion.
     app.press_key("alt+3").unwrap();
-    app.sees("Preferences agents receive").unwrap();
+    app.sees("id:rules.filter.applies").unwrap();
     app.presses("Project conventions · alpha").unwrap();
     writes_on(&mut app);
     let add = |app: &mut nsh_testing::Headless| {
@@ -295,7 +295,7 @@ fn real_components_profile_grant_suggestion_confirm_reject_and_disconnect() {
     // in the list and the Effective summary both read Applies.
     contains(&mut app, "Applies");
     app.presses("Effective").unwrap();
-    contains(&mut app, "Applies 1");
+    contains(&mut app, "Applies · 1");
     app.presses("Project conventions · alpha").unwrap();
     writes_on(&mut app);
     add(&mut app);
@@ -370,7 +370,7 @@ fn real_components_profile_grant_suggestion_confirm_reject_and_disconnect() {
     app.sees("本次 daemon 运行未开启写入").unwrap();
     app.press_key("Escape").unwrap();
     app.press_key("alt+3").unwrap();
-    app.sees("Agent 收到的偏好").unwrap();
+    app.sees("生效 · 1").unwrap();
     f.child.kill().unwrap();
     f.child.wait().unwrap();
     let startup = f.root.path().join("daemon-state/startup.json");

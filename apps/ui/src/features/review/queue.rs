@@ -1,12 +1,28 @@
 use super::actions::{available, disarm, refresh, review, write_grant};
-use super::formatting::origin_label;
+use super::formatting::{origin_label, scope_label};
 use super::records::status_word;
 use super::*;
 use precept_ui_core::operator::PreferenceRecord;
+use precept_ui_core::presentation::relative_rfc3339;
 use tokens::mix;
 
-/// The Queue tab: suggested-only rows, ascending id, bounded paging and an
-/// explicit watermark delta. An empty queue is a valid state, never an error.
+/// Client-side filter over loaded Review / scoped records (matches key, value,
+/// scope or tags; a leading `#` matches tags only).
+pub(super) fn matches_filter(r: &PreferenceRecord, query: &str) -> bool {
+    let q = query.trim().to_ascii_lowercase();
+    if q.is_empty() {
+        return true;
+    }
+    if let Some(tag) = q.strip_prefix('#') {
+        return r.tags.iter().any(|t| t.to_ascii_lowercase().contains(tag));
+    }
+    r.key.to_ascii_lowercase().contains(&q)
+        || r.value.to_ascii_lowercase().contains(&q)
+        || r.tags.iter().any(|t| t.to_ascii_lowercase().contains(&q))
+}
+
+/// The Queue tab: suggested-only rows grouped by scope, ascending id, bounded
+/// paging and an explicit watermark delta. An empty queue is a valid state.
 pub(super) fn queue_tab(model: Signal<Model>, delete_open: Signal<bool>) -> AnyElement {
     let m = model.get();
     let mut body = view().gap_2().flex_shrink_0();
@@ -30,7 +46,7 @@ pub(super) fn queue_tab(model: Signal<Model>, delete_open: Signal<bool>) -> AnyE
     if queue.records.is_empty() {
         return body
             .child(
-                ui::surface(model).child(
+                ui::list_surface(model).child(
                     ui::empty(model, m.word(Msg::ReviewQueueEmpty))
                         .icon(icons::REVIEW)
                         .description(m.word(Msg::ReviewQueueEmptyHelp)),
@@ -38,7 +54,21 @@ pub(super) fn queue_tab(model: Signal<Model>, delete_open: Signal<bool>) -> AnyE
             )
             .into_element();
     }
-    let records = std::rc::Rc::new(queue.records.clone());
+    let filtered: Vec<PreferenceRecord> = queue
+        .records
+        .iter()
+        .filter(|r| matches_filter(r, &m.operator.filter))
+        .cloned()
+        .collect();
+    if filtered.is_empty() {
+        return body
+            .child(
+                ui::list_surface(model)
+                    .child(ui::empty(model, m.word(Msg::NoMatching)).icon(icons::REVIEW)),
+            )
+            .into_element();
+    }
+    let records = std::rc::Rc::new(filtered);
     let selected_id = m.operator.selected_id;
     let more = queue.next_after_id.is_some();
     let duplicates = std::rc::Rc::new(duplicate_counts(&records));
@@ -49,8 +79,22 @@ pub(super) fn queue_tab(model: Signal<Model>, delete_open: Signal<bool>) -> AnyE
                 .text_color(move || palette(model).muted),
         );
     }
+    let group_label = {
+        let scope = records
+            .first()
+            .map(|r| scope_label(m.locale, &r.scope))
+            .unwrap_or_else(|| {
+                if m.operator.global {
+                    scope_label(m.locale, &Scope::Global)
+                } else {
+                    m.word(Msg::ScopeThisProject).to_owned()
+                }
+            });
+        format!("{scope} · {}", records.len())
+    };
     let list = loaded_list(
         model,
+        Some(group_label),
         records.iter().map(|r| r.id).collect(),
         {
             let records = records.clone();
@@ -79,7 +123,13 @@ pub(super) fn queue_tab(model: Signal<Model>, delete_open: Signal<bool>) -> AnyE
             }
         },
     );
-    body.child(list).into_element()
+    body.child(list)
+        .child(
+            text(m.word(Msg::ReviewQueueFootnote))
+                .text_size(px(ui::scale::text::CAPTION))
+                .text_color(move || palette(model).muted),
+        )
+        .into_element()
 }
 /// One pending suggestion: pressing its title inspects the exact record.
 pub(super) fn queue_row(
@@ -93,13 +143,13 @@ pub(super) fn queue_row(
     let id = r.id;
     let selected = selected_id == Some(id);
     let label = format!("#{} · {} · r{}", id, sanitize(&r.key, 120), r.revision);
-    let mut trailing = view()
-        .flex_row()
-        .items_center()
-        .gap_2()
+    let origin = origin_label(m.locale, r.origin);
+    let updated = relative_rfc3339(m.locale, &r.updated_at);
+    let mut badges = view().flex_row().flex_wrap().items_center().gap_1p5();
+    badges = badges
         .child(ui::badge(model, status_word(&m, &r.status)).variant(ui::BadgeVariant::Warning));
     if duplicates > 0 {
-        trailing = trailing.child(
+        badges = badges.child(
             ui::badge(
                 model,
                 m.word(Msg::ReviewDuplicatesLoaded)
@@ -108,28 +158,43 @@ pub(super) fn queue_row(
             .variant(ui::BadgeVariant::Info),
         );
     }
-    if selected {
-        trailing =
-            trailing.child(ui::badge(model, m.word(Msg::Selected)).variant(ui::BadgeVariant::Info));
-    }
+    let trailing = view()
+        .items_end()
+        .gap_0p5()
+        .child(
+            text(origin)
+                .text_size(px(ui::scale::text::CAPTION))
+                .text_color(move || palette(model).muted),
+        )
+        .child(ui::time_label(model, updated));
     view()
-        .px_3()
+        .px_4()
         .py_2p5()
         .transition_colors()
         .duration(ui::motion::ms(ui::motion::FAST))
         .ease_out()
         .bg(move || {
             if selected {
-                mix(palette(model).inset, palette(model).primary, 0.10)
+                palette(model).inset
             } else {
                 ui::tokens::canvas_panel(model)
             }
+        })
+        .hover(move |s| {
+            s.bg(move || {
+                if selected {
+                    palette(model).inset
+                } else {
+                    palette(model).text.opacity(ui::tokens::wash::HOVER)
+                }
+            })
         })
         .child(record_line(
             model,
             r,
             label,
             &format!("#{id} · r{}", r.revision),
+            Some(badges.into_element()),
             move || {
                 disarm(model, delete_open);
                 model.update(|m| {
@@ -172,14 +237,14 @@ pub(super) fn duplicate_counts(records: &[PreferenceRecord]) -> Vec<usize> {
 }
 
 /// A record's row: its checkbox, its origin as an icon in a column of its
-/// own, then the title (the key, then number and revision; it wraps, and its
-/// accessible name is `label`), the value's first line and the tags beneath,
-/// with `trailing` (status) at the right.
+/// own, then the title (monospace key, number and revision, inline badges),
+/// a one-line preview and compact tags beneath, with `trailing` at the right.
 pub(super) fn record_line(
     model: Signal<Model>,
     r: &PreferenceRecord,
     label: String,
     detail: &str,
+    inline_badge: Option<AnyElement>,
     on_open: impl Fn() + 'static,
     trailing: AnyElement,
 ) -> AnyElement {
@@ -190,6 +255,31 @@ pub(super) fn record_line(
         Origin::Agent => icons::AGENT,
     };
     let preview = precept_ui_core::presentation::preview_line(&r.value, 140);
+    let has_meta = !r.tags.is_empty()
+        || (r.status == "confirmed" && !r.enabled)
+        || r.rule.enforcement != precept_ui_core::operator::Enforcement::Advisory
+        || r.rule.priority != 0
+        || precept_ui_core::presentation::applies_words(&m, &r.rule.applies_to).is_some();
+    let mut header_row = view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_x_2()
+        .gap_y_0p5()
+        .child(
+            text(sanitize(&r.key, 120))
+                .font_family(crate::ui::fonts::UI_MONO)
+                .font_weight(FontWeight::MEDIUM)
+                .min_w_0(),
+        )
+        .child(
+            text(detail.to_owned())
+                .text_size(px(ui::scale::text::CAPTION))
+                .text_color(move || palette(model).muted),
+        );
+    if let Some(badge) = inline_badge {
+        header_row = header_row.child(badge);
+    }
     let title = view()
         .role(AccessibilityRole::Button)
         .label(label)
@@ -198,67 +288,37 @@ pub(super) fn record_line(
                 on_open()
             }
         })
-        .px_1()
         .rounded(px(ui::scale::radius::SMALL))
-        .transition_colors()
-        .duration(ui::motion::ms(ui::motion::FAST))
-        .hover(move |s| {
-            s.bg(mix(
-                ui::tokens::canvas_panel(model),
-                palette(model).text,
-                0.06,
-            ))
-        })
-        .focus(move |s| {
+        .focus_visible(move |s| {
             s.ring(px(2.0))
                 .ring_color(palette(model).primary.opacity(0.55))
         })
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .gap_x_2()
-                .child(
-                    text(sanitize(&r.key, 120))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .min_w_0(),
-                )
-                .child(
-                    text(detail.to_owned())
-                        .text_size(px(ui::scale::text::CAPTION))
-                        .text_color(move || palette(model).muted),
-                ),
-        );
+        .child(header_row);
+    let mut middle = view().flex_1().min_w_0().gap_0p5().child(title).child(
+        text(sanitize(&preview, 140))
+            .text_size(px(ui::scale::text::CAPTION))
+            .text_color(move || palette(model).muted)
+            .truncate(),
+    );
+    if has_meta {
+        middle = middle.child(record_meta(model, r));
+    }
     view()
         .flex_row()
-        .items_start()
+        .items_center()
         .gap_3()
-        .child(view().pt_0p5().child(pick(model, r)))
+        .child(pick(model, r))
         .child(
             view()
-                .w(px(ui::scale::icon::SM))
-                .pt_1()
+                .w(px(ui::scale::icon::MD))
                 .flex_shrink_0()
+                .items_center()
                 .label(origin)
                 .text_color(move || palette(model).muted)
-                .child(ui::icon::glyph(glyph, ui::scale::icon::SM)),
+                .child(ui::icon::glyph(glyph, ui::scale::icon::MD)),
         )
-        .child(
-            view()
-                .flex_1()
-                .min_w_0()
-                .gap_1()
-                .child(title)
-                .child(
-                    text(sanitize(&preview, 140))
-                        .px_1()
-                        .text_size(px(ui::scale::text::CAPTION))
-                        .text_color(move || palette(model).muted),
-                )
-                .child(view().px_1().child(record_meta(model, r))),
-        )
-        .child(view().pt_0p5().flex_shrink_0().child(trailing))
+        .child(middle)
+        .child(view().flex_shrink_0().child(trailing))
         .into_element()
 }
 /// The batch checkbox of a suggested row (nothing for other statuses).
@@ -416,6 +476,7 @@ pub(super) fn enforcement_word(m: &Model, e: precept_ui_core::operator::Enforcem
 /// exist (with the same load as a button, for keyboard and terminal).
 pub(super) fn loaded_list(
     model: Signal<Model>,
+    group_header: Option<String>,
     ids: Vec<i64>,
     row: impl Fn(usize) -> AnyElement + 'static,
     more: bool,
@@ -455,12 +516,18 @@ pub(super) fn loaded_list(
     })
     .keys(move || ids.clone())
     .viewport(ListViewport::Parent)
-    .estimated_item_size(px(64.0))
+    .estimated_item_size(px(60.0))
     .separator(move || view().h(px(1.0)).bg(move || palette(model).hairline));
     if more {
         list = list.on_load_more(move || load());
     }
-    body.child(ui::list_surface(model).child(list))
-        .child(view().w_full().items_center().py_2().child(footer))
+    let mut container = ui::list_surface(model);
+    if let Some(header) = group_header {
+        container = container
+            .child(ui::list_group_header(model, header, None))
+            .child(view().h(px(1.0)).bg(move || palette(model).hairline));
+    }
+    body.child(container.child(list))
+        .child(view().w_full().items_start().py_1().child(footer))
         .into_element()
 }

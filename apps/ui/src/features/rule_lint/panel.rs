@@ -5,7 +5,7 @@ use precept_ui_core::{
     rule_lint::{FileStatus, LintReport, LintStatus, Severity},
 };
 use tokens::palette;
-use ui::{BadgeVariant, ButtonSize, ButtonVariant, scale, surface};
+use ui::{BadgeVariant, ButtonSize, ButtonVariant, scale};
 
 const MAX_VISIBLE_FILES: usize = 20;
 const MAX_VISIBLE_DIAGNOSTICS: usize = 40;
@@ -314,58 +314,49 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
             error: m.rule_lint.error,
         }
     });
-    surface(model)
+    let actions = view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_2()
         .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .child(
-                    text(word(model, Msg::RuleLintHeading))
-                        .role(AccessibilityRole::Header)
-                        .font_weight(FontWeight::SEMIBOLD),
-                )
-                .child(
-                    view()
-                        .flex_row()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            ui::button(model, "")
-                                .label_fn(word(model, Msg::CheckRules))
-                                .icon(ui::icons::CODE)
-                                .size(ButtonSize::Small)
-                                .disabled(move || !model.get().rule_lint_ready())
-                                .loading(move || model.get().rule_lint.busy)
-                                .on_press(move || check(model)),
-                        )
-                        .child(
-                            ui::button(model, "")
-                                .test_id("rules.author.open")
-                                .label_fn(word(model, Msg::RuleAuthorOpen))
-                                .icon(ui::icons::PLUS)
-                                .size(ButtonSize::Small)
-                                .variant(ButtonVariant::Primary)
-                                .disabled(move || !model.get().rule_lint_ready())
-                                .on_press(move || features::rule_author::open(model)),
-                        )
-                        .child(
-                            ui::button(model, "")
-                                .label_fn(word(model, Msg::TemplatesOpen))
-                                .icon(ui::icons::FILE)
-                                .size(ButtonSize::Small)
-                                .variant(ButtonVariant::Ghost)
-                                .on_press(move || model.update(|m| m.rule_lint.open_templates())),
-                        )
-                        .child(ui::info(
-                            model,
-                            word(model, Msg::RuleLintHeading),
-                            word(model, Msg::RuleLintIntro),
-                        )),
-                ),
+            ui::button(model, "")
+                .test_id("rules.check")
+                .label_fn(word(model, Msg::CheckRules))
+                .icon(ui::icons::CODE)
+                .size(ButtonSize::Small)
+                .disabled(move || !model.get().rule_lint_ready())
+                .loading(move || model.get().rule_lint.busy)
+                .on_press(move || check(model)),
         )
-        .child(dynamic(move || state_view(model, state.get())))
+        .child(
+            ui::button(model, "")
+                .test_id("rules.author.open")
+                .label_fn(word(model, Msg::RuleAuthorOpen))
+                .icon(ui::icons::PLUS)
+                .size(ButtonSize::Small)
+                .variant(ButtonVariant::Primary)
+                .disabled(move || !model.get().rule_lint_ready())
+                .on_press(move || features::rule_author::open(model)),
+        )
+        .child(
+            ui::button(model, "")
+                .test_id("rules.templates.open")
+                .label_fn(word(model, Msg::TemplatesOpen))
+                .icon(ui::icons::FILE)
+                .size(ButtonSize::Small)
+                .variant(ButtonVariant::Ghost)
+                .on_press(move || model.update(|m| m.rule_lint.open_templates())),
+        )
+        .child(ui::info(
+            model,
+            word(model, Msg::RuleLintHeading),
+            word(model, Msg::RuleLintIntro),
+        ));
+    ui::section_fn(model, word(model, Msg::RuleLintHeading))
+        .trailing(actions)
+        .child(
+            ui::list(model)
+                .row(ui::list_row(model).child(dynamic(move || state_view(model, state.get())))),
+        )
 }

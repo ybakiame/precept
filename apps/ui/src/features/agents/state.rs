@@ -245,7 +245,7 @@ pub(super) fn mcp_detail(m: &Model, client: &str) -> String {
     }
 }
 
-pub(super) fn mcp_tile(model: Signal<Model>, agent: &'static Agent) -> impl IntoElement {
+pub(super) fn mcp_cell(model: Signal<Model>, agent: &'static Agent, width: f32) -> AnyElement {
     let client = agent.name;
     let project_local = agent.mcp == McpFormat::QoderProject;
     let installed = move || {
@@ -257,12 +257,30 @@ pub(super) fn mcp_tile(model: Signal<Model>, agent: &'static Agent) -> impl Into
             .and_then(|e| e.get(client))
             .is_some_and(|e| e.installed)
     };
-    super::configuration::agent_switch_row(
-        model,
-        word(model, Msg::FeatureMcp),
-        move || mcp_detail(&model.get(), client).into(),
-        ui::switch(
+    let control_id = format!("agents.mcp.{}", client.replace('_', "-"));
+    let status = computed(move || {
+        let m = model.get();
+        let Some(entries) = m.agents.mcp.as_ref() else {
+            return (ui::Status::Idle, Msg::AgentsMatrixStatusOff);
+        };
+        match entries.get(client) {
+            Some(e) if e.malformed => (ui::Status::Down, Msg::AgentsMatrixStatusMalformed),
+            Some(e) if e.installed && (!e.current || e.migration.as_deref() == Some("pending")) => {
+                (ui::Status::Warning, Msg::AgentsMatrixStatusOutdated)
+            }
+            Some(e) if e.installed => (ui::Status::Ok, Msg::AgentsMatrixStatusOn),
+            _ => (ui::Status::Idle, Msg::AgentsMatrixStatusOff),
+        }
+    });
+    let cell = view()
+        .w(px(width))
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .gap_1()
+        .child(ui::switch_id(
             model,
+            control_id,
             move || {
                 let m = model.get();
                 m.word(Msg::McpSpoken).replace("{name}", agent.label).into()
@@ -278,9 +296,20 @@ pub(super) fn mcp_tile(model: Signal<Model>, agent: &'static Agent) -> impl Into
                         .is_none_or(|e| !e.available || e.get(client).is_none_or(|s| s.malformed))
             },
             move |on| apply_mcp(model, client, on),
-        ),
-        false,
-    )
+        ))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_1()
+                .child(ui::status_dot(model, move || status.get().0))
+                .child(
+                    text(move || model.get().word(status.get().1))
+                        .text_size(px(scale::text::CAPTION))
+                        .text_color(move || palette(model).muted),
+                ),
+        );
+    ui::with_tooltip(model, cell, move || mcp_detail(&model.get(), client).into())
 }
 
 /// Reads the project's AGENTS.md pointer status.

@@ -71,6 +71,12 @@ impl Section {
         );
         self
     }
+    /// A custom trailing element beside the heading (a caption, control group,
+    /// or non-ghost action).
+    pub fn trailing(mut self, trailing: impl IntoElement) -> Self {
+        self.trailing = Some(trailing.into_element());
+        self
+    }
     /// Append content below the heading.
     pub fn child(mut self, child: impl IntoElement) -> Self {
         self.children.push(child.into_element());

@@ -1,32 +1,27 @@
 use super::*;
-use ui::ButtonSize;
+use precept_ui_core::presentation::relative_ms;
+use ui::{ButtonSize, list, list_row, section_fn, time_label_mono, time_text};
 
-/// One event: time, what happened, who asked and the outcome.
+/// One event: relative time (absolute UTC in tooltip), what happened,
+/// deduplicated actor, and exception-only outcome badge.
 pub(crate) fn activity_row(
     model: Signal<Model>,
     m: &Model,
     e: &precept_ui_core::activity::Event,
-) -> AnyElement {
-    view()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .gap_x_3()
-        .gap_y_1()
-        .py_1p5()
-        .border_t_1()
-        .border_color(move || palette(model).hairline)
+) -> ui::ListRow {
+    let when = relative_ms(m.locale, e.at_ms);
+    let mut r = list_row(model)
+        .compact()
         .child(
-            text(precept_ui_core::activity::clock(e.at_ms))
-                .font_family(crate::ui::fonts::UI_MONO)
-                .text_size(px(scale::text::CAPTION))
-                .text_color(move || palette(model).muted)
-                .flex_shrink_0(),
+            view()
+                .w(px(88.0))
+                .flex_shrink_0()
+                .child(time_label_mono(model, when)),
         )
         .child(
             view()
                 .flex_1()
-                .min_w(px(200.0))
+                .min_w(px(180.0))
                 .gap_0p5()
                 .child(text(m.activity_summary(e)))
                 .child(
@@ -34,18 +29,15 @@ pub(crate) fn activity_row(
                         .text_size(px(scale::text::CAPTION))
                         .text_color(move || palette(model).muted),
                 ),
-        )
-        .child(match m.activity_outcome(e) {
-            Some((word, tone)) => badge(model, word)
-                .variant(match tone {
-                    precept_ui_core::activity::Tone::Neutral => BadgeVariant::Neutral,
-                    precept_ui_core::activity::Tone::Warning => BadgeVariant::Warning,
-                    precept_ui_core::activity::Tone::Danger => BadgeVariant::Danger,
-                })
-                .into_element(),
-            None => view().into_element(),
-        })
-        .into_element()
+        );
+    if let Some((word, tone)) = m.activity_outcome(e) {
+        r = r.trailing(badge(model, word).variant(match tone {
+            precept_ui_core::activity::Tone::Neutral => BadgeVariant::Neutral,
+            precept_ui_core::activity::Tone::Warning => BadgeVariant::Warning,
+            precept_ui_core::activity::Tone::Danger => BadgeVariant::Danger,
+        }));
+    }
+    r
 }
 
 /// The most events listed (the daemon keeps more; Refresh reads the newest).
@@ -58,55 +50,55 @@ pub(crate) fn activity(model: Signal<Model>) -> impl IntoElement {
         let m = model.get();
         (m.agents.activity.clone(), m.locale)
     });
-    surface(model)
-        .title_fn(word(model, Msg::ActivityTitle))
+    let trailing = view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_2()
         .child(
-            view()
-                .flex_row()
-                .items_start()
-                .gap_3()
-                .child(
-                    text(move || {
-                        let m = model.get();
-                        let chain = m
-                            .agents
-                            .activity
-                            .page
-                            .as_ref()
-                            .and_then(|p| p.chain.clone());
-                        match chain {
-                            Some(c) if !c.ok => m
-                                .word(Msg::ChainBroken)
-                                .replace("{n}", &c.broken_at.unwrap_or(0).to_string()),
-                            Some(c) => m
-                                .word(if c.dropped > 0 {
-                                    Msg::ChainOkDropped
-                                } else {
-                                    Msg::ChainOk
-                                })
-                                .replace("{n}", &c.entries.to_string()),
-                            None => String::new(),
-                        }
-                    })
-                    .flex_1()
-                    .text_size(px(scale::text::CAPTION))
-                    .text_color(move || palette(model).muted),
-                )
-                .child(
-                    button(model, "")
-                        .label_fn(word(model, Msg::RefreshList))
-                        .spoken(word(model, Msg::ActivityRefresh))
-                        .size(ButtonSize::Small)
-                        .variant(ButtonVariant::Ghost)
-                        .icon(ui::icons::RESET)
-                        .loading(move || model.get().agents.activity.busy)
-                        .on_press(move || {
-                            if let Some(name) = model.get().selected_project.clone() {
-                                load_activity(model, name);
-                            }
-                        }),
-                ),
+            text(move || {
+                let m = model.get();
+                let chain = m
+                    .agents
+                    .activity
+                    .page
+                    .as_ref()
+                    .and_then(|p| p.chain.clone());
+                match chain {
+                    Some(c) if !c.ok => m
+                        .word(Msg::ChainBroken)
+                        .replace("{n}", &c.broken_at.unwrap_or(0).to_string()),
+                    Some(c) => m
+                        .word(if c.dropped > 0 {
+                            Msg::ChainOkDropped
+                        } else {
+                            Msg::ChainOk
+                        })
+                        .replace("{n}", &c.entries.to_string()),
+                    None => String::new(),
+                }
+            })
+            .text_size(px(scale::text::CAPTION))
+            .text_color(move || palette(model).muted),
         )
+        .child(
+            button(model, "")
+                .test_id("activity.refresh")
+                .label_fn(word(model, Msg::RefreshList))
+                .spoken(word(model, Msg::ActivityRefresh))
+                .size(ButtonSize::Small)
+                .variant(ButtonVariant::Ghost)
+                .icon(ui::icons::RESET)
+                .loading(move || model.get().agents.activity.busy)
+                .on_press(move || {
+                    if let Some(name) = model.get().selected_project.clone() {
+                        load_activity(model, name);
+                    }
+                }),
+        );
+
+    section_fn(model, word(model, Msg::ActivityTitle))
+        .trailing(trailing)
         .child(dynamic(move || {
             let (a, _) = state.get();
             let m = model.get_untracked();
@@ -120,21 +112,28 @@ pub(crate) fn activity(model: Signal<Model>) -> impl IntoElement {
                 return view().into_element();
             };
             if page.events.is_empty() {
-                return ui::empty(model, m.word(Msg::ActivityEmpty))
-                    .icon(ui::icons::AGENTS)
+                return surface(model)
+                    .child(ui::empty(model, m.word(Msg::ActivityEmpty)).icon(ui::icons::AGENTS))
                     .into_element();
             }
-            let headline = match page.last_read() {
-                Some(e) => m
-                    .word(Msg::ActivityLastRead)
-                    .replace("{time}", &precept_ui_core::activity::clock(e.at_ms))
-                    .replace("{client}", &m.activity_who(e)),
-                None => m.word(Msg::ActivityNeverRead).to_owned(),
+            let headline: AnyElement = match page.last_read() {
+                Some(e) => {
+                    let when = relative_ms(m.locale, e.at_ms);
+                    let line = m
+                        .word(Msg::ActivityLastRead)
+                        .replace("{time}", &when.relative)
+                        .replace("{client}", &m.activity_who(e));
+                    time_text(model, line, when.absolute)
+                }
+                None => text(m.word(Msg::ActivityNeverRead))
+                    .text_size(px(scale::text::CAPTION))
+                    .text_color(move || palette(model).muted)
+                    .into_element(),
             };
-            let mut list = view().child(text(headline).font_weight(FontWeight::MEDIUM).pb_2());
+            let mut rows = list(model).test_id("activity.list");
             for e in page.events.iter().take(SHOWN) {
-                list = list.child(activity_row(model, &m, e));
+                rows = rows.row(activity_row(model, &m, e));
             }
-            list.into_element()
+            view().gap_2().child(headline).child(rows).into_element()
         }))
 }

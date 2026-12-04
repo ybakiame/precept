@@ -379,7 +379,7 @@ fn real_components_review_queue_detail_history_deprecate_and_delete() {
 /// Rules → Effective → Project conventions, read and writable.
 fn manage_project(app: &mut nsh_testing::Headless) {
     app.press_key("alt+3").unwrap();
-    app.sees("Preferences agents receive").unwrap();
+    app.sees("id:rules.filter.applies").unwrap();
     app.presses("Project conventions · alpha").unwrap();
     writes_on(app);
 }

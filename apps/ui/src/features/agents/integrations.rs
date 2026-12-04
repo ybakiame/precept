@@ -1,10 +1,33 @@
-use super::configuration::{configure, exclude_tile, hook_tile, level_badge, pointer_tile};
-use super::state::{apply_exclude, apply_pointer, apply_refresh, caption, mcp_tile, word};
+use super::configuration::{configure, exclude_tile, hook_cell, pointer_tile};
+use super::state::{apply_exclude, apply_pointer, apply_refresh, caption, mcp_cell, word};
 use super::*;
+use precept_ui_core::mcp::Level;
+use ui::{ButtonSize, ChipVariant, Status, chip, list, list_row, list_surface, status_dot};
 
-/// Entries in the agents' configuration that still name an older Precept
-/// installation: what changes, and one action that updates them all.
-fn refresh_banner(model: Signal<Model>) -> impl IntoElement {
+const MATRIX_COL: f32 = 86.0;
+
+fn refresh_state(m: &Model, agent_name: &str) -> Option<bool> {
+    let refresh = m.agents.refresh.as_ref()?;
+    let mut found = false;
+    let mut broken = false;
+    for h in &refresh.hooks {
+        if h.vendor == agent_name {
+            found = true;
+            broken |= h.broken;
+        }
+    }
+    for e in &refresh.mcp {
+        if e.client == agent_name {
+            found = true;
+            broken |= e.broken;
+        }
+    }
+    found.then_some(broken)
+}
+
+/// Compact inline disclosure of outdated or broken entries when present,
+/// paired with the header's Update entries action.
+fn refresh_details(model: Signal<Model>) -> impl IntoElement {
     dynamic(move || {
         let m = model.get();
         let Some(r) = m.agents.refresh.clone().filter(|r| r.count() > 0) else {
@@ -65,88 +88,39 @@ fn refresh_banner(model: Signal<Model>) -> impl IntoElement {
             );
         }
         let broken = r.broken();
-        view()
-            .gap_2()
-            .p_3()
-            .rounded(px(ui::scale::radius::CONTROL))
-            .border_1()
-            .border_color(move || {
-                if broken {
-                    palette(model).error
-                } else {
-                    palette(model).warning
-                }
-            })
-            .child(text(title).font_weight(FontWeight::SEMIBOLD))
-            .child(
-                text(m.word(Msg::RefreshBody))
-                    .text_size(px(ui::scale::text::CAPTION))
-                    .text_color(move || palette(model).muted),
-            )
-            .child(lines)
-            .child(
-                text(move || model.get().agents.refresh_error.clone().unwrap_or_default())
-                    .text_size(px(ui::scale::text::CAPTION))
-                    .text_color(move || palette(model).error),
-            )
-            .child(
-                view().flex_row().child(
-                    button(model, "")
-                        .label_fn(word(model, Msg::RefreshApply))
-                        .variant(ButtonVariant::Primary)
-                        .size(ui::ButtonSize::Small)
-                        .test_id("agents-refresh-apply")
-                        .loading(move || model.get().agents.refresh_busy)
-                        .on_press(move || apply_refresh(model)),
+        list(model)
+            .row(
+                list_row(model).warning_tint().align_start().child(
+                    view()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_1p5()
+                        .child(text(title).font_weight(FontWeight::SEMIBOLD).text_color(
+                            move || {
+                                if broken {
+                                    palette(model).error
+                                } else {
+                                    palette(model).warning
+                                }
+                            },
+                        ))
+                        .child(
+                            text(m.word(Msg::RefreshBody))
+                                .text_size(px(ui::scale::text::CAPTION))
+                                .text_color(move || palette(model).muted),
+                        )
+                        .child(lines)
+                        .child(
+                            text(move || {
+                                model.get().agents.refresh_error.clone().unwrap_or_default()
+                            })
+                            .text_size(px(ui::scale::text::CAPTION))
+                            .text_color(move || palette(model).error),
+                        ),
                 ),
             )
             .into_element()
     })
-}
-
-fn agent_card_header(model: Signal<Model>, agent: &'static Agent) -> impl IntoElement {
-    view()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .child(
-            text(agent.label)
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_size(px(scale::text::SUBTITLE)),
-        )
-        .child(level_badge(model, agent.name))
-}
-
-/// One agent's card: MCP, the session-start and gate hooks and, for a harness
-/// that reads Claude Code's full hook shape, the post-read, pre-compaction
-/// and correction reminders.
-fn agent_card(model: Signal<Model>, agent: &'static Agent) -> impl IntoElement {
-    let mut tiles = view()
-        .gap_0()
-        .child(mcp_tile(model, agent))
-        .child(hook_tile(
-            model,
-            agent,
-            "session_start",
-            Msg::FeatureSessionStart,
-        ))
-        .child(hook_tile(model, agent, "pre_tool", Msg::FeaturePreToolGate));
-    if agent.full_events {
-        tiles = tiles
-            .child(hook_tile(model, agent, "post_read", Msg::FeaturePostRead))
-            .child(hook_tile(
-                model,
-                agent,
-                "pre_compact",
-                Msg::FeaturePreCompact,
-            ))
-            .child(hook_tile(model, agent, "prompt", Msg::FeaturePrompt));
-    }
-    surface(model)
-        .child(agent_card_header(model, agent))
-        .child(tiles)
 }
 
 fn is_connected(m: &Model, agent: &Agent) -> bool {
@@ -157,16 +131,172 @@ fn is_connected(m: &Model, agent: &Agent) -> bool {
             .any(|e| e.installed && e.client == agent.name)
     });
     let hook_installed = m.agents.hooks.as_ref().is_some_and(|hooks| {
-        ["session_start", "prompt"]
-            .into_iter()
-            .any(|event| hooks.of(agent.name, event).is_some_and(|h| h.installed))
+        [
+            "session_start",
+            "pre_tool",
+            "post_read",
+            "pre_compact",
+            "prompt",
+        ]
+        .into_iter()
+        .any(|event| hooks.of(agent.name, event).is_some_and(|h| h.installed))
     });
     mcp_installed || hook_installed
 }
 
-/// Per-agent integrations grouped active-first (connected/expanded harnesses
-/// in an active grid above a collapsed quiet directory for unused harnesses),
-/// followed by shared repository integration and manual setup.
+fn not_supported_cell(model: Signal<Model>) -> AnyElement {
+    view()
+        .w(px(MATRIX_COL))
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .accessible(true)
+        .label(move || model.get().word(Msg::AgentsMatrixNotSupported))
+        .child(
+            text("—")
+                .text_size(px(scale::text::CAPTION))
+                .text_color(move || palette(model).muted),
+        )
+        .into_element()
+}
+
+fn matrix_header(model: Signal<Model>, m: &Model) -> AnyElement {
+    let col = |msg: Msg| {
+        view()
+            .w(px(MATRIX_COL))
+            .flex_shrink_0()
+            .items_center()
+            .justify_center()
+            .px_1()
+            .child(
+                text(m.word(msg))
+                    .text_size(px(scale::text::CAPTION))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(move || palette(model).muted),
+            )
+    };
+    view()
+        .w_full()
+        .flex_row()
+        .items_center()
+        .px_4()
+        .py_2p5()
+        .child(
+            view().flex_1().min_w(px(148.0)).child(
+                text(m.word(Msg::AgentsMatrixColHarness))
+                    .text_size(px(scale::text::CAPTION))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(move || palette(model).muted),
+            ),
+        )
+        .child(col(Msg::AgentsMatrixColMcp))
+        .child(col(Msg::AgentsMatrixColBriefing))
+        .child(col(Msg::AgentsMatrixColGate))
+        .child(col(Msg::AgentsMatrixColRead))
+        .child(col(Msg::AgentsMatrixColCompact))
+        .child(col(Msg::AgentsMatrixColCorrection))
+        .into_element()
+}
+
+fn matrix_row(model: Signal<Model>, agent: &'static Agent) -> AnyElement {
+    let name = agent.name;
+    let status = computed(move || {
+        let m = model.get();
+        let refresh = refresh_state(&m, name);
+        let level = m.agents.level(name);
+        let dot = if let Some(broken) = refresh {
+            if broken {
+                Status::Down
+            } else {
+                Status::Warning
+            }
+        } else {
+            match level {
+                Some(Level::Full | Level::Hooks | Level::Mcp) => Status::Ok,
+                _ => Status::Idle,
+            }
+        };
+        let caption_msg = if let Some(broken) = refresh {
+            if broken {
+                Msg::DashboardAgentBroken
+            } else {
+                Msg::DashboardAgentOutdated
+            }
+        } else {
+            match level {
+                Some(Level::Full) => Msg::LevelFull,
+                Some(Level::Hooks) => Msg::LevelHooks,
+                Some(Level::Mcp) => Msg::LevelMcp,
+                Some(Level::None) => Msg::LevelNone,
+                None => Msg::LevelUnknown,
+            }
+        };
+        (dot, caption_msg, refresh.is_some())
+    });
+
+    let harness_cell = view()
+        .flex_1()
+        .min_w(px(148.0))
+        .flex_row()
+        .items_center()
+        .gap_2p5()
+        .child(status_dot(model, move || status.get().0))
+        .child(
+            view()
+                .flex_1()
+                .min_w_0()
+                .gap_0p5()
+                .child(text(agent.label).font_weight(FontWeight::MEDIUM))
+                .child(
+                    text(move || model.get().word(status.get().1))
+                        .text_size(px(scale::text::CAPTION))
+                        .text_color(move || {
+                            let (dot, _, warn) = status.get();
+                            let p = palette(model);
+                            if dot == Status::Down {
+                                p.error
+                            } else if warn {
+                                p.warning
+                            } else {
+                                p.muted
+                            }
+                        }),
+                ),
+        );
+
+    let full_cells: [AnyElement; 3] = if agent.full_events {
+        [
+            hook_cell(model, agent, "post_read", MATRIX_COL),
+            hook_cell(model, agent, "pre_compact", MATRIX_COL),
+            hook_cell(model, agent, "prompt", MATRIX_COL),
+        ]
+    } else {
+        [
+            not_supported_cell(model),
+            not_supported_cell(model),
+            not_supported_cell(model),
+        ]
+    };
+
+    view()
+        .w_full()
+        .flex_row()
+        .items_center()
+        .px_4()
+        .py_2p5()
+        .border_t_1()
+        .border_color(move || palette(model).hairline)
+        .child(harness_cell)
+        .child(mcp_cell(model, agent, MATRIX_COL))
+        .child(hook_cell(model, agent, "session_start", MATRIX_COL))
+        .child(hook_cell(model, agent, "pre_tool", MATRIX_COL))
+        .children(full_cells)
+        .into_element()
+}
+
+/// Per-agent integrations rendered as a single harness matrix with an inline
+/// "Not set up" chip footer, followed by Repository integrations and folded
+/// manual setup.
 pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
     let expanded = signal(std::collections::BTreeSet::<&'static str>::new());
     let active_names = computed(move || {
@@ -185,7 +315,29 @@ pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
             .collect();
         (names, m.locale)
     });
-    let active_section = dynamic(move || {
+
+    let update_button = dynamic(move || {
+        let m = model.get();
+        let count = m.agents.refresh.as_ref().map_or(0, |r| r.count());
+        if count == 0 {
+            return view().into_element();
+        }
+        let broken = m.agents.refresh.as_ref().is_some_and(|r| r.broken());
+        button(model, "")
+            .test_id("agents-refresh-apply")
+            .label_fn(word(model, Msg::RefreshApply))
+            .variant(if broken {
+                ButtonVariant::Primary
+            } else {
+                ButtonVariant::Default
+            })
+            .size(ButtonSize::Small)
+            .loading(move || model.get().agents.refresh_busy)
+            .on_press(move || apply_refresh(model))
+            .into_element()
+    });
+
+    let matrix_card = dynamic(move || {
         let (names, _) = active_names.get();
         let m = model.get_untracked();
         let mut active_agents = Vec::new();
@@ -197,102 +349,56 @@ pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
                 available_agents.push(agent);
             }
         }
-        let cards = view()
-            .flex_row()
-            .flex_wrap()
-            .items_start()
-            .gap_4()
-            .children(active_agents.into_iter().map(|agent| {
-                view()
-                    .flex_1()
-                    .min_w(px(380.0))
-                    .child(agent_card(model, agent))
-            }));
-        let mut out = view().gap_4().child(
-            view()
-                .gap_2()
-                .child(
-                    text(m.word(Msg::AgentsConnectedHeading))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(px(scale::text::SUBTITLE)),
-                )
-                .child(cards),
-        );
+        let mut table = list_surface(model)
+            .test_id("agents.matrix")
+            .child(matrix_header(model, &m));
+        for agent in active_agents {
+            table = table.child(matrix_row(model, agent));
+        }
         if !available_agents.is_empty() {
-            let heading = m
-                .word(Msg::AgentsAvailableHeading)
-                .replace("{n}", &available_agents.len().to_string());
-            let mut grid = view().flex_row().flex_wrap().gap_2();
+            let mut footer = view()
+                .w_full()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .px_4()
+                .py_2p5()
+                .border_t_1()
+                .border_color(move || palette(model).hairline)
+                .bg(move || palette(model).inset.opacity(0.40))
+                .child(
+                    text(m.word(Msg::AgentsMatrixNotSetUp))
+                        .text_size(px(scale::text::CAPTION))
+                        .text_color(move || palette(model).muted),
+                );
             for agent in available_agents {
                 let name = agent.name;
-                let spoken = format!("{} {}", m.word(Msg::AgentsConfigure), agent.label);
-                grid = grid.child(
-                    view()
-                        .flex_1()
-                        .min_w(px(230.0))
-                        .p_3()
-                        .rounded(px(scale::radius::CONTROL))
-                        .border_1()
-                        .border_color(move || palette(model).hairline)
-                        .bg(move || ui::tokens::canvas_panel(model))
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(
-                            view()
-                                .flex_1()
-                                .min_w_0()
-                                .gap_1()
-                                .child(text(agent.label).font_weight(FontWeight::MEDIUM))
-                                .child(view().items_start().child(level_badge(model, agent.name))),
-                        )
-                        .child(
-                            button(model, "")
-                                .label_fn(word(model, Msg::AgentsConfigure))
-                                .spoken(move || spoken.clone().into())
-                                .variant(ButtonVariant::Ghost)
-                                .size(ui::ButtonSize::Small)
-                                .on_press(move || {
-                                    expanded.update(|set| {
-                                        set.insert(name);
-                                    });
-                                }),
-                        ),
+                let id = format!("agents.add.{}", agent.name.replace('_', "-"));
+                let spoken = m
+                    .word(Msg::AgentsMatrixAddSpoken)
+                    .replace("{name}", agent.label);
+                footer = footer.child(
+                    chip(model, agent.label)
+                        .variant(ChipVariant::Add)
+                        .test_id(id)
+                        .trailing_icon(icons::PLUS)
+                        .spoken(move || spoken.clone().into())
+                        .on_press(move || {
+                            expanded.update(|set| {
+                                set.insert(name);
+                            });
+                        }),
                 );
             }
-            out = out.child(
-                view()
-                    .gap_2()
-                    .child(
-                        text(heading)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_size(px(scale::text::SUBTITLE)),
-                    )
-                    .child(grid),
-            );
+            table = table.child(footer);
         }
-        out.into_element()
+        table.into_element()
     });
-    let shared = surface(model)
-        .title_fn(word(model, Msg::SharedIntegrationsTitle))
-        .child(
-            view()
-                .gap_0()
-                .child(pointer_tile(model))
-                .child(exclude_tile(model)),
-        )
-        .child({
-            let shown = computed(move || model.get().locale);
-            dynamic(move || {
-                let _ = shown.get();
-                let words = model.get_untracked().word(Msg::OtherAgentsShort).to_owned();
-                ui::markdown_view(model, words).into_element()
-            })
-        });
-    view()
-        .gap_4()
-        .child(refresh_banner(model))
+
+    let harnesses_section = ui::section_fn(model, word(model, Msg::AgentsHarnessesHeading))
+        .trailing(update_button)
+        .child(refresh_details(model))
         .child(
             text(move || {
                 let m = model.get();
@@ -303,15 +409,45 @@ pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
                     .or_else(|| m.agents.exclude_error.clone())
                     .unwrap_or_default()
             })
+            .style_when(
+                move || {
+                    let m = model.get();
+                    m.agents.hooks_error.is_none()
+                        && m.agents.pointer_error.is_none()
+                        && m.agents.exclude_error.is_none()
+                },
+                |s| s.hidden(),
+            )
             .text_size(px(scale::text::CAPTION))
             .text_color(move || palette(model).error),
         )
-        .child(active_section)
+        .child(matrix_card)
         .child(qoder_git_warning(model))
-        .child(shared)
+        .child(
+            text(word(model, Msg::AgentsMatrixFootnote))
+                .text_size(px(scale::text::CAPTION))
+                .text_color(move || palette(model).muted),
+        );
+
+    let repo_section = ui::section_fn(model, word(model, Msg::AgentsRepoHeading))
+        .child(
+            list(model)
+                .row(pointer_tile(model))
+                .row(exclude_tile(model)),
+        )
+        .child({
+            let shown = computed(move || model.get().locale);
+            dynamic(move || {
+                let _ = shown.get();
+                let words = model.get_untracked().word(Msg::OtherAgentsShort).to_owned();
+                ui::markdown_view(model, words).into_element()
+            })
+        });
+
+    view().gap_6().child(harnesses_section).child(repo_section)
 }
 
-/// Under the Qoder cards: a warning while Qoder's project file, which names
+/// Under the matrix: a warning while Qoder's project file, which names
 /// this machine's paths, is installed and a commit could include it.
 fn qoder_git_warning(model: Signal<Model>) -> impl IntoElement {
     let message = move || {

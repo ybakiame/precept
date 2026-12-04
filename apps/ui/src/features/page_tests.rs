@@ -96,7 +96,10 @@ fn DashboardPage() -> impl IntoElement {
 
 #[test]
 fn unrelated_updates_do_not_rebuild_a_long_rules_page() {
-    let mut app = nsh_testing::Headless::start(EngineConfig::new(Root::of::<LongRules>())).unwrap();
+    let mut config = EngineConfig::new(Root::of::<LongRules>());
+    // The Desktop's default window: the Rules table is laid out for it.
+    config.viewport = Size::new(px(1180.0), px(780.0));
+    let mut app = nsh_testing::Headless::start(config).unwrap();
     app.wait_for("rule-0000").unwrap();
     let built = builds(&RULES_THREAD);
     for _ in 0..20 {
@@ -289,10 +292,12 @@ fn BuiltinRulesView() -> impl IntoElement {
 
 #[test]
 fn builtin_rules_tab_renders_catalog_gate_warning_and_recommend_preview() {
-    let mut app =
-        nsh_testing::Headless::start(EngineConfig::new(Root::of::<BuiltinRulesView>())).unwrap();
+    let mut config = EngineConfig::new(Root::of::<BuiltinRulesView>());
+    // The Desktop's default window: the Rules table is laid out for it.
+    config.viewport = Size::new(px(1180.0), px(780.0));
+    let mut app = nsh_testing::Headless::start(config).unwrap();
     // Effective view renders the active built-in rule.
-    app.wait_for("Built-in rules").unwrap();
+    app.wait_for("Built-in · 2 of 12 on").unwrap();
     assert!(app.screen().shows("Block destructive Git history rewrites"));
     assert!(app.screen().shows("All projects"));
     assert!(app.screen().shows("This project"));
@@ -402,6 +407,7 @@ fn MemoryWorkbenchView() -> impl IntoElement {
     initial.memory_page = true;
     initial.select(0);
     initial.memory.project = Some("alpha".into());
+    initial.memory.loaded_key = Some((initial.epoch, "alpha".into()));
     initial.memory.list = Some(
         precept_ui_core::memory::parse(serde_json::json!({
             "entries": [
@@ -459,7 +465,11 @@ fn memory_filter_and_batch_selection_preview_dialog() {
     let mut app =
         nsh_testing::Headless::start(EngineConfig::new(Root::of::<MemoryWorkbenchView>())).unwrap();
     app.wait_for("Fading attempt note").unwrap();
-    assert!(app.screen().shows("Pinned environment lesson"));
+    assert!(
+        app.screen().shows("Pinned environment lesson"),
+        "expected Pinned environment lesson in {:?}",
+        app.screen().texts()
+    );
 
     app.press("id:memory.state.resolved").unwrap();
     app.wait_for_gone("Fading attempt note", std::time::Duration::from_secs(5))
@@ -657,7 +667,7 @@ fn sessions_group_same_conversation_and_format_unknown_agent() {
     app.wait_for("Same conversation").unwrap();
     assert!(app.screen().shows("Initial rollout setup"));
 
-    app.press("Initial rollout setup · Closed · Started 2025-11-20 12:00 UTC")
+    app.press("Initial rollout setup · Closed · Started Nov 20, 2025")
         .unwrap();
     app.wait_until(
         "switched to sibling session",
@@ -787,6 +797,7 @@ fn DashboardAttentionWorkbench() -> impl IntoElement {
         ..Default::default()
     });
     initial.memory.project = Some("alpha".into());
+    initial.memory.loaded_key = Some((initial.epoch, "alpha".into()));
     initial.memory.list = Some(
         precept_ui_core::memory::parse(serde_json::json!({
             "entries": [
@@ -866,7 +877,7 @@ fn dashboard_attention_rows_fact_strip_work_and_agents_navigate() {
     assert!(app.screen().shows("2 done · 1 doing · 1 to do"));
     assert!(app.screen().shows("No handoff saved for this workspace"));
     assert!(app.screen().shows("Claude Code"));
-    assert!(app.screen().shows("Read context 2025-11-20 12:04 UTC"));
+    assert!(app.screen().shows("Read context Nov 20, 2025"));
     assert!(app.screen().shows("Codex"));
     assert!(app.screen().shows("Entries outdated"));
     assert!(app.screen().shows("Hooks + MCP"));
@@ -1007,4 +1018,600 @@ fn sidebar_selection_status_row_and_title_bar_match_shell_contract() {
             .expanded,
         Some(false)
     );
+}
+
+#[component]
+fn RulesRedesignWorkbench() -> impl IntoElement {
+    let mut initial = Model::fixture();
+    initial.live = true;
+    initial.section = Section::Rules;
+    initial.select(0);
+    initial.project_add.write_enabled = Some(true);
+    let snapshot = Arc::make_mut(initial.data.as_mut().unwrap());
+    snapshot.directory = vec![precept_ui_core::ProjectEntry {
+        name: "alpha".into(),
+        label: None,
+        root: "/home/u/alpha".into(),
+        state: "ready".into(),
+        agents: true,
+        propose: true,
+        gate: false,
+        builtins: vec!["destructive-git-guard".into()],
+        overrides: Default::default(),
+        defaults: vec!["destructive-git-guard".into()],
+    }];
+    snapshot.projects[0].context.builtin_rules = vec![precept_ui_core::BuiltinRule {
+        id: "destructive-git-guard".into(),
+        key: "destructive-git-guard".into(),
+        title: "Block destructive Git history rewrites".into(),
+        text: "Never rewrite shared Git history.".into(),
+        tags: vec!["git".into(), "safety".into()],
+        category: "safety".into(),
+        enforcement: "hard".into(),
+        guards: 7,
+    }];
+    let data_ptr = Arc::as_ptr(initial.data.as_ref().unwrap()) as usize;
+    initial.resolution.project = Some("alpha".into());
+    initial.resolution.loaded_key = Some((data_ptr, "alpha".into(), None));
+    let model = signal(initial);
+    console(model)
+}
+
+#[test]
+fn rules_page_table_filters_builtins_and_chinese_fit() {
+    let mut cfg = EngineConfig::new(Root::of::<RulesRedesignWorkbench>());
+    cfg.viewport = Size::new(px(1240.0), px(820.0));
+    let mut app = nsh_testing::Headless::start(cfg).unwrap();
+    app.wait_for("Repository rules · 1").unwrap();
+    // Unified table columns, repository file, preferences, and built-in group.
+    for expected in [
+        "Rule",
+        "Source",
+        "Enforcement",
+        "Tags",
+        "State",
+        ".precept/rules/formatter.md",
+        "Preferences · 2",
+        "Built-in · 1 of 12 on",
+    ] {
+        assert!(
+            app.screen().shows(expected),
+            "missing `{expected}` on Rules page"
+        );
+    }
+    // Quiet state filter chips and empty filter state.
+    assert_eq!(app.screen().count("id:rules.filter.applies").unwrap(), 1);
+    assert_eq!(app.screen().count("id:rules.filter.off").unwrap(), 1);
+    assert_eq!(app.screen().count("id:rules.filter.overridden").unwrap(), 1);
+    app.press("id:rules.filter.off").unwrap();
+    app.wait_for("No rules in this filter").unwrap();
+    app.press("id:rules.filter.applies").unwrap();
+    app.wait_for("Preferences · 2").unwrap();
+
+    // Manage built-ins link jumps directly to the Built-in tab.
+    app.press("id:rules.manage-builtins").unwrap();
+    app.wait_for("Workflow & memory discipline").unwrap();
+    assert_eq!(
+        app.screen()
+            .count("id:rules.builtin.default.destructive-git-guard")
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        app.screen()
+            .count("id:rules.builtin.inherit.destructive-git-guard")
+            .unwrap(),
+        1
+    );
+
+    // Chinese localization renders cleanly across Effective and Built-in.
+    app.press_key("mod+l").unwrap();
+    app.wait_for("工作流与记忆纪律").unwrap();
+    app.press("id:rules.effective").unwrap();
+    app.wait_for("生效情况").unwrap();
+    for expected in ["规则", "来源", "强度", "状态", "管理内置规则"] {
+        assert!(app.screen().shows(expected), "missing ZH `{expected}`");
+    }
+}
+
+#[component]
+fn AgentsMatrixWorkbench() -> impl IntoElement {
+    let mut initial = Model::fixture();
+    initial.live = true;
+    initial.agents_page = true;
+    initial.select(0);
+    let snapshot = Arc::make_mut(initial.data.as_mut().unwrap());
+    snapshot.directory = vec![precept_ui_core::ProjectEntry {
+        name: "alpha".into(),
+        label: None,
+        root: "/home/u/alpha".into(),
+        state: "ready".into(),
+        agents: true,
+        propose: true,
+        gate: true,
+        builtins: Vec::new(),
+        overrides: Default::default(),
+        defaults: Vec::new(),
+    }];
+    initial.agents.mcp = Some(precept_ui_core::mcp::McpEntries {
+        available: true,
+        clients: vec![
+            precept_ui_core::mcp::McpEntry {
+                client: "claude".into(),
+                file: "/home/u/.claude.json".into(),
+                installed: true,
+                current: true,
+                ..Default::default()
+            },
+            precept_ui_core::mcp::McpEntry {
+                client: "codex".into(),
+                file: "/home/u/.codex/config.toml".into(),
+                installed: true,
+                current: true,
+                ..Default::default()
+            },
+        ],
+    });
+    initial.agents.refresh = Some(
+        serde_json::from_value(serde_json::json!({
+            "hooks": [{
+                "vendor": "codex",
+                "project": "alpha",
+                "event": "session_start",
+                "file": "/home/u/.codex/hooks.json",
+                "from": "/old/precept",
+                "to": "/new/precept",
+                "broken": false
+            }],
+            "mcp": [],
+            "hook_files": {}
+        }))
+        .unwrap(),
+    );
+    initial.agents.project = Some("alpha".into());
+    let model = signal(initial);
+    nsh_core::element::desktop::window()
+        .id("main")
+        .content(move || {
+            view()
+                .flex_1()
+                .child(
+                    ui::button(model, "Switch ZH")
+                        .test_id("test.switch-zh")
+                        .on_press(move || {
+                            model.update(|m| m.locale = precept_ui_core::i18n::Locale::ZhCn)
+                        }),
+                )
+                .child(scroll().child(features::agents::page(model)))
+                .into_element()
+        })
+        .into_element()
+}
+
+#[test]
+fn agents_matrix_cells_outdated_actions_and_chinese_fit() {
+    let mut cfg = EngineConfig::new(Root::of::<AgentsMatrixWorkbench>());
+    cfg.viewport = Size::new(px(1240.0), px(820.0));
+    let mut app = nsh_testing::Headless::start(cfg).unwrap();
+    app.wait_for("Harnesses on this computer").unwrap();
+    assert_eq!(app.screen().count("id:agents.matrix").unwrap(), 1);
+    for col in [
+        "Harness",
+        "MCP tools",
+        "Session briefing",
+        "Tool gate",
+        "Read warning",
+        "Compaction",
+        "Correction",
+    ] {
+        assert!(app.screen().shows(col), "missing matrix column `{col}`");
+    }
+    // Connected harnesses appear as matrix rows; Codex shows Outdated and em-dash for unsupported columns.
+    assert!(app.screen().shows("Claude Code"));
+    assert!(app.screen().shows("Codex"));
+    assert!(app.screen().shows("Entries outdated"));
+    assert!(app.screen().shows("—"));
+    // Actions in one place: Update entries, access switches, repo switches, and Not set up chips.
+    assert_eq!(app.screen().count("id:agents-refresh-apply").unwrap(), 1);
+    assert_eq!(app.screen().count("id:agents.access.share").unwrap(), 1);
+    assert_eq!(app.screen().count("id:agents.access.propose").unwrap(), 1);
+    assert_eq!(app.screen().count("id:agents.access.gate").unwrap(), 1);
+    assert_eq!(app.screen().count("id:agents.repo.pointer").unwrap(), 1);
+    assert_eq!(app.screen().count("id:agents.repo.exclude").unwrap(), 1);
+    assert_eq!(app.screen().count("id:agents.add.qoder").unwrap(), 1);
+
+    // Chinese locale renders matrix headings and controls cleanly.
+    app.press("id:test.switch-zh").unwrap();
+    app.wait_for("本机已安装的代理").unwrap();
+    for zh in [
+        "代理",
+        "MCP 工具",
+        "会话简报",
+        "工具门禁",
+        "未配置",
+        "仓库集成",
+    ] {
+        assert!(app.screen().shows(zh), "missing ZH `{zh}`");
+    }
+}
+
+#[component]
+fn MemoryRedesignWorkbench() -> impl IntoElement {
+    let mut initial = Model::fixture();
+    initial.live = true;
+    initial.memory_page = true;
+    initial.select(0);
+    initial.memory.project = Some("alpha".into());
+    initial.memory.loaded_key = Some((initial.epoch, "alpha".into()));
+    initial.memory.list = Some(
+        precept_ui_core::memory::parse(serde_json::json!({
+            "entries": [
+                {
+                    "id": "1111111111111111",
+                    "kind": "caution",
+                    "title": "Never edit generated schema",
+                    "body": "SECRET_BODY_ONLY_IN_SHEET_CAUTION",
+                    "updated_ms": 1_763_640_000_000_u64,
+                    "by": "codex · codex 1",
+                    "weight": 82.0,
+                    "recalls": 4,
+                    "disputed": {
+                        "by": "claude-code 2.1.0",
+                        "at_ms": 1_763_640_000_000_u64,
+                        "reason": "Schema moved to codegen crate"
+                    }
+                },
+                {
+                    "id": "2222222222222222",
+                    "kind": "environment",
+                    "title": "Workspace builds offline",
+                    "body": "SECRET_BODY_ONLY_IN_SHEET_ENV",
+                    "updated_ms": 1_763_640_000_000_u64,
+                    "by": "codex · codex 1",
+                    "weight": 100.0,
+                    "recalls": 2,
+                    "pinned": true
+                },
+                {
+                    "id": "3333333333333333",
+                    "kind": "lesson",
+                    "title": "Old cache tip",
+                    "body": "SECRET_BODY_ONLY_IN_SHEET_OLD",
+                    "updated_ms": 1_763_640_000_000_u64,
+                    "by": null,
+                    "weight": 40.0,
+                    "replaced_by": "2222222222222222"
+                }
+            ]
+        }))
+        .unwrap(),
+    );
+    let model = signal(initial);
+    nsh_core::element::desktop::window()
+        .id("main")
+        .content(move || {
+            view()
+                .flex_1()
+                .child(
+                    ui::button(model, "Switch ZH")
+                        .test_id("test.mem-zh")
+                        .on_press(move || {
+                            model.update(|m| m.locale = precept_ui_core::i18n::Locale::ZhCn)
+                        }),
+                )
+                .child(scroll().child(features::memory::page(model)))
+                .into_element()
+        })
+        .into_element()
+}
+
+#[test]
+fn memory_page_one_line_rows_kind_tabs_groups_select_mode_and_chinese() {
+    let mut cfg = EngineConfig::new(Root::of::<MemoryRedesignWorkbench>());
+    cfg.viewport = Size::new(px(1240.0), px(820.0));
+    let mut app = nsh_testing::Headless::start(cfg).unwrap();
+    app.wait_for("Never edit generated schema").unwrap();
+    assert!(app.screen().shows("Workspace builds offline"));
+    // Body stays strictly in the detail sheet, never in list rows.
+    assert!(!app.screen().shows("SECRET_BODY_ONLY_IN_SHEET_ENV"));
+    assert!(!app.screen().shows("SECRET_BODY_ONLY_IN_SHEET_CAUTION"));
+    // Disputed group has its own header and inline Keep / Forget actions.
+    assert!(app.screen().shows("Disputed · 1"));
+    assert_eq!(app.screen().count("id:memory.row.keep").unwrap(), 1);
+    assert_eq!(app.screen().count("id:memory.row.forget").unwrap(), 1);
+    // Relative date instead of raw UTC stamp.
+    assert!(app.screen().shows("Nov 20, 2025"));
+    assert!(
+        !app.screen()
+            .texts()
+            .iter()
+            .any(|t| t.contains("2025-11-20 12:00 UTC"))
+    );
+
+    // Checkboxes stay hidden until Select… mode is toggled on.
+    assert!(
+        !app.screen()
+            .matches("role:checkbox[Select note Workspace builds offline]")
+            .unwrap()
+    );
+    app.press("id:memory.select-mode").unwrap();
+    app.wait_for("Done").unwrap();
+    app.wait_until("checkbox visible", std::time::Duration::from_secs(5), |s| {
+        s.matches("role:checkbox[Select note Workspace builds offline]")
+            .unwrap_or(false)
+    })
+    .unwrap();
+    app.press("id:memory.select-mode").unwrap();
+    app.wait_for("Select…").unwrap();
+
+    // Kind segmented control filters cleanly.
+    app.press("id:memory.kind.environment").unwrap();
+    app.wait_for_gone(
+        "Never edit generated schema",
+        std::time::Duration::from_secs(5),
+    )
+    .unwrap();
+    assert!(app.screen().shows("Workspace builds offline"));
+    app.press("id:memory.kind.all").unwrap();
+    app.wait_for("Never edit generated schema").unwrap();
+
+    // Replaced & resolved group appears under History.
+    app.press("id:memory.state.resolved").unwrap();
+    app.wait_for("Replaced & resolved · 1").unwrap();
+    assert!(app.screen().shows("Old cache tip"));
+    app.press("id:memory.state.all").unwrap();
+
+    // Detail sheet shows body, deduplicated author ("Codex 1"), and pinned footer actions.
+    app.press("Open memory note Workspace builds offline")
+        .unwrap();
+    app.wait_for("SECRET_BODY_ONLY_IN_SHEET_ENV").unwrap();
+    assert!(
+        app.screen()
+            .texts()
+            .iter()
+            .any(|t| t.contains("Codex 1") && !t.contains("Codex · codex"))
+    );
+    assert_eq!(app.screen().count("id:memory.edit").unwrap(), 1);
+    assert_eq!(app.screen().count("id:memory.propose").unwrap(), 1);
+    assert_eq!(app.screen().count("id:memory.delete").unwrap(), 1);
+    app.press_key("Escape").unwrap();
+    app.wait_for_gone(
+        "SECRET_BODY_ONLY_IN_SHEET_ENV",
+        std::time::Duration::from_secs(5),
+    )
+    .unwrap();
+
+    // Chinese locale renders cleanly.
+    app.press("id:test.mem-zh").unwrap();
+    app.wait_for("有争议 · 1").unwrap();
+    assert!(app.screen().shows("全部"));
+    assert!(app.screen().shows("工作环境"));
+    assert!(app.screen().shows("注意事项"));
+}
+
+#[component]
+fn ActivityRedesignWorkbench() -> impl IntoElement {
+    let mut initial = Model::fixture();
+    initial.live = true;
+    initial.sessions_page = true;
+    initial.select(0);
+    initial.sessions.project = Some("alpha".into());
+    initial.sessions.loaded_key = Some((initial.epoch, "alpha".into()));
+    initial.sessions.list = Some(
+        precept_ui_core::work::parse(serde_json::json!({
+            "sessions": [
+                {
+                    "id": "aaaaaaaaaaaaaaaa",
+                    "status": "open",
+                    "goal": "Implement desktop matrix view",
+                    "agent": "codex · codex 1",
+                    "started_ms": 1_763_640_000_000_u64,
+                    "updated_ms": 1_763_640_120_000_u64,
+                    "items": [
+                        {"id": "1", "text": "Design matrix rows", "kind": "task", "state": "done"},
+                        {"id": "2", "text": "Wire matrix switches", "kind": "task", "state": "doing"},
+                        {"id": "3", "text": "Run headless tests", "kind": "task", "state": "todo"}
+                    ],
+                    "claims": [
+                        {
+                            "id": "c1",
+                            "check": "cargo test",
+                            "status": "PASS",
+                            "currency": "current",
+                            "by": "codex · codex 1",
+                            "at_ms": 1_763_640_100_000_u64,
+                            "on": {"release": "0.5.1", "head": "abcdef1234567"}
+                        }
+                    ],
+                    "decisions": [
+                        {
+                            "id": "d1",
+                            "text": "Keep all harness actions in one matrix",
+                            "reason": "Avoid per-harness cards",
+                            "by": "codex · codex 1",
+                            "at_ms": 1_763_640_110_000_u64,
+                            "on": {"release": "0.5.1", "head": "abcdef1234567"}
+                        }
+                    ]
+                }
+            ]
+        }))
+        .unwrap(),
+    );
+    initial.agents.activity.project = Some("alpha".into());
+    initial.agents.activity.page = Some(
+        precept_ui_core::activity::Page::parse(serde_json::json!({
+            "daemon_started_ms": 1_763_640_000_000u64,
+            "events": [{
+                "id": 1,
+                "at_ms": 1_763_640_120_000u64,
+                "kind": "context",
+                "via": "mcp",
+                "project": "alpha",
+                "client": "codex · codex 1",
+                "outcome": "ok",
+                "duration_ms": 4,
+                "counts": {
+                    "preferences": 5,
+                    "contracts": 1,
+                    "documents": 2,
+                    "contract_status": "resolved"
+                },
+                "session": "aaaaaaaaaaaaaaaa"
+            }],
+            "chain": { "ok": true, "entries": 3, "broken_at": null, "dropped": 0 }
+        }))
+        .unwrap(),
+    );
+    initial.handoff_list = Some((
+        "alpha".into(),
+        vec![precept_ui_core::operator::HandoffSummary {
+            task_id: "phase-2-ui".into(),
+            objective: "Redesign five desktop pages".into(),
+            branch: "feat/ui-pages".into(),
+            updated_at: "2025-11-20T12:00:00Z".into(),
+            revision: 1,
+        }],
+    ));
+    initial.assess.project = Some("alpha".into());
+    initial.assess.loaded_key = Some((initial.epoch, "alpha".into()));
+    initial.handoff_list_epoch = Some(initial.epoch);
+    initial.assess.data = Some(
+        precept_ui_core::assess::Assess::parse(serde_json::json!({
+            "chain": {"ok": true, "entries": 3, "dropped": 0},
+            "coverage": {"connections": 2, "sessions": 1},
+            "unknown": {"done_without_claims": 0, "historical_claims": 0, "not_run": []},
+            "revisions": [
+                {
+                    "head": "abcdef1234567890abcdef1234567890abcdef12",
+                    "current": true,
+                    "releases": ["0.5.1"],
+                    "first_ms": 1_763_640_000_000_u64,
+                    "last_ms": 1_763_640_120_000_u64,
+                    "reported": {"PASS": 1},
+                    "observed": {"read": 1},
+                    "gate_allowed": 0,
+                    "sessions": []
+                }
+            ]
+        }))
+        .unwrap(),
+    );
+    let model = signal(initial);
+    nsh_core::element::desktop::window()
+        .id("main")
+        .content(move || {
+            view()
+                .flex_1()
+                .child(
+                    view()
+                        .flex_row()
+                        .gap_2()
+                        .child(
+                            ui::tabs(model)
+                                .add_fn_id(
+                                    "activity.sessions",
+                                    move || model.get().word(Msg::ActivityTabSessions).into(),
+                                    move || {
+                                        shell::current(&model.get()) == shell::Destination::Sessions
+                                    },
+                                    move || shell::go(model, shell::Destination::Sessions),
+                                )
+                                .add_fn_id(
+                                    "activity.handoff",
+                                    move || model.get().word(Msg::ActivityTabHandoff).into(),
+                                    move || {
+                                        shell::current(&model.get()) == shell::Destination::Handoff
+                                    },
+                                    move || shell::go(model, shell::Destination::Handoff),
+                                )
+                                .add_fn_id(
+                                    "activity.assess",
+                                    move || model.get().word(Msg::ActivityTabAssess).into(),
+                                    move || {
+                                        shell::current(&model.get()) == shell::Destination::Assess
+                                    },
+                                    move || shell::go(model, shell::Destination::Assess),
+                                ),
+                        )
+                        .child(
+                            ui::button(model, "Switch ZH")
+                                .test_id("test.act-zh")
+                                .on_press(move || {
+                                    model.update(|m| m.locale = precept_ui_core::i18n::Locale::ZhCn)
+                                }),
+                        ),
+                )
+                .child(
+                    scroll().child(dynamic(move || match shell::current(&model.get()) {
+                        shell::Destination::Sessions => {
+                            features::sessions::page(model).into_element()
+                        }
+                        shell::Destination::Assess => features::assess::page(model).into_element(),
+                        _ => features::handoff::handoff(model).into_element(),
+                    })),
+                )
+                .into_element()
+        })
+        .into_element()
+}
+
+#[test]
+fn activity_pages_sessions_sheet_handoff_assess_dedup_agent_and_chinese() {
+    let mut cfg = EngineConfig::new(Root::of::<ActivityRedesignWorkbench>());
+    cfg.viewport = Size::new(px(1240.0), px(820.0));
+    let mut app = nsh_testing::Headless::start(cfg).unwrap();
+    app.wait_for("Implement desktop matrix view").unwrap();
+    assert_eq!(app.screen().count("id:sessions.list").unwrap(), 1);
+    assert_eq!(app.screen().count("id:activity.list").unwrap(), 1);
+    // Deduplicated agent label ("Codex 1", never "Codex · codex 1") and relative time.
+    assert!(app.screen().shows("Codex 1"));
+    assert!(
+        !app.screen()
+            .texts()
+            .iter()
+            .any(|t| t.contains("Codex · codex"))
+    );
+    assert!(app.screen().shows("1 reported check(s)"));
+    assert!(app.screen().shows("1 decision(s)"));
+
+    // Open session detail sheet: items, decisions, claims, and pinned footer buttons.
+    app.press("Implement desktop matrix view").unwrap();
+    app.wait_for("Design matrix rows").unwrap();
+    assert!(app.screen().shows("Wire matrix switches"));
+    assert!(
+        app.screen()
+            .shows("• Keep all harness actions in one matrix")
+    );
+    assert!(app.screen().shows("cargo test"));
+    assert_eq!(app.screen().count("id:sessions.save-handoff").unwrap(), 1);
+    assert_eq!(app.screen().count("id:sessions.delete").unwrap(), 1);
+    app.press_key("Escape").unwrap();
+    app.wait_for_gone("Design matrix rows", std::time::Duration::from_secs(5))
+        .unwrap();
+
+    // Handoff tab lists saved handoffs as hairline rows with relative time.
+    app.press("id:activity.handoff").unwrap();
+    app.wait_for("Saved handoffs").unwrap();
+    assert_eq!(app.screen().count("id:handoff.list").unwrap(), 1);
+    assert!(app.screen().shows("phase-2-ui"));
+    assert!(app.screen().shows("feat/ui-pages"));
+    assert!(app.screen().shows("Nov 20, 2025"));
+
+    // Assess tab renders shared fact strip and revisions list.
+    app.press("id:activity.assess").unwrap();
+    app.wait_for("Evidence chain").unwrap();
+    assert!(app.screen().shows("Coverage"));
+    assert!(app.screen().shows("Still unknown"));
+    assert_eq!(app.screen().count("id:assess.revisions").unwrap(), 1);
+    assert!(app.screen().shows("abcdef1"));
+
+    // Chinese locale renders cleanly across Activity tabs.
+    app.press("id:test.act-zh").unwrap();
+    app.wait_for("证据链").unwrap();
+    assert!(app.screen().shows("覆盖范围"));
+    app.press("id:activity.sessions").unwrap();
+    app.wait_for("工作会话").unwrap();
+    app.press("id:activity.handoff").unwrap();
+    app.wait_for("已保存的交接").unwrap();
 }

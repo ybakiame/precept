@@ -1,61 +1,84 @@
 use super::formatting::{channel_word, decision_word};
 use super::*;
+use precept_ui_core::presentation::relative_rfc3339;
 
-/// The History tab: bounded decision rows for the inspected id. A deleted record
-/// keeps no content or history snapshot, so this falls back to the empty state.
+/// The History section inside the record sheet: bounded decision rows for the
+/// inspected id, rendered as a quiet hairline list without nested cards.
 pub(super) fn history_tab(model: Signal<Model>) -> AnyElement {
     let m = model.get();
-    let mut body = view().gap_2().flex_shrink_0();
     let Some(inspect) = m
         .operator
         .inspect
         .as_ref()
         .filter(|i| m.operator.selected_id == Some(i.record.id))
     else {
-        return body
+        return view().into_element();
+    };
+    let heading = text(m.word(Msg::ReviewHistoryTab))
+        .role(AccessibilityRole::Header)
+        .text_size(px(ui::scale::text::CAPTION))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(move || palette(model).muted);
+    if inspect.decisions.is_empty() {
+        return view()
+            .gap_1p5()
+            .flex_shrink_0()
+            .child(heading)
             .child(
-                ui::empty(model, m.word(Msg::ReviewNoSelection))
-                    .description(m.word(Msg::ReviewQueueEmptyHelp)),
+                text(m.word(Msg::ReviewHistoryEmpty))
+                    .text_size(px(ui::scale::text::CAPTION))
+                    .text_color(move || palette(model).muted),
             )
             .into_element();
-    };
-    if inspect.decisions.is_empty() {
-        return body
-            .child(ui::empty(model, m.word(Msg::ReviewHistoryEmpty)))
-            .into_element();
     }
-    body = body.child(
-        text(m.word(Msg::ReviewChannelNote))
-            .text_size(px(ui::scale::text::CAPTION))
-            .text_color(move || palette(model).muted),
-    );
-    let lines = inspect
-        .decisions
-        .iter()
-        .take(8)
-        .map(|d| {
-            let mut line = format!(
-                "{} · r{}→r{} · {} · {} · {} {}",
-                decision_word(m.locale, d.action),
-                d.from_revision,
-                d.to_revision,
-                channel_word(m.locale, d.channel),
-                precept_ui_core::presentation::utc_minute(&d.decided_at),
-                m.word(Msg::ReviewCommit),
-                d.receipt_commit_sequence
+    let mut rows = ui::list(model);
+    for d in inspect.decisions.iter().take(8) {
+        let mut detail = format!(
+            "{} · r{}→r{} · {} · {} {}",
+            decision_word(m.locale, d.action),
+            d.from_revision,
+            d.to_revision,
+            channel_word(m.locale, d.channel),
+            m.word(Msg::ReviewCommit),
+            d.receipt_commit_sequence
+        );
+        if let Some(by) = d.replaced_by {
+            detail.push_str(&format!(
+                " · {}",
+                m.word(Msg::ReplacedBy).replace("{id}", &by.to_string())
+            ));
+        }
+        let note = d.note.as_deref().map(|n| sanitize(n, 500));
+        let decided = relative_rfc3339(m.locale, &d.decided_at);
+        let mut copy = view().flex_1().min_w_0().gap_0p5().child(
+            text(detail)
+                .text_size(px(ui::scale::text::CAPTION))
+                .text_color(move || palette(model).text),
+        );
+        if let Some(note) = note {
+            copy = copy.child(
+                text(note)
+                    .text_size(px(ui::scale::text::CAPTION))
+                    .text_color(move || palette(model).muted),
             );
-            if let Some(by) = d.replaced_by {
-                line.push_str(&format!(
-                    " · {}",
-                    m.word(Msg::ReplacedBy).replace("{id}", &by.to_string())
-                ));
-            }
-            if let Some(note) = &d.note {
-                line.push_str(&format!(" — {}", sanitize(note, 500)));
-            }
-            line
-        })
-        .collect();
-    body = body.child(card(model, m.word(Msg::ReviewHistoryTab), lines));
-    body.into_element()
+        }
+        rows = rows.row(
+            ui::list_row(model)
+                .compact()
+                .align_start()
+                .child(copy)
+                .child(ui::time_label(model, decided)),
+        );
+    }
+    view()
+        .gap_1p5()
+        .flex_shrink_0()
+        .child(heading)
+        .child(
+            text(m.word(Msg::ReviewChannelNote))
+                .text_size(px(ui::scale::text::CAPTION))
+                .text_color(move || palette(model).muted),
+        )
+        .child(rows)
+        .into_element()
 }

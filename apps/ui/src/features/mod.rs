@@ -65,6 +65,7 @@ enum PageKey {
         builtin_error: Option<String>,
         filter: String,
         tags: Vec<String>,
+        rules_state_filter: precept_ui_core::resolution::RulesStateFilter,
         locale: precept_ui_core::i18n::Locale,
         live: bool,
         /// How each rule resolves; the busy flag is left out so a read
@@ -164,6 +165,7 @@ pub(crate) fn section_page(model: Signal<Model>) -> impl IntoElement {
                 builtin_error: m.builtin_error.clone(),
                 filter: m.filter.clone(),
                 tags: m.tag_filter.clone(),
+                rules_state_filter: m.rules_state_filter,
                 locale: m.locale,
                 live: m.live,
                 resolution: (m.resolution.data.clone(), m.resolution.error.clone()),

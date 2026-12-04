@@ -1,14 +1,63 @@
 use super::actions::{available, open_delete, refresh, review, status_is, write_grant};
 use super::formatting::{disguising, literal, origin_label, scope_label};
-use super::queue::record_meta;
 use super::records::status_word;
 use super::*;
+use precept_ui_core::operator::Enforcement;
+use precept_ui_core::presentation::relative_ms;
 
-/// The Detail tab: the exact inspected record, digest prefix with explicit
-/// expand, peer-demotion disclosure and the decision / destructive actions.
-pub(super) fn detail_tab(model: Signal<Model>, delete_open: Signal<bool>) -> AnyElement {
+fn sheet_label(model: Signal<Model>, title: impl Into<SharedString>) -> AnyElement {
+    text(title.into())
+        .role(AccessibilityRole::Header)
+        .text_size(px(ui::scale::text::CAPTION))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(move || palette(model).muted)
+        .into_element()
+}
+
+fn check_row(model: Signal<Model>, ok: bool, line: String) -> AnyElement {
+    view()
+        .flex_row()
+        .items_start()
+        .gap_2()
+        .child(
+            view()
+                .pt_0p5()
+                .flex_shrink_0()
+                .text_color(move || {
+                    if ok {
+                        palette(model).success
+                    } else {
+                        palette(model).warning
+                    }
+                })
+                .child(ui::icon::glyph(
+                    if ok { icons::CHECK } else { icons::ALERT },
+                    ui::scale::icon::SM,
+                )),
+        )
+        .child(
+            text(line)
+                .flex_1()
+                .min_w_0()
+                .text_size(px(ui::scale::text::CAPTION))
+                .text_color(move || {
+                    if ok {
+                        palette(model).text
+                    } else {
+                        palette(model).warning
+                    }
+                })
+                .selectable(true),
+        )
+        .into_element()
+}
+
+/// The Detail body inside the record sheet: one decision at a time — what
+/// changes (or the new rule text), where it applies, checks, and provenance.
+/// Decision actions live in the pinned sheet footer ([`detail_footer`]).
+pub(super) fn detail_tab(model: Signal<Model>) -> AnyElement {
     let m = model.get();
-    let mut body = view().gap_2().flex_shrink_0();
+    let mut body = view().gap_4().flex_shrink_0();
     let Some(record) = m.operator.record() else {
         return body
             .child(
@@ -33,15 +82,6 @@ pub(super) fn detail_tab(model: Signal<Model>, delete_open: Signal<bool>) -> Any
             .into_element();
     };
     let r = &inspect.record;
-    // A suggestion that would replace a confirmed rule of its key: the
-    // change, against that rule's text.
-    // (Read when the inspection arrives; see `send`.)
-    if r.status == "suggested"
-        && let Some(peer) = inspect.peer_demotions.first()
-        && let Some(old) = m.operator.update_of.as_ref().filter(|o| o.id == peer.id)
-    {
-        body = body.child(update_section(model, &m, old, r));
-    }
     let digest = if m.operator.digest_expanded {
         r.proposal_digest.clone()
     } else {
@@ -60,36 +100,49 @@ pub(super) fn detail_tab(model: Signal<Model>, delete_open: Signal<bool>) -> Any
             .text_size(px(ui::scale::text::CAPTION))
             .text_color(move || palette(model).muted)
     };
-    // The record: its key and state, its text as written, where it applies.
+
+    // Status + source strip
     body = body.child(
         view()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
             .gap_2()
+            .child(ui::badge(model, status_word(&m, &r.status)).variant(variant))
+            .child(caption(format!(
+                "{} · {} {}",
+                scope_label(m.locale, &r.scope),
+                m.word(Msg::ReviewSource),
+                origin_label(m.locale, r.origin)
+            ))),
+    );
+
+    // 1. What changes (diff against replaced rule) or Rule text
+    let updating_old = if r.status == "suggested"
+        && let Some(peer) = inspect.peer_demotions.first()
+    {
+        m.operator.update_of.as_ref().filter(|o| o.id == peer.id)
+    } else {
+        None
+    };
+    if let Some(old) = updating_old {
+        body = body.child(update_section(model, &m, old, r));
+    } else {
+        let is_new_suggestion = r.status == "suggested";
+        let value_box = view()
+            .w_full()
             .p_3()
-            .rounded(px(ui::scale::radius::CONTAINER))
-            .bg(move || ui::tokens::canvas_panel(model))
+            .rounded(px(ui::scale::radius::CONTROL))
             .border_1()
             .border_color(move || palette(model).hairline)
-            .child(
-                view()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        text(sanitize(&r.key, 120))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .min_w_0(),
-                    )
-                    .child(ui::badge(model, status_word(&m, &r.status)).variant(variant))
-                    .child(caption(format!(
-                        "{} · {} {}",
-                        scope_label(m.locale, &r.scope),
-                        m.word(Msg::ReviewSource),
-                        origin_label(m.locale, r.origin)
-                    ))),
-            )
+            .bg(move || {
+                if is_new_suggestion {
+                    palette(model).success.opacity(0.08)
+                } else {
+                    palette(model).panel
+                }
+            })
             .child(if disguising(&r.value) || disguising(&r.key) {
-                // Escaped, exactly as stored: nothing is rendered or hidden.
                 let mut lines = view().gap_0p5();
                 for line in literal(&r.key).into_iter().chain(literal(&r.value)) {
                     lines = lines.child(text(line).font_family(crate::ui::fonts::UI_MONO));
@@ -97,65 +150,72 @@ pub(super) fn detail_tab(model: Signal<Model>, delete_open: Signal<bool>) -> Any
                 lines.into_element()
             } else {
                 scroll()
-                    .max_h(px(320.0))
+                    .max_h(px(280.0))
                     .w_full()
                     .child(ui::markdown_view(model, r.value.clone()))
                     .into_element()
-            })
-            .child(record_meta(model, r)),
-    );
-    body = body.child(review_scope_section(model, r));
-    body = body.child(review_related_section(model, inspect));
-    body = body.child(review_evidence_section(model, inspect));
-    // What only matters when checking exactly what is decided: one quiet
-    // line, the notes behind its info button.
-    body = body.child(
-        view()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .child(caption(format!(
-                "#{} · {} {} · {} {}",
-                r.id,
-                m.word(Msg::ReviewRevision),
-                r.revision,
-                m.word(Msg::ReviewDigest),
-                digest
-            )))
-            .child(
-                ui::button(model, "")
-                    .label_fn(move || {
-                        let m = model.get();
-                        m.word(if m.operator.digest_expanded {
-                            Msg::ReviewDigestCollapse
-                        } else {
-                            Msg::ReviewDigestExpand
-                        })
-                        .into()
-                    })
-                    .size(ui::ButtonSize::Small)
-                    .variant(ui::ButtonVariant::Ghost)
-                    .on_press(move || {
-                        model.update(|m| m.operator.digest_expanded = !m.operator.digest_expanded)
-                    }),
-            )
-            .child(ui::info(
-                model,
-                move || model.get().word(Msg::ReviewNotesTitle).into(),
-                move || {
-                    let m = model.get();
-                    format!(
-                        "{}\n\n{}",
-                        m.word(Msg::ReviewProvenanceNote),
-                        m.word(Msg::ReviewContractNote)
-                    )
-                    .into()
-                },
-            )),
-    );
-    // Peer-demotion disclosure read from inspect; the authoritative set is
-    // computed at commit. A truncated preview still names the full total.
+            });
+        body = body.child(
+            view()
+                .gap_1p5()
+                .child(sheet_label(model, m.word(Msg::ReviewSheetRuleText)))
+                .child(value_box),
+        );
+    }
+
+    // 2. Where it applies (clean property rows, no nested box)
+    let paths_value = if r.rule.applies_to.paths.is_empty() {
+        m.word(Msg::ReviewEverywhere).to_owned()
+    } else {
+        r.rule
+            .applies_to
+            .paths
+            .iter()
+            .map(|p| sanitize(p, 256))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let enforcement_desc = m.word(match r.rule.enforcement {
+        Enforcement::Advisory => Msg::ReviewEnforcementAdvisoryDesc,
+        Enforcement::Verify => Msg::ReviewEnforcementVerifyDesc,
+        Enforcement::Hard => Msg::ReviewEnforcementHardDesc,
+    });
+    let mut props = ui::properties(model)
+        .row(m.word(Msg::ReviewAffectedFiles), paths_value)
+        .row(m.word(Msg::RuleAuthorEnforcement), enforcement_desc);
+    if r.rule.priority != 0 {
+        props = props.row(m.word(Msg::RuleAuthorPriority), r.rule.priority.to_string());
+    }
+    if let Some(what) = precept_ui_core::presentation::applies_words(&m, &r.rule.applies_to) {
+        props = props.row(m.word(Msg::ReviewSheetWhereApplies), what);
+    }
+    let mut applies = view()
+        .gap_2()
+        .child(sheet_label(model, m.word(Msg::ReviewSheetWhereApplies)))
+        .child(props);
+    if !r.tags.is_empty() {
+        applies = applies.child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_3()
+                .child(
+                    text(m.word(Msg::OperatorTags))
+                        .w(px(ui::scale::layout::LABEL_LANE))
+                        .flex_shrink_0()
+                        .text_size(px(ui::scale::text::BODY))
+                        .text_color(move || palette(model).muted),
+                )
+                .child(ui::tag_list(model, &r.tags)),
+        );
+    }
+    body = body.child(applies);
+
+    // 3. Checks (peer demotions, related records, retained gate evidence)
+    let mut checks = view()
+        .gap_1p5()
+        .child(sheet_label(model, m.word(Msg::ReviewSheetChecks)));
     if inspect.peer_demotion_total > 0 {
         let mut ids = inspect
             .peer_demotions
@@ -169,184 +229,258 @@ pub(super) fn detail_tab(model: Signal<Model>, delete_open: Signal<bool>) -> Any
         let disclosure = tr(m.locale, Msg::ReviewPeerDemotion)
             .replace("{count}", &inspect.peer_demotion_total.to_string())
             .replace("{ids}", &ids);
-        body = body.child(
-            text(disclosure)
-                .text_size(px(ui::scale::text::CAPTION))
-                .text_color(move || palette(model).warning),
-        );
+        checks = checks.child(check_row(model, false, disclosure));
+    } else if r.status == "suggested" {
+        checks = checks.child(check_row(
+            model,
+            true,
+            m.word(Msg::ReviewSheetNoSameKey).to_owned(),
+        ));
     }
-    if r.status == "confirmed" {
-        body = body.child(
-            text(m.word(Msg::ReviewDeprecateImpact))
-                .text_size(px(ui::scale::text::CAPTION))
-                .text_color(move || palette(model).muted),
-        );
-    }
-    body = body.child(
-        view()
-            .flex_row()
-            .flex_wrap()
-            .gap_2()
-            .child(word_action(
-                model,
-                Msg::OperatorConfirm,
-                move || available(model) && write_grant(model) && status_is(model, "suggested"),
-                move || review(model, "confirm"),
-            ))
-            .child(word_action(
-                model,
-                Msg::OperatorReject,
-                move || available(model) && write_grant(model) && status_is(model, "suggested"),
-                move || review(model, "reject"),
-            ))
-            .child(word_action(
-                model,
-                Msg::EditSuggestion,
-                move || {
-                    available(model)
-                        && write_grant(model)
-                        && model
-                            .get()
-                            .operator
-                            .record()
-                            .is_some_and(precept_ui_core::operator::editable)
-                },
-                move || {
-                    model.update(|m| {
-                        m.operator.start_revision();
-                    })
-                },
-            ))
-            .child(word_action(
-                model,
-                Msg::ReviewDeprecate,
-                move || available(model) && write_grant(model) && status_is(model, "confirmed"),
-                move || review(model, "deprecate"),
-            ))
-            .child(if m.operator.mode == ReviewMode::Project {
-                word_action(
-                    model,
-                    Msg::ExportRule,
-                    move || {
-                        available(model)
-                            && status_is(model, "confirmed")
-                            && !model.get().operator.export_busy
-                    },
-                    move || open_export(model),
-                )
-                .into_element()
-            } else {
-                view().into_element()
-            })
-            .child(
-                ui::button(model, "")
-                    .label_fn(move || model.get().word(Msg::ReviewDelete).into())
-                    .variant(ui::ButtonVariant::Danger)
-                    .disabled(move || {
-                        !(available(model)
-                            && write_grant(model)
-                            && model.get().operator.record().is_some())
-                    })
-                    .on_press(move || open_delete(model, delete_open)),
-            ),
-    );
-    body.into_element()
-}
-fn review_section(model: Signal<Model>, title: String, lines: Vec<String>) -> AnyElement {
-    view()
-        .gap_1()
-        .p_3()
-        .rounded(px(ui::scale::radius::CONTAINER))
-        .bg(move || ui::tokens::canvas_panel(model))
-        .border_1()
-        .border_color(move || palette(model).hairline)
-        .child(text(title).font_weight(FontWeight::SEMIBOLD))
-        .child(
-            text(lines.join("\n"))
-                .text_size(px(ui::scale::text::CAPTION))
-                .text_color(move || palette(model).muted)
-                .selectable(true),
-        )
-        .into_element()
-}
-
-fn review_scope_section(
-    model: Signal<Model>,
-    record: &precept_ui_core::operator::PreferenceRecord,
-) -> AnyElement {
-    let m = model.get();
-    let files = if record.rule.applies_to.paths.is_empty() {
-        vec![m.word(Msg::ReviewEverywhere).to_owned()]
-    } else {
-        record
-            .rule
-            .applies_to
-            .paths
-            .iter()
-            .map(|path| sanitize(path, 256))
-            .collect()
-    };
-    review_section(model, m.word(Msg::ReviewAffectedFiles).into(), files)
-}
-
-fn review_related_section(
-    model: Signal<Model>,
-    inspect: &precept_ui_core::operator::ReviewInspect,
-) -> AnyElement {
-    let m = model.get();
-    let title = m
-        .word(Msg::ReviewRelated)
-        .replace("{count}", &inspect.related_total.to_string());
     if inspect.related.is_empty() {
-        return review_section(model, title, vec![m.word(Msg::ReviewRelatedEmpty).into()]);
-    }
-    let mut lines: Vec<String> = inspect
-        .related
-        .iter()
-        .map(|related| {
+        checks = checks.child(check_row(
+            model,
+            true,
+            m.word(Msg::ReviewSheetNoNearDuplicate).to_owned(),
+        ));
+    } else {
+        for related in &inspect.related {
             let relation = match related.relation {
                 precept_ui_core::operator::ReviewRelation::Duplicate => Msg::ReviewDuplicate,
                 precept_ui_core::operator::ReviewRelation::SameKey => Msg::ReviewSameKey,
                 precept_ui_core::operator::ReviewRelation::SameValue => Msg::ReviewSameValue,
             };
-            format!(
-                "{} · #{} · {} · r{}",
-                m.word(relation),
-                related.id,
-                sanitize(&related.key, 120),
-                related.revision
-            )
-        })
-        .collect();
-    if inspect.related_total > inspect.related.len() as i64 {
-        lines.push(m.word(Msg::ReviewRelatedTruncated).into());
+            checks = checks.child(check_row(
+                model,
+                false,
+                format!(
+                    "{} · #{} · {} · r{}",
+                    m.word(relation),
+                    related.id,
+                    sanitize(&related.key, 120),
+                    related.revision
+                ),
+            ));
+        }
+        if inspect.related_total > inspect.related.len() as i64 {
+            checks = checks.child(caption(m.word(Msg::ReviewRelatedTruncated).into()));
+        }
     }
-    review_section(model, title, lines)
+    if let Some(evidence) = inspect.evidence {
+        if evidence.gate_denials == 0 {
+            checks = checks.child(caption(m.word(Msg::ReviewEvidenceNone).into()));
+        } else {
+            checks = checks.child(caption(
+                m.word(Msg::ReviewEvidenceCount)
+                    .replace("{count}", &evidence.gate_denials.to_string()),
+            ));
+            if let Some(last) = evidence.last_gate_denial_ms {
+                let t = relative_ms(m.locale, last);
+                let line = m
+                    .word(Msg::ReviewLastGateDenial)
+                    .replace("{time}", &t.relative);
+                checks = checks.child(ui::time_text(model, line, t.absolute));
+            }
+        }
+    } else {
+        checks = checks.child(caption(m.word(Msg::ReviewEvidenceGlobal).into()));
+    }
+    if r.status == "confirmed" {
+        checks = checks.child(caption(m.word(Msg::ReviewDeprecateImpact).into()));
+    }
+    body = body.child(checks);
+
+    // 4. Provenance and digest (quiet one-line strip + info popover)
+    body = body.child(
+        view()
+            .gap_1()
+            .child(sheet_label(model, m.word(Msg::ReviewSheetProvenance)))
+            .child(
+                view()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(caption(format!(
+                        "#{} · {} {} · {} {}",
+                        r.id,
+                        m.word(Msg::ReviewRevision),
+                        r.revision,
+                        m.word(Msg::ReviewDigest),
+                        digest
+                    )))
+                    .child(
+                        ui::button(model, "")
+                            .test_id("review.digest-toggle")
+                            .label_fn(move || {
+                                let m = model.get();
+                                m.word(if m.operator.digest_expanded {
+                                    Msg::ReviewDigestCollapse
+                                } else {
+                                    Msg::ReviewDigestExpand
+                                })
+                                .into()
+                            })
+                            .size(ui::ButtonSize::Small)
+                            .variant(ui::ButtonVariant::Ghost)
+                            .on_press(move || {
+                                model.update(|m| {
+                                    m.operator.digest_expanded = !m.operator.digest_expanded
+                                })
+                            }),
+                    )
+                    .child(ui::info(
+                        model,
+                        move || model.get().word(Msg::ReviewNotesTitle).into(),
+                        move || {
+                            let m = model.get();
+                            format!(
+                                "{}\n\n{}",
+                                m.word(Msg::ReviewProvenanceNote),
+                                m.word(Msg::ReviewContractNote)
+                            )
+                            .into()
+                        },
+                    )),
+            ),
+    );
+    body.into_element()
 }
 
-fn review_evidence_section(
-    model: Signal<Model>,
-    inspect: &precept_ui_core::operator::ReviewInspect,
-) -> AnyElement {
-    let m = model.get();
-    let title = m.word(Msg::ReviewEvidence).to_owned();
-    let Some(evidence) = inspect.evidence else {
-        return review_section(model, title, vec![m.word(Msg::ReviewEvidenceGlobal).into()]);
-    };
-    if evidence.gate_denials == 0 {
-        return review_section(model, title, vec![m.word(Msg::ReviewEvidenceNone).into()]);
-    }
-    let mut lines = vec![
-        m.word(Msg::ReviewEvidenceCount)
-            .replace("{count}", &evidence.gate_denials.to_string()),
-    ];
-    if let Some(last) = evidence.last_gate_denial_ms {
-        lines.push(
-            m.word(Msg::ReviewLastGateDenial)
-                .replace("{time}", &precept_ui_core::activity::date_time(last)),
+/// Pinned decision footer for the record sheet: one decision at a time.
+/// For a suggested record, Reject (Default) + Confirm (Primary) are the only
+/// primary pair on the trailing edge, with Edit… / Delete… on the leading edge.
+pub(super) fn detail_footer(model: Signal<Model>, delete_open: Signal<bool>) -> AnyElement {
+    let state = computed(move || {
+        let m = model.get();
+        let status = m.operator.record().map(|r| r.status.clone());
+        let inspected = m
+            .operator
+            .record()
+            .zip(m.operator.inspect.as_ref())
+            .is_some_and(|(r, i)| i.record.id == r.id);
+        let editable = m
+            .operator
+            .record()
+            .is_some_and(precept_ui_core::operator::editable);
+        (status, inspected, editable, m.operator.mode, m.locale)
+    });
+    dynamic(move || {
+        let (Some(status), inspected, editable, mode, _) = state.get() else {
+            return view().into_element();
+        };
+        if !inspected {
+            return view().into_element();
+        }
+        let mut left = view().flex_row().flex_wrap().items_center().gap_1p5();
+        if editable {
+            left = left.child(
+                ui::button(model, "")
+                    .test_id("review.edit")
+                    .label_fn(move || model.get().word(Msg::EditSuggestion).into())
+                    .variant(ui::ButtonVariant::Ghost)
+                    .size(ui::ButtonSize::Small)
+                    .disabled(move || {
+                        !(available(model)
+                            && write_grant(model)
+                            && model
+                                .get()
+                                .operator
+                                .record()
+                                .is_some_and(precept_ui_core::operator::editable))
+                    })
+                    .on_press(move || {
+                        model.update(|m| {
+                            m.operator.start_revision();
+                        })
+                    }),
+            );
+        }
+        if status == "confirmed" && mode == ReviewMode::Project {
+            left = left.child(
+                ui::button(model, "")
+                    .test_id("review.export")
+                    .label_fn(move || model.get().word(Msg::ExportRule).into())
+                    .variant(ui::ButtonVariant::Ghost)
+                    .size(ui::ButtonSize::Small)
+                    .disabled(move || {
+                        !(available(model)
+                            && status_is(model, "confirmed")
+                            && !model.get().operator.export_busy)
+                    })
+                    .on_press(move || open_export(model)),
+            );
+        }
+        left = left.child(
+            ui::button(model, "")
+                .test_id("review.delete")
+                .label_fn(move || model.get().word(Msg::ReviewDelete).into())
+                .variant(if status == "suggested" {
+                    ui::ButtonVariant::Ghost
+                } else {
+                    ui::ButtonVariant::Danger
+                })
+                .size(ui::ButtonSize::Small)
+                .disabled(move || {
+                    !(available(model)
+                        && write_grant(model)
+                        && model.get().operator.record().is_some())
+                })
+                .on_press(move || open_delete(model, delete_open)),
         );
-    }
-    review_section(model, title, lines)
+
+        let mut right = view().flex_row().flex_wrap().items_center().gap_2();
+        if status == "suggested" {
+            right = right
+                .child(
+                    ui::button(model, "")
+                        .test_id("review.reject")
+                        .label_fn(move || model.get().word(Msg::OperatorReject).into())
+                        .variant(ui::ButtonVariant::Default)
+                        .disabled(move || {
+                            !(available(model)
+                                && write_grant(model)
+                                && status_is(model, "suggested"))
+                        })
+                        .on_press(move || review(model, "reject")),
+                )
+                .child(
+                    ui::button(model, "")
+                        .test_id("review.confirm")
+                        .label_fn(move || model.get().word(Msg::OperatorConfirm).into())
+                        .variant(ui::ButtonVariant::Primary)
+                        .disabled(move || {
+                            !(available(model)
+                                && write_grant(model)
+                                && status_is(model, "suggested"))
+                        })
+                        .on_press(move || review(model, "confirm")),
+                );
+        } else if status == "confirmed" {
+            right = right.child(
+                ui::button(model, "")
+                    .test_id("review.deprecate")
+                    .label_fn(move || model.get().word(Msg::ReviewDeprecate).into())
+                    .variant(ui::ButtonVariant::Default)
+                    .disabled(move || {
+                        !(available(model) && write_grant(model) && status_is(model, "confirmed"))
+                    })
+                    .on_press(move || review(model, "deprecate")),
+            );
+        }
+
+        view()
+            .w_full()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(left)
+            .child(right)
+            .into_element()
+    })
+    .into_element()
 }
 
 /// Reads the confirmed rule `id` an inspected suggestion would replace.
@@ -386,20 +520,13 @@ pub(super) fn update_section(
             .text_color(move || palette(model).muted)
     };
     let mut section = view()
-        .gap_2()
-        .p_3()
-        .rounded(px(ui::scale::radius::CONTAINER))
-        .bg(move || ui::tokens::canvas_panel(model))
-        .border_1()
-        .border_color(move || palette(model).hairline)
-        .child(
-            text(
-                m.word(Msg::UpdatesRule)
-                    .replace("{id}", &old.id.to_string())
-                    .replace("{key}", &sanitize(&old.key, 120)),
-            )
-            .font_weight(FontWeight::SEMIBOLD),
-        )
+        .gap_1p5()
+        .child(sheet_label(
+            model,
+            m.word(Msg::UpdatesRule)
+                .replace("{id}", &old.id.to_string())
+                .replace("{key}", &sanitize(&old.key, 120)),
+        ))
         .child(caption(m.word(Msg::UpdatesRuleHelp).into()));
     section = section.child(ui::text_diff(model, old.value.clone(), new.value.clone()));
 

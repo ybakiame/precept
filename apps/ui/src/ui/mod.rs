@@ -59,10 +59,13 @@ pub use disclosure::{disclosure, disclosure_state};
 pub use empty::empty;
 pub use field::{field, setting_row};
 pub use guidance::guide_step;
-pub use info::{info, tooltip};
+pub use info::{info, time_label, time_label_mono, time_text, tooltip, with_tooltip};
 pub use input::input;
 pub use keycap::{key_parts, keycaps};
-pub use list::{AttentionTone, attention_row, fact, fact_strip, list, list_row};
+pub use list::{
+    AttentionTone, ChipVariant, ListRow, attention_row, chip, fact, fact_strip, list,
+    list_group_header, list_row, progress_bar,
+};
 pub use markdown::{markdown_input, markdown_view};
 pub use menu::menu;
 pub use nav::{NavIdentity, Slide, nav_item, nav_item_counted, step_item};

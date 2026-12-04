@@ -48,11 +48,11 @@ with a small, explicit set of writes, not a web dashboard.
 ## Shared controls and states
 
 Use the shared button, icon button, navigation item, menu, radio group, field,
-properties, input, tabs, badge, status dot, choice card, empty state, surface,
-section, list and list row, fact strip, attention row, dialog, sheet,
-notification, information popup, tooltip, Markdown input, icon and motion
-components. Add a variant or size to the shared layer when a feature needs a
-new reusable treatment.
+properties, input, tabs, chip, badge, status dot, progress bar, choice card, empty
+state, surface, section, list and list row, fact strip, attention row, time label
+(relative time with absolute UTC tooltip), dialog, sheet, notification, information
+popup, tooltip, Markdown input, icon and motion components. Add a variant or size to
+the shared layer when a feature needs a new reusable treatment.
 
 Every interactive control defines rest, hover, pressed, visible focus, selected,
 disabled, loading, validation and destructive states as applicable. Hover is weaker
@@ -199,57 +199,48 @@ Agent sharing is a separate per-project operator switch. Configuration text can 
 copied, but Precept never writes another tool's configuration automatically. Credentials
 are never displayed.
 
-**Project access** groups the workspace's three operator switches in one card:
-project sharing, agent suggestions/sessions (`suggest_rule`, disabled while
-unshared), and the commit-scoped pre-tool gate (`project.gate`). Integrations use
-**active-first progressive disclosure**: connected harnesses (and any harness
-expanded by pressing `Configure`, defaulting to the primary Claude Code card when
-no harness is connected yet) appear in an active wrapping grid showing each
-agent's live connection badge (`Hooks + MCP`, `Hooks only`, `MCP only`,
-`Not connected`, or `Not checked`, from the session-start hook and MCP entry
-only) and supported switches, while remaining
-unconnected harnesses stay folded in a quiet **Available harnesses** directory
-list below with per-harness `Configure` expansion:
+**What agents may do** lists the workspace's three operator switches as hairline rows:
+project sharing (`Read this project's context`), agent suggestions/sessions
+(`suggest_rule`, disabled while unshared), and the commit-scoped pre-tool gate
+(`project.gate`). **Harnesses on this computer** presents integrations as a single
+**harness matrix**: one row per active or expanded harness (defaulting to Claude Code
+when none are connected yet) across seven columns (**Harness**, **MCP tools**,
+**Session briefing**, **Tool gate**, **Read warning**, **Compaction**, **Correction**).
+Each harness cell shows its status dot, name, and live connection level (`Hooks + MCP`,
+`Hooks only`, `MCP only`, `Not connected`, `Not checked`, or `Entries outdated` /
+`Entries broken`). Supported integration cells pair a switch with a status dot and word
+(`On`, `Off`, `Outdated`, `Broken`, `Malformed`), keeping file paths and explanations in
+tooltips; unsupported cells show `—` (`Not supported`). Unconnected harnesses stay folded
+in the matrix footer's **Not set up** chip strip (`+`) and join the matrix when added:
 
-- **Claude Code** (full-width card): MCP server (`~/.claude.json`), SessionStart
-  hook, PreTool gate hook, PostRead stale-document warning hook, PreCompact
-  reminder hook, and **Correction reminder** (`~/.claude/settings.json`).
-  The correction reminder checks the developer's message locally on submission
-  and never sends the message to Precept.
-- **Qoder** (`~/.qoder/settings.json`) and **Qoder CN** (`~/.qoder-cn/settings.json`),
-  placed side-by-side when wide: each reads Claude Code's hook shape and offers
-  the same switches as Claude Code. Hooks stay in their user file. MCP is a
-  shared project-local switch in `<project>/.qoder/settings.local.json`, whose
-  entry includes the daemon-derived project `cwd`. Enabling it previews both the
-  project file and removal of the old user-level MCP entry, then re-reads MCP
-  and hook state; hook entries are preserved. Pending cleanup is shown as
-  attention and is retried by the normal entry-refresh action. While the entry is
-  installed and Git does not ignore the file, or it is already committed, a
-  warning under the Qoder cards says so; Diagnostics shows the same as a row. The
-  Qoder MCP switch is disabled for a Windows client connected to a WSL daemon.
-- **WorkBuddy** (`~/.workbuddy/settings.json`, `~/.workbuddy/mcp.json`), **WorkBuddy
-  AI** (`~/.workbuddy-ai/settings.json`, `~/.workbuddy-ai/mcp.json`) and
-  **CodeBuddy** (`~/.codebuddy/settings.json`, `~/.codebuddy/mcp.json`), in one
-  wrapping row: each reads Claude Code's hook shape and offers the same
-  switches as Claude Code. WorkBuddy and WorkBuddy AI are separate editions with
-  separate data roots; CodeBuddy's CN and international editions share one root.
+- **Claude Code** (`~/.claude.json`, `~/.claude/settings.json`), **Qoder**
+  (`~/.qoder/settings.json`), **Qoder CN** (`~/.qoder-cn/settings.json`), **WorkBuddy**
+  (`~/.workbuddy/settings.json`, `~/.workbuddy/mcp.json`), **WorkBuddy AI**
+  (`~/.workbuddy-ai/settings.json`, `~/.workbuddy-ai/mcp.json`), and **CodeBuddy**
+  (`~/.codebuddy/settings.json`, `~/.codebuddy/mcp.json`) support all six columns,
+  including **Correction reminder** (which checks the developer's message locally inside
+  the hook and never sends it to Precept). For Qoder and Qoder CN, MCP is a shared
+  project-local switch in `<project>/.qoder/settings.local.json` including the
+  daemon-derived project `cwd`; enabling it previews both the project file and removal of
+  any old user-level MCP entry, while preserving hooks. Pending cleanup appears in the
+  outdated-entries list and is retried by **Update entries…**. While the Qoder MCP entry
+  is installed and Git does not ignore the file (or it is committed), a warning under the
+  matrix says so; Diagnostics shows the same as a row. The Qoder MCP switch is disabled
+  for a Windows client connected to a WSL daemon.
 - **Codex** (`~/.codex/config.toml`, `~/.codex/hooks.json`), **Antigravity**
-  (`~/.gemini/config/mcp_config.json`, `~/.gemini/config/hooks.json`) and **Kimi
-  Code** (`~/.kimi-code/mcp.json`, `~/.kimi-code/config.toml`), in one wrapping
-  row: each offers its MCP server, SessionStart hook, and PreTool gate hook. Kimi
-  hooks are independent `[[hooks]]` TOML tables. Its PreCompact return values are
-  ignored by the client, so Precept does not offer a compaction reminder there.
-- **Repository & other agents**: the repository's fixed `AGENTS.md` pointer
-  switch (whose enable action opens a preview dialog before writing), the
-  **Keep Qoder's file out of Git** switch (Precept's lines in the clone's
-  `.git/info/exclude`; both turning it on and off open a dialog first, and its
-  caption says how Git treats `.qoder/settings.local.json`: ignored, a commit
-  could include it, or already committed), and a
-  concise `precept skill --out <skills>/precept-connect` hint for other harnesses.
+  (`~/.gemini/config/mcp_config.json`, `~/.gemini/config/hooks.json`), and **Kimi Code**
+  (`~/.kimi-code/mcp.json`, `~/.kimi-code/config.toml`) support MCP tools, Session
+  briefing, and Tool gate; unsupported columns show `—`. Kimi hooks are independent
+  `[[hooks]]` TOML tables and its PreCompact return values are ignored by the client, so
+  Precept does not offer a compaction reminder there.
+- **Repository** lists the fixed `AGENTS.md` pointer switch (previewed before writing)
+  and **Keep Qoder's file out of Git** (Precept's lines in `.git/info/exclude`, previewed
+  before adding or removing, with Git status caption) as hairline rows, followed by the
+  `precept skill --out <skills>/precept-connect` hint for other harnesses.
 
-When the daemon reports outdated or broken integration entries, a banner above
-the agent cards lists each entry (agent, project, event, old and new program) and
-offers **Update all**. Manual
+When the daemon reports outdated or broken integration entries, one **Update entries…**
+action beside the matrix heading pairs with an inline warning row listing each affected
+entry (agent, project, event, old and new program). Manual
 setup — JSON/TOML snippets for Windows or other MCP clients and the exact
 hook command (`--vendor <claude|codex|kimi|antigravity|qoder|qoder_cn|workbuddy|workbuddy_ai|codebuddy>`) — is folded under
 **Advanced: manual setup**, whose open state persists across tab switches.
@@ -266,58 +257,62 @@ suggestions need writes on and stay inactive until confirmed in Review (where
 they carry the `agent` origin badge); Doctor reports the switch and warns when
 writes are off.
 
-**Sessions** (in the Workspace group) lists the selected project's work sessions
-as agents recorded them: the goal, open or closed, which agent and when, and how
-many items are doing, next and done. A row whose non-empty conversation has
-other sessions adds a short position caption (for example `1 of 4 in this
-conversation`); sessions without a conversation or in different conversations
-are never merged. A session opens a sheet grouped by Doing, Blocked, Next,
-Deferred and Done. Each item shows its stable id, milestone/task kind,
-dependencies, owner and blocked reason; the summary follows. When other sessions
-share the same non-empty conversation, **Same conversation** lists them (goal,
-status, start time), newest first, and pressing one opens it. **Save as
-Handoff…** (a task id prefilled from the goal; saving turns writes on for the run
-first when they are off, and a taken id says so) preserves that structured item
-metadata in the Handoff text. **Delete session…** stays behind a confirmation;
-nothing else is editable here. The page explains that sessions are agents'
-notes, not rules, and that agents write them only where agent writes are allowed.
+**Sessions** (under **Activity**) lists the selected project's work sessions as
+hairline rows: the goal, concern and status badges, the shared segmented progress bar
+(done / doing / to-do) with counts, deduplicated agent label, relative update time
+(absolute UTC time in its tooltip), reported-check and decision counts, and a short
+conversation-position caption (for example `1 of 4 in this conversation`) when other
+sessions share a non-empty conversation; sessions without a conversation or in different
+conversations are never merged. Pressing a row opens a sheet with borderless,
+hairline-divided sections: status and relative timing, the progress bar, work items
+grouped by Doing, Blocked, Next, Deferred and Done with distinct status indicators
+(check, active dot, alert, open circle) and metadata (stable id, milestone/task kind,
+dependencies, owner, blocked reason), summary, constraints, **Decisions**, **Achieved
+levels** (reported claims with currency, verified, enforced, observed, and takeovers),
+**Same conversation** hairline rows (newest first; pressing one switches the sheet in
+place), and recorded calls. The sheet footer pins **Delete session…** (behind
+confirmation) and **Save as Handoff…** (task id prefilled from the goal; saving turns
+writes on first when off and preserves item metadata). Nothing else is editable here.
+**Handoff** shows the selected task (objective and next action in a property list),
+**Before you continue** warnings and fingerprint, **Recorded checks**, and **Saved
+handoffs** as hairline rows with relative times. **Assess** leads with the shared
+3-column fact strip (**Evidence chain**, **Coverage**, **Still unknown**), followed by
+**By commit** and **Still unknown** hairline lists.
 
-**Memory** (in the Workspace group, after Sessions) shows the selected project's
-memory with a single toolbar for search, state filters, Refresh and
-**Clear all…** (confirmed). A summary counts notes by kind and calls out any
-disputes. The list groups notes by kind (Environment, Cautions, Lessons,
-Attempts), heaviest first.
-Each note shows its title, first line, who wrote it and when, how often it was
-reaffirmed and recalled (or that it never was, so unused notes can be pruned),
-and badges for states such as pinned, fading and disputed. **Current** hides
-resolved and replaced notes by default. **History** shows them, and a replaced
-note's **Replaced by** link opens the newer note's sheet from the list or switches
-to it from the original note's sheet. The
-**Disputed** filter shows notes that need a decision. Their sheets show who
-disputed the note, when and why. **Keep it** clears the dispute and keeps the
-current text, while **Forget…** confirms deletion. A note's sheet shows its weight
-and the reasons (kind, pin, confirmations, recalls, your edit, fading), the
-lesson that resolved it or the attempts it resolved (each opens in the sheet),
-its text, a **Pinned** switch, **Edit…** (title and text; kept as your
-correction), **Delete…** (confirmed) and its earlier versions, each as a diff
-against the current text with **Restore**, and **Propose as a rule…**, which
-opens Review on the project's conventions with a new draft from the note (its
-title as a kebab-case key, its text as the value, its kind as the tag); saving
-it files an ordinary suggestion to confirm, and the note stays.
+**Memory** (in the Workspace group, after Activity) leads with a kind segmented control
+(**All**, **Environment**, **Cautions**, **Lessons**, **Attempts**), filter input,
+**Select…** mode toggle (row checkboxes stay hidden until selection mode is active or
+items are selected), **Select fading & resolved**, **Refresh**, and **Clear all…**
+(confirmed), above quiet state filter chips (**Current**, **Disputed**, **Fading**,
+**History**, **Unstable**, **Pinned**). The virtualized hairline list groups **Disputed**
+notes first (warning tint, dispute detail with relative time, and inline **Keep it** /
+**Forget…** actions), **Replaced & resolved** notes in their own group, and active notes
+by kind (**Cautions**, **Environment**, **Lessons**, **Attempts**, with unresolved count
+on Attempts), heaviest first. Each note renders as a one-line row (kind icon, title,
+high-signal state badges, weight and usage, and relative last-used time with absolute
+UTC tooltip); the note body appears only in the detail sheet. **Current** hides resolved
+and replaced notes by default. **History** shows them in **Replaced & resolved**, where
+**Replaced by** opens the newer note's sheet from the list or switches to it from the
+sheet. A note's sheet shows its full Markdown body, badges, relative timestamps with
+tooltips, dispute detail, weight explanation (kind, pin, confirmations, recalls, your
+edit, fading), stamps, linked lessons/attempts, a **Pinned** switch, history diffs with
+**Restore**, and a pinned footer (**Edit…**, **Propose as a rule…**, **Keep it** when
+disputed, and **Forget…** / **Delete…**).
 
-The Agents page is setup only. Agent activity is on the **Sessions** page: when an
-MCP client started `precept-mcp`, what it read (by count), suggestions and work
-session calls, who asked and each outcome, including refused stale credentials.
-Wherever the app names who acted (Sessions bylines and detail including claims,
-decisions and takeovers, recent activity, Diagnostics, Memory authors and
-Assess), a catalog agent shows its product name followed by any distinct
-reported client and version or localized hook word as secondary text; any other
-label shows **Other agent** followed by the raw label (or how it arrived when
-unnamed). A headline says when the project was last read, or that a client
-started but never called a tool; a line says whether the evidence chain is
-intact (with how many entries) or broken at which entry. It persists across
-daemon restarts. A session's sheet lists the calls made in that session. Refresh
-is explicit.
+The Agents page is setup only. Agent activity is on **Activity → Sessions** as a hairline
+list below work sessions: when an MCP client started `precept-mcp`, what it read (by
+count), suggestions and work session calls, who asked and each exception outcome,
+including refused stale credentials. Across every list and sheet, row timestamps render
+as localized relative times (`2 min ago`, `Yesterday 14:05`, `Nov 20, 2025` / Simplified
+Chinese equivalents) with the absolute UTC minute in tooltips. Wherever the app names who
+acted (Sessions bylines and detail including claims, decisions and takeovers, recent
+activity, Diagnostics, Memory authors and Assess), a shared formatter deduplicates
+redundant harness/client names (for example `Codex 1` rather than `Codex · codex 1`),
+keeps distinct clients or the localized hook word as secondary text, and shows **Other
+agent** followed by the raw label for unknown callers. A headline says when the project
+was last read (relative time with tooltip), or that a client started but never called a
+tool; the section header shows whether the evidence chain is intact or broken alongside
+explicit **Refresh**. A session's sheet lists the calls made in that session.
 
 ### Personal sync
 
@@ -424,53 +419,48 @@ are confirmed like any other. Loading, empty, partial-skip and over-batch states
 use the existing dialog motion and do not introduce a separate import workflow.
 
 Rules → **Effective** reads operator `context.resolve` for the active project and
-shows, for every rule its agents could receive, whether it reaches them and why,
-in the daemon's resolution order: **Applies**, **Limits values**, **Outranked**
-(naming the rule that wins the key), **Replaced by repository**, **Off**,
-**Applies elsewhere**, and the states that wait for the operator: **Conflict**,
-**Uncommitted** and **Value not allowed**. A row of counts by state leads the
-page; **Needs a decision** lists the rules in a waiting state; the repository's
-rules and the preferences agents receive follow, each with its state and, when
-it does not simply apply, the reason; **Not received by agents** lists the
-confirmed rules another rule outranks, replaces or that are switched off.
-Without a request the resolution has no selector, so a rule limited to some
-agents, languages, paths or tasks counts as reaching them. Resolution is read
-again when the context is re-read or a decision is applied; a preview has none.
-In the Personal and Project conventions lists, a confirmed record shows its
-state for the active project in place of "Confirmed". The Effective view lists
-the confirmed effective rows in one virtualized list, with no pages. Repository rules (committed `.precept/rules` files) are listed with their file,
-the current check result (checks pass n/m, check failing with the file, or checks
-could not run), declared enforcement and guard count, and for guarded rules whether
-the gate is on; uncommitted and invalid files
-are named below them. In Rules → **Project conventions**, a confirmed record offers
-**Write to repository…**.
+presents rules in one unified table-like hairline list (**Rule**, **Source**,
+**Enforcement**, **Tags**, **State**) in the daemon's resolution order: **Applies**,
+**Limits values**, **Outranked** (naming the rule that wins the key), **Replaced by
+repository**, **Off**, **Applies elsewhere**, and the states that wait for the operator:
+**Conflict**, **Uncommitted**, and **Value not allowed**. Quiet filter chips (**Applies**,
+**Off**, **Overridden**) lead the view above tag filter toggles. Under **Applies**,
+**Needs a decision** (when present), **Repository rules** (committed `.precept/rules`
+files with path, check result, enforcement, guard count, and uncommitted/invalid file
+notes), virtualized **Preferences**, and **Built-in · on of total** (with a trailing
+**Manage built-ins** link) share one hairline surface. Pressing any rule row opens its
+detail dialog (rendered Markdown, where it applies, tags, **Copy text**, **Close**).
+Without a request the resolution has no selector, so a rule limited to some agents,
+languages, paths or tasks counts as reaching them. Resolution is read again when the
+context is re-read or a decision is applied; a preview has none. In the Personal and
+Project conventions lists, a confirmed record shows its state for the active project in
+place of "Confirmed", and Project conventions offers **Write to repository…** on confirmed
+records.
 
-Rules → **Built-in** shows a switch labeled **All projects** on each rule for
-the personal default. For the selected workspace, **Default** shows whether the
-rule inherits on or off, and **On** and **Off** set explicit overrides.
-**Enable recommended** previews the recommended rules that will be added to the
-defaults for current and future workspaces. Changing defaults or overrides
-requires Profile writes. The Built-in count shows the selected workspace's
-enabled set. Rules → **Effective** identifies active built-ins as **All
-projects** or **This project**. A workspace must also turn on its pre-tool gate
-for an enabled built-in hard guard to apply.
+Rules → **Built-in** groups the curated catalog into two hairline lists (**Workflow &
+memory discipline** and **Safety guards (pre-tool gate)**). Each row carries a switch
+labeled **All projects** for the personal default, a **This project** segmented control
+(**Default · on/off**, **On**, **Off**) for workspace overrides, tags, and **Write to
+repository…** (which previews the exact file and path or a diff when updating an existing
+file). **Enable recommended** previews the recommended rules that will be added to the
+defaults for current and future workspaces. Changing defaults or overrides requires
+Profile writes. The Built-in count shows the selected workspace's enabled set. A
+workspace must also turn on its pre-tool gate for an enabled built-in hard guard to
+apply.
 
-Rules → **Built-in** also offers **Write to repository…** on
-each curated rule: a dialog previews the exact file and path and writes it;
-when the file exists and differs it shows the change as a diff and **Update file**
-keeps the checks, guards and allowed values written in the file. The operator
-reviews and commits it. A row's **Details** opens a dialog that renders the rule's
-Markdown, with where it applies and its tags, **Copy text** and **Close**.
-Review rows put the origin icon in its own
-column, then the title (key, number and revision; it wraps, and its accessible name
-is the full record label), the value's first line and the tags beneath it, with the
-status on the right. Tag filters above it narrow to rows carrying every selected tag; the filter
-text matches key, value, scope or tag, and a leading `#` matches tags only. Review
-lists (the queue and a scope's records) use segmented scope selectors and align
-list footers to the content's leading edge. They load further batches as the list nears its
-end, with a visible Load more control for keyboard use. The queue
-loads when Review opens, like the record lists, and the page's Refresh reads it
-again; a Profile change since it loaded is named ("The Profile changed N time(s)…").
+Review lists waiting suggestions as hairline rows grouped by scope, with a segmented
+scope switcher (**This project** / **Personal**) and filter input. Each row shows its
+key, number/revision, value preview, tags, origin and relative updated time. Selecting a
+row opens a single trailing decision sheet showing **Updates #N** diff or **Rule text**,
+**Where it applies**, **Checks** (peer demotions, duplicates/similar records, retained
+gate denials with relative time), **Provenance and digest**, optional **Note**,
+**History**, and a pinned footer presenting **Reject** and **Confirm** as the primary
+decision pair alongside **Edit…** and **Delete…**. Tag filters narrow to rows carrying
+every selected tag; filter text matches key, value, scope or tag, and a leading `#`
+matches tags only. Lists align footers to the leading edge and load further batches near
+the end, with a visible Load more control for keyboard use. The queue loads when Review
+opens and Refresh reads it again; a Profile change since it loaded is named ("The Profile
+changed N time(s)…").
 
 **Check rules** runs the Operator-only, read-only lint report for the selected
 repository. It shows loading, waiting-for-project, connection-error, clean,

@@ -311,14 +311,17 @@ fn duplicate_queue_rows_are_marked_without_implicit_selection() {
 fn detail_shows_scope_related_records_and_retained_gate_evidence() {
     let mut app = start::<EvidenceConsole>();
     app.wait_for("Affected files").unwrap();
-    app.wait_for("src/\nCargo.toml").unwrap();
+    app.wait_for("src/, Cargo.toml").unwrap();
     app.wait_for("Duplicate content · #8 · synthetic-key-7 · r1")
         .unwrap();
     app.wait_until("gate evidence", Duration::from_secs(5), |s| {
-        s.texts().iter().any(|t| {
-            t.contains("2 gate denial(s) exist in retained project evidence.")
-                && t.contains("Last gate denial: 2025-11-20 12:00 UTC")
-        })
+        let texts = s.texts();
+        texts
+            .iter()
+            .any(|t| t.contains("2 gate denial(s) exist in retained project evidence."))
+            && texts
+                .iter()
+                .any(|t| t.contains("Last gate denial: Nov 20, 2025"))
     })
     .unwrap();
 }
@@ -621,4 +624,71 @@ fn duplicates_are_counted_by_exact_content() {
         vec![2, 0, 2, 0, 2]
     );
     assert!(super::queue::duplicate_counts(&[]).is_empty());
+}
+
+#[component]
+fn ReviewRedesignConsole() -> impl IntoElement {
+    let mut m = queue_model();
+    m.selected_project = Some("alpha".into());
+    m.operator.global = true;
+    m.operator.selected_id = None;
+    let mut second = record(8, "suggested", 1);
+    second.key = "test-discipline".into();
+    second.value = "Run cargo test before finishing.".into();
+    second.tags = vec!["testing".into()];
+    m.operator.queue.as_mut().unwrap().records.push(second);
+    crate::console(signal(m))
+}
+
+#[test]
+fn review_page_groups_by_scope_filters_opens_decision_sheet_and_localizes() {
+    let mut app = start::<ReviewRedesignConsole>();
+    app.wait_for("synthetic-key-7").unwrap();
+    assert!(app.screen().shows("#7 · r1"));
+    assert!(app.screen().shows("test-discipline"));
+    assert!(app.screen().shows("#8 · r1"));
+    // Scope group header and relative time (never raw RFC3339 or UTC stamp).
+    assert!(app.screen().shows("global · 2"));
+    assert!(
+        !app.screen()
+            .texts()
+            .iter()
+            .any(|t| t.contains("2026-01-01 00:00 UTC"))
+    );
+    // Stable test_ids for scope switcher and filter input.
+    assert_eq!(app.screen().count("id:review.scope.personal").unwrap(), 1);
+    assert_eq!(app.screen().count("id:review.filter").unwrap(), 1);
+
+    // Filter narrows rows cleanly.
+    app.type_text("id:review.filter", "test-discipline")
+        .unwrap();
+    app.wait_for_gone("synthetic-key-7", Duration::from_secs(5))
+        .unwrap();
+    assert!(app.screen().shows("test-discipline"));
+    app.clear("id:review.filter").unwrap();
+    app.wait_for("synthetic-key-7").unwrap();
+
+    app.press_key("mod+l").unwrap();
+    app.wait_for("全局 · 2").unwrap();
+    assert!(app.screen().shows("1月1日"));
+}
+
+#[test]
+fn review_decision_sheet_shows_one_decision_pair_and_localizes() {
+    let mut app = start::<QueueConsole>();
+    app.wait_for("Rule text").unwrap();
+    assert!(app.screen().shows("Where it applies"));
+    assert!(app.screen().shows("Checks"));
+    assert!(app.screen().shows("Provenance and digest"));
+    assert_eq!(app.screen().count("id:review.confirm").unwrap(), 1);
+    assert_eq!(app.screen().count("id:review.reject").unwrap(), 1);
+    assert_eq!(app.screen().count("id:review.edit").unwrap(), 1);
+    assert_eq!(app.screen().count("id:review.delete").unwrap(), 1);
+    assert_eq!(app.screen().count("id:review.digest-toggle").unwrap(), 1);
+    app.press_key("mod+l").unwrap();
+    app.wait_for("规则正文").unwrap();
+    assert!(app.screen().shows("适用范围"));
+    assert!(app.screen().shows("核查"));
+    assert_eq!(app.screen().count("id:review.confirm").unwrap(), 1);
+    assert_eq!(app.screen().count("id:review.reject").unwrap(), 1);
 }

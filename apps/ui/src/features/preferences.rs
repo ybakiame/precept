@@ -1,14 +1,25 @@
-//! Preferences: the project's confirmed effective preferences, narrowed by
-//! tag filters and the filter text above them, in one virtualized list in the
-//! page's scroll.
+//! Rules → Effective: what agents receive in the active workspace, rendered as
+//! one table-like hairline list grouped in resolution order (Repository rules,
+//! Preferences, Built-in) with quiet state filter chips and tag filters.
 use crate::*;
+use precept_ui_core::builtins as builtin_catalog;
 use precept_ui_core::i18n::Msg;
 use precept_ui_core::presentation::sanitize;
-use precept_ui_core::resolution::{self, State, Tone};
+use precept_ui_core::resolution::{self, RulesStateFilter, State, Tone};
 use precept_ui_core::{Model, Preference};
-use shell::*;
 use std::rc::Rc;
-use tokens::palette;
+use tokens::{compact, palette};
+use ui::{
+    BadgeVariant, ButtonSize, ButtonVariant, ChipVariant, badge, button, chip, list_group_header,
+    list_row, list_surface, scale,
+};
+
+const COL_SOURCE: f32 = 112.0;
+const COL_ENFORCEMENT: f32 = 104.0;
+const COL_TAGS: f32 = 144.0;
+const COL_STATE: f32 = 104.0;
+/// The rule column never collapses below this, even in the narrowest window.
+const COL_RULE_MIN: f32 = 160.0;
 
 /// Where an effective preference applies, in the operator's words.
 fn scope_word(m: &Model, scope: &str) -> String {
@@ -19,14 +30,41 @@ fn scope_word(m: &Model, scope: &str) -> String {
     }
 }
 
-/// The tag filters: All, then every tag in use with its count. Several
-/// selected tags narrow to the rows carrying all of them.
+/// Quiet tag indicators inside the table's Tags column (dot + muted name).
+fn inline_tags(model: Signal<Model>, tags: &[String]) -> AnyElement {
+    let mut row = view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_x_2()
+        .gap_y_0p5();
+    for name in tags.iter().take(3) {
+        let dot_key = name.clone();
+        let label = sanitize(name, 24);
+        row = row.child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_1()
+                .child(ui::color_dot(move || ui::tag_color(model, &dot_key), 6.0))
+                .child(
+                    text(label)
+                        .text_size(px(scale::text::CAPTION))
+                        .text_color(move || palette(model).muted),
+                ),
+        );
+    }
+    row.into_element()
+}
+
+/// The tag filters: All, then every tag in use with its count, plus Tag colors….
 fn tag_filters(model: Signal<Model>, current: &Model) -> AnyElement {
     let counts = current.tag_counts();
-    let colors = ui::button(model, "")
+    let colors = button(model, "")
+        .test_id("rules.tag-colors")
         .label_fn(move || model.get().word(Msg::TagColorsOpen).into())
-        .size(ui::ButtonSize::Small)
-        .variant(ui::ButtonVariant::Ghost)
+        .size(ButtonSize::Small)
+        .variant(ButtonVariant::Ghost)
         .icon(ui::icons::TAG)
         .on_press(move || features::tags::open(model));
     if counts.is_empty() {
@@ -45,10 +83,10 @@ fn tag_filters(model: Signal<Model>, current: &Model) -> AnyElement {
         .items_center()
         .gap_1()
         .child(
-            ui::button(model, "")
+            button(model, "")
                 .label_fn(move || model.get().word(Msg::TagsAll).into())
-                .size(ui::ButtonSize::Small)
-                .variant(ui::ButtonVariant::Ghost)
+                .size(ButtonSize::Small)
+                .variant(ButtonVariant::Ghost)
                 .selected(move || model.get().tag_filter.is_empty())
                 .on_press(move || model.update(|m| m.clear_tags())),
         );
@@ -76,18 +114,14 @@ fn tag_filters(model: Signal<Model>, current: &Model) -> AnyElement {
                 .child(colors),
         )
         .child(if several {
-            text(current.word(Msg::TagFilterHelp))
-                .text_size(px(ui::scale::text::CAPTION))
-                .text_color(move || palette(model).muted)
-                .into_element()
+            caption(model, current.word(Msg::TagFilterHelp).into())
         } else {
             view().into_element()
         })
         .into_element()
 }
 
-/// The open details: a preference or a repository rule, as title,
-/// description and Markdown.
+/// The open details: a preference, a repository rule, or a built-in rule.
 fn open_detail(m: &Model) -> Option<(String, String, String)> {
     if let Some(r) = m.preference_detail() {
         return Some((
@@ -180,98 +214,233 @@ pub(crate) fn detail_dialog(model: Signal<Model>) -> impl IntoElement {
         })
 }
 
-/// One confirmed row: key and Details, the value's first line, then where it
-/// applies and its tags.
-fn row(model: Signal<Model>, r: &Preference, index: usize) -> AnyElement {
-    // Untracked: a row is rebuilt with the page (locale, data), never by an
-    // unrelated update of the model.
+/// A rule's title on one line and its key below it, both cut with an
+/// ellipsis so a long title never runs into the next column.
+fn title_and_key(
+    model: Signal<Model>,
+    title: impl Into<SharedString>,
+    key: Option<String>,
+) -> View {
+    // Each line is a row whose text may shrink below its content: a text
+    // directly in a column lays out at zero width in the headless engine, and
+    // one in a row without shrink runs into the next column on Windows.
+    let line = |label: Text| {
+        view()
+            .flex_row()
+            .w_full()
+            .min_w_0()
+            .overflow_hidden()
+            .child(label.truncate().min_w_0().flex_1())
+    };
+    let mut cell = view()
+        .w_full()
+        .min_w_0()
+        .child(line(text(title.into()).font_weight(FontWeight::MEDIUM)));
+    if let Some(key) = key {
+        cell = cell.child(line(
+            text(key)
+                .font_family(crate::ui::fonts::UI_MONO)
+                .text_size(px(scale::text::CAPTION))
+                .text_color(move || palette(model).muted),
+        ));
+    }
+    cell
+}
+
+/// One table row layout shared by Repository, Preference, Built-in, and
+/// non-delivered rules: Rule | Source | Enforcement | Tags | State.
+#[allow(clippy::too_many_arguments)]
+fn table_row(
+    model: Signal<Model>,
+    rule_col: AnyElement,
+    source_col: String,
+    enforcement_col: AnyElement,
+    tags_col: AnyElement,
+    state_col: AnyElement,
+    spoken: Option<String>,
+    on_press: Option<Box<dyn Fn()>>,
+) -> AnyElement {
+    let is_compact = compact();
+    let mut row = list_row(model).compact();
+    if let Some(label) = spoken {
+        row = row.spoken(move || label.clone().into());
+    }
+    if let Some(cb) = on_press {
+        row = row.on_press(cb);
+    }
+    row = row
+        .child(view().flex_1().min_w(px(COL_RULE_MIN)).child(rule_col))
+        .child(
+            view().w(px(COL_SOURCE)).flex_shrink_0().child(
+                text(source_col)
+                    .text_size(px(scale::text::CAPTION))
+                    .text_color(move || palette(model).muted)
+                    .truncate(),
+            ),
+        )
+        .child(
+            view()
+                .w(px(COL_ENFORCEMENT))
+                .flex_shrink_0()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_1()
+                .child(enforcement_col),
+        );
+    if !is_compact {
+        row = row.child(view().w(px(COL_TAGS)).flex_shrink_0().child(tags_col));
+    }
+    row.child(
+        view()
+            .w(px(COL_STATE))
+            .flex_shrink_0()
+            .items_end()
+            .child(state_col),
+    )
+    .into_element()
+}
+
+/// The column header row at the top of the unified Rules table.
+fn table_header(model: Signal<Model>, m: &Model) -> AnyElement {
+    let is_compact = compact();
+    let col = |label: Msg| {
+        text(m.word(label))
+            .text_size(px(scale::text::CAPTION))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(move || palette(model).muted)
+    };
+    let mut row = view()
+        .w_full()
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .px_4()
+        .py_2()
+        .child(view().flex_1().min_w_0().child(col(Msg::RulesColRule)))
+        .child(
+            view()
+                .w(px(COL_SOURCE))
+                .flex_shrink_0()
+                .child(col(Msg::RulesColSource)),
+        )
+        .child(
+            view()
+                .w(px(COL_ENFORCEMENT))
+                .flex_shrink_0()
+                .child(col(Msg::RulesColEnforcement)),
+        );
+    if !is_compact {
+        row = row.child(
+            view()
+                .w(px(COL_TAGS))
+                .flex_shrink_0()
+                .child(col(Msg::RulesColTags)),
+        );
+    }
+    row.child(
+        view()
+            .w(px(COL_STATE))
+            .flex_shrink_0()
+            .items_end()
+            .child(col(Msg::RulesColState)),
+    )
+    .into_element()
+}
+
+fn enforcement_cell(
+    model: Signal<Model>,
+    m: &Model,
+    enforcement: Option<&str>,
+    guards: u64,
+    gate_on: bool,
+) -> AnyElement {
+    let mut col = view().flex_row().flex_wrap().items_center().gap_1();
+    match enforcement {
+        Some("hard") => {
+            col = col.child(badge(model, m.word(Msg::EnforcementHard)).variant(BadgeVariant::Info));
+        }
+        Some("verify") => {
+            col =
+                col.child(badge(model, m.word(Msg::EnforcementVerify)).variant(BadgeVariant::Info));
+        }
+        _ => {
+            col = col.child(caption(model, m.word(Msg::EnforcementAdvisory).into()));
+        }
+    }
+    if guards > 0 {
+        col = col.child(
+            badge(
+                model,
+                m.word(if gate_on {
+                    Msg::RuleGateOn
+                } else {
+                    Msg::RuleGateOff
+                }),
+            )
+            .variant(if gate_on {
+                BadgeVariant::Info
+            } else {
+                BadgeVariant::Neutral
+            }),
+        );
+    }
+    col.into_element()
+}
+
+/// One confirmed preference row inside the unified Effective table.
+fn pref_row(model: Signal<Model>, r: &Preference, index: usize) -> AnyElement {
     let m = model.get_untracked();
     let key = sanitize(&r.key, 64);
-    let spoken = format!("{} · {key}", m.word(Msg::Details));
+    let preview = precept_ui_core::presentation::preview_line(&r.value, 96);
     let (resolved_mark, why) = resolution_of(
         model,
         &m,
         r.id.and_then(|id| m.resolution.data.as_ref()?.profile(id)),
     );
-    view()
-        .px_4()
-        .py_2p5()
-        .gap_0p5()
-        .bg(move || ui::tokens::canvas_panel(model))
-        .hover(move |s| {
-            s.bg(ui::tokens::mix(
-                ui::tokens::canvas_panel(model),
-                palette(model).text,
-                0.04,
-            ))
-        })
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .child(
-                    text(key)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .flex_1()
-                        .min_w_0(),
-                )
-                .child(resolved_mark)
-                .child(
-                    ui::button(model, "")
-                        .label_fn(move || model.get().word(Msg::Details).into())
-                        .spoken(move || spoken.clone().into())
-                        .size(ui::ButtonSize::Small)
-                        .variant(ui::ButtonVariant::Ghost)
-                        .on_press(move || model.update(|m| m.select_preference(index))),
-                ),
-        )
-        .child(text(sanitize(
-            &precept_ui_core::presentation::preview_line(&r.value, 160),
-            170,
-        )))
-        .child(why.unwrap_or_else(|| view().into_element()))
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .gap_2()
-                .child(
-                    text(scope_word(&m, &r.scope))
-                        .text_size(px(ui::scale::text::CAPTION))
-                        .text_color(move || palette(model).muted),
-                )
-                .child(ui::tag_list(model, &r.tags))
-                .child(match r.enforcement.as_deref() {
-                    Some(e @ ("verify" | "hard")) => ui::badge(
-                        model,
-                        m.word(if e == "hard" {
-                            Msg::EnforcementHard
-                        } else {
-                            Msg::EnforcementVerify
-                        }),
-                    )
-                    .variant(ui::BadgeVariant::Info)
-                    .into_element(),
-                    _ => view().into_element(),
-                })
-                .child(
-                    text(
-                        r.applies_to
-                            .as_ref()
-                            .and_then(|a| precept_ui_core::presentation::applies_words(&m, a))
-                            .unwrap_or_default(),
-                    )
-                    .text_size(px(ui::scale::text::CAPTION))
-                    .text_color(move || palette(model).muted),
-                ),
-        )
-        .into_element()
+    let state_col = if r.id.is_some_and(|id| {
+        m.resolution
+            .data
+            .as_ref()
+            .and_then(|d| d.profile(id))
+            .is_some()
+    }) {
+        resolved_mark
+    } else {
+        mark(model, &m, State::Applies, None)
+    };
+    let mut rule_col = view().w_full().gap_0p5().min_w_0().child(title_and_key(
+        model,
+        sanitize(&preview, 96),
+        Some(key.clone()),
+    ));
+    if let Some(why) = why {
+        rule_col = rule_col.child(why);
+    }
+    if let Some(applies) = r
+        .applies_to
+        .as_ref()
+        .and_then(|a| precept_ui_core::presentation::applies_words(&m, a))
+    {
+        rule_col = rule_col.child(caption(model, applies));
+    }
+    let spoken = format!("{} · {key}", m.word(Msg::Details));
+    table_row(
+        model,
+        rule_col.into_element(),
+        scope_word(&m, &r.scope),
+        enforcement_cell(model, &m, r.enforcement.as_deref(), 0, false),
+        inline_tags(model, &r.tags),
+        state_col,
+        Some(spoken),
+        Some(Box::new(move || {
+            model.update(|m| m.select_preference(index))
+        })),
+    )
 }
 
-/// What a rule's checks found now, as a badge (`None` when it has none).
-fn check_badge(model: Signal<Model>, m: &Model, checks: &serde_json::Value) -> AnyElement {
+/// What a repository rule's checks found now, as a badge.
+fn check_badge(model: Signal<Model>, m: &Model, checks: &serde_json::Value) -> Option<AnyElement> {
     let n = |k: &str| {
         checks
             .get(k)
@@ -283,7 +452,7 @@ fn check_badge(model: Signal<Model>, m: &Model, checks: &serde_json::Value) -> A
             m.word(Msg::CheckVerified)
                 .replace("{passed}", &n("passed").to_string())
                 .replace("{total}", &n("total").to_string()),
-            ui::BadgeVariant::Success,
+            BadgeVariant::Success,
         ),
         Some("failing") => (
             m.word(Msg::CheckFailing).replace(
@@ -296,227 +465,182 @@ fn check_badge(model: Signal<Model>, m: &Model, checks: &serde_json::Value) -> A
                     80,
                 ),
             ),
-            ui::BadgeVariant::Danger,
+            BadgeVariant::Danger,
         ),
         Some("unavailable") => (
             m.word(Msg::CheckUnavailable).to_owned(),
-            ui::BadgeVariant::Warning,
+            BadgeVariant::Warning,
         ),
-        _ => return view().into_element(),
+        _ => return None,
     };
-    ui::badge(model, label).variant(variant).into_element()
+    Some(badge(model, label).variant(variant).into_element())
 }
 
-/// One committed repository rule: key and Details, its first line, then its
-/// file, check result, enforcement and tags.
-fn rule_row(model: Signal<Model>, r: &precept_ui_core::RepositoryRule, index: usize) -> AnyElement {
-    let m = model.get();
+/// One committed repository rule row inside the unified Effective table.
+fn repo_rule_row(
+    model: Signal<Model>,
+    m: &Model,
+    r: &precept_ui_core::RepositoryRule,
+    index: usize,
+    gate_on: bool,
+) -> AnyElement {
     let key = sanitize(&r.key, 64);
-    // A rule with a title is named by it; its key follows, quietly.
     let name = r
         .title
         .as_deref()
         .map_or_else(|| key.clone(), |t| sanitize(t, 80));
-    let preview = match &r.title {
-        Some(t) => precept_ui_core::presentation::preview_after_title(&r.text, t, 160),
-        None => precept_ui_core::presentation::preview_line(&r.text, 160),
-    };
-    let spoken = format!("{} · {key}", m.word(Msg::Details));
     let (resolved_mark, why) = resolution_of(
         model,
-        &m,
+        m,
         m.resolution.data.as_ref().and_then(|d| d.repository(&r.id)),
     );
-    let mut meta = view()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .gap_2()
-        .child(
-            text(sanitize(&r.file, 120))
-                .text_size(px(ui::scale::text::CAPTION))
-                .text_color(move || palette(model).muted),
-        )
-        .child(check_badge(model, &m, &r.checks))
-        .child(ui::tag_list(model, &r.tags));
-    if let Some(e @ ("verify" | "hard")) = r.enforcement.as_deref() {
-        meta = meta.child(
-            ui::badge(
-                model,
-                m.word(if e == "hard" {
-                    Msg::EnforcementHard
-                } else {
-                    Msg::EnforcementVerify
-                }),
-            )
-            .variant(ui::BadgeVariant::Info),
-        );
+    let state_col = if m
+        .resolution
+        .data
+        .as_ref()
+        .and_then(|d| d.repository(&r.id))
+        .is_some()
+    {
+        resolved_mark
+    } else {
+        mark(model, m, State::Applies, None)
+    };
+    let top = title_and_key(model, name.clone(), (name != key).then(|| key.clone()));
+    let mut sub = view().flex_row().flex_wrap().items_center().gap_2().child(
+        text(sanitize(&r.file, 120))
+            .font_family(crate::ui::fonts::UI_MONO)
+            .text_size(px(scale::text::CAPTION))
+            .text_color(move || palette(model).muted),
+    );
+    if let Some(chk) = check_badge(model, m, &r.checks) {
+        sub = sub.child(chk);
     }
     if r.guards > 0 {
-        meta = meta.child(
-            text(
-                m.word(Msg::RuleGuards)
-                    .replace("{count}", &r.guards.to_string()),
-            )
-            .text_size(px(ui::scale::text::CAPTION))
-            .text_color(move || palette(model).muted),
-        );
-        // Whether the gate is switched on, never a claim that it enforced.
-        let gate_on = m.project().is_some_and(|p| {
-            m.data
-                .as_ref()
-                .and_then(|d| d.directory.iter().find(|e| e.name == p.name))
-                .is_some_and(|e| e.gate)
-        });
-        meta = meta.child(
-            ui::badge(
-                model,
-                m.word(if gate_on {
-                    Msg::RuleGateOn
-                } else {
-                    Msg::RuleGateOff
-                }),
-            )
-            .variant(if gate_on {
-                ui::BadgeVariant::Info
-            } else {
-                ui::BadgeVariant::Neutral
-            }),
-        );
+        sub = sub.child(caption(
+            model,
+            m.word(Msg::RuleGuards)
+                .replace("{count}", &r.guards.to_string()),
+        ));
     }
-    view()
-        .px_4()
-        .py_2p5()
-        .gap_0p5()
-        .style_when(move || index > 0, |s| s.border_t_1())
-        .border_color(move || palette(model).hairline)
-        .hover(move |s| {
-            s.bg(ui::tokens::mix(
-                ui::tokens::canvas_panel(model),
-                palette(model).text,
-                0.04,
-            ))
-        })
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .child(
-                    view()
-                        .flex_1()
-                        .min_w_0()
-                        .flex_row()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_x_2()
-                        .child(text(name.clone()).font_weight(FontWeight::SEMIBOLD))
-                        .child(
-                            text(if name == key {
-                                String::new()
-                            } else {
-                                key.clone()
-                            })
-                            .text_size(px(ui::scale::text::CAPTION))
-                            .text_color(move || palette(model).muted),
-                        ),
-                )
-                .child(resolved_mark)
-                .child(
-                    ui::button(model, "")
-                        .label_fn(move || model.get().word(Msg::Details).into())
-                        .spoken(move || spoken.clone().into())
-                        .size(ui::ButtonSize::Small)
-                        .variant(ui::ButtonVariant::Ghost)
-                        .on_press(move || model.update(|m| m.select_rule(index))),
-                ),
-        )
-        .child(text(sanitize(&preview, 170)))
-        .child(meta)
-        .child(why.unwrap_or_else(|| view().into_element()))
-        .into_element()
+    let mut rule_col = view().w_full().gap_0p5().min_w_0().child(top).child(sub);
+    if let Some(why) = why {
+        rule_col = rule_col.child(why);
+    }
+    let spoken = format!("{} · {key}", m.word(Msg::Details));
+    table_row(
+        model,
+        rule_col.into_element(),
+        m.word(Msg::RuleSourceRepository).to_owned(),
+        enforcement_cell(model, m, r.enforcement.as_deref(), r.guards, gate_on),
+        inline_tags(model, &r.tags),
+        state_col,
+        Some(spoken),
+        Some(Box::new(move || model.update(|m| m.select_rule(index)))),
+    )
 }
 
-/// The repository's committed rules: what outranks preferences of their key.
-/// Read-only; uncommitted and invalid files are named, not shown.
-fn contracts(model: Signal<Model>, current: &Model) -> impl IntoElement {
-    let context = current.project().map(|p| p.context.clone());
-    let rules = context
+/// One active built-in rule row inside the unified Effective table.
+fn builtin_rule_row(
+    model: Signal<Model>,
+    m: &Model,
+    b: &precept_ui_core::BuiltinRule,
+) -> AnyElement {
+    let key = sanitize(&b.key, 64);
+    let name = precept_ui_core::i18n::builtin_words(&b.id)
+        .map_or_else(|| sanitize(&b.title, 80), |(t, _)| m.word(t).to_owned());
+    let (resolved_mark, why) = resolution_of(
+        model,
+        m,
+        m.resolution.data.as_ref().and_then(|d| d.builtin(&b.id)),
+    );
+    let state_col = if m
+        .resolution
+        .data
         .as_ref()
-        .map(|c| c.repository_rules.clone())
-        .unwrap_or_default();
-    let note = |s: String| {
-        text(s)
-            .text_size(px(ui::scale::text::CAPTION))
-            .text_color(move || palette(model).muted)
-            .into_element()
-    };
-    let mut section = view()
-        .gap_2()
-        .child(text(current.word(Msg::ContractsHeading)).font_weight(FontWeight::SEMIBOLD));
-    if rules.is_empty() {
-        section = section.child(
-            view()
-                .px_3()
-                .py_2p5()
-                .rounded(px(ui::scale::radius::CONTROL))
-                .border_1()
-                .border_color(move || palette(model).hairline)
-                .bg(move || ui::tokens::canvas_panel(model))
-                .gap_0p5()
-                .child(note(current.word(Msg::ContractsNone).into()))
-                .child(note(current.word(Msg::ContractsSource).into())),
-        );
+        .and_then(|d| d.builtin(&b.id))
+        .is_some()
+    {
+        resolved_mark
     } else {
-        let mut list = ui::list_surface(model);
-        for (i, r) in rules.iter().take(50).enumerate() {
-            list = list.child(rule_row(model, r, i));
+        mark(model, m, State::Applies, None)
+    };
+    let entry = precept_ui_core::projects::active_entry(m);
+    let gate_on = entry.as_ref().is_some_and(|e| e.gate);
+    let source = entry.as_ref().map_or(Msg::RuleSourceBuiltIn, |entry| {
+        if entry.overrides.choice(&b.id) == precept_ui_core::BuiltinOverride::On {
+            Msg::BuiltinThisProject
+        } else if entry.defaults.contains(&b.id) {
+            Msg::BuiltinAllProjects
+        } else {
+            Msg::RuleSourceBuiltIn
         }
-        section = section
-            .child(list)
-            .child(note(current.word(Msg::ContractsSource).into()));
+    });
+    let mut rule_col = view().w_full().gap_0p5().min_w_0().child(title_and_key(
+        model,
+        name.clone(),
+        Some(key.clone()),
+    ));
+    if let Some(why) = why {
+        rule_col = rule_col.child(why);
     }
-    if let Some(c) = &context {
-        let pending = c.pending_rules.len();
-        if pending > 0 {
-            section = section.child(note(
-                current
-                    .word(Msg::RulesPending)
-                    .replace("{count}", &pending.to_string()),
-            ));
-        }
-        match c
-            .contract_resolution
-            .get("status")
-            .and_then(serde_json::Value::as_str)
-        {
-            Some("invalid_source") => {
-                let files: Vec<String> = c
-                    .contract_resolution
-                    .get("invalid_files")
-                    .and_then(serde_json::Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(serde_json::Value::as_str)
-                    .map(|f| sanitize(f, 120))
-                    .collect();
-                section = section.child(
-                    ui::badge(
-                        model,
-                        current
-                            .word(Msg::RulesInvalid)
-                            .replace("{files}", &files.join(", ")),
-                    )
-                    .variant(ui::BadgeVariant::Danger),
-                );
-            }
-            Some("source_unavailable") => {
-                section = section.child(note(current.word(Msg::RulesUnreadable).into()));
-            }
-            _ => {}
-        }
+    let detail_id = b.id.clone();
+    let spoken = format!("{} · {key}", m.word(Msg::Details));
+    table_row(
+        model,
+        rule_col.into_element(),
+        m.word(source).to_owned(),
+        enforcement_cell(model, m, Some(b.enforcement.as_str()), b.guards, gate_on),
+        inline_tags(model, &b.tags),
+        state_col,
+        Some(spoken),
+        Some(Box::new(move || {
+            model.update(|m| m.select_builtin(&detail_id))
+        })),
+    )
+}
+
+/// One resolved rule that is off, overridden, or waiting for a decision.
+fn resolved_table_row(
+    model: Signal<Model>,
+    m: &Model,
+    key: &resolution::Key,
+    rule: &resolution::Rule,
+) -> AnyElement {
+    let source = match (rule.source.as_str(), rule.scope.as_deref()) {
+        ("repository", _) => rule
+            .file
+            .clone()
+            .unwrap_or_else(|| m.word(Msg::RuleSourceRepository).to_owned()),
+        ("built_in", _) => m.word(Msg::RuleSourceBuiltIn).to_owned(),
+        (_, Some("personal")) => format!(
+            "#{} · {}",
+            rule.profile_id().unwrap_or_default(),
+            m.word(Msg::ScopePersonal)
+        ),
+        _ => format!(
+            "#{} · {}",
+            rule.profile_id().unwrap_or_default(),
+            m.word(Msg::ScopeThisProject)
+        ),
+    };
+    let mut rule_col = view().gap_0p5().child(
+        text(sanitize(&key.key, 64))
+            .font_family(crate::ui::fonts::UI_MONO)
+            .font_weight(FontWeight::MEDIUM),
+    );
+    if let Some(why) = m.resolution_reason(key, rule) {
+        rule_col = rule_col.child(caption(model, why));
     }
-    section
+    table_row(
+        model,
+        rule_col.into_element(),
+        source,
+        caption(model, "—".into()),
+        view().into_element(),
+        mark(model, m, State::of(&rule.reason), None),
+        None,
+        None,
+    )
 }
 
 /// A resolution state as a mark: its word, toned by what it asks of the
@@ -528,7 +652,7 @@ pub(crate) fn mark(
     count: Option<usize>,
 ) -> AnyElement {
     let word = m.word(state.word());
-    ui::badge(
+    badge(
         model,
         match count {
             Some(n) => format!("{word} {n}"),
@@ -536,18 +660,26 @@ pub(crate) fn mark(
         },
     )
     .variant(match (state, state.tone()) {
-        (State::Conflict, _) => ui::BadgeVariant::Danger,
-        (_, Tone::Attention) => ui::BadgeVariant::Warning,
-        (_, Tone::Reached) => ui::BadgeVariant::Success,
-        (_, Tone::Quiet) => ui::BadgeVariant::Neutral,
+        (State::Conflict, _) => BadgeVariant::Danger,
+        (_, Tone::Attention) => BadgeVariant::Warning,
+        (_, Tone::Reached) => BadgeVariant::Success,
+        (_, Tone::Quiet) => BadgeVariant::Neutral,
     })
     .into_element()
 }
 
 fn caption(model: Signal<Model>, line: String) -> AnyElement {
     text(line)
-        .text_size(px(ui::scale::text::CAPTION))
+        .text_size(px(scale::text::CAPTION))
         .text_color(move || palette(model).muted)
+        .into_element()
+}
+
+fn hairline(model: Signal<Model>) -> AnyElement {
+    view()
+        .h(px(1.0))
+        .w_full()
+        .bg(move || palette(model).hairline)
         .into_element()
 }
 
@@ -567,346 +699,360 @@ fn resolution_of(
     }
 }
 
-/// How many rules end in each state, as one row of marks; or the reading,
-/// refused or incomplete state of the resolution.
-fn summary(model: Signal<Model>, m: &Model) -> Option<AnyElement> {
-    let r = &m.resolution;
-    if let Some(code) = &r.error {
-        return Some(
-            text(m.failure_words(code))
-                .text_size(px(ui::scale::text::CAPTION))
-                .text_color(move || palette(model).error)
-                .into_element(),
-        );
-    }
-    let Some(data) = &r.data else {
-        // Only a live daemon resolves rules; a preview has nothing to read.
-        return m
-            .live
-            .then(|| caption(model, m.word(Msg::ResolveLoading).into()));
+/// Count rules for the three state filter chips (Applies / Off / Overridden).
+fn filter_counts(m: &Model, active_total: usize) -> (usize, usize, usize) {
+    let Some(data) = &m.resolution.data else {
+        return (active_total, 0, 0);
     };
-    let mut row = view().flex_row().flex_wrap().items_center().gap_2();
-    for (state, n) in data.counts() {
-        row = row.child(mark(model, m, state, Some(n)));
-    }
-    if !data.complete {
-        row = row.child(caption(model, m.word(Msg::ResolveIncomplete).into()));
-    }
-    Some(row.into_element())
-}
-
-/// One rule that does not reach agents, or waits for a decision: its key,
-/// where it comes from, its mark and why.
-fn resolved_row(
-    model: Signal<Model>,
-    m: &Model,
-    key: &resolution::Key,
-    rule: &resolution::Rule,
-) -> AnyElement {
-    let source = match (rule.source.as_str(), rule.scope.as_deref()) {
-        ("repository", _) => format!(
-            "{} · {}",
-            m.word(Msg::RuleSourceRepository),
-            rule.file.clone().unwrap_or_default()
-        ),
-        ("built_in", _) => m.word(Msg::RuleSourceBuiltIn).to_owned(),
-        (_, Some("personal")) => format!(
-            "#{} · {}",
-            rule.profile_id().unwrap_or_default(),
-            m.word(Msg::ScopePersonal)
-        ),
-        _ => format!(
-            "#{} · {}",
-            rule.profile_id().unwrap_or_default(),
-            m.word(Msg::ScopeThisProject)
-        ),
-    };
-    let mut body = view().flex_1().min_w_0().gap_0p5().child(
-        view()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .gap_x_2()
-            .child(text(sanitize(&key.key, 64)).font_weight(FontWeight::SEMIBOLD))
-            .child(caption(model, source)),
-    );
-    if let Some(why) = m.resolution_reason(key, rule) {
-        body = body.child(caption(model, why));
-    }
-    view()
-        .flex_row()
-        .items_start()
-        .gap_3()
-        .py_2()
-        .border_t_1()
-        .border_color(move || palette(model).hairline)
-        .child(body)
-        .child(
-            view()
-                .flex_shrink_0()
-                .child(mark(model, m, State::of(&rule.reason), None)),
-        )
-        .into_element()
-}
-
-/// A titled group of resolved rows (nothing when it has none).
-fn resolved_section(
-    model: Signal<Model>,
-    m: &Model,
-    title: Msg,
-    keep: impl Fn(State) -> bool,
-) -> Option<AnyElement> {
-    let data = m.resolution.data.as_ref()?;
-    let rows: Vec<AnyElement> = data
-        .keys
-        .iter()
-        .flat_map(|k| k.rules.iter().map(move |r| (k, r)))
-        .filter(|(_, r)| keep(State::of(&r.reason)))
-        .take(200)
-        .map(|(k, r)| resolved_row(model, m, k, r))
-        .collect();
-    if rows.is_empty() {
-        return None;
-    }
-    Some(
-        view()
-            .gap_2()
-            .child(
-                text(m.word(title))
-                    .role(AccessibilityRole::Header)
-                    .font_weight(FontWeight::SEMIBOLD),
-            )
-            .child(ui::surface(model).child(view().children(rows)))
-            .into_element(),
-    )
-}
-
-fn builtin_row(
-    model: Signal<Model>,
-    m: &Model,
-    b: &precept_ui_core::BuiltinRule,
-    index: usize,
-) -> AnyElement {
-    let key = sanitize(&b.key, 64);
-    let name = precept_ui_core::i18n::builtin_words(&b.id)
-        .map_or_else(|| sanitize(&b.title, 80), |(t, _)| m.word(t).to_owned());
-    let preview = precept_ui_core::i18n::builtin_words(&b.id).map_or_else(
-        || precept_ui_core::presentation::preview_after_title(&b.text, &b.title, 160),
-        |(_, s)| m.word(s).to_owned(),
-    );
-    let spoken = format!("{} · {key}", m.word(Msg::Details));
-    let (resolved_mark, why) = resolution_of(
-        model,
-        m,
-        m.resolution.data.as_ref().and_then(|d| d.builtin(&b.id)),
-    );
-    let entry = precept_ui_core::projects::active_entry(m);
-    let source = entry.as_ref().map_or(Msg::RuleSourceBuiltIn, |entry| {
-        if entry.overrides.choice(&b.id) == precept_ui_core::BuiltinOverride::On {
-            Msg::BuiltinThisProject
-        } else if entry.defaults.contains(&b.id) {
-            Msg::BuiltinAllProjects
-        } else {
-            Msg::RuleSourceBuiltIn
+    let mut applies = 0usize;
+    let mut off = 0usize;
+    let mut overridden = 0usize;
+    for k in &data.keys {
+        for r in &k.rules {
+            if r.reason == "not_confirmed" {
+                continue;
+            }
+            match State::of(&r.reason) {
+                State::Applies | State::Limits => applies += 1,
+                State::Off => off += 1,
+                State::Outranked | State::Replaced | State::Elsewhere => overridden += 1,
+                _ => {}
+            }
         }
-    });
-    let mut meta = view()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .gap_2()
-        .child(
-            text(m.word(source))
-                .text_size(px(ui::scale::text::CAPTION))
-                .text_color(move || palette(model).muted),
-        )
-        .child(ui::tag_list(model, &b.tags));
-    if b.enforcement == "hard" {
-        meta = meta
-            .child(ui::badge(model, m.word(Msg::EnforcementHard)).variant(ui::BadgeVariant::Info));
     }
-    if b.guards > 0 {
-        let gate_on = entry.is_some_and(|e| e.gate);
-        meta = meta
-            .child(
-                text(
-                    m.word(Msg::RuleGuards)
-                        .replace("{count}", &b.guards.to_string()),
-                )
-                .text_size(px(ui::scale::text::CAPTION))
-                .text_color(move || palette(model).muted),
-            )
-            .child(
-                ui::badge(
-                    model,
-                    m.word(if gate_on {
-                        Msg::RuleGateOn
-                    } else {
-                        Msg::RuleGateOff
-                    }),
-                )
-                .variant(if gate_on {
-                    ui::BadgeVariant::Info
-                } else {
-                    ui::BadgeVariant::Neutral
-                }),
-            );
-    }
-    let detail_id = b.id.clone();
-    view()
-        .px_4()
-        .py_2p5()
-        .gap_0p5()
-        .style_when(move || index > 0, |s| s.border_t_1())
-        .border_color(move || palette(model).hairline)
-        .hover(move |s| {
-            s.bg(ui::tokens::mix(
-                ui::tokens::canvas_panel(model),
-                palette(model).text,
-                0.04,
-            ))
-        })
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .child(
-                    view()
-                        .flex_1()
-                        .min_w_0()
-                        .flex_row()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_x_2()
-                        .child(text(name.clone()).font_weight(FontWeight::SEMIBOLD))
-                        .child(
-                            text(if name == key {
-                                String::new()
-                            } else {
-                                key.clone()
-                            })
-                            .text_size(px(ui::scale::text::CAPTION))
-                            .text_color(move || palette(model).muted),
-                        ),
-                )
-                .child(resolved_mark)
-                .child(
-                    ui::button(model, "")
-                        .label_fn(move || model.get().word(Msg::Details).into())
-                        .spoken(move || spoken.clone().into())
-                        .size(ui::ButtonSize::Small)
-                        .variant(ui::ButtonVariant::Ghost)
-                        .on_press(move || model.update(|m| m.select_builtin(&detail_id))),
-                ),
-        )
-        .child(text(sanitize(&preview, 170)))
-        .child(meta)
-        .child(why.unwrap_or_else(|| view().into_element()))
-        .into_element()
-}
-
-fn builtins_section(model: Signal<Model>, current: &Model) -> Option<AnyElement> {
-    let rules = current
-        .project()
-        .map(|p| &p.context.builtin_rules)
-        .filter(|r| !r.is_empty())?;
-    let mut list = ui::list_surface(model);
-    for (i, b) in rules.iter().take(50).enumerate() {
-        list = list.child(builtin_row(model, current, b, i));
-    }
-    Some(
-        view()
-            .gap_2()
-            .child(
-                text(current.word(Msg::BuiltinEffectiveHeading))
-                    .role(AccessibilityRole::Header)
-                    .font_weight(FontWeight::SEMIBOLD),
-            )
-            .child(list)
-            .into_element(),
-    )
+    (applies.max(active_total), off, overridden)
 }
 
 pub(crate) fn preferences(model: Signal<Model>) -> impl IntoElement {
     let current = model.get();
-    let rows: Rc<Vec<Preference>> = Rc::new(current.rows().into_iter().cloned().collect());
-    let mut body = view()
+    let context = current.project().map(|p| p.context.clone());
+    let repo_rules = context
+        .as_ref()
+        .map(|c| c.repository_rules.clone())
+        .unwrap_or_default();
+    let builtin_rules = context
+        .as_ref()
+        .map(|c| c.builtin_rules.clone())
+        .unwrap_or_default();
+    let pref_rows: Rc<Vec<Preference>> = Rc::new(current.rows().into_iter().cloned().collect());
+    let active_total = repo_rules.len() + pref_rows.len() + builtin_rules.len();
+    let (applies_n, off_n, overridden_n) = filter_counts(&current, active_total);
+    let active_filter = current.rules_state_filter;
+
+    let workspace = current
+        .project()
+        .map(|p| sanitize(&current.display_name(&p.name), 48))
+        .unwrap_or_default();
+
+    // Filter chip strip + resolution caption
+    let chip_bar = view()
         .w_full()
-        .max_w(px(ui::scale::layout::CONTENT_WIDE))
-        .gap_4()
-        .child(summary(model, &current))
-        .child(resolved_section(
-            model,
-            &current,
-            Msg::RulesDecisionHeading,
-            |s| s.tone() == Tone::Attention,
-        ))
-        .child(features::rule_lint::panel(model))
-        .child(contracts(model, &current))
-        .children(builtins_section(model, &current));
-    let mut list = view().gap_3().child(
-        view()
-            .flex_row()
-            .items_center()
-            .gap_2()
-            .child(
-                text(move || model.get().word(Msg::PreferencesHeading))
-                    .role(AccessibilityRole::Header)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .flex_1(),
-            )
-            .child(caption(
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(
+                    chip(
+                        model,
+                        format!("{} · {applies_n}", current.word(Msg::RulesFilterApplies)),
+                    )
+                    .variant(ChipVariant::Filter)
+                    .test_id("rules.filter.applies")
+                    .selected(move || active_filter == RulesStateFilter::Applies)
+                    .on_press(move || {
+                        model.update(|m| m.rules_state_filter = RulesStateFilter::Applies)
+                    }),
+                )
+                .child(
+                    chip(
+                        model,
+                        format!("{} · {off_n}", current.word(Msg::RulesFilterOff)),
+                    )
+                    .variant(ChipVariant::Filter)
+                    .test_id("rules.filter.off")
+                    .selected(move || active_filter == RulesStateFilter::Off)
+                    .on_press(move || {
+                        model.update(|m| m.rules_state_filter = RulesStateFilter::Off)
+                    }),
+                )
+                .child(
+                    chip(
+                        model,
+                        format!(
+                            "{} · {overridden_n}",
+                            current.word(Msg::RulesFilterOverridden)
+                        ),
+                    )
+                    .variant(ChipVariant::Filter)
+                    .test_id("rules.filter.overridden")
+                    .selected(move || active_filter == RulesStateFilter::Overridden)
+                    .on_press(move || {
+                        model.update(|m| m.rules_state_filter = RulesStateFilter::Overridden)
+                    }),
+                ),
+        )
+        .child(if let Some(code) = &current.resolution.error {
+            text(current.failure_words(code))
+                .text_size(px(scale::text::CAPTION))
+                .text_color(move || palette(model).error)
+                .into_element()
+        } else if current.resolution.data.is_none() && current.live {
+            caption(model, current.word(Msg::ResolveLoading).into())
+        } else {
+            let note = current
+                .word(Msg::RulesEffectiveCaption)
+                .replace("{workspace}", &workspace);
+            let note = if current
+                .resolution
+                .data
+                .as_ref()
+                .is_some_and(|d| !d.complete)
+            {
+                format!("{note} · {}", current.word(Msg::ResolveIncomplete))
+            } else {
+                note
+            };
+            caption(model, note)
+        });
+
+    let gate_on = precept_ui_core::projects::active_entry(&current).is_some_and(|e| e.gate);
+
+    // Build one unified table-like list
+    let mut table = list_surface(model).child(table_header(model, &current));
+
+    // Waiting decisions (always shown first when any exist)
+    if let Some(data) = &current.resolution.data {
+        let attention_rules: Vec<(&resolution::Key, &resolution::Rule)> = data
+            .keys
+            .iter()
+            .flat_map(|k| k.rules.iter().map(move |r| (k, r)))
+            .filter(|(_, r)| State::of(&r.reason).tone() == Tone::Attention)
+            .take(50)
+            .collect();
+        if !attention_rules.is_empty() {
+            table = table.child(hairline(model)).child(list_group_header(
+                model,
+                format!(
+                    "{} · {}",
+                    current.word(Msg::RulesDecisionHeading),
+                    attention_rules.len()
+                ),
+                None,
+            ));
+            for (k, r) in attention_rules {
+                table = table
+                    .child(hairline(model))
+                    .child(resolved_table_row(model, &current, k, r));
+            }
+        }
+    }
+
+    match active_filter {
+        RulesStateFilter::Applies => {
+            // 1. Repository rules group
+            let repo_trailing = if repo_rules.is_empty() {
+                Some(caption(model, current.word(Msg::RulesRepoNoneNote).into()))
+            } else {
+                None
+            };
+            table = table.child(hairline(model)).child(list_group_header(
+                model,
+                format!(
+                    "{} · {}",
+                    current.word(Msg::RepositoryRulesCount),
+                    repo_rules.len()
+                ),
+                repo_trailing,
+            ));
+            for (i, r) in repo_rules.iter().take(50).enumerate() {
+                table = table
+                    .child(hairline(model))
+                    .child(repo_rule_row(model, &current, r, i, gate_on));
+            }
+            if let Some(c) = &context {
+                if !c.pending_rules.is_empty() {
+                    table = table.child(hairline(model)).child(
+                        list_row(model).compact().child(caption(
+                            model,
+                            current
+                                .word(Msg::RulesPending)
+                                .replace("{count}", &c.pending_rules.len().to_string()),
+                        )),
+                    );
+                }
+                match c
+                    .contract_resolution
+                    .get("status")
+                    .and_then(serde_json::Value::as_str)
+                {
+                    Some("invalid_source") => {
+                        let files: Vec<String> = c
+                            .contract_resolution
+                            .get("invalid_files")
+                            .and_then(serde_json::Value::as_array)
+                            .into_iter()
+                            .flatten()
+                            .filter_map(serde_json::Value::as_str)
+                            .map(|f| sanitize(f, 120))
+                            .collect();
+                        table = table.child(hairline(model)).child(
+                            list_row(model).compact().child(
+                                badge(
+                                    model,
+                                    current
+                                        .word(Msg::RulesInvalid)
+                                        .replace("{files}", &files.join(", ")),
+                                )
+                                .variant(BadgeVariant::Danger),
+                            ),
+                        );
+                    }
+                    Some("source_unavailable") => {
+                        table = table.child(hairline(model)).child(
+                            list_row(model)
+                                .compact()
+                                .child(caption(model, current.word(Msg::RulesUnreadable).into())),
+                        );
+                    }
+                    _ => {}
+                }
+            }
+
+            // 2. Preferences group (virtualized for 500+ rows)
+            table = table.child(hairline(model)).child(list_group_header(
+                model,
+                format!(
+                    "{} · {}",
+                    current.word(Msg::RulesGroupPreferences),
+                    pref_rows.len()
+                ),
+                None,
+            ));
+            if pref_rows.is_empty() {
+                table = table.child(hairline(model)).child(
+                    list_row(model).compact().child(
+                        view()
+                            .gap_0p5()
+                            .child(
+                                text(current.word(Msg::NoMatching))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_size(px(scale::text::BODY)),
+                            )
+                            .child(caption(model, current.word(Msg::FilterRecovery).into())),
+                    ),
+                );
+            } else {
+                table = table.child(hairline(model)).child(
+                    virtual_list(pref_rows.len(), {
+                        let rows = pref_rows.clone();
+                        move |at: Position| {
+                            let rows = rows.clone();
+                            dynamic(move || {
+                                let index = at.index();
+                                match rows.get(index) {
+                                    Some(r) => pref_row(model, r, index),
+                                    None => view().into_element(),
+                                }
+                            })
+                        }
+                    })
+                    .viewport(ListViewport::Parent)
+                    .estimated_item_size(px(48.0))
+                    .separator(move || view().h(px(1.0)).bg(move || palette(model).hairline)),
+                );
+            }
+
+            // 3. Built-in group (with trailing "Manage built-ins" link)
+            let manage = button(model, "")
+                .test_id("rules.manage-builtins")
+                .label_fn(move || model.get().word(Msg::RulesManageBuiltins).into())
+                .variant(ButtonVariant::Ghost)
+                .size(ButtonSize::Small)
+                .on_press(move || {
+                    shell::go(model, shell::Destination::Rules);
+                    model.update(|m| m.rules_builtin_open = true);
+                })
+                .into_element();
+            table = table.child(hairline(model)).child(list_group_header(
                 model,
                 current
-                    .word(Msg::ConfirmedCount)
-                    .replace("{count}", &rows.len().to_string()),
-            )),
-    );
-    list = list.child(tag_filters(model, &current));
-    if rows.is_empty() {
-        list = list.child(card(
-            model,
-            current.word(Msg::NoMatching),
-            vec![
-                current.word(Msg::EmptyPreferences).into(),
-                current.word(Msg::FilterRecovery).into(),
-            ],
-        ));
-    } else {
-        list = list.child(
-            ui::list_surface(model).child(
-                virtual_list(rows.len(), {
-                    let rows = rows.clone();
-                    move |at: Position| {
-                        let rows = rows.clone();
-                        dynamic(move || {
-                            let index = at.index();
-                            match rows.get(index) {
-                                Some(r) => row(model, r, index),
-                                None => view().into_element(),
+                    .word(Msg::RulesBuiltinGroup)
+                    .replace("{on}", &builtin_rules.len().to_string())
+                    .replace("{total}", &builtin_catalog::ALL.len().to_string()),
+                Some(manage),
+            ));
+            if builtin_rules.is_empty() {
+                table = table
+                    .child(hairline(model))
+                    .child(list_row(model).compact().child(caption(
+                        model,
+                        current.word(Msg::BuiltinNoneEffective).into(),
+                    )));
+            } else {
+                for b in builtin_rules.iter().take(50) {
+                    table = table
+                        .child(hairline(model))
+                        .child(builtin_rule_row(model, &current, b));
+                }
+            }
+        }
+        RulesStateFilter::Off | RulesStateFilter::Overridden => {
+            let matching: Vec<(&resolution::Key, &resolution::Rule)> = current
+                .resolution
+                .data
+                .as_ref()
+                .map(|data| {
+                    data.keys
+                        .iter()
+                        .flat_map(|k| k.rules.iter().map(move |r| (k, r)))
+                        .filter(|(_, r)| {
+                            let s = State::of(&r.reason);
+                            match active_filter {
+                                RulesStateFilter::Off => s == State::Off,
+                                RulesStateFilter::Overridden => {
+                                    matches!(
+                                        s,
+                                        State::Outranked | State::Replaced | State::Elsewhere
+                                    )
+                                }
+                                RulesStateFilter::Applies => false,
                             }
                         })
-                    }
+                        .take(200)
+                        .collect()
                 })
-                .viewport(ListViewport::Parent)
-                .estimated_item_size(px(104.0))
-                .separator(move || view().h(px(1.0)).bg(move || palette(model).hairline)),
-            ),
-        );
+                .unwrap_or_default();
+            if matching.is_empty() {
+                table = table.child(hairline(model)).child(
+                    list_row(model)
+                        .compact()
+                        .child(caption(model, current.word(Msg::RulesNoneInFilter).into())),
+                );
+            } else {
+                for (k, r) in matching {
+                    table = table
+                        .child(hairline(model))
+                        .child(resolved_table_row(model, &current, k, r));
+                }
+            }
+        }
     }
-    body = body.child(list).child(resolved_section(
-        model,
-        &current,
-        Msg::RulesNotReceivedHeading,
-        |s| {
-            matches!(
-                s,
-                State::Outranked | State::Replaced | State::Off | State::Elsewhere
-            )
-        },
-    ));
-    body
+
+    view()
+        .w_full()
+        .max_w(px(scale::layout::CONTENT_WIDE))
+        .gap_4()
+        .child(chip_bar)
+        .child(tag_filters(model, &current))
+        .child(table)
+        .child(features::rule_lint::panel(model))
 }
 
 /// Reads how every rule of `project` resolves (`context.resolve`).

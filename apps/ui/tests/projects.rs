@@ -276,7 +276,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     app.sees("WorkBuddy").unwrap();
     app.sees("WorkBuddy AI").unwrap();
     app.sees("CodeBuddy").unwrap();
-    contains(&mut app, "SessionStart hook");
+    contains(&mut app, "Session briefing");
     assert!(!app.screen().shows("Configure · precept"), "folded");
     app.presses("Advanced: manual setup").unwrap();
     app.sees("Configure · precept").unwrap();
@@ -296,7 +296,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
             .any(|t| t.contains(token.trim())),
         "never a token on screen"
     );
-    app.presses("Codex").unwrap();
+    app.presses("role:tab[Codex]").unwrap();
     contains(&mut app, "[mcp_servers.\"precept\"]");
     app.presses("Copy").unwrap();
     app.sees("Copied").unwrap();
@@ -502,8 +502,29 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
         std::fs::read_to_string(&settings).unwrap(),
         "{\n  \"model\": \"keep-me\"\n}\n"
     );
+    let switch_checked = |app: &mut nsh_testing::Headless, selector: &str, want: bool| {
+        let target = if want {
+            Some(nsh_core::Checked::True)
+        } else {
+            Some(nsh_core::Checked::False)
+        };
+        app.wait_until(
+            &format!("{selector} checked={want}"),
+            patience::PATIENCE,
+            |s| {
+                s.accessibility_state(selector)
+                    .ok()
+                    .is_some_and(|st| st.checked == target)
+            },
+        )
+        .unwrap();
+    };
     app.presses("Claude Code session-start hook").unwrap();
-    contains(&mut app, "Briefs each session · ~/.claude/settings.json");
+    switch_checked(
+        &mut app,
+        "role:switch[Claude Code session-start hook]",
+        true,
+    );
     let text = std::fs::read_to_string(&settings).unwrap();
     assert!(text.contains("keep-me") && text.contains("--vendor claude --project delta"));
     app.presses("Claude Code session-start hook").unwrap();
@@ -525,13 +546,10 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
         .unwrap();
     contains(
         &mut app,
-        "The hook checks your message locally and never sends it to Precept.",
+        "The correction reminder checks your message inside the hook; it never reaches Precept.",
     );
     app.presses(reminder).unwrap();
-    contains(
-        &mut app,
-        "On · ~/.claude/settings.json · The hook checks your message locally",
-    );
+    switch_checked(&mut app, reminder, true);
     // The reminder alone does not count as a connection level.
     app.sees("Not connected").unwrap();
     let current = std::fs::read_to_string(&settings).unwrap();
@@ -550,10 +568,10 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     app.presses("id:attention.refresh-agents").unwrap();
     contains(&mut app, "1 agent entries need updating");
     app.presses("id:agents-refresh-apply").unwrap();
-    contains(
-        &mut app,
-        "On · ~/.claude/settings.json · The hook checks your message locally",
-    );
+    app.wait_until("entries repaired", patience::PATIENCE, |s| {
+        !s.shows("1 agent entries need updating")
+    })
+    .unwrap();
     assert!(
         std::fs::read_to_string(&settings)
             .unwrap()
@@ -568,7 +586,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     .unwrap();
     app.presses("Agents").unwrap();
     app.presses(reminder).unwrap();
-    contains(&mut app, "Off · The hook checks your message locally");
+    switch_checked(&mut app, reminder, false);
     assert!(
         !std::fs::read_to_string(&settings)
             .unwrap()
@@ -580,7 +598,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     app.presses("Claude Code MCP server").unwrap();
     contains(&mut app, "The file changed since it was read");
     app.presses("Claude Code MCP server").unwrap();
-    contains(&mut app, "Listed in every session · ~/.claude.json");
+    switch_checked(&mut app, "role:switch[Claude Code MCP server]", true);
     let v: Value = serde_json::from_str(&std::fs::read_to_string(&claude_json).unwrap()).unwrap();
     assert_eq!(v["numStartups"], 7);
     assert_eq!(v["mcpServers"]["precept"]["type"], "stdio");
@@ -594,7 +612,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
         std::thread::sleep(Duration::from_millis(20));
     }
     // Kimi Code uses its user MCP JSON and TOML hook tables.
-    app.presses("Configure Kimi Code").unwrap();
+    app.presses("id:agents.add.kimi").unwrap();
     assert!(
         !app.screen()
             .matches("role:switch[Kimi Code correction reminder]")
@@ -602,63 +620,58 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     );
     let kimi_mcp = f.root.path().join(".kimi-code/mcp.json");
     app.presses("Kimi Code MCP server").unwrap();
-    contains(&mut app, "Listed in every session · ~/.kimi-code/mcp.json");
+    switch_checked(&mut app, "role:switch[Kimi Code MCP server]", true);
     let v: Value = serde_json::from_str(&std::fs::read_to_string(&kimi_mcp).unwrap()).unwrap();
     assert!(v["mcpServers"]["precept"]["command"].is_string());
     let kimi_hooks = f.root.path().join(".kimi-code/config.toml");
     app.presses("Kimi Code session-start hook").unwrap();
-    contains(&mut app, "Briefs each session · ~/.kimi-code/config.toml");
+    switch_checked(&mut app, "role:switch[Kimi Code session-start hook]", true);
     let hook_text = std::fs::read_to_string(&kimi_hooks).unwrap();
     assert!(hook_text.contains("event = \"SessionStart\""));
     assert!(hook_text.contains("--vendor kimi --project delta"));
     // Antigravity MCP + SessionStart switches create Precept entries under ~/.gemini/config/.
-    app.presses("Configure Antigravity").unwrap();
+    app.presses("id:agents.add.antigravity").unwrap();
     let agy_mcp = f.root.path().join(".gemini/config/mcp_config.json");
     app.presses("Antigravity MCP server").unwrap();
-    contains(
-        &mut app,
-        "Listed in every session · ~/.gemini/config/mcp_config.json",
-    );
+    switch_checked(&mut app, "role:switch[Antigravity MCP server]", true);
     let v: Value = serde_json::from_str(&std::fs::read_to_string(&agy_mcp).unwrap()).unwrap();
     assert!(v["mcpServers"]["precept"]["command"].is_string());
     let agy_hooks = f.root.path().join(".gemini/config/hooks.json");
     app.presses("Antigravity session-start hook").unwrap();
-    contains(
+    switch_checked(
         &mut app,
-        "Briefs each session · ~/.gemini/config/hooks.json",
+        "role:switch[Antigravity session-start hook]",
+        true,
     );
     let hook_text = std::fs::read_to_string(&agy_hooks).unwrap();
     assert!(hook_text.contains("--vendor antigravity --project delta"));
     // Qoder editions share project-local MCP; hooks stay in user settings.
-    app.presses("Configure Qoder").unwrap();
+    app.presses("id:agents.add.qoder").unwrap();
     let qoder_settings = f.root.path().join(".qoder/settings.json");
     let qoder_mcp = delta.join(".qoder/settings.local.json");
     app.presses("Qoder MCP server").unwrap();
-    contains(
-        &mut app,
-        "Listed in every session · .qoder/settings.local.json",
-    );
+    switch_checked(&mut app, "role:switch[Qoder MCP server]", true);
     let v: Value = serde_json::from_str(&std::fs::read_to_string(&qoder_mcp).unwrap()).unwrap();
     assert_eq!(
         v["mcpServers"]["precept"]["cwd"],
         delta.canonicalize().unwrap().to_string_lossy().as_ref()
     );
     app.presses("Qoder session-start hook").unwrap();
-    contains(&mut app, "Briefs each session · ~/.qoder/settings.json");
+    switch_checked(&mut app, "role:switch[Qoder session-start hook]", true);
     let qoder_text = std::fs::read_to_string(&qoder_settings).unwrap();
     let v: Value = serde_json::from_str(&qoder_text).unwrap();
     assert!(v["mcpServers"].is_null());
     assert!(qoder_text.contains("--vendor qoder --project delta"));
     // WorkBuddy keeps hooks and MCP in separate files inside its data root.
-    app.presses("Configure WorkBuddy").unwrap();
+    app.presses("id:agents.add.workbuddy").unwrap();
     let wb_mcp = f.root.path().join(".workbuddy/mcp.json");
     app.presses("WorkBuddy MCP server").unwrap();
-    contains(&mut app, "Listed in every session · ~/.workbuddy/mcp.json");
+    switch_checked(&mut app, "role:switch[WorkBuddy MCP server]", true);
     let v: Value = serde_json::from_str(&std::fs::read_to_string(&wb_mcp).unwrap()).unwrap();
     assert!(v["mcpServers"]["precept"]["command"].is_string());
     let wb_hooks = f.root.path().join(".workbuddy/settings.json");
     app.presses("WorkBuddy session-start hook").unwrap();
-    contains(&mut app, "Briefs each session · ~/.workbuddy/settings.json");
+    switch_checked(&mut app, "role:switch[WorkBuddy session-start hook]", true);
     let text = std::fs::read_to_string(&wb_hooks).unwrap();
     assert!(text.contains("--vendor workbuddy --project delta"));
     // The AGENTS.md switch: previewed before writing, removed at once.

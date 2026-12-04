@@ -203,19 +203,22 @@ fn agents_notes_are_shown_restored_pinned_and_deleted() {
     app.presses("Memory").unwrap();
     contains(&mut app, "Environment · 1");
     contains(&mut app, "Cautions · 1");
-    contains(&mut app, "Node 24 via mise");
-    contains(&mut app, "codex 1.0 · updated ");
-    // The list says who and when; the ranking is in the note's sheet.
+    contains(&mut app, "Node");
+    contains(&mut app, "WSL paths");
+    contains(&mut app, "w 100");
+    // Body stays in the detail sheet, not in the one-line list row.
     assert!(
         !app.screen()
             .texts()
             .iter()
-            .any(|t| t.contains("Weight 100"))
+            .any(|t| t.contains("Node 24 via mise"))
     );
-    // The detail keeps the earlier text; restoring it is the operator's
-    // correction.
+    // The detail keeps the body, author, ranking breakdown, and earlier text;
+    // restoring it is the operator's correction.
     app.presses("Open memory note Node").unwrap();
     app.sees("Earlier versions").unwrap();
+    contains(&mut app, "Node 24 via mise");
+    contains(&mut app, "Codex 1.0");
     contains(&mut app, "Weight 100: Environment 100");
     app.presses("Restore version 1").unwrap();
     let entries = |f: &Fixture| {
@@ -271,12 +274,14 @@ fn agents_notes_are_shown_restored_pinned_and_deleted() {
     app.sees("Delete this note?").unwrap();
     app.presses("Delete").unwrap();
     wait("deleted", &|e| e.len() == 1 && e[0]["title"] == "WSL paths");
-    contains(
-        &mut app,
-        "Environment 0 · Cautions 1 · Lessons 0 · Attempts 0",
+    contains(&mut app, "Cautions · 1");
+    assert!(
+        !app.screen()
+            .matches("role:button[Open memory note Node]")
+            .unwrap()
     );
 
-    let dispute_at = tokio_runtime(|| async {
+    let _dispute_at = tokio_runtime(|| async {
         let credential = precept_ipc::load_credential(&f.location, &cap).unwrap();
         let mut agent = precept_ipc::Client::connect(&f.location, &credential)
             .await
@@ -319,18 +324,12 @@ fn agents_notes_are_shown_restored_pinned_and_deleted() {
     app.presses("Diagnostics").unwrap();
     contains(&mut app, "Disputed notes waiting for your decision (2)");
     app.presses("id:doctor.memory.fix").unwrap();
-    contains(&mut app, "Disputed 2");
+    contains(&mut app, "Disputed (2)");
     app.presses("id:memory.state.disputed").unwrap();
     app.presses("Open memory note Worth keeping").unwrap();
     app.sees("Disputed").unwrap();
-    contains(
-        &mut app,
-        &format!(
-            "on {} · The fixture changed",
-            precept_ui_core::activity::date_time(dispute_at)
-        ),
-    );
-    contains(&mut app, "Disputed by Other agent · codex 1.0");
+    contains(&mut app, "Disputed by Codex 1.0");
+    contains(&mut app, "· The fixture changed");
     app.presses("id:memory.keep-disputed").unwrap();
     wait("dispute cleared without changing the body", &|e| {
         e.iter().any(|x| {
@@ -339,7 +338,7 @@ fn agents_notes_are_shown_restored_pinned_and_deleted() {
                 && x["body"] == "Current synthetic advice"
         })
     });
-    contains(&mut app, "Disputed 1");
+    contains(&mut app, "Disputed (1)");
     app.presses("Close detail").unwrap();
     app.presses("Open memory note Forget me").unwrap();
     app.presses("id:memory.forget-disputed").unwrap();

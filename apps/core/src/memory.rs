@@ -261,6 +261,16 @@ pub enum StateFilter {
     Disputed,
 }
 
+/// Whether `entry` matches search text, `state` filter, and optional `kind` filter.
+pub fn matches_filters(entry: &Entry, query: &str, state: StateFilter, kind: Option<Kind>) -> bool {
+    if let Some(k) = kind
+        && entry.kind != k
+    {
+        return false;
+    }
+    matches_filter(entry, query, state)
+}
+
 /// Whether `entry` matches both the search text and `state` filter.
 pub fn matches_filter(entry: &Entry, query: &str, state: StateFilter) -> bool {
     let state_ok = match state {
@@ -324,6 +334,8 @@ pub struct MemoryPage {
     pub clear: bool,
     pub filter: String,
     pub state_filter: StateFilter,
+    pub kind_filter: Option<Kind>,
+    pub select_mode: bool,
     pub selected: std::collections::BTreeSet<String>,
     pub delete_batch_open: bool,
     /// Cache key `(epoch, project)` for `list`.

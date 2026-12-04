@@ -1,9 +1,11 @@
 use super::actions::{available, disarm, refresh, review, submit, write_grant};
-use super::detail::detail_tab;
+use super::detail::{detail_footer, detail_tab};
+use super::formatting::{origin_label, scope_label};
 use super::history::history_tab;
-use super::queue::{loaded_list, record_line};
+use super::queue::{loaded_list, matches_filter, record_line};
 use super::*;
 use precept_ui_core::operator::PreferenceRecord;
+use precept_ui_core::presentation::relative_rfc3339;
 
 /// The Rules page's views: how every rule resolves (Effective), then the two
 /// reviewed scopes; the pending queue has its own destination. Shown at the
@@ -57,12 +59,14 @@ pub(crate) fn rules_tabs(model: Signal<Model>) -> impl IntoElement {
 }
 
 pub(super) fn record_scope_tabs(model: Signal<Model>) -> impl IntoElement {
-    view()
-        .style_when(
-            move || model.get().operator.mode == ReviewMode::Inbox,
-            |s| s.hidden().invisible(),
-        )
-        .child(rules_tabs(model))
+    let inbox = computed(move || model.get().operator.mode == ReviewMode::Inbox);
+    // Left out of the tree in the inbox, so it takes no space there.
+    dynamic(move || {
+        if inbox.get() {
+            return view().into_element();
+        }
+        untracked(|| view().pb_4().child(rules_tabs(model)).into_element())
+    })
 }
 
 /// Writes and Profile live in Runtime checks; here only a short notice when
@@ -84,7 +88,8 @@ pub(super) fn writes_notice(model: Signal<Model>) -> impl IntoElement {
         let key = match info {
             Some((false, _)) => Msg::OperatorUnselected,
             Some((true, false)) => Msg::WritesOffNotice,
-            _ => return view().into_element(),
+            // Hidden, so the page's gap does not count it.
+            _ => return view().hidden().into_element(),
         };
         view()
             .flex_row()
@@ -117,12 +122,8 @@ pub(super) fn page_toolbar(model: Signal<Model>) -> impl IntoElement {
         })
     };
     let inbox_tabs = ui::tabs(model)
-        .add_fn(
-            move || model.get().word(Msg::ScopePersonal).into(),
-            move || model.get().operator.global,
-            move || set_scope(true),
-        )
-        .add_fn(
+        .add_fn_id(
+            "review.scope.project",
             move || {
                 let m = model.get();
                 match m.selected_project.as_deref() {
@@ -137,7 +138,23 @@ pub(super) fn page_toolbar(model: Signal<Model>) -> impl IntoElement {
             },
             move || !model.get().operator.global,
             move || set_scope(false),
+        )
+        .add_fn_id(
+            "review.scope.personal",
+            move || model.get().word(Msg::ScopePersonal).into(),
+            move || model.get().operator.global,
+            move || set_scope(true),
         );
+    let filter_input = view().w(px(240.0)).min_w(px(180.0)).child(
+        ui::input(model, "")
+            .test_id("review.filter")
+            .label_fn(move || model.get().word(Msg::Filter).into())
+            .placeholder_fn(move || model.get().word(Msg::ReviewFilterPlaceholder).into())
+            .value(move || model.get().operator.filter.clone())
+            .on_change(move |v: &str| {
+                model.update(|m| m.operator.filter = v.chars().take(120).collect());
+            }),
+    );
     view()
         .w_full()
         .flex_row()
@@ -150,7 +167,7 @@ pub(super) fn page_toolbar(model: Signal<Model>) -> impl IntoElement {
                 .flex_row()
                 .flex_wrap()
                 .items_center()
-                .gap_2()
+                .gap_3()
                 .child(
                     view()
                         .style_when(
@@ -187,7 +204,8 @@ pub(super) fn page_toolbar(model: Signal<Model>) -> impl IntoElement {
                                 });
                             },
                         )),
-                ),
+                )
+                .child(filter_input),
         )
         .child(
             view()
@@ -284,7 +302,10 @@ pub(super) fn records_list(model: Signal<Model>, delete_open: Signal<bool>) -> A
     let records = std::rc::Rc::new(
         page.records
             .iter()
-            .filter(|r| m.operator.show_deprecated || r.status != "deprecated")
+            .filter(|r| {
+                (m.operator.show_deprecated || r.status != "deprecated")
+                    && matches_filter(r, &m.operator.filter)
+            })
             .cloned()
             .collect::<Vec<_>>(),
     );
@@ -292,30 +313,50 @@ pub(super) fn records_list(model: Signal<Model>, delete_open: Signal<bool>) -> A
     if records.is_empty() {
         let unfiltered_empty = page.records.is_empty();
         body = body.child(
-            ui::empty(
-                model,
-                m.word(if unfiltered_empty {
-                    Msg::OperatorEmpty
+            ui::list_surface(model).child(
+                ui::empty(
+                    model,
+                    m.word(if unfiltered_empty {
+                        Msg::OperatorEmpty
+                    } else if !m.operator.filter.trim().is_empty() {
+                        Msg::NoMatching
+                    } else {
+                        Msg::RecordsFilteredEmpty
+                    }),
+                )
+                .description(m.word(if unfiltered_empty {
+                    Msg::RecordsEmptyHelp
                 } else {
-                    Msg::RecordsFilteredEmpty
-                }),
-            )
-            .description(m.word(if unfiltered_empty {
-                Msg::RecordsEmptyHelp
-            } else {
-                Msg::DeprecatedFilterHelp
-            })),
+                    Msg::DeprecatedFilterHelp
+                })),
+            ),
         );
         if page.next_after_id.is_none() {
             return body.into_element();
         }
     }
+    let group_label = {
+        let scope = match m.operator.mode {
+            ReviewMode::Project => match m.selected_project.as_deref() {
+                Some(name) => format!(
+                    "{} · {}",
+                    m.word(Msg::ScopeThisProject),
+                    sanitize(&m.display_name(name), 32)
+                ),
+                None => m.word(Msg::ScopeThisProject).to_owned(),
+            },
+            _ => scope_label(m.locale, &Scope::Global),
+        };
+        format!("{scope} · {}", records.len())
+    };
+    let selected_id = m.operator.selected_id;
     let list = loaded_list(
         model,
+        Some(group_label),
         records.iter().map(|r| r.id).collect(),
         {
             let records = records.clone();
-            move |index| record_row(model, delete_open, &records[index])
+            move |index| record_row(model, delete_open, &records[index], selected_id)
         },
         page.next_after_id.is_some(),
         move || {
@@ -340,9 +381,11 @@ pub(super) fn record_row(
     model: Signal<Model>,
     delete_open: Signal<bool>,
     r: &PreferenceRecord,
+    selected_id: Option<i64>,
 ) -> AnyElement {
     let m = model.get_untracked();
     let id = r.id;
+    let selected = selected_id == Some(id);
     let variant = match r.status.as_str() {
         "confirmed" => ui::BadgeVariant::Success,
         "suggested" => ui::BadgeVariant::Warning,
@@ -355,41 +398,56 @@ pub(super) fn record_row(
         row_status(&m, &r.status),
         r.revision
     );
+    let updated = relative_rfc3339(m.locale, &r.updated_at);
+    let state_badge = match m
+        .resolution
+        .data
+        .as_ref()
+        .and_then(|d| d.profile(id))
+        .filter(|_| r.status == "confirmed")
+    {
+        Some((_, rule)) => features::preferences::mark(
+            model,
+            &m,
+            precept_ui_core::resolution::State::of(&rule.reason),
+            None,
+        ),
+        None => ui::badge(model, status_word(&m, &r.status))
+            .variant(variant)
+            .into_element(),
+    };
+    let trailing = view()
+        .items_end()
+        .gap_0p5()
+        .child(state_badge)
+        .child(ui::time_label(model, updated));
     view()
-        .px_3()
+        .px_4()
         .py_2p5()
+        .bg(move || {
+            if selected {
+                palette(model).inset
+            } else {
+                ui::tokens::canvas_panel(model)
+            }
+        })
         .hover(move |s| {
-            s.bg(ui::tokens::mix(
-                palette(model).panel,
-                palette(model).text,
-                0.04,
-            ))
+            s.bg(move || {
+                if selected {
+                    palette(model).inset
+                } else {
+                    palette(model).text.opacity(ui::tokens::wash::HOVER)
+                }
+            })
         })
         .child(record_line(
             model,
             r,
             label,
             &format!("#{id} · r{}", r.revision),
+            None,
             move || open_record(model, delete_open, id),
-            // A confirmed record shows how it resolves for the selected
-            // project, which also says it is confirmed.
-            match m
-                .resolution
-                .data
-                .as_ref()
-                .and_then(|d| d.profile(id))
-                .filter(|_| r.status == "confirmed")
-            {
-                Some((_, rule)) => features::preferences::mark(
-                    model,
-                    &m,
-                    precept_ui_core::resolution::State::of(&rule.reason),
-                    None,
-                ),
-                None => ui::badge(model, status_word(&m, &r.status))
-                    .variant(variant)
-                    .into_element(),
-            },
+            trailing.into_element(),
         ))
         .into_element()
 }
@@ -509,11 +567,28 @@ pub(super) fn decision_note(model: Signal<Model>) -> impl IntoElement {
 }
 pub(super) fn record_sheet(model: Signal<Model>, delete_open: Signal<bool>) -> impl IntoElement {
     ui::sheet(model)
+        .width(480.0)
         .title_fn(move || {
             let m = model.get();
             m.operator
                 .record()
                 .map(|r| format!("#{} · {}", r.id, sanitize(&r.key, 80)))
+                .unwrap_or_default()
+                .into()
+        })
+        .subtitle_fn(move || {
+            let m = model.get();
+            m.operator
+                .record()
+                .map(|r| {
+                    let updated = relative_rfc3339(m.locale, &r.updated_at);
+                    format!(
+                        "{} · {} · {}",
+                        scope_label(m.locale, &r.scope),
+                        origin_label(m.locale, r.origin),
+                        updated.relative
+                    )
+                })
                 .unwrap_or_default()
                 .into()
         })
@@ -535,9 +610,10 @@ pub(super) fn record_sheet(model: Signal<Model>, delete_open: Signal<bool>) -> i
             view()
                 .gap_4()
                 .child(delivered_switch(model))
+                .child(dynamic(move || detail_tab(model)))
                 .child(decision_note(model))
-                .child(dynamic(move || detail_tab(model, delete_open)))
                 .child(dynamic(move || history_tab(model)))
                 .into_element()
         })
+        .footer(move || detail_footer(model, delete_open))
 }

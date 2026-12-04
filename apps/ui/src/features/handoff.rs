@@ -1,9 +1,10 @@
-//! Handoff: the explicitly selected task's saved handoff.
+//! Handoff: the explicitly selected task's saved handoff and the list of
+//! saved handoffs as hairline rows.
 use crate::*;
 use precept_ui_core::i18n::Msg;
-use precept_ui_core::presentation::sanitize;
-
+use precept_ui_core::presentation::{relative_rfc3339, sanitize};
 use tokens::palette;
+use ui::{list, list_row, list_surface, section, time_label};
 
 /// Reads the selected project's saved handoffs while Handoff or Dashboard shows.
 pub(crate) fn watch(model: Signal<Model>) {
@@ -62,20 +63,20 @@ fn load(model: Signal<Model>, project: String, epoch: u64) {
     );
 }
 
-/// The project's saved handoffs: pressing one opens it.
+/// The project's saved handoffs as hairline rows: pressing one opens it.
 pub(crate) fn saved(model: Signal<Model>) -> impl IntoElement {
     let m = model.get();
-    let list = m
+    let entries = m
         .handoff_list
         .as_ref()
         .filter(|(p, _)| m.selected_project.as_deref() == Some(p.as_str()))
         .map(|(_, l)| l.clone());
-    let mut card = ui::surface(model).title(m.word(Msg::SavedHandoffs));
-    let Some(list) = list else {
-        return card.into_element();
+    let heading = section(model, m.word(Msg::SavedHandoffs));
+    let Some(entries) = entries else {
+        return heading.into_element();
     };
-    if list.is_empty() {
-        return card
+    if entries.is_empty() {
+        return heading
             .child(
                 text(m.word(Msg::SavedHandoffsNone))
                     .text_size(px(ui::scale::text::CAPTION))
@@ -83,62 +84,53 @@ pub(crate) fn saved(model: Signal<Model>) -> impl IntoElement {
             )
             .into_element();
     }
-    for (idx, h) in list.into_iter().enumerate() {
+    let mut rows = list(model).test_id("handoff.list");
+    for h in entries {
         let task = h.task_id.clone();
         let spoken = m
             .word(Msg::OpenHandoffNamed)
             .replace("{task}", &sanitize(&h.task_id, 120));
         let current = m.queried_task == h.task_id;
-        card = card.child(
-            view()
-                .role(AccessibilityRole::Button)
-                .label(spoken)
-                .on_press(move || {
-                    let task = task.clone();
-                    model.update(|m| m.task_id = task);
-                    crate::reconnect(model);
-                })
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .gap_x_3()
-                .gap_y_0p5()
-                .px_2()
-                .py_2()
-                .style_when(move || idx > 0, |s| s.border_t_1())
-                .border_color(move || palette(model).hairline)
-                .bg(move || {
-                    if current {
-                        ui::tokens::mix(
-                            ui::tokens::canvas_panel(model),
-                            palette(model).primary,
-                            0.10,
-                        )
-                    } else {
-                        ui::tokens::canvas_panel(model)
-                    }
-                })
-                .hover(move |s| {
-                    s.bg(ui::tokens::mix(
-                        ui::tokens::canvas_panel(model),
-                        palette(model).text,
-                        0.06,
-                    ))
-                })
-                .child(text(sanitize(&h.task_id, 120)).font_weight(FontWeight::SEMIBOLD))
-                .child(text(sanitize(&h.objective, 200)).flex_1().min_w(px(160.0)))
-                .child(
-                    text(format!(
-                        "{} · {}",
-                        sanitize(&h.branch, 60),
-                        precept_ui_core::presentation::utc_minute(&h.updated_at)
-                    ))
-                    .text_size(px(ui::scale::text::CAPTION))
-                    .text_color(move || palette(model).muted),
-                ),
-        );
+        let when = relative_rfc3339(m.locale, &h.updated_at);
+        let branch = sanitize(&h.branch, 60);
+        let mut r = list_row(model)
+            .compact()
+            .spoken(move || spoken.clone().into())
+            .on_press(move || {
+                let task = task.clone();
+                model.update(|m| m.task_id = task);
+                crate::reconnect(model);
+            })
+            .child(
+                text(sanitize(&h.task_id, 120))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .flex_shrink_0(),
+            )
+            .child(
+                text(sanitize(&h.objective, 200))
+                    .flex_1()
+                    .min_w(px(160.0))
+                    .truncate(),
+            )
+            .trailing(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        text(branch)
+                            .font_family(ui::fonts::UI_MONO)
+                            .text_size(px(ui::scale::text::CAPTION))
+                            .text_color(move || palette(model).muted),
+                    )
+                    .child(time_label(model, when)),
+            );
+        if current {
+            r = r.selected(|| true);
+        }
+        rows = rows.row(r);
     }
-    card.into_element()
+    heading.child(rows).into_element()
 }
 
 pub(crate) fn handoff(model: Signal<Model>) -> impl IntoElement {
@@ -148,7 +140,7 @@ pub(crate) fn handoff(model: Signal<Model>) -> impl IntoElement {
         .w_full()
         .max_w(px(ui::scale::layout::CONTENT_WIDE))
         .flex_shrink_0()
-        .gap_3();
+        .gap_6();
     let Some(h) = p.handoff.as_ref().filter(|h| h.task_id == m.queried_task) else {
         let mut lines = m.visible_lines().into_iter();
         let first_line = lines.next().unwrap_or_default();
@@ -166,6 +158,7 @@ pub(crate) fn handoff(model: Signal<Model>) -> impl IntoElement {
                             })
                             .action(
                                 ui::button(model, "")
+                                    .test_id("handoff.open-sessions")
                                     .label_fn(move || {
                                         model.get().word(Msg::SessionsDestination).into()
                                     })
@@ -182,6 +175,7 @@ pub(crate) fn handoff(model: Signal<Model>) -> impl IntoElement {
                         } else {
                             first_line
                         })
+                        .style_when(move || rest_line.is_empty(), |s| s.hidden())
                         .text_size(px(ui::scale::text::CAPTION))
                         .text_color(move || palette(model).muted),
                     ),
@@ -194,45 +188,31 @@ pub(crate) fn handoff(model: Signal<Model>) -> impl IntoElement {
             .text_color(move || palette(model).muted)
     };
     // The task: what it is for and what comes next (honestly stamped as historical).
+    let task_title = m
+        .word(Msg::HandoffTask)
+        .replace("{task}", &sanitize(&h.task_id, 120))
+        .replace("{project}", &sanitize(&m.display_name(&p.name), 64));
     body = body.child(
-        ui::surface(model)
-            .child(
-                view()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        text(
-                            m.word(Msg::HandoffTask)
-                                .replace("{task}", &sanitize(&h.task_id, 120))
-                                .replace("{project}", &sanitize(&m.display_name(&p.name), 64)),
-                        )
-                        .role(AccessibilityRole::Header)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(px(ui::scale::text::BODY)),
-                    )
-                    .child(
-                        ui::badge(model, m.word(Msg::EarlierNotCurrent))
-                            .variant(ui::BadgeVariant::Neutral),
-                    ),
+        section(model, task_title)
+            .trailing(
+                ui::badge(model, m.word(Msg::EarlierNotCurrent)).variant(ui::BadgeVariant::Neutral),
             )
             .child(
-                ui::properties(model)
-                    .row(m.word(Msg::Objective), sanitize(&h.objective, 1200))
-                    .row(m.word(Msg::NextAction), sanitize(&h.next_action, 1200)),
+                list_surface(model).p_4().child(
+                    ui::properties(model)
+                        .row(m.word(Msg::Objective), sanitize(&h.objective, 1200))
+                        .row(m.word(Msg::NextAction), sanitize(&h.next_action, 1200)),
+                ),
             ),
     );
     // What may have changed since: the daemon's warnings in the operator's
     // language, and a short fingerprint.
-    let mut before = ui::surface(model).title(m.word(Msg::HandoffBefore));
+    let mut warnings_list = list(model);
     for w in h.resume_warnings.iter().take(8) {
-        before = before.child(
-            view()
-                .flex_row()
-                .items_start()
-                .gap_2()
+        warnings_list = warnings_list.row(
+            list_row(model)
+                .compact()
+                .align_start()
                 .child(
                     view()
                         .pt_0p5()
@@ -252,43 +232,45 @@ pub(crate) fn handoff(model: Signal<Model>) -> impl IntoElement {
         .and_then(|v| v.as_str())
         .map(|f| format!("{}…", f.chars().take(12).collect::<String>()))
         .unwrap_or_else(|| m.word(Msg::FingerprintUnavailable).to_owned());
-    before = before.child(caption(format!(
+    let mut before_section = section(model, m.word(Msg::HandoffBefore));
+    if !h.resume_warnings.is_empty() {
+        before_section = before_section.child(warnings_list);
+    }
+    before_section = before_section.child(caption(format!(
         "{}: {}",
         m.word(Msg::Fingerprint),
         fingerprint
     )));
-    body = body.child(before);
+    body = body.child(before_section);
+
     // The checks recorded with the handoff: name and result, as history.
-    let mut checks = ui::surface(model)
-        .title(m.word(Msg::HandoffChecks))
+    let mut checks_section = section(model, m.word(Msg::HandoffChecks))
         .child(caption(m.word(Msg::HandoffChecksHelp).into()));
     if h.validation.is_empty() {
-        checks = checks.child(caption(m.word(Msg::HandoffChecksNone).into()));
+        checks_section = checks_section.child(caption(m.word(Msg::HandoffChecksNone).into()));
+    } else {
+        let mut checks_list = list(model);
+        for v in h.validation.iter().take(20) {
+            let name = v
+                .get("check")
+                .and_then(|c| c.as_str())
+                .map(|c| sanitize(c, 200))
+                .unwrap_or_else(|| "—".to_owned());
+            let status = v
+                .get("status")
+                .and_then(|s| s.as_str())
+                .unwrap_or("?")
+                .to_owned();
+            // Recorded checks are agents' reports: the same badge as a
+            // session's claims, so a reported pass never looks verified.
+            checks_list = checks_list.row(
+                list_row(model)
+                    .compact()
+                    .child(super::sessions::claim_badge(model, &m, &status, None))
+                    .child(text(name).flex_1().min_w_0()),
+            );
+        }
+        checks_section = checks_section.child(checks_list);
     }
-    for (idx, v) in h.validation.iter().take(20).enumerate() {
-        let name = v
-            .get("check")
-            .and_then(|c| c.as_str())
-            .map(|c| sanitize(c, 200))
-            .unwrap_or_else(|| "—".to_owned());
-        let status = v
-            .get("status")
-            .and_then(|s| s.as_str())
-            .unwrap_or("?")
-            .to_owned();
-        // Recorded checks are agents' reports: the same badge as a
-        // session's claims, so a reported pass never looks verified.
-        checks = checks.child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .py_1p5()
-                .style_when(move || idx > 0, |s| s.border_t_1())
-                .border_color(move || palette(model).hairline)
-                .child(super::sessions::claim_badge(model, &m, &status, None))
-                .child(text(name).flex_1().min_w_0()),
-        );
-    }
-    body.child(checks).child(saved(model))
+    body.child(checks_section).child(saved(model))
 }

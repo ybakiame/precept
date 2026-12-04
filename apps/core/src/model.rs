@@ -64,6 +64,7 @@ impl Model {
             selected_rule: None,
             selected_builtin: None,
             rules_builtin_open: false,
+            rules_state_filter: Default::default(),
             builtin_busy: false,
             builtin_error: None,
             builtin_recommend_preview: Vec::new(),

@@ -1,15 +1,19 @@
 //! Sessions: the selected project's work sessions, as agents recorded them
 //! (goal, doing / next / done, summary). Read-only for the operator except
-//! Delete; agents write them through MCP where the operator allows it.
+//! Delete and Save as Handoff; agents write them through MCP where the
+//! operator allows it.
 use crate::*;
+use precept_ui_core::presentation::relative_ms;
 use precept_ui_core::work::Concern;
 use precept_ui_core::{
-    activity::date_time,
     i18n::Msg,
     work::{WorkItem, WorkItemState, WorkSession},
 };
 use tokens::palette;
-use ui::{BadgeVariant, ButtonSize, ButtonVariant, badge, button, scale, surface};
+use ui::{
+    BadgeVariant, ButtonSize, ButtonVariant, badge, button, list, list_row, progress_bar, scale,
+    section_fn, surface, time_label, time_text,
+};
 
 fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
     move || model.get().word(key).into()
@@ -263,73 +267,98 @@ fn actor(m: &Model, label: Option<&str>) -> String {
         .unwrap_or_else(|| m.word(Msg::SessionUnnamed).to_owned())
 }
 
-fn byline(m: &Model, s: &WorkSession) -> String {
-    m.word(Msg::SessionUpdated)
-        .replace("{agent}", &actor(m, s.agent.as_deref()))
-        .replace("{time}", &date_time(s.updated_ms))
+fn item_counts(s: &WorkSession) -> (usize, usize, usize) {
+    let done = s
+        .items
+        .iter()
+        .filter(|i| i.state == WorkItemState::Done)
+        .count();
+    let doing = s
+        .items
+        .iter()
+        .filter(|i| i.state == WorkItemState::Doing)
+        .count();
+    let todo = s
+        .items
+        .iter()
+        .filter(|i| {
+            matches!(
+                i.state,
+                WorkItemState::Todo | WorkItemState::Blocked | WorkItemState::Deferred
+            )
+        })
+        .count();
+    (done, doing, todo)
 }
 
-/// One session: its goal (pressing it opens the detail), who and when, and
-/// how much is doing / next / done.
+/// One session row: goal, shared progress bar, counts, agent + relative time,
+/// and concerns. Whole row opens the session detail sheet.
 fn row(
     model: Signal<Model>,
-    index: usize,
     s: &WorkSession,
-    concerns: &[precept_ui_core::work::Concern],
+    concerns: &[Concern],
     conversation_pos: Option<(usize, usize)>,
-) -> AnyElement {
+) -> ui::ListRow {
     let m = model.get_untracked();
     let id = s.id.clone();
+    let (done, doing, todo) = item_counts(s);
+    let todo_only = s
+        .items
+        .iter()
+        .filter(|item| item.state == WorkItemState::Todo)
+        .count();
     let counts = m
         .word(Msg::SessionCounts)
-        .replace(
-            "{doing}",
-            &s.items
-                .iter()
-                .filter(|item| item.state == WorkItemState::Doing)
-                .count()
-                .to_string(),
-        )
-        .replace(
-            "{todo}",
-            &s.items
-                .iter()
-                .filter(|item| item.state == WorkItemState::Todo)
-                .count()
-                .to_string(),
-        )
-        .replace(
-            "{done}",
-            &s.items
-                .iter()
-                .filter(|item| item.state == WorkItemState::Done)
-                .count()
-                .to_string(),
+        .replace("{doing}", &doing.to_string())
+        .replace("{todo}", &todo_only.to_string())
+        .replace("{done}", &done.to_string());
+    let updated = relative_ms(m.locale, s.updated_ms);
+    let who = actor(&m, s.agent.as_deref());
+
+    let mut meta_row = view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_x_3()
+        .gap_y_1();
+    if done + doing + todo > 0 {
+        meta_row = meta_row.child(
+            view()
+                .w(px(130.0))
+                .child(progress_bar(model, done, doing, todo)),
         );
-    // The whole row opens the session; the goal is plain text that wraps
-    // inside the card (a button label does not wrap and overflowed it).
-    view()
-        .role(AccessibilityRole::Button)
-        .label(s.goal.clone())
-        .on_press(move || model.update(|m| m.sessions.open = Some(id.clone())))
-        .gap_1()
-        .px_2()
-        .py_2()
-        .rounded(px(scale::radius::CONTROL))
-        .bg(move || ui::tokens::canvas_panel(model))
-        .hover(move |s| {
-            s.bg(ui::tokens::mix(
-                ui::tokens::canvas_panel(model),
-                palette(model).text,
-                0.06,
-            ))
-        })
-        .focus(move |s| {
-            s.ring(px(2.0))
-                .ring_color(palette(model).primary.opacity(0.55))
-        })
-        .style_when(move || index > 0, |s| s.border_t_1())
-        .border_color(move || palette(model).hairline)
+    }
+    meta_row = meta_row
+        .child(caption_line(model, counts))
+        .child(caption_line(model, who))
+        .child(time_label(model, updated));
+    if !s.claims.is_empty() {
+        meta_row = meta_row.child(caption_line(
+            model,
+            m.word(Msg::SessionClaimsSummary)
+                .replace("{n}", &s.claims.len().to_string()),
+        ));
+    }
+    if !s.decisions.is_empty() {
+        meta_row = meta_row.child(caption_line(
+            model,
+            m.word(Msg::SessionDecisionsSummary)
+                .replace("{n}", &s.decisions.len().to_string()),
+        ));
+    }
+    if let Some((n, total)) = conversation_pos {
+        meta_row = meta_row.child(caption_line(
+            model,
+            m.word(Msg::SessionConversationOf)
+                .replace("{n}", &n.to_string())
+                .replace("{total}", &total.to_string()),
+        ));
+    }
+
+    let content = view()
+        .flex_1()
+        .min_w_0()
+        .gap_1p5()
         .child(
             view()
                 .flex_row()
@@ -337,7 +366,7 @@ fn row(
                 .gap_2()
                 .child(
                     text(s.goal.clone())
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(FontWeight::MEDIUM)
                         .flex_1()
                         .min_w_0(),
                 )
@@ -360,22 +389,7 @@ fn row(
                         .child(status_badge(model, s)),
                 ),
         )
-        .child(
-            text(format!("{} · {counts}", byline(&m, s)))
-                .text_size(px(scale::text::CAPTION))
-                .text_color(move || palette(model).muted),
-        )
-        .children(conversation_pos.map(|(n, total)| {
-            text(
-                m.word(Msg::SessionConversationOf)
-                    .replace("{n}", &n.to_string())
-                    .replace("{total}", &total.to_string()),
-            )
-            .text_size(px(scale::text::CAPTION))
-            .text_color(move || palette(model).muted)
-            .into_element()
-        }))
-        // What to do about each concern, in a sentence.
+        .child(meta_row)
         .children(concerns.iter().map(|c| {
             text(match c {
                 Concern::Stale(days) => m
@@ -386,68 +400,133 @@ fn row(
             .text_size(px(scale::text::CAPTION))
             .text_color(move || palette(model).warning)
             .into_element()
-        }))
-        .into_element()
+        }));
+
+    let spoken = s.goal.clone();
+    let mut r = list_row(model)
+        .align_start()
+        .spoken(move || spoken.clone().into())
+        .on_press(move || model.update(|m| m.sessions.open = Some(id.clone())))
+        .child(content);
+    if !concerns.is_empty() {
+        r = r.warning_tint();
+    }
+    r
 }
 
-fn section(model: Signal<Model>, title: Msg, items: &[WorkItem]) -> AnyElement {
+fn item_indicator(model: Signal<Model>, state: WorkItemState) -> AnyElement {
+    match state {
+        WorkItemState::Done => view()
+            .pt_0p5()
+            .flex_shrink_0()
+            .text_color(move || palette(model).success)
+            .child(ui::icon::glyph(icons::CHECK, 13.0))
+            .into_element(),
+        WorkItemState::Doing => view()
+            .mt_1()
+            .size(px(10.0))
+            .flex_shrink_0()
+            .rounded_full()
+            .bg(move || palette(model).primary)
+            .into_element(),
+        WorkItemState::Blocked => view()
+            .pt_0p5()
+            .flex_shrink_0()
+            .text_color(move || palette(model).warning)
+            .child(ui::icon::glyph(icons::ALERT, 13.0))
+            .into_element(),
+        WorkItemState::Todo | WorkItemState::Deferred => view()
+            .mt_1()
+            .size(px(10.0))
+            .flex_shrink_0()
+            .rounded_full()
+            .border_1()
+            .border_color(move || palette(model).muted)
+            .into_element(),
+    }
+}
+
+fn item_section(model: Signal<Model>, title: Msg, items: &[WorkItem]) -> AnyElement {
     if items.is_empty() {
         return view().into_element();
     }
     let m = model.get_untracked();
     view()
-        .gap_1()
-        .child(text(m.word(title)).font_weight(FontWeight::SEMIBOLD))
+        .gap_1p5()
+        .child(
+            text(m.word(title))
+                .text_size(px(scale::text::CAPTION))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(move || palette(model).muted),
+        )
         .children(items.iter().map(|item| {
-            let mut line = format!("• {} {}", item.id, item.text);
+            let mut details = Vec::new();
             if item.kind == precept_ui_core::work::WorkItemKind::Milestone {
-                line.push_str(&format!(" [{}]", m.word(Msg::SessionMilestone)));
+                details.push(m.word(Msg::SessionMilestone).to_owned());
             }
             if !item.depends_on.is_empty() {
-                line.push_str(&format!(
-                    " · {}",
+                details.push(
                     m.word(Msg::SessionDependsOn)
-                        .replace("{ids}", &item.depends_on.join(", "))
-                ));
+                        .replace("{ids}", &item.depends_on.join(", ")),
+                );
             }
             if let Some(owner) = &item.owner {
-                line.push_str(&format!(
-                    " · {}",
-                    m.word(Msg::SessionOwner).replace("{owner}", owner)
-                ));
+                details.push(m.word(Msg::SessionOwner).replace("{owner}", owner));
             }
             if let Some(reason) = &item.blocked_reason {
-                line.push_str(&format!(
-                    " · {}",
+                details.push(
                     m.word(Msg::SessionBlockedReason)
-                        .replace("{reason}", reason)
-                ));
+                        .replace("{reason}", reason),
+                );
             }
             if let Some(target) = &item.continues {
-                line.push_str(&format!(
-                    " · {}",
+                details.push(
                     m.word(Msg::SessionContinues)
-                        .replace("{target}", &short_ref(target))
-                ));
+                        .replace("{target}", &short_ref(target)),
+                );
             }
             for c in &item.continued_in {
-                line.push_str(&format!(
-                    " · {}",
+                details.push(
                     m.word(Msg::SessionContinuedIn)
                         .replace("{target}", &short_ref(&format!("{}/{}", c.session, c.item)))
-                        .replace("{state}", m.word(item_state_word(c.state)))
-                ));
+                        .replace("{state}", m.word(item_state_word(c.state))),
+                );
             }
             if let Some(stamp) = &item.changed_on {
-                line.push_str(&format!(
-                    " · {}",
-                    m.word(Msg::SessionChangedOn).replace(
-                        "{stamp}",
-                        &precept_ui_core::presentation::stamp_words(stamp)
-                    )
+                details.push(m.word(Msg::SessionChangedOn).replace(
+                    "{stamp}",
+                    &precept_ui_core::presentation::stamp_words(stamp),
                 ));
             }
-            text(line).text_size(px(scale::text::BODY)).into_element()
+            view()
+                .flex_row()
+                .items_start()
+                .gap_2()
+                .child(item_indicator(model, item.state))
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_0p5()
+                        .child(
+                            view()
+                                .flex_row()
+                                .flex_wrap()
+                                .items_baseline()
+                                .gap_1p5()
+                                .child(
+                                    text(item.id.clone())
+                                        .font_family(ui::fonts::UI_MONO)
+                                        .text_size(px(scale::text::CAPTION))
+                                        .text_color(move || palette(model).muted),
+                                )
+                                .child(text(item.text.clone()).text_size(px(scale::text::BODY))),
+                        )
+                        .children(
+                            (!details.is_empty()).then(|| caption_line(model, details.join(" · "))),
+                        ),
+                )
+                .into_element()
         }))
         .into_element()
 }
@@ -460,8 +539,8 @@ fn short_ref(target: &str) -> String {
     }
 }
 
-fn item_state_word(state: precept_ui_core::work::WorkItemState) -> Msg {
-    use precept_ui_core::work::WorkItemState::*;
+fn item_state_word(state: WorkItemState) -> Msg {
+    use WorkItemState::*;
     match state {
         Todo => Msg::SessionTodo,
         Doing => Msg::SessionDoing,
@@ -479,6 +558,9 @@ fn decisions_section(model: Signal<Model>, m: &Model, s: &WorkSession) -> Option
         return None;
     }
     let mut out = view()
+        .pt_3()
+        .border_t_1()
+        .border_color(move || palette(model).hairline)
         .gap_2()
         .child(text(m.word(Msg::SessionDecisions)).font_weight(FontWeight::SEMIBOLD));
     for d in &s.decisions {
@@ -556,6 +638,9 @@ fn levels_section(model: Signal<Model>, m: &Model, s: &WorkSession) -> Option<An
             .into_element()
     };
     let mut out = view()
+        .pt_3()
+        .border_t_1()
+        .border_color(move || palette(model).hairline)
         .gap_2()
         .child(text(m.word(Msg::LevelsTitle)).font_weight(FontWeight::SEMIBOLD))
         .child(caption_line(model, m.word(Msg::LevelsHelp).into()));
@@ -669,14 +754,14 @@ fn levels_section(model: Signal<Model>, m: &Model, s: &WorkSession) -> Option<An
             } else {
                 m.word(Msg::SessionOpen)
             };
-            out = out.child(caption_line(
-                model,
-                m.word(Msg::TakeoverLine)
-                    .replace("{by}", &actor(m, t.by.as_deref()))
-                    .replace("{from}", from)
-                    .replace("{time}", &date_time(t.at_ms))
-                    .replace("{stamp}", &stamp_words(&t.on)),
-            ));
+            let when = relative_ms(m.locale, t.at_ms);
+            let line = m
+                .word(Msg::TakeoverLine)
+                .replace("{by}", &actor(m, t.by.as_deref()))
+                .replace("{from}", from)
+                .replace("{time}", &when.relative)
+                .replace("{stamp}", &stamp_words(&t.on));
+            out = out.child(time_text(model, line, when.absolute));
         }
     }
     Some(out.into_element())
@@ -685,9 +770,12 @@ fn levels_section(model: Signal<Model>, m: &Model, s: &WorkSession) -> Option<An
 fn summary_section(model: Signal<Model>, summary: &str) -> AnyElement {
     let m = model.get_untracked();
     view()
+        .pt_3()
+        .border_t_1()
+        .border_color(move || palette(model).hairline)
         .gap_1()
         .child(text(m.word(Msg::SessionSummary)).font_weight(FontWeight::SEMIBOLD))
-        .child(text(format!("• {summary}")).text_size(px(scale::text::BODY)))
+        .child(text(summary.to_owned()).text_size(px(scale::text::BODY)))
         .into_element()
 }
 
@@ -698,14 +786,12 @@ fn same_conversation_section(
     m: &Model,
     s: &WorkSession,
 ) -> Option<AnyElement> {
-    let list = m.sessions.list.as_deref()?;
-    let others = precept_ui_core::work::same_conversation(list, s);
+    let list_data = m.sessions.list.as_deref()?;
+    let others = precept_ui_core::work::same_conversation(list_data, s);
     if others.is_empty() {
         return None;
     }
-    let mut out = view()
-        .gap_2()
-        .child(text(m.word(Msg::SessionSameConversation)).font_weight(FontWeight::SEMIBOLD));
+    let mut rows = list(model);
     for other in others {
         let id = other.id.clone();
         let status = m.word(match other.status.as_str() {
@@ -713,62 +799,125 @@ fn same_conversation_section(
             "handover" => Msg::SessionHandover,
             _ => Msg::SessionClosed,
         });
+        let started_time = relative_ms(m.locale, other.started_ms);
         let started = m
             .word(Msg::SessionStarted)
-            .replace("{time}", &date_time(other.started_ms));
+            .replace("{time}", &started_time.relative);
         let accessible = format!("{} · {status} · {started}", other.goal);
-        out = out.child(
-            view()
-                .role(AccessibilityRole::Button)
-                .label(accessible)
+        rows = rows.row(
+            list_row(model)
+                .compact()
+                .spoken(move || accessible.clone().into())
                 .on_press(move || model.update(|m| m.sessions.open = Some(id.clone())))
-                .gap_0p5()
-                .px_2()
-                .py_1p5()
-                .rounded(px(scale::radius::CONTROL))
-                .border_1()
-                .border_color(move || palette(model).hairline)
-                .bg(move || ui::tokens::canvas_panel(model))
-                .hover(move |s| {
-                    s.bg(ui::tokens::mix(
-                        ui::tokens::canvas_panel(model),
-                        palette(model).text,
-                        0.06,
-                    ))
-                })
-                .focus(move |s| {
-                    s.ring(px(2.0))
-                        .ring_color(palette(model).primary.opacity(0.55))
-                })
                 .child(
                     view()
-                        .flex_row()
-                        .items_start()
-                        .gap_2()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_0p5()
                         .child(
-                            text(other.goal.clone())
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_size(px(scale::text::BODY))
-                                .flex_1()
-                                .min_w_0(),
+                            view()
+                                .flex_row()
+                                .items_start()
+                                .gap_2()
+                                .child(
+                                    text(other.goal.clone())
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_size(px(scale::text::BODY))
+                                        .flex_1()
+                                        .min_w_0(),
+                                )
+                                .child(status_badge(model, other)),
                         )
-                        .child(status_badge(model, other)),
-                )
-                .child(caption_line(model, started)),
+                        .child(time_text(model, started, started_time.absolute)),
+                ),
         );
     }
-    Some(out.into_element())
+    Some(
+        view()
+            .pt_3()
+            .border_t_1()
+            .border_color(move || palette(model).hairline)
+            .gap_2()
+            .child(text(m.word(Msg::SessionSameConversation)).font_weight(FontWeight::SEMIBOLD))
+            .child(rows)
+            .into_element(),
+    )
 }
 
-/// The open session's detail, in a sheet.
+/// Pinned action footer for the session detail sheet.
+fn detail_footer(model: Signal<Model>) -> impl IntoElement {
+    let shown = computed(move || {
+        let m = model.get();
+        (m.sessions.opened().cloned(), m.locale)
+    });
+    dynamic(move || {
+        let _ = shown.get();
+        let m = model.get_untracked();
+        let Some(s) = m.sessions.opened().cloned() else {
+            return view().into_element();
+        };
+        let id = s.id.clone();
+        let handoff_id = s.id.clone();
+        let goal = s.goal.clone();
+        view()
+            .w_full()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                button(model, "")
+                    .test_id("sessions.delete")
+                    .label_fn(word(model, Msg::SessionDelete))
+                    .variant(ButtonVariant::Danger)
+                    .size(ButtonSize::Small)
+                    .disabled(move || model.get().sessions.busy)
+                    .on_press(move || model.update(|m| m.sessions.delete = Some(id.clone()))),
+            )
+            .child(
+                button(model, "")
+                    .test_id("sessions.save-handoff")
+                    .label_fn(word(model, Msg::SessionHandoff))
+                    .variant(ButtonVariant::Primary)
+                    .size(ButtonSize::Small)
+                    .disabled(move || model.get().sessions.busy)
+                    .on_press(move || {
+                        model.update(|m| {
+                            m.sessions.task = precept_ui_core::work::task_id(&goal);
+                            m.sessions.error = None;
+                            m.sessions.handoff = Some(handoff_id.clone());
+                        })
+                    }),
+            )
+            .into_element()
+    })
+}
+
+/// The open session's detail, in a sheet: progress, items, claims, decisions,
+/// same-conversation sessions, recorded calls, and pinned actions.
 fn detail(model: Signal<Model>) -> impl IntoElement {
     ui::sheet(model)
+        .width(520.0)
         .title_fn(move || {
             model
                 .get()
                 .sessions
                 .opened()
                 .map(|s| s.goal.clone())
+                .unwrap_or_default()
+                .into()
+        })
+        .subtitle_fn(move || {
+            let m = model.get();
+            m.sessions
+                .opened()
+                .map(|s| {
+                    let when = relative_ms(m.locale, s.updated_ms);
+                    m.word(Msg::SessionUpdated)
+                        .replace("{agent}", &actor(&m, s.agent.as_deref()))
+                        .replace("{time}", &when.relative)
+                })
                 .unwrap_or_default()
                 .into()
         })
@@ -779,8 +928,6 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
         })
         .on_close(move || model.update(|m| m.sessions.open = None))
         .body(move || {
-            // Rebuilt when the open session, the session list, its recorded
-            // calls or the language change only.
             let shown = computed(move || {
                 let m = model.get();
                 (
@@ -796,6 +943,7 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
                 let Some(s) = m.sessions.opened().cloned() else {
                     return view().into_element();
                 };
+                let (done_n, doing_n, todo_n) = item_counts(&s);
                 let doing = s
                     .items
                     .iter()
@@ -826,6 +974,34 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
                     .filter(|item| item.state == WorkItemState::Done)
                     .cloned()
                     .collect::<Vec<_>>();
+
+                let updated = relative_ms(m.locale, s.updated_ms);
+                let started = relative_ms(m.locale, s.started_ms);
+                let mut meta_line = format!(
+                    "{} · {}",
+                    m.word(Msg::SessionUpdated)
+                        .replace("{agent}", &actor(&m, s.agent.as_deref()))
+                        .replace("{time}", &updated.relative),
+                    m.word(Msg::SessionStarted)
+                        .replace("{time}", &started.relative)
+                );
+                use precept_ui_core::presentation::stamp_words;
+                if let Some(st) = &s.started_on {
+                    meta_line.push_str(" · ");
+                    meta_line.push_str(
+                        &m.word(Msg::SessionStamps)
+                            .replace("{started}", &stamp_words(st)),
+                    );
+                }
+                if let Some(cl) = &s.closed_on {
+                    meta_line.push_str(" · ");
+                    meta_line.push_str(
+                        &m.word(Msg::SessionClosedOn)
+                            .replace("{closed}", &stamp_words(cl)),
+                    );
+                }
+                let meta_tooltip = format!("{} – {}", started.absolute, updated.absolute);
+
                 let mut body = view()
                     .gap_4()
                     .child(
@@ -835,49 +1011,30 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
                             .items_center()
                             .gap_2()
                             .child(status_badge(model, &s))
-                            .child(
-                                text({
-                                    let mut line = format!(
-                                        "{} · {}",
-                                        byline(&m, &s),
-                                        m.word(Msg::SessionStarted)
-                                            .replace("{time}", &date_time(s.started_ms))
-                                    );
-                                    // Which release and commit it began and ended on.
-                                    use precept_ui_core::presentation::stamp_words;
-                                    if let Some(started) = &s.started_on {
-                                        line.push_str(" · ");
-                                        line.push_str(
-                                            &m.word(Msg::SessionStamps)
-                                                .replace("{started}", &stamp_words(started)),
-                                        );
-                                    }
-                                    if let Some(closed) = &s.closed_on {
-                                        line.push_str(" · ");
-                                        line.push_str(
-                                            &m.word(Msg::SessionClosedOn)
-                                                .replace("{closed}", &stamp_words(closed)),
-                                        );
-                                    }
-                                    line
-                                })
-                                .flex_1()
-                                .min_w(px(160.0))
-                                .text_size(px(scale::text::CAPTION))
-                                .text_color(move || palette(model).muted),
-                            ),
+                            .child(view().flex_1().min_w(px(160.0)).child(time_text(
+                                model,
+                                meta_line,
+                                meta_tooltip,
+                            ))),
                     )
-                    .child(section(model, Msg::SessionDoing, &doing))
-                    .child(section(model, Msg::SessionBlocked, &blocked))
-                    .child(section(model, Msg::SessionTodo, &todo))
-                    .child(section(model, Msg::SessionDeferred, &deferred))
-                    .child(section(model, Msg::SessionDone, &done));
+                    .children(
+                        (done_n + doing_n + todo_n > 0)
+                            .then(|| progress_bar(model, done_n, doing_n, todo_n).into_element()),
+                    )
+                    .child(item_section(model, Msg::SessionDoing, &doing))
+                    .child(item_section(model, Msg::SessionBlocked, &blocked))
+                    .child(item_section(model, Msg::SessionTodo, &todo))
+                    .child(item_section(model, Msg::SessionDeferred, &deferred))
+                    .child(item_section(model, Msg::SessionDone, &done));
                 if let Some(sum) = &s.summary {
                     body = body.child(summary_section(model, sum));
                 }
                 if !s.constraints.is_empty() {
                     body = body.child(
                         view()
+                            .pt_3()
+                            .border_t_1()
+                            .border_color(move || palette(model).hairline)
                             .gap_1()
                             .child(
                                 text(m.word(Msg::SessionConstraints))
@@ -915,51 +1072,28 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
                     })
                     .unwrap_or_default();
                 if !calls.is_empty() {
-                    let mut list = view().gap_1().child(
-                        text(m.word(Msg::SessionEvidence)).font_weight(FontWeight::SEMIBOLD),
-                    );
+                    let mut calls_list = list(model);
                     for e in &calls {
-                        list = list.child(super::agents::activity_row(model, &m, e));
+                        calls_list = calls_list.row(super::agents::activity_row(model, &m, e));
                     }
-                    body = body.child(list);
+                    body = body.child(
+                        view()
+                            .pt_3()
+                            .border_t_1()
+                            .border_color(move || palette(model).hairline)
+                            .gap_2()
+                            .child(
+                                text(m.word(Msg::SessionEvidence))
+                                    .font_weight(FontWeight::SEMIBOLD),
+                            )
+                            .child(calls_list),
+                    );
                 }
-                let id = s.id.clone();
-                let handoff_id = s.id.clone();
-                let goal = s.goal.clone();
-                body.child(
-                    view()
-                        .flex_row()
-                        .flex_wrap()
-                        .gap_2()
-                        .child(
-                            button(model, "")
-                                .label_fn(word(model, Msg::SessionHandoff))
-                                .variant(ButtonVariant::Primary)
-                                .size(ButtonSize::Small)
-                                .disabled(move || model.get().sessions.busy)
-                                .on_press(move || {
-                                    model.update(|m| {
-                                        m.sessions.task = precept_ui_core::work::task_id(&goal);
-                                        m.sessions.error = None;
-                                        m.sessions.handoff = Some(handoff_id.clone());
-                                    })
-                                }),
-                        )
-                        .child(
-                            button(model, "")
-                                .label_fn(word(model, Msg::SessionDelete))
-                                .variant(ButtonVariant::Danger)
-                                .size(ButtonSize::Small)
-                                .disabled(move || model.get().sessions.busy)
-                                .on_press(move || {
-                                    model.update(|m| m.sessions.delete = Some(id.clone()))
-                                }),
-                        ),
-                )
-                .into_element()
+                body.into_element()
             })
             .into_element()
         })
+        .footer(move || detail_footer(model).into_element())
 }
 
 /// The deletion confirmation.
@@ -993,134 +1127,122 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
             (list.len().saturating_sub(closed), closed)
         })
     };
-    view()
-        .gap_4()
-        .max_w(px(scale::layout::CONTENT_WIDE))
+    let trailing = view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_2()
         .child(
-            surface(model)
-                .title_fn(word(model, Msg::SessionsDestination))
-                .child(
-                    view()
-                        .flex_row()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_2()
-                        // What sessions are is behind the page's info button.
-                        .child(
-                            text(move || {
-                                let m = model.get();
-                                match counts(&m) {
-                                    Some((active, closed)) if active + closed > 0 => m
-                                        .word(Msg::SessionsActiveSummary)
-                                        .replace("{active}", &active.to_string())
-                                        .replace("{closed}", &closed.to_string()),
-                                    _ => String::new(),
-                                }
-                            })
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(px(scale::text::CAPTION))
-                            .text_color(move || palette(model).muted),
-                        )
-                        .child(when(
-                            move || model.with(|m| counts(m).is_some_and(|(_, c)| c > 0)),
-                            move || {
-                                button(model, "")
-                                    .test_id("sessions.toggle-closed")
-                                    .label_fn(move || {
-                                        let m = model.get();
-                                        let closed = counts(&m).map_or(0, |(_, c)| c);
-                                        let msg = if m.sessions.show_closed {
-                                            Msg::SessionsHideClosed
-                                        } else {
-                                            Msg::SessionsShowClosed
-                                        };
-                                        m.word(msg).replace("{n}", &closed.to_string()).into()
-                                    })
-                                    .size(ButtonSize::Small)
-                                    .variant(ButtonVariant::Ghost)
-                                    .selected(move || model.get().sessions.show_closed)
-                                    .on_press(move || {
-                                        model.update(|m| {
-                                            m.sessions.show_closed = !m.sessions.show_closed
-                                        })
-                                    })
-                            },
-                        ))
-                        .child(
-                            button(model, "")
-                                .label_fn(word(model, Msg::RefreshList))
-                                .size(ButtonSize::Small)
-                                .variant(ButtonVariant::Ghost)
-                                .icon(ui::icons::RESET)
-                                .loading(move || model.get().sessions.busy)
-                                .on_press(move || {
-                                    if let Some(p) = model.get().selected_project.clone() {
-                                        load(model, p.clone());
-                                        super::agents::load_activity(model, p);
-                                    }
-                                }),
-                        ),
-                )
-                .child(dynamic(move || {
-                    let (list, error, show_closed, _) = state.get();
-                    let m = model.get_untracked();
-                    if let Some(code) = error {
-                        return text(m.failure_words(&code))
-                            .text_size(px(scale::text::CAPTION))
-                            .text_color(move || palette(model).error)
-                            .into_element();
-                    }
-                    let Some(list) = list else {
-                        return view().into_element();
-                    };
-                    if list.is_empty() {
-                        return ui::empty(model, m.word(Msg::SessionsEmpty))
-                            .description(m.word(Msg::SessionsEmptyHelp))
-                            .icon(ui::icons::LIST)
-                            .into_element();
-                    }
-                    let closed_count = list.iter().filter(|s| s.status == "closed").count();
-                    let visible: Vec<&WorkSession> = list
-                        .iter()
-                        .filter(|s| show_closed || s.status != "closed")
-                        .collect();
-                    if visible.is_empty() {
-                        return view()
-                            .gap_3()
-                            .child(
-                                ui::empty(model, m.word(Msg::SessionsNoActive))
-                                    .description(
-                                        m.word(Msg::SessionsNoActiveHelp)
-                                            .replace("{n}", &closed_count.to_string()),
-                                    )
-                                    .icon(ui::icons::LIST),
-                            )
-                            .into_element();
-                    }
-                    view()
-                        .children({
-                            let now = std::time::SystemTime::now()
-                                .duration_since(std::time::UNIX_EPOCH)
-                                .map_or(0, |d| d.as_millis() as u64);
-                            let found = precept_ui_core::work::concerns(&list, now);
-                            visible
-                                .into_iter()
-                                .enumerate()
-                                .map(|(i, s)| {
-                                    row(
-                                        model,
-                                        i,
-                                        s,
-                                        found.get(&s.id).map_or(&[], Vec::as_slice),
-                                        precept_ui_core::work::conversation_position(&list, s),
-                                    )
-                                })
-                                .collect::<Vec<_>>()
-                        })
-                        .into_element()
-                })),
+            text(move || {
+                let m = model.get();
+                match counts(&m) {
+                    Some((active, closed)) if active + closed > 0 => m
+                        .word(Msg::SessionsActiveSummary)
+                        .replace("{active}", &active.to_string())
+                        .replace("{closed}", &closed.to_string()),
+                    _ => String::new(),
+                }
+            })
+            .text_size(px(scale::text::CAPTION))
+            .text_color(move || palette(model).muted),
         )
+        .child(when(
+            move || model.with(|m| counts(m).is_some_and(|(_, c)| c > 0)),
+            move || {
+                button(model, "")
+                    .test_id("sessions.toggle-closed")
+                    .label_fn(move || {
+                        let m = model.get();
+                        let closed = counts(&m).map_or(0, |(_, c)| c);
+                        let msg = if m.sessions.show_closed {
+                            Msg::SessionsHideClosed
+                        } else {
+                            Msg::SessionsShowClosed
+                        };
+                        m.word(msg).replace("{n}", &closed.to_string()).into()
+                    })
+                    .size(ButtonSize::Small)
+                    .variant(ButtonVariant::Ghost)
+                    .selected(move || model.get().sessions.show_closed)
+                    .on_press(move || {
+                        model.update(|m| m.sessions.show_closed = !m.sessions.show_closed)
+                    })
+            },
+        ))
+        .child(
+            button(model, "")
+                .test_id("sessions.refresh")
+                .label_fn(word(model, Msg::RefreshList))
+                .size(ButtonSize::Small)
+                .variant(ButtonVariant::Ghost)
+                .icon(ui::icons::RESET)
+                .loading(move || model.get().sessions.busy)
+                .on_press(move || {
+                    if let Some(p) = model.get().selected_project.clone() {
+                        load(model, p.clone());
+                        super::agents::load_activity(model, p);
+                    }
+                }),
+        );
+
+    let sessions_section = section_fn(model, word(model, Msg::SessionsDestination))
+        .trailing(trailing)
+        .child(dynamic(move || {
+            let (items, error, show_closed, _) = state.get();
+            let m = model.get_untracked();
+            if let Some(code) = error {
+                return text(m.failure_words(&code))
+                    .text_size(px(scale::text::CAPTION))
+                    .text_color(move || palette(model).error)
+                    .into_element();
+            }
+            let Some(items) = items else {
+                return view().into_element();
+            };
+            if items.is_empty() {
+                return surface(model)
+                    .child(
+                        ui::empty(model, m.word(Msg::SessionsEmpty))
+                            .description(m.word(Msg::SessionsEmptyHelp))
+                            .icon(ui::icons::LIST),
+                    )
+                    .into_element();
+            }
+            let closed_count = items.iter().filter(|s| s.status == "closed").count();
+            let visible: Vec<&WorkSession> = items
+                .iter()
+                .filter(|s| show_closed || s.status != "closed")
+                .collect();
+            if visible.is_empty() {
+                return surface(model)
+                    .child(
+                        ui::empty(model, m.word(Msg::SessionsNoActive))
+                            .description(
+                                m.word(Msg::SessionsNoActiveHelp)
+                                    .replace("{n}", &closed_count.to_string()),
+                            )
+                            .icon(ui::icons::LIST),
+                    )
+                    .into_element();
+            }
+            let now = precept_ui_core::presentation::now_ms();
+            let found = precept_ui_core::work::concerns(&items, now);
+            let mut l = list(model).test_id("sessions.list");
+            for s in visible {
+                l = l.row(row(
+                    model,
+                    s,
+                    found.get(&s.id).map_or(&[], Vec::as_slice),
+                    precept_ui_core::work::conversation_position(&items, s),
+                ));
+            }
+            l.into_element()
+        }));
+
+    view()
+        .gap_6()
+        .max_w(px(scale::layout::CONTENT_WIDE))
+        .child(sessions_section)
         .child(super::agents::activity(model))
         .child(detail(model))
         // After the sheet, so the dialogs stack above it.

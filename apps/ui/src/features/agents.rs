@@ -15,7 +15,7 @@ use precept_ui_core::{
     mcp::{Client, Exclude, Hooks, Host, Launch, McpEntries, Pointer, SERVER, snippet},
 };
 use tokens::palette;
-use ui::{BadgeVariant, ButtonVariant, badge, button, scale, surface, tabs};
+use ui::{BadgeVariant, ButtonVariant, badge, button, scale, surface};
 
 mod access;
 mod configuration;

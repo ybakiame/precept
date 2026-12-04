@@ -24,6 +24,89 @@ pub fn tooltip(model: Signal<Model>, content: impl IntoElement) -> nsh_base::Too
         .child(content)
 }
 
+/// The tooltip body for an exact absolute time (`CAPTION`, monospace).
+fn absolute_tip(model: Signal<Model>, absolute: String) -> nsh_base::TooltipElement {
+    tooltip(
+        model,
+        text(absolute)
+            .font_family(super::fonts::UI_MONO)
+            .text_size(px(scale::text::CAPTION))
+            .text_color(move || palette(model).text),
+    )
+}
+
+/// A relative timestamp (`CAPTION`, `muted`) from the shared formatter
+/// ([`precept_ui_core::presentation::relative_ms`]) whose tooltip carries the
+/// exact absolute UTC time.
+pub fn time_label(
+    model: Signal<Model>,
+    formatted: precept_ui_core::presentation::FormattedTime,
+) -> AnyElement {
+    time_label_styled(model, formatted, false)
+}
+
+/// [`time_label`] in monospace tabular figures (aligned timeline columns).
+pub fn time_label_mono(
+    model: Signal<Model>,
+    formatted: precept_ui_core::presentation::FormattedTime,
+) -> AnyElement {
+    time_label_styled(model, formatted, true)
+}
+
+fn time_label_styled(
+    model: Signal<Model>,
+    formatted: precept_ui_core::presentation::FormattedTime,
+    mono: bool,
+) -> AnyElement {
+    let mut label = text(formatted.relative)
+        .text_size(px(scale::text::CAPTION))
+        .text_color(move || palette(model).muted);
+    if mono {
+        label = label.font_family(super::fonts::UI_MONO).tabular_nums();
+    }
+    view()
+        .flex_shrink_0()
+        .child(label)
+        .tooltip(absolute_tip(model, formatted.absolute))
+        .into_element()
+}
+
+/// A truncating caption sentence that carries a relative time (e.g. "Read
+/// context 2 min ago"), with the exact absolute UTC time in its tooltip.
+pub fn time_text(
+    model: Signal<Model>,
+    label_text: impl Into<SharedString>,
+    absolute: impl Into<String>,
+) -> AnyElement {
+    view()
+        .min_w_0()
+        .child(
+            text(label_text.into())
+                .text_size(px(scale::text::CAPTION))
+                .text_color(move || palette(model).muted)
+                .truncate(),
+        )
+        .tooltip(absolute_tip(model, absolute.into()))
+        .into_element()
+}
+
+/// Wraps `child` with the shared tooltip showing `tip_text`.
+pub fn with_tooltip(
+    model: Signal<Model>,
+    child: impl IntoElement,
+    tip_text: impl Fn() -> SharedString + 'static,
+) -> AnyElement {
+    view()
+        .child(child)
+        .tooltip(tooltip(
+            model,
+            text(tip_text)
+                .text_size(px(scale::text::CAPTION))
+                .text_color(move || palette(model).text),
+        ))
+        .into_element()
+}
+
 const INFO: &str = "M12 21A9 9 0 1 0 12 3A9 9 0 1 0 12 21M12 11V16M12 8V8.01";
 
 /// An info button named `label` (what it explains) showing `body`.

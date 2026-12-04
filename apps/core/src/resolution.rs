@@ -213,6 +213,15 @@ impl State {
     }
 }
 
+/// Filter chip selection on the Rules → Effective view.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RulesStateFilter {
+    #[default]
+    Applies,
+    Off,
+    Overridden,
+}
+
 /// The Rules page's resolution state for the selected project.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Resolution {

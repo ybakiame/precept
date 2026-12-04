@@ -434,6 +434,8 @@ pub struct Model {
     pub selected_builtin: Option<String>,
     /// Rules page → Built-in tab is active.
     pub rules_builtin_open: bool,
+    /// Rules page → Effective state filter chip.
+    pub rules_state_filter: resolution::RulesStateFilter,
     pub builtin_busy: bool,
     pub builtin_error: Option<String>,
     /// The recommended built-in IDs shown in the open preview.

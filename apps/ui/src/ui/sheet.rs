@@ -13,6 +13,7 @@ type ContentFn = Rc<dyn Fn() -> AnyElement>;
 pub struct Sheet {
     model: Signal<Model>,
     title: LabelFn,
+    subtitle: Option<LabelFn>,
     close: LabelFn,
     open: Rc<dyn Fn() -> bool>,
     on_close: Option<Rc<dyn Fn()>>,
@@ -25,6 +26,7 @@ pub fn sheet(model: Signal<Model>) -> Sheet {
     Sheet {
         model,
         title: Rc::new(|| "".into()),
+        subtitle: None,
         close: Rc::new(|| "Close".into()),
         open: Rc::new(|| false),
         on_close: None,
@@ -37,6 +39,11 @@ pub fn sheet(model: Signal<Model>) -> Sheet {
 impl Sheet {
     pub fn title_fn(mut self, title: impl Fn() -> SharedString + 'static) -> Self {
         self.title = Rc::new(title);
+        self
+    }
+    /// Optional muted caption line under the sheet title.
+    pub fn subtitle_fn(mut self, subtitle: impl Fn() -> SharedString + 'static) -> Self {
+        self.subtitle = Some(Rc::new(subtitle));
         self
     }
     /// The Close button's name (localized).
@@ -74,6 +81,7 @@ impl IntoElement for Sheet {
         let Sheet {
             model,
             title,
+            subtitle,
             close,
             open,
             on_close,
@@ -115,23 +123,31 @@ impl IntoElement for Sheet {
                     .child(
                         view()
                             .flex_row()
-                            .items_center()
+                            .items_start()
                             .gap_2()
                             .px_4()
                             .py_3()
                             .border_b_1()
                             .border_color(move || palette(model).hairline)
-                            .child(
-                                text({
-                                    let title = title.clone();
-                                    move || title()
-                                })
-                                .role(AccessibilityRole::Header)
-                                .flex_1()
-                                .min_w_0()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_size(px(scale::text::SUBTITLE)),
-                            )
+                            .child({
+                                let mut head = view().flex_1().min_w_0().gap_0p5().child(
+                                    text({
+                                        let title = title.clone();
+                                        move || title()
+                                    })
+                                    .role(AccessibilityRole::Header)
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_size(px(scale::text::SUBTITLE)),
+                                );
+                                if let Some(sub) = subtitle {
+                                    head = head.child(
+                                        text(move || sub())
+                                            .text_size(px(scale::text::CAPTION))
+                                            .text_color(move || palette(model).muted),
+                                    );
+                                }
+                                head
+                            })
                             .child(
                                 super::button::button(model, "")
                                     .label_fn({

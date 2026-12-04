@@ -298,7 +298,7 @@ fn repository_rules_show_their_checks_and_open_in_the_dialog() {
     let mut app = nsh_testing::Headless::start(EngineConfig::new(Root::of::<App>())).unwrap();
     app.wait_for("What agents receive in alpha").unwrap();
     app.press_key("alt+3").unwrap();
-    app.wait_for("Repository rules").unwrap();
+    app.wait_for("Repository rules · 1").unwrap();
     assert!(app.screen().shows(".precept/rules/formatter.md"));
     assert!(app.screen().shows("Checks pass 1/1"));
     assert!(
@@ -324,7 +324,7 @@ fn preference_details_open_in_a_dialog_with_copy() {
     let mut app = nsh_testing::Headless::start(EngineConfig::new(Root::of::<App>())).unwrap();
     app.wait_for("What agents receive in alpha").unwrap();
     app.press_key("alt+3").unwrap();
-    app.wait_for("Preferences agents receive").unwrap();
+    app.wait_for("Preferences · 2").unwrap();
     app.press("Details · commit.style").unwrap();
     app.wait_for("Copy text").unwrap();
     assert!(app.screen().shows("Close"));
@@ -385,8 +385,7 @@ fn component_inputs_selection_empty_scope_and_explicit_copy() {
         .unwrap();
     app.press_key("mod+f").unwrap();
     app.type_text("Filter preferences", "no-match").unwrap();
-    app.wait_for("Empty — no confirmed preferences match")
-        .unwrap();
+    app.wait_for("No matching preferences").unwrap();
     app.press_key("alt+2").unwrap();
     app.wait_for("Registered workspaces").unwrap();
     // Workspaces manages registrations only: no legacy summary card and no
@@ -401,7 +400,7 @@ fn component_inputs_selection_empty_scope_and_explicit_copy() {
     app.press_key("Escape").unwrap();
     for (key, label) in [
         ("alt+2", "Registered workspaces"),
-        ("alt+3", "Preferences agents receive"),
+        ("alt+3", "Preferences · 0"),
         (
             "alt+4",
             "Empty — no handoff for task missing in this project",
@@ -418,7 +417,10 @@ fn component_inputs_selection_empty_scope_and_explicit_copy() {
 }
 #[test]
 fn real_console_edits_connection_without_implicit_reads_and_localizes() {
-    let mut app = nsh_testing::Headless::start(EngineConfig::new(Root::of::<App>())).unwrap();
+    let mut config = EngineConfig::new(Root::of::<App>());
+    // The Desktop's default window: the Rules table is laid out for it.
+    config.viewport = Size::new(px(1180.0), px(780.0));
+    let mut app = nsh_testing::Headless::start(config).unwrap();
     app.wait_for("What agents receive in alpha").unwrap();
     app.press("Runtime checks").unwrap();
     // Connection has no bottom explanatory clutter text.
@@ -474,19 +476,18 @@ fn real_console_edits_connection_without_implicit_reads_and_localizes() {
     app.press("简体中文").unwrap();
     app.wait_for("主题集").unwrap();
     app.press_key("alt+3").unwrap();
-    app.wait_for("Agent 收到的偏好").unwrap();
-    app.wait_for("2 条已确认").unwrap();
+    app.wait_for("偏好规则 · 2").unwrap();
     // Tags filter the list; several narrow to rows carrying all of them.
     app.press("#language · 1").unwrap();
-    app.wait_for("1 条已确认").unwrap();
+    app.wait_for("偏好规则 · 1").unwrap();
     assert!(app.screen().shows("zh-CN"));
     assert!(!app.screen().shows("newest"));
     app.press("#git · 1").unwrap();
-    app.wait_for("0 条已确认").unwrap();
+    app.wait_for("偏好规则 · 0").unwrap();
     app.wait_for("选择多个标签时，只显示同时带有这些标签的偏好。")
         .unwrap();
     app.press("全部").unwrap();
-    app.wait_for("2 条已确认").unwrap();
+    app.wait_for("偏好规则 · 2").unwrap();
     assert!(app.screen().clipboard().is_none());
 }
 #[component]
@@ -506,8 +507,11 @@ fn Workload() -> impl IntoElement {
 }
 #[test]
 fn ten_thousand_rows_stay_virtual_while_scrolled_filtered_and_tagged() {
-    let mut app = nsh_testing::Headless::start(EngineConfig::new(Root::of::<Workload>())).unwrap();
-    app.wait_for("10000 confirmed").unwrap();
+    let mut config = EngineConfig::new(Root::of::<Workload>());
+    // The Desktop's default window: the Rules table is laid out for it.
+    config.viewport = Size::new(px(1180.0), px(780.0));
+    let mut app = nsh_testing::Headless::start(config).unwrap();
+    app.wait_for("Preferences · 10000").unwrap();
     let started = std::time::Instant::now();
     let shown = |app: &nsh_testing::Headless, key: &str| {
         app.screen().texts().iter().any(|t| t.contains(key))
@@ -529,18 +533,18 @@ fn ten_thousand_rows_stay_virtual_while_scrolled_filtered_and_tagged() {
     .unwrap();
     assert!(app.screen().texts().len() < 400);
     app.type_text("Filter preferences", "event-09999").unwrap();
-    app.wait_for("1 confirmed").unwrap();
+    app.wait_for("Preferences · 1").unwrap();
     assert!(shown(&app, "event-09999"));
     // A tag the rows carry narrows nothing away; `#` matches tags only.
     app.clear("Filter preferences").unwrap();
     app.type_text("Filter preferences", "#git").unwrap();
-    app.wait_for("10000 confirmed").unwrap();
+    app.wait_for("Preferences · 10000").unwrap();
     app.clear("Filter preferences").unwrap();
     app.type_text("Filter preferences", "#event").unwrap();
-    app.wait_for("0 confirmed").unwrap();
+    app.wait_for("Preferences · 0").unwrap();
     app.clear("Filter preferences").unwrap();
     app.type_text("Filter preferences", "event").unwrap();
-    app.wait_for("10000 confirmed").unwrap();
+    app.wait_for("Preferences · 10000").unwrap();
     // Switch projects through the single sidebar workspace switcher.
     app.press("alpha").unwrap();
     app.press("beta").unwrap();
@@ -622,7 +626,7 @@ fn navigation_separates_workspaces_review_rules_and_diagnostics() {
     assert_eq!(app.screen().count("id:nav.rules").unwrap(), 1);
     assert_eq!(app.screen().count("id:nav.preferences").unwrap(), 0);
     app.press("id:nav.rules").unwrap();
-    app.wait_for("Preferences agents receive").unwrap();
+    app.wait_for("Preferences · 2").unwrap();
     for tab in ["Effective", "Personal", "Project conventions · alpha"] {
         assert!(app.screen().shows(tab), "missing tab {tab}");
     }
@@ -632,7 +636,7 @@ fn navigation_separates_workspaces_review_rules_and_diagnostics() {
     app.wait_for("Live daemon required").unwrap();
     assert_eq!(app.screen().count("id:nav.rules").unwrap(), 1);
     app.press("Effective").unwrap();
-    app.wait_for("Preferences agents receive").unwrap();
+    app.wait_for("Preferences · 2").unwrap();
     app.press("id:nav.review").unwrap();
     app.wait_for("Live daemon required").unwrap();
     assert!(!app.screen().shows("Review & rules"));
@@ -718,8 +722,9 @@ fn agents_active_first_folds_unconnected_harnesses_until_configured() {
     let mut config = EngineConfig::new(Root::of::<AgentsDisclosureView>());
     config.viewport = Size::new(px(1180.0), px(780.0));
     let mut app = nsh_testing::Headless::start(config).unwrap();
-    app.wait_for("Connected harnesses").unwrap();
-    assert!(app.screen().shows("Available harnesses (8)"));
+    app.wait_for("Harnesses on this computer").unwrap();
+    assert!(app.screen().shows("Not set up"));
+    assert_eq!(app.screen().count("id:agents.matrix").unwrap(), 1);
     assert_eq!(app.screen().count("id:agents.prompt.claude").unwrap(), 1);
     assert!(
         app.screen()
@@ -730,20 +735,29 @@ fn agents_active_first_folds_unconnected_harnesses_until_configured() {
         app.screen()
             .texts()
             .iter()
-            .any(|text| text.contains("never sends it to Precept"))
+            .any(|text| text.contains("never reaches Precept"))
     );
-    // Unconnected harnesses keep their switch controls folded until expanded.
-    assert!(!app.screen().shows("Codex · MCP"));
-    app.press("Configure Codex").unwrap();
-    app.wait_for("Available harnesses (7)").unwrap();
+    // Unconnected harnesses sit in the "Not set up" footer until added to the matrix.
+    assert_eq!(app.screen().count("id:agents.add.codex").unwrap(), 1);
+    assert!(
+        !app.screen()
+            .matches("role:switch[Codex MCP server]")
+            .unwrap()
+    );
+    app.press("id:agents.add.codex").unwrap();
+    app.wait_until(
+        "codex row in matrix",
+        std::time::Duration::from_secs(5),
+        |s| s.matches("role:switch[Codex MCP server]").unwrap_or(false),
+    )
+    .unwrap();
     assert!(app.screen().shows("Claude Code"));
     assert!(app.screen().shows("Codex"));
-    assert!(app.screen().shows("MCP server"));
     assert!(
         !app.screen()
             .matches("role:switch[Codex correction reminder]")
             .unwrap()
     );
-    app.press("Configure Qoder").unwrap();
+    app.press("id:agents.add.qoder").unwrap();
     app.wait_for("id:agents.prompt.qoder").unwrap();
 }

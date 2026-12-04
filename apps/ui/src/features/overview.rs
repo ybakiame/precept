@@ -5,11 +5,10 @@ use crate::*;
 use nsh_core::EllipsizeMode;
 use precept_ui_core::agents::{AGENTS, Agent};
 use precept_ui_core::memory::StateFilter;
-use precept_ui_core::presentation::{sanitize, who};
+use precept_ui_core::presentation::{relative_ms, sanitize, who};
 use precept_ui_core::work::{WorkItemState, WorkSession};
 use precept_ui_core::{
     OnboardingStep, SetupTab,
-    activity::date_time,
     i18n::Msg,
     mcp::Level,
     recommendation::{Attention, attention},
@@ -18,12 +17,11 @@ use shell::{Destination, target_words};
 use tokens::palette;
 use ui::{
     AttentionTone, BadgeVariant, Status, attention_row, badge, fact, fact_strip, list, list_row,
-    properties, scale, section, status_dot, surface,
+    progress_bar, properties, scale, section, status_dot, surface, time_label,
 };
 
 const PAIR_MIN_WIDTH: f32 = 960.0;
 const MAX_DASHBOARD_SESSIONS: usize = 5;
-const MAX_PROGRESS_SEGMENTS: usize = 24;
 
 fn note(model: Signal<Model>, value: impl Into<SharedString>) -> impl IntoElement {
     text(value.into())
@@ -393,41 +391,6 @@ fn context_strip_section(model: Signal<Model>, p: &precept_ui_core::Project) -> 
         .child(strip)
 }
 
-fn progress_bar(model: Signal<Model>, done: usize, doing: usize, todo: usize) -> AnyElement {
-    let total = done + doing + todo;
-    if total == 0 {
-        return view().into_element();
-    }
-    let (s_done, s_doing, s_todo) = if total <= MAX_PROGRESS_SEGMENTS {
-        (done, doing, todo)
-    } else {
-        let scale = |n: usize| (n * MAX_PROGRESS_SEGMENTS).div_ceil(total);
-        let d = scale(done).min(MAX_PROGRESS_SEGMENTS);
-        let a = scale(doing).min(MAX_PROGRESS_SEGMENTS.saturating_sub(d));
-        let t = MAX_PROGRESS_SEGMENTS.saturating_sub(d + a);
-        (d, a, t)
-    };
-    let seg = |color: fn(tokens::Palette) -> AdaptiveColor| {
-        view()
-            .flex_1()
-            .h_full()
-            .rounded(px(2.0))
-            .bg(move || color(palette(model)))
-            .into_element()
-    };
-    view()
-        .flex_row()
-        .gap(px(3.0))
-        .h(px(4.0))
-        .w(px(120.0))
-        .flex_shrink_0()
-        .accessibility_elements_hidden(true)
-        .children((0..s_done).map(|_| seg(|p| p.success)))
-        .children((0..s_doing).map(|_| seg(|p| p.primary)))
-        .children((0..s_todo).map(|_| seg(|p| p.inset)))
-        .into_element()
-}
-
 fn session_row(model: Signal<Model>, m: &Model, session: &WorkSession) -> AnyElement {
     let mut done = 0usize;
     let mut doing = 0usize;
@@ -444,10 +407,11 @@ fn session_row(model: Signal<Model>, m: &Model, session: &WorkSession) -> AnyEle
         .as_deref()
         .map(|raw| who(raw).display(m.locale))
         .unwrap_or_else(|| m.word(Msg::SessionUnnamed).to_owned());
+    let updated = relative_ms(m.locale, session.updated_ms);
     let meta = m
         .word(Msg::DashboardSessionMeta)
         .replace("{agent}", &actor)
-        .replace("{time}", &date_time(session.updated_ms));
+        .replace("{time}", &updated.relative);
     let (badge_msg, badge_variant) = match session.status.as_str() {
         "handover" => (Msg::SessionHandover, BadgeVariant::Warning),
         _ => (Msg::SessionOpen, BadgeVariant::Info),
@@ -482,9 +446,16 @@ fn session_row(model: Signal<Model>, m: &Model, session: &WorkSession) -> AnyEle
         );
     }
     content = content.child(
-        text(meta.clone())
-            .text_size(px(scale::text::CAPTION))
-            .text_color(move || palette(model).muted),
+        view()
+            .flex_row()
+            .items_center()
+            .gap_1p5()
+            .child(
+                text(format!("{actor} ·"))
+                    .text_size(px(scale::text::CAPTION))
+                    .text_color(move || palette(model).muted),
+            )
+            .child(time_label(model, updated)),
     );
 
     let session_id = session.id.clone();
@@ -688,34 +659,32 @@ fn agents_section(model: Signal<Model>, p: &precept_ui_core::Project) -> impl In
                 } else {
                     Status::Ok
                 };
-                let detail = if let Some(broken) = refresh {
-                    Some(
-                        m.word(if broken {
-                            Msg::DashboardAgentBroken
-                        } else {
-                            Msg::DashboardAgentOutdated
-                        })
-                        .to_owned(),
-                    )
-                } else if let Some(at_ms) = agent_last_read(&m, &p.name, agent) {
-                    Some(
-                        m.word(Msg::DashboardAgentReadAt)
-                            .replace("{time}", &date_time(at_ms)),
-                    )
-                } else if activity_loaded {
-                    Some(m.word(Msg::DashboardAgentNoReads).to_owned())
-                } else {
-                    None
-                };
                 let mut copy = view().flex_1().min_w_0().child(
                     text(agent.label)
                         .font_weight(FontWeight::MEDIUM)
                         .text_size(px(scale::text::BODY))
                         .text_color(move || palette(model).text),
                 );
-                if let Some(detail) = detail {
+                if let Some(broken) = refresh {
                     copy = copy.child(
-                        text(detail)
+                        text(m.word(if broken {
+                            Msg::DashboardAgentBroken
+                        } else {
+                            Msg::DashboardAgentOutdated
+                        }))
+                        .text_size(px(scale::text::CAPTION))
+                        .text_color(move || palette(model).muted)
+                        .truncate(),
+                    );
+                } else if let Some(at_ms) = agent_last_read(&m, &p.name, agent) {
+                    let t = relative_ms(m.locale, at_ms);
+                    let line = m
+                        .word(Msg::DashboardAgentReadAt)
+                        .replace("{time}", &t.relative);
+                    copy = copy.child(ui::time_text(model, line, t.absolute));
+                } else if activity_loaded {
+                    copy = copy.child(
+                        text(m.word(Msg::DashboardAgentNoReads))
                             .text_size(px(scale::text::CAPTION))
                             .text_color(move || palette(model).muted)
                             .truncate(),

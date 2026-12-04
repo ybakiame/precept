@@ -55,6 +55,180 @@ fn document_line(d: &serde_json::Value) -> String {
     }
 }
 
+/// A formatted timestamp: relative display text for rows and its exact absolute
+/// UTC time for tooltips.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FormattedTime {
+    pub relative: String,
+    pub absolute: String,
+}
+
+/// Current wall-clock time in Unix milliseconds.
+pub fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+/// Civil date `(year, month 1..=12, day 1..=31)` from Unix days (Howard Hinnant).
+pub(crate) fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    (y, m as u32, d as u32)
+}
+
+/// Unix days from civil date `(year, month 1..=12, day 1..=31)` (Howard Hinnant).
+fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+    let y = year - i64::from(month <= 2);
+    let era = y.div_euclid(400);
+    let yoe = (y - era * 400) as u64;
+    let m = u64::from(month);
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + u64::from(day) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe as i64 - 719_468
+}
+
+/// Parses an RFC 3339 UTC timestamp (`2026-11-21T16:52:27Z` or fractional) into
+/// Unix milliseconds.
+pub fn parse_rfc3339_ms(raw: &str) -> Option<u64> {
+    let b = raw.as_bytes();
+    if raw.len() < 20
+        || !raw.ends_with('Z')
+        || b.get(4) != Some(&b'-')
+        || b.get(7) != Some(&b'-')
+        || b.get(10) != Some(&b'T')
+        || b.get(13) != Some(&b':')
+        || b.get(16) != Some(&b':')
+    {
+        return None;
+    }
+    let year: i64 = raw[0..4].parse().ok()?;
+    let month: u32 = raw[5..7].parse().ok()?;
+    let day: u32 = raw[8..10].parse().ok()?;
+    let hour: u64 = raw[11..13].parse().ok()?;
+    let minute: u64 = raw[14..16].parse().ok()?;
+    let second: u64 = raw[17..19].parse().ok()?;
+    if !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 60
+    {
+        return None;
+    }
+    let days = days_from_civil(year, month, day);
+    if days < 0 {
+        return None;
+    }
+    let secs = (days as u64)
+        .checked_mul(86_400)?
+        .checked_add(hour * 3600 + minute * 60 + second)?;
+    secs.checked_mul(1000)
+}
+
+const MONTHS: [Msg; 12] = [
+    Msg::TimeMonth1,
+    Msg::TimeMonth2,
+    Msg::TimeMonth3,
+    Msg::TimeMonth4,
+    Msg::TimeMonth5,
+    Msg::TimeMonth6,
+    Msg::TimeMonth7,
+    Msg::TimeMonth8,
+    Msg::TimeMonth9,
+    Msg::TimeMonth10,
+    Msg::TimeMonth11,
+    Msg::TimeMonth12,
+];
+
+/// Formats a Unix millisecond timestamp relative to `now_ms`, paired with its
+/// absolute `YYYY-MM-DD HH:MM UTC` string for tooltips.
+pub fn relative_time_ms(locale: Locale, ms: u64, now_ms: u64) -> FormattedTime {
+    let absolute = crate::activity::date_time(ms);
+    if now_ms == 0 {
+        return FormattedTime {
+            relative: absolute.clone(),
+            absolute,
+        };
+    }
+    let word = |key: Msg| crate::i18n::tr(locale, key);
+    let count = |key: Msg, n: u64| word(key).replace("{n}", &n.to_string());
+    if ms > now_ms {
+        // A clock slightly ahead reads as now; anything further stays exact.
+        let relative = if ms - now_ms < 60_000 {
+            word(Msg::TimeJustNow).to_owned()
+        } else {
+            absolute.clone()
+        };
+        return FormattedTime { relative, absolute };
+    }
+    let diff = now_ms - ms;
+    let clock = format!("{:02}:{:02}", (ms / 3_600_000) % 24, (ms / 60_000) % 60);
+    let day = (ms / 86_400_000) as i64;
+    let now_day = (now_ms / 86_400_000) as i64;
+    let relative = if diff < 60_000 {
+        word(Msg::TimeJustNow).to_owned()
+    } else if diff < 3_600_000 {
+        count(Msg::TimeMinutesAgo, diff / 60_000)
+    } else if diff < 6 * 3_600_000 {
+        count(Msg::TimeHoursAgo, diff / 3_600_000)
+    } else if day == now_day {
+        word(Msg::TimeToday).replace("{time}", &clock)
+    } else if day + 1 == now_day {
+        word(Msg::TimeYesterday).replace("{time}", &clock)
+    } else if now_day - day < 7 {
+        count(Msg::TimeDaysAgo, (now_day - day) as u64)
+    } else {
+        let (y, m, d) = civil_from_days(day);
+        let (now_y, _, _) = civil_from_days(now_day);
+        let month = MONTHS
+            .get((m as usize).saturating_sub(1))
+            .map_or("", |k| word(*k));
+        let template = if y == now_y {
+            Msg::TimeDateThisYear
+        } else {
+            Msg::TimeDateOtherYear
+        };
+        word(template)
+            .replace("{month}", month)
+            .replace("{day}", &d.to_string())
+            .replace("{year}", &y.to_string())
+    };
+    FormattedTime { relative, absolute }
+}
+
+/// Formats an RFC 3339 UTC timestamp relative to `now_ms`, paired with its
+/// absolute `YYYY-MM-DD HH:MM UTC` string for tooltips.
+pub fn relative_time_rfc3339(locale: Locale, raw: &str, now_ms: u64) -> FormattedTime {
+    match parse_rfc3339_ms(raw) {
+        Some(ms) => relative_time_ms(locale, ms, now_ms),
+        None => {
+            let clean = utc_minute(raw);
+            FormattedTime {
+                relative: clean.clone(),
+                absolute: clean,
+            }
+        }
+    }
+}
+
+/// Formats a Unix millisecond timestamp relative to the current wall clock.
+pub fn relative_ms(locale: Locale, ms: u64) -> FormattedTime {
+    relative_time_ms(locale, ms, now_ms())
+}
+
+/// Formats an RFC 3339 UTC timestamp relative to the current wall clock.
+pub fn relative_rfc3339(locale: Locale, raw: &str) -> FormattedTime {
+    relative_time_rfc3339(locale, raw, now_ms())
+}
+
 /// An RFC 3339 UTC time (`2026-11-21T16:52:27Z`) as `2026-11-21 16:52 UTC`;
 /// anything else as it is (sanitized).
 pub fn utc_minute(raw: &str) -> String {
@@ -639,7 +813,7 @@ pub fn who(label: &str) -> Who {
         if looks_like_version(version)
             && let Some(a) = precept_core::agents::AGENTS
                 .iter()
-                .find(|a| a.mcp_clients.contains(&head))
+                .find(|a| a.mcp_clients.contains(&head) || a.name == head || a.activity == head)
         {
             return Who {
                 agent: Some(a),
@@ -665,25 +839,66 @@ pub fn who(label: &str) -> Who {
     }
 }
 
+fn matches_agent_name(a: &precept_core::agents::Agent, token: &str) -> bool {
+    token.eq_ignore_ascii_case(a.name)
+        || token.eq_ignore_ascii_case(a.label)
+        || token.eq_ignore_ascii_case(a.activity)
+        || a.mcp_clients.iter().any(|c| token.eq_ignore_ascii_case(c))
+}
+
 impl Who {
-    /// Primary display name and optional secondary detail (client/version, hook
-    /// word, or raw label for an unrecognized harness).
+    /// Extracts a standalone version suffix when `client` repeats the harness's
+    /// own name or known MCP client identifier (e.g. `codex 1` -> `Some("1")`).
+    fn redundant_version<'a>(
+        a: &precept_core::agents::Agent,
+        client: &'a str,
+    ) -> Option<Option<&'a str>> {
+        if matches_agent_name(a, client) {
+            return Some(None);
+        }
+        if let Some((head, version)) = client.split_once(' ') {
+            let version = version.trim();
+            if matches_agent_name(a, head.trim()) && looks_like_version(version) {
+                return Some(Some(version));
+            }
+        }
+        None
+    }
+
+    /// Primary display name and optional secondary detail (distinct client/version,
+    /// hook word, or raw label for an unrecognized harness).
     pub fn parts(&self, locale: Locale) -> (&str, Option<&str>) {
         use crate::i18n::tr;
         match self.agent {
             Some(a) if self.via_hook => (a.label, Some(tr(locale, Msg::ActorHook))),
             Some(a) => {
-                let detail = self.client.as_deref().filter(|c| {
-                    !c.eq_ignore_ascii_case(a.name) && !c.eq_ignore_ascii_case(a.label)
-                });
+                let detail =
+                    self.client
+                        .as_deref()
+                        .and_then(|c| match Self::redundant_version(a, c) {
+                            Some(version) => version,
+                            None => Some(c),
+                        });
                 (a.label, detail)
             }
             None => (tr(locale, Msg::ActorOtherAgent), self.client.as_deref()),
         }
     }
 
-    /// Plain text form: `primary · secondary`, or `primary` alone.
+    /// Plain text form without repeating the harness name:
+    /// `Codex 1` for a redundant client+version, `WorkBuddy · precept 1.0.0`
+    /// for a distinct client, `Claude Code · hook` for a hook, or `Codex` alone.
     pub fn display(&self, locale: Locale) -> String {
+        if let Some(a) = self.agent
+            && !self.via_hook
+            && let Some(client) = self.client.as_deref()
+            && let Some(version) = Self::redundant_version(a, client)
+        {
+            return match version {
+                Some(v) => format!("{} {v}", a.label),
+                None => a.label.to_owned(),
+            };
+        }
         match self.parts(locale) {
             (primary, Some(secondary)) => format!("{primary} · {secondary}"),
             (primary, None) => primary.to_owned(),
@@ -711,11 +926,12 @@ mod who_tests {
                 Some("Copilot 1.0.0"),
                 "CodeBuddy · Copilot 1.0.0",
             ),
+            ("codex · codex 1", "codex", Some("codex 1"), "Codex 1"),
             (
                 "codex · codex-mcp-client 0.173.0",
                 "codex",
                 Some("codex-mcp-client 0.173.0"),
-                "Codex · codex-mcp-client 0.173.0",
+                "Codex 0.173.0",
             ),
             ("workbuddy", "workbuddy", None, "WorkBuddy"),
             ("claude", "claude", None, "Claude Code"),
@@ -760,28 +976,20 @@ mod who_tests {
     #[test]
     fn parses_bare_client_info_labels_from_known_mcp_clients() {
         for (raw, expected_agent, expected_en) in [
-            (
-                "claude-code 2.1.332",
-                "claude",
-                "Claude Code · claude-code 2.1.332",
-            ),
-            (
-                "codex-mcp-client 0.172.0",
-                "codex",
-                "Codex · codex-mcp-client 0.172.0",
-            ),
-            ("kimi-code 0.0.0", "kimi", "Kimi Code · kimi-code 0.0.0"),
+            ("claude-code 2.1.332", "claude", "Claude Code 2.1.332"),
+            ("codex-mcp-client 0.172.0", "codex", "Codex 0.172.0"),
+            ("kimi-code 0.0.0", "kimi", "Kimi Code 0.0.0"),
             (
                 "qoderclicn 1.1.96-hotfix.9",
                 "qoder_cn",
-                "Qoder CN · qoderclicn 1.1.96-hotfix.9",
+                "Qoder CN 1.1.96-hotfix.9",
             ),
             (
                 "antigravity-client v1.0.0",
                 "antigravity",
-                "Antigravity · antigravity-client v1.0.0",
+                "Antigravity v1.0.0",
             ),
-            ("qoder 0.5.17", "qoder", "Qoder · qoder 0.5.17"),
+            ("qoder 0.5.17", "qoder", "Qoder 0.5.17"),
         ] {
             let parsed = who(raw);
             assert_eq!(parsed.agent, Some(named(expected_agent)), "{raw}");
@@ -789,6 +997,38 @@ mod who_tests {
             assert_eq!(parsed.client.as_deref(), Some(raw), "{raw}");
             assert_eq!(parsed.display(Locale::En), expected_en, "{raw}");
         }
+    }
+
+    #[test]
+    fn relative_time_formats_en_and_zh_with_absolute_utc_tooltip() {
+        // 2026-12-04T15:09:00Z
+        let now = parse_rfc3339_ms("2026-12-04T15:09:00Z").unwrap();
+        assert_eq!(crate::activity::date_time(now), "2026-12-04 15:09 UTC");
+
+        let two_min = relative_time_ms(Locale::En, now - 2 * 60_000, now);
+        assert_eq!(two_min.relative, "2 min ago");
+        assert_eq!(two_min.absolute, "2026-12-04 15:07 UTC");
+
+        let two_min_zh = relative_time_ms(Locale::ZhCn, now - 2 * 60_000, now);
+        assert_eq!(two_min_zh.relative, "2 分钟前");
+
+        let one_hr = relative_time_ms(Locale::En, now - 3_600_000, now);
+        assert_eq!(one_hr.relative, "1 h ago");
+
+        let earlier_today = relative_time_rfc3339(Locale::En, "2026-12-04T08:30:00Z", now);
+        assert_eq!(earlier_today.relative, "today 08:30");
+        assert_eq!(earlier_today.absolute, "2026-12-04 08:30 UTC");
+
+        let yesterday_zh = relative_time_rfc3339(Locale::ZhCn, "2026-12-03T14:05:00Z", now);
+        assert_eq!(yesterday_zh.relative, "昨天 14:05");
+        assert_eq!(yesterday_zh.absolute, "2026-12-03 14:05 UTC");
+
+        let older_en = relative_time_rfc3339(Locale::En, "2025-11-20T12:00:00Z", now);
+        assert_eq!(older_en.relative, "Nov 20, 2025");
+        assert_eq!(older_en.absolute, "2025-11-20 12:00 UTC");
+
+        let older_zh = relative_time_rfc3339(Locale::ZhCn, "2025-11-20T12:00:00Z", now);
+        assert_eq!(older_zh.relative, "2025年11月20日");
     }
 
     #[test]

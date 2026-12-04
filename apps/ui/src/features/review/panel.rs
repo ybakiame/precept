@@ -200,19 +200,22 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
         if matches!(m.connection.target, Target::Local | Target::Wsl) {
             return view().into_element();
         }
-        ui::surface(model)
+        view()
+            .pb_4()
             .child(
-                ui::empty(model, m.word(Msg::ReviewOfflineTitle))
-                    .icon(icons::REVIEW)
-                    .description(m.word(Msg::ReviewOfflineBody))
-                    .action(
-                        ui::button(model, "")
-                            .label_fn(move || model.get().word(Msg::GoToRuntimeChecks).into())
-                            .variant(ui::ButtonVariant::Primary)
-                            .on_press(move || {
-                                shell::go_setup(model, precept_ui_core::SetupTab::Connection)
-                            }),
-                    ),
+                ui::surface(model).child(
+                    ui::empty(model, m.word(Msg::ReviewOfflineTitle))
+                        .icon(icons::REVIEW)
+                        .description(m.word(Msg::ReviewOfflineBody))
+                        .action(
+                            ui::button(model, "")
+                                .label_fn(move || model.get().word(Msg::GoToRuntimeChecks).into())
+                                .variant(ui::ButtonVariant::Primary)
+                                .on_press(move || {
+                                    shell::go_setup(model, precept_ui_core::SetupTab::Connection)
+                                }),
+                        ),
+                ),
             )
             .into_element()
     });
@@ -242,6 +245,7 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
                             m.operator.queue.clone(),
                             m.operator.queue_watermark,
                             m.operator.page.clone(),
+                            m.operator.filter.clone(),
                             m.operator.show_deprecated,
                             m.operator.selected_id,
                             m.locale,
@@ -352,7 +356,8 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
                 eprintln!("PRECEPT_NSH_LAYOUT_READY elapsed={:.6}", probe_elapsed());
             }
         })
-        .gap_4()
+        // No gap: the tabs and the offline notice are empty on most screens
+        // and carry their own spacing below them.
         .flex_shrink_0()
         .max_w(px(ui::scale::layout::CONTENT_WIDE))
         // The Rules views stay reachable offline too.

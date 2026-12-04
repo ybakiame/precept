@@ -1,8 +1,11 @@
 use super::configuration::gate_row;
 use super::state::{active_entry, set_propose, set_shared, word};
 use super::*;
+use precept_ui_core::presentation::sanitize;
+use ui::{list, list_row, section};
 
-/// Access toggle for the currently selected workspace (no second project list).
+/// Access toggles for the currently selected workspace, rendered as one
+/// hairline list under a muted section heading (no nested cards).
 pub(super) fn project_access(model: Signal<Model>) -> impl IntoElement {
     let state = computed(move || {
         let m = model.get();
@@ -17,65 +20,56 @@ pub(super) fn project_access(model: Signal<Model>) -> impl IntoElement {
         let shared = entry.agents;
         let toggle_name = name.clone();
         let spoken_name = entry.label.clone().unwrap_or_else(|| name.clone());
-        surface(model)
-            .title_fn(word(model, Msg::AgentsProjectStatus))
+        let workspace = sanitize(&spoken_name, 64);
+        let root = sanitize(&entry.root, 240);
+        let heading = m
+            .word(Msg::AgentsAccessHeading)
+            .replace("{workspace}", &workspace);
+        let read_body = m.word(Msg::AgentsAccessReadBody).replace("{root}", &root);
+
+        let share_row = list_row(model)
             .child(
                 view()
-                    .gap_0()
+                    .flex_1()
+                    .min_w(px(160.0))
+                    .gap_0p5()
+                    .child(text(m.word(Msg::AgentsAccessReadTitle)).font_weight(FontWeight::MEDIUM))
                     .child(
-                        view()
-                            .flex_row()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_3()
-                            .py_2p5()
-                            .child(
-                                view()
-                                    .flex_1()
-                                    .min_w(px(160.0))
-                                    .gap_0p5()
-                                    .child(
-                                        text(precept_ui_core::presentation::sanitize(
-                                            &spoken_name,
-                                            64,
-                                        ))
-                                        .font_weight(FontWeight::SEMIBOLD),
-                                    )
-                                    .child(
-                                        text(precept_ui_core::presentation::sanitize(
-                                            &entry.root,
-                                            512,
-                                        ))
-                                        .font_family(crate::ui::fonts::UI_MONO)
-                                        .text_size(px(scale::text::CAPTION))
-                                        .text_color(move || palette(model).muted),
-                                    ),
-                            )
-                            .child(
-                                text(m.word(if shared {
-                                    Msg::AgentsShared
-                                } else {
-                                    Msg::AgentsNotShared
-                                }))
-                                .text_size(px(scale::text::CAPTION))
-                                .text_color(move || palette(model).muted),
-                            )
-                            .child(ui::switch(
-                                model,
-                                move || {
-                                    model
-                                        .get()
-                                        .word(Msg::ShareWithAgents)
-                                        .replace("{name}", &spoken_name)
-                                        .into()
-                                },
-                                move || shared,
-                                move || model.get().agents.busy,
-                                move |on| set_shared(model, toggle_name.clone(), on),
-                            )),
-                    )
-                    .child(suggest_row(model, &entry))
-                    .child(gate_row(model)),
+                        text(read_body)
+                            .text_size(px(scale::text::CAPTION))
+                            .text_color(move || palette(model).muted),
+                    ),
+            )
+            .child(
+                text(m.word(if shared {
+                    Msg::AgentsShared
+                } else {
+                    Msg::AgentsNotShared
+                }))
+                .text_size(px(scale::text::CAPTION))
+                .text_color(move || palette(model).muted),
+            )
+            .child(ui::switch_id(
+                model,
+                "agents.access.share",
+                move || {
+                    model
+                        .get()
+                        .word(Msg::ShareWithAgents)
+                        .replace("{name}", &spoken_name)
+                        .into()
+                },
+                move || shared,
+                move || model.get().agents.busy,
+                move |on| set_shared(model, toggle_name.clone(), on),
+            ));
+
+        section(model, heading)
+            .child(
+                list(model)
+                    .row(share_row)
+                    .row(suggest_row(model, &entry))
+                    .row(gate_row(model)),
             )
             .into_element()
     })
@@ -87,14 +81,7 @@ pub(super) fn suggest_row(model: Signal<Model>, entry: &ProjectEntry) -> impl In
     let on = entry.propose;
     let name = entry.name.clone();
     let spoken = entry.label.clone().unwrap_or_else(|| entry.name.clone());
-    view()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .gap_3()
-        .pt_2()
-        .border_t_1()
-        .border_color(move || palette(model).hairline)
+    list_row(model)
         .child(
             view()
                 .flex_1()
@@ -120,8 +107,9 @@ pub(super) fn suggest_row(model: Signal<Model>, entry: &ProjectEntry) -> impl In
                         .text_color(move || palette(model).muted),
                 ),
         )
-        .child(ui::switch(
+        .child(ui::switch_id(
             model,
+            "agents.access.propose",
             move || {
                 model
                     .get()
@@ -134,6 +122,7 @@ pub(super) fn suggest_row(model: Signal<Model>, entry: &ProjectEntry) -> impl In
             move |enabled| set_propose(model, name.clone(), enabled),
         ))
 }
+
 pub(super) fn entry_shared(m: &Model) -> bool {
     active_entry(m).is_some_and(|e| e.agents)
 }

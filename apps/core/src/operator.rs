@@ -96,6 +96,8 @@ pub struct Operator {
     pub enforcement: precept_core::operator::Enforcement,
     /// The note for the next decision (confirm, reject, retire or edit).
     pub note: String,
+    /// Client-side filter text for the Review queue and scoped record lists.
+    pub filter: String,
     /// The record whose edited version the draft holds.
     pub revising: Option<i64>,
     /// That record is a confirmed rule: saving the edit takes effect at once.

@@ -205,28 +205,28 @@ fn an_agents_work_session_is_shown_and_deleted() {
     app.sees("Daemon status").unwrap();
     app.presses("Activity").unwrap();
     contains(&mut app, "Add import from files");
-    contains(&mut app, "Claude Code · claude-code 2.1 · updated ");
+    contains(&mut app, "Claude Code 2.1");
     contains(&mut app, "1 doing · 2 next · 1 done");
     app.presses("Add import from files").unwrap();
     app.sees("Doing").unwrap();
-    contains(&mut app, "• scan daemon scan · Owner: claude-code 2.1");
-    contains(&mut app, "• dialog app dialog");
-    contains(
-        &mut app,
-        "• audit security review · Owner: claude-code 2.1 · Blocked: Waiting for review",
-    );
-    contains(&mut app, "• later follow-up");
-    contains(&mut app, "• release ship [Milestone] · Depends on parser");
+    contains(&mut app, "daemon scan");
+    contains(&mut app, "Owner: claude-code 2.1");
+    contains(&mut app, "app dialog");
+    contains(&mut app, "security review");
+    contains(&mut app, "Blocked: Waiting for review");
+    contains(&mut app, "follow-up");
+    contains(&mut app, "Milestone");
+    contains(&mut app, "Depends on parser");
     let texts = app.screen().texts();
-    // Item lines end with the release and commit they last changed on.
+    // Item lines appear under their state group headings.
     let at = |needle: &str| {
         texts
             .iter()
             .position(|text| *text == needle || text.starts_with(&format!("{needle} · ")))
             .unwrap()
     };
-    assert!(at("Deferred") < at("• later follow-up · Owner: claude-code 2.1"));
-    assert!(at("• later follow-up · Owner: claude-code 2.1") < at("Done"));
+    assert!(at("Deferred") < at("follow-up"));
+    assert!(at("follow-up") < at("Done"));
     // The session becomes a Handoff, its task id taken from the goal.
     app.presses("Save as Handoff…").unwrap();
     app.sees("Save this session as a Handoff").unwrap();
