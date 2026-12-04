@@ -494,10 +494,11 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                                         .w_full()
                                         .max_w(px(scale::layout::CONTENT))
                                         .px_6()
+                                        .pt_4()
                                         .pb_8()
                                         .gap_6()
                                         .flex_shrink_0()
-                                        .style_when(compact, |s| s.px_2().pb_4())
+                                        .style_when(compact, |s| s.px_2().pt_2().pb_4())
                                         .child(dynamic(move || {
                                             let current = step.get();
                                             untracked(|| step_content(model, current))
