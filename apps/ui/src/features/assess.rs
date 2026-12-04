@@ -126,7 +126,7 @@ fn level(model: Signal<Model>, m: &Model, key: Msg, line: String) -> AnyElement 
     )
 }
 
-fn revision(model: Signal<Model>, m: &Model, r: &Revision) -> AnyElement {
+fn revision(model: Signal<Model>, m: &Model, r: &Revision, index: usize) -> AnyElement {
     use precept_ui_core::activity::date_time;
     let title = if r.head == "unknown" {
         m.word(Msg::AssessUnknownHead).to_owned()
@@ -158,7 +158,12 @@ fn revision(model: Signal<Model>, m: &Model, r: &Revision) -> AnyElement {
             date_time(r.last_ms)
         ));
     }
-    let mut card = surface(model)
+    let mut card = view()
+        .px_4()
+        .py_3()
+        .gap_2()
+        .style_when(move || index > 0, |s| s.border_t_1())
+        .border_color(move || palette(model).hairline)
         .child(head)
         .child(caption(model, meta.join(" · ")));
     if !r.reported.is_empty() {
@@ -322,30 +327,85 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
         if !any {
             unknown = unknown.child(caption(model, m.word(Msg::AssessNothingUnknown).into()));
         }
-        let mut out = view()
-            .gap_4()
-            .child(
-                view()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_3()
-                    .child(chain)
-                    .child(caption(
-                        model,
-                        m.word(Msg::AssessCoverage)
-                            .replace("{connections}", &a.coverage.connections.to_string())
-                            .replace("{sessions}", &a.coverage.sessions.to_string()),
-                    )),
-            )
-            .child(unknown);
+        let unknown_summary = if !any {
+            m.word(Msg::AssessNothingUnknown).to_owned()
+        } else {
+            let mut parts = Vec::new();
+            if a.unknown.done_without_claims > 0 {
+                parts.push(
+                    m.word(Msg::AssessDoneWithoutClaims)
+                        .replace("{n}", &a.unknown.done_without_claims.to_string()),
+                );
+            }
+            if a.unknown.historical_claims > 0 {
+                parts.push(
+                    m.word(Msg::AssessHistorical)
+                        .replace("{n}", &a.unknown.historical_claims.to_string()),
+                );
+            }
+            if !a.unknown.not_run.is_empty() {
+                parts.push(format!("{} not run", a.unknown.not_run.len()));
+            }
+            parts.join(" · ")
+        };
+        let kpi_bar = ui::list_surface(model).child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(200.0))
+                        .p_3()
+                        .gap_1p5()
+                        .child(caption(model, "Evidence chain".into()))
+                        .child(view().items_start().child(chain)),
+                )
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(220.0))
+                        .p_3()
+                        .gap_1()
+                        .border_l_1()
+                        .border_color(move || palette(model).hairline)
+                        .child(caption(
+                            model,
+                            m.word(Msg::AssessCoverage)
+                                .replace("{connections}", &a.coverage.connections.to_string())
+                                .replace("{sessions}", &a.coverage.sessions.to_string()),
+                        )),
+                )
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(220.0))
+                        .p_3()
+                        .gap_1()
+                        .border_l_1()
+                        .border_color(move || palette(model).hairline)
+                        .child(caption(model, m.word(Msg::AssessUnknownTitle).into()))
+                        .child(
+                            text(unknown_summary)
+                                .text_size(px(scale::text::CAPTION))
+                                .text_color(move || palette(model).text),
+                        ),
+                ),
+        );
+        let mut out = view().gap_4().child(kpi_bar);
+        if any {
+            out = out.child(unknown);
+        }
         if a.revisions.is_empty() {
             out = out.child(caption(model, m.word(Msg::AssessEmpty).into()));
         } else {
-            out = out.child(text(m.word(Msg::AssessRevisions)).font_weight(FontWeight::SEMIBOLD));
-            for r in &a.revisions {
-                out = out.child(revision(model, &m, r));
+            let mut list = ui::list_surface(model);
+            for (i, r) in a.revisions.iter().enumerate() {
+                list = list.child(revision(model, &m, r, i));
             }
+            out = out
+                .child(text(m.word(Msg::AssessRevisions)).font_weight(FontWeight::SEMIBOLD))
+                .child(list);
         }
         out.into_element()
     });

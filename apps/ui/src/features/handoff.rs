@@ -74,7 +74,7 @@ pub(crate) fn saved(model: Signal<Model>) -> impl IntoElement {
             )
             .into_element();
     }
-    for h in list {
+    for (idx, h) in list.into_iter().enumerate() {
         let task = h.task_id.clone();
         let spoken = m
             .word(Msg::OpenHandoffNamed)
@@ -95,8 +95,9 @@ pub(crate) fn saved(model: Signal<Model>) -> impl IntoElement {
                 .gap_x_3()
                 .gap_y_0p5()
                 .px_2()
-                .py_1p5()
-                .rounded(px(ui::scale::radius::CONTROL))
+                .py_2()
+                .style_when(move || idx > 0, |s| s.border_t_1())
+                .border_color(move || palette(model).hairline)
                 .bg(move || {
                     if current {
                         ui::tokens::mix(palette(model).panel, palette(model).primary, 0.10)
@@ -145,13 +146,30 @@ pub(crate) fn handoff(model: Signal<Model>) -> impl IntoElement {
             .text_size(px(ui::scale::text::CAPTION))
             .text_color(move || palette(model).muted)
     };
-    // The task: what it is for and what comes next.
+    // The task: what it is for and what comes next (honestly stamped as historical).
     body = body.child(
         ui::surface(model)
-            .title(
-                m.word(Msg::HandoffTask)
-                    .replace("{task}", &sanitize(&h.task_id, 120))
-                    .replace("{project}", &sanitize(&m.display_name(&p.name), 64)),
+            .child(
+                view()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        text(
+                            m.word(Msg::HandoffTask)
+                                .replace("{task}", &sanitize(&h.task_id, 120))
+                                .replace("{project}", &sanitize(&m.display_name(&p.name), 64)),
+                        )
+                        .role(AccessibilityRole::Header)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(px(ui::scale::text::BODY)),
+                    )
+                    .child(
+                        ui::badge(model, m.word(Msg::EarlierNotCurrent))
+                            .variant(ui::BadgeVariant::Neutral),
+                    ),
             )
             .child(
                 ui::properties(model)
@@ -200,7 +218,7 @@ pub(crate) fn handoff(model: Signal<Model>) -> impl IntoElement {
     if h.validation.is_empty() {
         checks = checks.child(caption(m.word(Msg::HandoffChecksNone).into()));
     }
-    for v in h.validation.iter().take(20) {
+    for (idx, v) in h.validation.iter().take(20).enumerate() {
         let name = v
             .get("check")
             .and_then(|c| c.as_str())
@@ -218,6 +236,9 @@ pub(crate) fn handoff(model: Signal<Model>) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .gap_2()
+                .py_1p5()
+                .style_when(move || idx > 0, |s| s.border_t_1())
+                .border_color(move || palette(model).hairline)
                 .child(super::sessions::claim_badge(model, &m, &status, None))
                 .child(text(name).flex_1().min_w_0()),
         );

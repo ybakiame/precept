@@ -298,17 +298,16 @@ fn row(model: Signal<Model>, e: &Entry) -> AnyElement {
         .flex_row()
         .items_start()
         .gap_2()
-        .px_3()
-        .py_2p5()
-        .rounded(px(scale::radius::CONTAINER))
-        .border_1()
+        .px_4()
+        .py_3()
+        .border_t_1()
         .border_color(move || palette(model).hairline)
         .bg(move || palette(model).panel)
         .hover(move |s| {
             s.bg(ui::tokens::mix(
                 palette(model).panel,
                 palette(model).text,
-                0.06,
+                0.04,
             ))
         })
         .child(view().pt_0p5().child(ui::checkbox(
@@ -943,22 +942,27 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
             } else {
                 let items = std::rc::Rc::new(items);
                 let count = items.len();
-                virtual_list(count, move |at: Position| {
-                    let items = items.clone();
-                    dynamic(move || match items.get(at.index()) {
-                        Some(Item::Heading(title)) => view()
-                            .style_when(move || at.index() == 0, |s| s.pt_1().pb_0())
-                            .style_when(move || at.index() > 0, |s| s.pt_3().pb_0())
-                            .child(text(title.clone()).font_weight(FontWeight::SEMIBOLD))
-                            .into_element(),
-                        Some(Item::Note(e)) => row(model, e),
-                        None => view().into_element(),
-                    })
-                })
-                .viewport(ListViewport::Parent)
-                .estimated_item_size(px(84.0))
-                .separator(|| view().h(px(8.0)))
-                .into_element()
+                ui::list_surface(model)
+                    .child(
+                        virtual_list(count, move |at: Position| {
+                            let items = items.clone();
+                            dynamic(move || match items.get(at.index()) {
+                                Some(Item::Heading(title)) => view()
+                                    .px_4()
+                                    .py_2()
+                                    .style_when(move || at.index() > 0, |s| s.border_t_1())
+                                    .border_color(move || palette(model).hairline)
+                                    .child(text(title.clone()).font_weight(FontWeight::SEMIBOLD))
+                                    .into_element(),
+                                Some(Item::Note(e)) => row(model, e),
+                                None => view().into_element(),
+                            })
+                        })
+                        .viewport(ListViewport::Parent)
+                        .estimated_item_size(px(84.0))
+                        .separator(|| view().h(px(0.0))),
+                    )
+                    .into_element()
             };
             view()
                 .gap_3()
