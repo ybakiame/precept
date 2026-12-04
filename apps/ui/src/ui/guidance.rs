@@ -80,7 +80,6 @@ impl IntoElement for NextAction {
             .test_id("next-step-card")
             .flex_shrink_0()
             .p_4()
-            .gap_4()
             .rounded(px(scale::radius::CONTAINER))
             .border_1()
             .border_color(move || palette(model).hairline)
@@ -90,37 +89,48 @@ impl IntoElement for NextAction {
                 view()
                     .flex_row()
                     .flex_wrap()
-                    .items_start()
+                    .items_center()
+                    .justify_between()
                     .gap_4()
                     .child(
                         view()
-                            .size(px(scale::disc::LG))
-                            .flex_shrink_0()
-                            .items_center()
-                            .justify_center()
-                            .rounded(px(scale::radius::PILL))
-                            .bg(move || palette(model).primary.opacity(super::tokens::tint::REST))
-                            .text_color(move || palette(model).primary)
-                            .child(icon::glyph(self.icon, scale::icon::XL)),
-                    )
-                    .child(
-                        view()
                             .flex_1()
-                            .min_w(px(240.0))
-                            .gap_1()
+                            .min_w(px(260.0))
+                            .flex_row()
+                            .items_center()
+                            .gap_3p5()
                             .child(
-                                text(title)
-                                    .role(AccessibilityRole::Header)
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_size(px(scale::text::SUBTITLE)),
+                                view()
+                                    .size(px(scale::disc::LG))
+                                    .flex_shrink_0()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded(px(scale::radius::PILL))
+                                    .bg(move || {
+                                        palette(model).primary.opacity(super::tokens::tint::REST)
+                                    })
+                                    .text_color(move || palette(model).primary)
+                                    .child(icon::glyph(self.icon, scale::icon::XL)),
                             )
                             .child(
-                                text(description)
-                                    .text_size(px(scale::text::BODY))
-                                    .text_color(move || palette(model).muted),
-                            )
-                            .child(view().mt_1().child(actions)),
-                    ),
+                                view()
+                                    .flex_1()
+                                    .min_w(px(200.0))
+                                    .gap_0p5()
+                                    .child(
+                                        text(title)
+                                            .role(AccessibilityRole::Header)
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_size(px(scale::text::SUBTITLE)),
+                                    )
+                                    .child(
+                                        text(description)
+                                            .text_size(px(scale::text::BODY))
+                                            .text_color(move || palette(model).muted),
+                                    ),
+                            ),
+                    )
+                    .child(view().flex_shrink_0().child(actions)),
             )
             .into_element()
     }

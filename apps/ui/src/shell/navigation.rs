@@ -268,10 +268,10 @@ pub(super) fn title_key(destination: Destination) -> Msg {
         Destination::Dashboard => Msg::Dashboard,
         Destination::Rules => Msg::RulesDestination,
         Destination::Agents => Msg::AgentsDestination,
-        Destination::Sessions => Msg::SessionsDestination,
         Destination::Memory => Msg::MemoryDestination,
-        Destination::Handoff => Msg::Handoff,
-        Destination::Assess => Msg::AssessDestination,
+        Destination::Sessions | Destination::Handoff | Destination::Assess => {
+            Msg::ActivityDestination
+        }
         Destination::Review => Msg::ReviewHub,
         Destination::RuntimeChecks => Msg::RuntimeChecks,
         Destination::Workspaces => Msg::Projects,

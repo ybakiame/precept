@@ -130,6 +130,7 @@ pub fn step_item(
 /// on its first placement). The rows draw no selected fill of their own
 /// meanwhile ([`super::button::Button::quiet_selection`]). In the compact,
 /// wrapped layout it hides and the rows draw their own fills.
+#[derive(Clone)]
 pub struct Slide<K: Copy + PartialEq + 'static> {
     rows: std::rc::Rc<std::cell::RefCell<Vec<(K, ElementRef)>>>,
     /// Bumped whenever a row or a group moves, to measure again.
@@ -174,6 +175,12 @@ impl<K: Copy + PartialEq + 'static> Slide<K> {
             })
             .child(child)
             .into_element()
+    }
+
+    /// Trigger a fresh measurement when layout geometry changes without an
+    /// `on_layout` resize on the row itself (such as expanding a collapsible group).
+    pub fn invalidate(&self) {
+        self.moved.update(|m| *m = m.wrapping_add(1));
     }
 
     /// The indicator, the first child of `container` (whose ref it is),
@@ -223,6 +230,13 @@ impl<K: Copy + PartialEq + 'static> Slide<K> {
                     }
                     return;
                 };
+                if at.frame.size.height.0 <= 0.0 || at.frame.size.width.0 <= 0.0 {
+                    if attempt < 8 {
+                        request_animation_frame(move |_| retry.update(|r| *r += 1));
+                    }
+                    shown.set(false);
+                    return;
+                }
                 if generation.get_untracked() != run {
                     return;
                 }

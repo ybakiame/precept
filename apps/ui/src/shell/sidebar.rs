@@ -204,20 +204,49 @@ fn workspace_switcher(model: Signal<Model>) -> impl IntoElement {
                 .on_press(move || go_setup(model, SetupTab::Workspaces))
                 .into_element();
         }
-        names
-            .into_iter()
-            .enumerate()
-            .fold(
-                ui::menu(model, move || current_project(model).into())
-                    .test_id("workspace.switcher"),
-                |menu, (index, name)| {
-                    menu.item(
-                        name,
-                        move || model.get().selected == index,
-                        move || switch_project(model, index),
-                    )
-                },
-            )
+        let switcher = names.into_iter().enumerate().fold(
+            ui::menu(model, move || current_project(model).into()).test_id("workspace.switcher"),
+            |menu, (index, name)| {
+                menu.item(
+                    name,
+                    move || model.get().selected == index,
+                    move || switch_project(model, index),
+                )
+            },
+        );
+        let branch_line = dynamic(move || {
+            if compact() {
+                return view().into_element();
+            }
+            let m = model.get();
+            let Some(p) = m.project() else {
+                return view().into_element();
+            };
+            let r = &p.context.repository;
+            let branch = r
+                .branch
+                .as_deref()
+                .map(|b| precept_ui_core::presentation::sanitize(b, 48))
+                .unwrap_or_else(|| m.word(Msg::Unknown).into());
+            let clean = match r.dirty {
+                Some(false) => m.word(Msg::NoChanges),
+                Some(true) => m.word(Msg::HasChanges),
+                None => m.word(Msg::Unknown),
+            };
+            view()
+                .px_2()
+                .child(
+                    text(format!("{branch} · {clean}"))
+                        .font_family(crate::ui::fonts::UI_MONO)
+                        .text_size(px(ui::scale::text::CAPTION))
+                        .text_color(move || palette(model).muted),
+                )
+                .into_element()
+        });
+        view()
+            .gap_1()
+            .child(switcher)
+            .child(branch_line)
             .into_element()
     })
 }
@@ -288,6 +317,14 @@ pub(super) fn sidebar(model: Signal<Model>) -> impl IntoElement {
         let m = model.get();
         !compact() && m.setup_group_collapsed && !setup_destination(current(&m))
     };
+    let setup_hidden = computed(setup_collapsed);
+    let container = element_ref();
+    let indicator = slide.indicator(model, container, move || sidebar_key(current(&model.get())));
+    let slide_for_collapse = slide.clone();
+    effect(move || {
+        let _ = setup_hidden.get();
+        slide_for_collapse.invalidate();
+    });
     let setup_header = view().style_when(compact, |s| s.hidden()).child(
         ui::button(model, "")
             .test_id("sidebar.setup-toggle")
@@ -322,8 +359,6 @@ pub(super) fn sidebar(model: Signal<Model>) -> impl IntoElement {
             }))
             .on_press(move || model.update(|m| m.setup_group_collapsed = !m.setup_group_collapsed)),
     );
-    let container = element_ref();
-    let indicator = slide.indicator(model, container, move || sidebar_key(current(&model.get())));
     view()
         .element_ref(&container)
         .child(indicator)
