@@ -630,6 +630,7 @@ pub fn Gallery() -> impl IntoElement {
     let escape = signal_with(None::<std::rc::Rc<dyn Fn() -> bool>>, SignalEquals::Never);
     let form_overlay = super::dialog(model, "")
         .size(super::DialogSize::Document)
+        .document_layout()
         .title_in_content()
         .title_fn(move || {
             model
@@ -637,6 +638,8 @@ pub fn Gallery() -> impl IntoElement {
                 .word(precept_ui_core::i18n::Msg::RuleDocumentTitle)
                 .into()
         })
+        .header_fn(move || super::rule_document_header(model, move || form_open.set(false)))
+        .footer_note_fn(move || super::rule_document_footer_note(model))
         .content_fn(move || {
             super::rule_document(
                 model,

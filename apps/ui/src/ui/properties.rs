@@ -68,3 +68,40 @@ pub(super) fn property_row(
         .child(view().flex_1().min_w_0().child(value))
         .into_element()
 }
+
+/// A compact one-line document property row: a fixed muted icon+label column
+/// beside a wrapping value column.
+pub(super) fn compact_property_row(
+    model: Signal<Model>,
+    icon_path: &'static str,
+    label: impl Fn() -> SharedString + 'static,
+    value: impl IntoElement,
+) -> AnyElement {
+    view()
+        .w_full()
+        .flex_row()
+        .items_start()
+        .gap_2()
+        .style_when(compact, |s| s.flex_col().gap_0p5())
+        .child(
+            view()
+                .w(px(scale::layout::PROPERTY_LABEL))
+                .h(px(30.0))
+                .flex_shrink_0()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .text_color(move || palette(model).muted)
+                .child(icon::glyph(icon_path, scale::icon::SM))
+                .child(text(label).text_size(px(scale::text::SECTION)).truncate()),
+        )
+        .child(
+            view()
+                .flex_1()
+                .min_w_0()
+                .min_h(px(30.0))
+                .justify_center()
+                .child(value),
+        )
+        .into_element()
+}

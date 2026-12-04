@@ -391,10 +391,10 @@ Compact layouts tighten padding, never height.
 | `time_label`, `time_label_mono`, `time_text` | Localized relative time (`2 min ago`, `Yesterday 14:05`, `Nov 20, 2025` / ZH-CN) with absolute UTC minute tooltip on hover and focus | Single shared relative-time presentation across Dashboard, Review, Memory and Activity |
 | `keycaps` | — | A keystroke as caps (`Ctrl` `Shift` `L`), as NSH labels it for the platform; mono `CAPTION` on `inset` with a hairline |
 | `Slide` | — | One selection indicator for rows across groups: measures the current row (again whenever a row or group moves) and slides to it; the rows draw no fill of their own (`quiet_selection`) except in the compact wrapped layout |
-| `input` | Medium, Large, multiline; invalid, disabled | `panel` fill, `border` edge, 12 inner padding; focus: `primary` (or `danger` when invalid) edge and a soft 3 pt ring |
-| `rule_document` | Editable, preview, read-only | A document heading and key, destination switch, shared property rows, and Markdown body. Editing uses RichEditor with slash commands, block handles and a selection format bar (one Tab stop; arrows move between actions). The footer follows the destination. |
+| `input` | Medium, Large, multiline, borderless `document_title`, `inline_mono`; invalid, disabled | `panel` fill, `border` edge, 12 inner padding; focus: `primary` (or `danger` when invalid) edge and a soft 3 pt ring. Document titles are borderless `DISPLAY` headings; inline mono fields sit flush in caption lines with a hover wash |
+| `rule_document` | Editable, preview, read-only | Document chrome bar (breadcrumb and scope caption on the left, compact destination switch and close button on the right), borderless `DISPLAY` title over an inline mono key and `.precept/rules/<key>.md` path caption, compact one-line property rows (Enforcement with meaning caption, Applies-to chips plus add popover, Tags chips plus add popover with suggestions, Priority summary plus stepper popover, Source compact segments for new Profile records, Hard guards only when Enforcement is Hard), and a borderless RichEditor body that fills the remaining height (minimum 240 pt) and scrolls inside. Footer carries a one-line destination note on the left, Ghost Cancel and the primary action on the right |
 | `field` | Label, control, help or error | Label 12 / 500; help directly under the control |
-| `tabs`, `radio_group` | Segmented tabs; radio rows can use the hairline-list variant; selected; disabled as a whole | One silhouette for tabs; listed radios share row padding and dividers. Disabled tabs dim to 45 % and keep showing the selection |
+| `tabs`, `radio_group` | Segmented tabs (`compact` variant for dialog chrome and property rows); radio rows can use the hairline-list variant; selected; disabled as a whole | One silhouette for tabs; listed radios share row padding and dividers. Disabled tabs dim to 45 % and keep showing the selection |
 | `menu`, `info` (popover), `tooltip` | Default bordered trigger or quiet ghost trigger with leading avatar tile and caption subtitle; menu choices are radio items or ordinary/destructive commands | `raised`, hairline, `CONTAINER`, `shadow_lg`; grow or fade from the trigger; tooltips also open on keyboard focus |
 | `dialog`, `alert_dialog` | Sizes S 400, M 520, L 640; optional header icon | See below |
 | `sheet` | Trailing, 440–520 (360 compact) | `raised`; header with optional reactive `subtitle_fn`, scrolling body, pinned footer |
@@ -402,7 +402,7 @@ Compact layouts tighten padding, never height.
 | `badge` | Neutral, Info, Success, Warning, Danger | Tinted fill, 12 / 600 |
 | `tag`, `tag_list` | — | A tag chip: its color's dot and tint, `CAPTION` in `text`, `SMALL` radius; rows wrap |
 | `tag_toggle` | Selected | A small ghost button `#name · count` led by the tag's dot, which turns into a check that pops in while selected; a filter |
-| `tag_editor` | Disabled; invalid draft, at the limit | Chosen tags as chips with a remove button each (they pop in), an input that adds on Enter or a comma, the rule and `n of 10` in its help line (in `danger` when the draft is invalid or the limit is reached), and suggestion buttons (`#name`, in use here first, then a starter set) |
+| `tag_editor` | Disabled; invalid draft, at the limit | Chosen tags as removable chips inline (they pop in) beside a `+ Add` button that opens an anchored popover containing the tag input (adds on Enter or a comma), the rule and `n of 10` help line (in `danger` when invalid or at the limit), and suggestion buttons (`#name`, in use here first, then a starter set) |
 | `slider` | Disabled | The base slider: a 4-high `inset` rail with a `border` edge, a `primary` range and a 16 `raised` thumb ringed in `primary` (a 2 pt ring with the keyboard focus); arrows, Page Up/Down, Home and End step it. It previews while dragging and commits once per finished change |
 | `color_picker` | — | The base ColorPicker styled: a 140-high saturation and brightness area, an OKLCH hue slider, a preview swatch beside a field that reads any CSS color and writes `oklch()`, and ten preset swatches; it previews while dragging and commits once per finished change |
 | `status_dot` | Live (pinging), Ok (still), Busy (breathing), Warning (still), Idle, Down, Attention | Filled or hollow + color + motion, always with its word beside it; hidden from screen readers |
@@ -418,11 +418,12 @@ Compact layouts tighten padding, never height.
 
 - Width is chosen by the decision: **S 400** to confirm (alert dialogs), **M 520**
   for a short form or an Apply decision, **L 640** for a wide form and **760** for
-  a rule document. The panel is `w-full` with `max-w = size`, inside a 16 pt window
-  margin, so it also fits a narrow window. The block editor yields height on a
-  short window, and the panel is never taller than the window less
-  48: its content scrolls between the fixed header and the actions, which always
-  stay reachable.
+  a rule document (up to 740 high, clamped to the window less 48). The panel is
+  `w-full` with `max-w = size`, inside a 16 pt window margin, so it also fits a
+  narrow window. Document dialogs use edge-to-edge header and footer hairlines
+  with a flex content region so the block editor fills the remaining height
+  (minimum 240 pt) and scrolls inside while the header and footer stay visible;
+  other dialogs scroll their content between the fixed header and actions.
 - Content always fills the panel's content width (`w-full`). A fixed-width child
   inside a dialog is a defect: it is how fields once reached past the panel's edge.
 - Anatomy: optional 28 icon disc (`PLUS`/`CHECK` in the accent tone, `TRASH`/`ALERT`
@@ -517,7 +518,8 @@ work is called done. "RM" is what reduced motion does.
 | Records list built or refreshed | Rows appear in place without an entrance; paging and profile/list updates never replay motion | — |
 | List nears its end | The next batch is read and appended (no pages); the footer reads Load more, then "Everything is loaded" | — |
 | Tag filter toggled | The list narrows at once; the toggle's dot turns into a check that pops in, `BASE` | Check appears |
-| Tag added or removed in the editor | A new chip pops in, `BASE`; a removed one leaves at once | Appears |
+| Tag or scope chip added or removed in the editor | A new chip pops in, `BASE`; a removed one leaves at once | Appears |
+| Property add popover opens / closes (Applies to, Tags, Priority) | Shared anchored popup fades and scales in (`SLOW`, 0.97 → 1) and fades out (`BASE`); Escape closes the popover and returns focus to its trigger before closing the dialog | Appears / disappears |
 | Rule document opens | Scrim fades in `FAST`; the panel grows from 0.97 and rises 8, `SLOW`, ease-out | Appears |
 | Field focus | Edge to `primary` and the ring in, `INSTANT`, ease-out | Instant |
 | Slash menu or selection format bar appears | Grows and fades from the RichEditor anchor, `FAST` on `SETTLE` | Appears |

@@ -77,6 +77,10 @@ pub mod layout {
     pub const DIALOG_MD: f32 = 520.0;
     pub const DIALOG_LG: f32 = 640.0;
     pub const DIALOG_DOCUMENT: f32 = 760.0;
+    /// Maximum height of the document editor dialog.
+    pub const DIALOG_DOCUMENT_HEIGHT: f32 = 740.0;
+    /// Minimum height of the scrolling rule body inside the document editor.
+    pub const DOCUMENT_BODY_MIN: f32 = 240.0;
     /// A toast's width; the stack floats 16 from the window's edges.
     pub const TOAST: f32 = 360.0;
     /// The title bar's height.
@@ -87,6 +91,8 @@ pub mod layout {
     pub const SHEET_WIDE: f32 = 600.0;
     /// The label lane of a properties list.
     pub const LABEL_LANE: f32 = 192.0;
+    /// The compact label column of document property rows.
+    pub const PROPERTY_LABEL: f32 = 132.0;
 }
 
 /// Icon sizes (points), one step below the text they sit beside.

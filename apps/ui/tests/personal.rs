@@ -226,15 +226,27 @@ fn a_personal_preference_is_saved_then_confirmed_as_the_exact_record() {
         .unwrap();
     // Saving needs a tag; an invalid one is refused in the help line first.
     assert!(app.screen().count("id:rule-document.primary").unwrap() > 0);
+    app.presses("id:rule-document.tags.add").unwrap();
+    app.sees("id:rule-document.tags").unwrap();
     app.type_text("id:rule-document.tags", "a/b").unwrap();
     app.sees("Letters, digits and hyphens only, up to 32 characters.")
         .unwrap();
     app.clear("id:rule-document.tags").unwrap();
     app.type_text("id:rule-document.tags", "git\n").unwrap();
+    app.press_key("escape").unwrap();
     app.presses("An agent suggested it").unwrap();
     // Rule options: only for Rust, priority 5, declared hard.
-    app.type_text("id:rule-document.languages", "Rust").unwrap();
+    app.presses("id:rule-document.applies.add").unwrap();
+    app.sees("id:rule-document.applies.input").unwrap();
+    app.presses("id:rule-document.applies.kind.language")
+        .unwrap();
+    app.type_text("id:rule-document.applies.input", "Rust")
+        .unwrap();
+    app.presses("id:rule-document.applies.confirm").unwrap();
+    app.presses("id:rule-document.priority.trigger").unwrap();
+    app.sees("id:rule-document.priority").unwrap();
     app.type_text("id:rule-document.priority", "5").unwrap();
+    app.press_key("enter").unwrap();
     app.presses("Hard").unwrap();
     app.presses("id:rule-document.primary").unwrap();
     app.sees("Nothing is written until you apply it").unwrap();

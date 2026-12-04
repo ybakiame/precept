@@ -619,6 +619,144 @@ fn rule_document_escape_dismisses_the_slash_menu_before_the_dialog() {
     .unwrap();
 }
 
+#[test]
+fn rule_document_layout_keeps_compact_properties_generous_body_and_visible_footer() {
+    let mut config = EngineConfig::new(Root::of::<RuleDocumentRulesView>());
+    config.viewport = Size::new(px(1180.0), px(780.0));
+    let mut app = nsh_testing::Headless::start(config).unwrap();
+    app.wait_for("id:rules.author.open").unwrap();
+    app.press("id:rules.author.open").unwrap();
+    app.wait_for("id:rule-document.editable").unwrap();
+
+    // Document header, compact properties, and footer note.
+    assert!(app.screen().shows("Repository · alpha"));
+    assert!(app.screen().shows("Agents are told; nothing is blocked"));
+    assert!(app.screen().shows("All agents"));
+    assert!(app.screen().shows("Normal · 0"));
+    assert!(app.screen().shows(
+        "Writes one file inside .precept/rules/ after a preview. You review and commit it; Precept never commits."
+    ));
+    // No four empty selector boxes or always-visible tag suggestions.
+    assert_eq!(app.screen().count("id:rule-document.tags").unwrap(), 0);
+    assert_eq!(
+        app.screen()
+            .count("id:rule-document.applies.input")
+            .unwrap(),
+        0
+    );
+    assert_eq!(app.screen().count("id:rule-document.priority").unwrap(), 0);
+
+    // Measure dialog panel, body editor, and footer primary button.
+    let bounds = |app: &nsh_testing::Headless, id: &str| {
+        app.screen()
+            .layout_nodes()
+            .into_iter()
+            .find(|n| n.test_id.as_deref() == Some(id))
+            .unwrap_or_else(|| panic!("no layout node for {id}"))
+            .bounds
+    };
+    let panel = bounds(&app, "dialog-panel");
+    let body = bounds(&app, "rule-document.body");
+    let primary = bounds(&app, "rule-document.primary");
+    assert!(
+        body.size.height.0 >= 240.0,
+        "rule body should get at least 240px, got {}",
+        body.size.height.0
+    );
+    assert!(
+        primary.origin.y.0 + primary.size.height.0 <= panel.origin.y.0 + panel.size.height.0 + 0.5
+            && primary.origin.y.0 + primary.size.height.0 <= 780.0,
+        "footer primary button {:?} must remain visible inside panel {:?} and 780px viewport",
+        primary,
+        panel
+    );
+
+    // Applies-to popover adds a path chip and replaces "All agents"; Escape closes only popover.
+    app.press("id:rule-document.applies.add").unwrap();
+    app.wait_for("id:rule-document.applies.input").unwrap();
+    app.press_key("escape").unwrap();
+    app.wait_for_gone(
+        "id:rule-document.applies.input",
+        std::time::Duration::from_secs(5),
+    )
+    .unwrap();
+    assert!(app.screen().count("id:rule-document.editable").unwrap() > 0);
+
+    app.press("id:rule-document.applies.add").unwrap();
+    app.wait_for("id:rule-document.applies.input").unwrap();
+    app.type_text("id:rule-document.applies.input", "tools/")
+        .unwrap();
+    app.press("id:rule-document.applies.confirm").unwrap();
+    app.wait_for("tools/").unwrap();
+    assert!(!app.screen().shows("All agents"));
+    app.press("Remove Path tools/").unwrap();
+    app.wait_for("All agents").unwrap();
+
+    // Tags popover holds suggested tags and Escape closes it before the dialog.
+    app.press("id:rule-document.tags.add").unwrap();
+    app.wait_for("id:rule-document.tags").unwrap();
+    app.wait_for("Suggested tags").unwrap();
+    app.press_key("escape").unwrap();
+    app.wait_for_gone("id:rule-document.tags", std::time::Duration::from_secs(5))
+        .unwrap();
+    assert!(app.screen().count("id:rule-document.editable").unwrap() > 0);
+
+    // Priority popover steps and updates the compact value display.
+    app.press("id:rule-document.priority.trigger").unwrap();
+    app.wait_for("id:rule-document.priority.inc").unwrap();
+    app.press("id:rule-document.priority.inc").unwrap();
+    app.wait_for("High · 10").unwrap();
+    app.press_key("escape").unwrap();
+    app.wait_for_gone(
+        "id:rule-document.priority",
+        std::time::Duration::from_secs(5),
+    )
+    .unwrap();
+    assert!(app.screen().count("id:rule-document.editable").unwrap() > 0);
+
+    // Enforcement meaning line updates and Hard guards appear only for Hard.
+    app.press("id:rule-document.enforcement.verify").unwrap();
+    app.wait_for("Agents are asked to check and report")
+        .unwrap();
+    app.press("id:rule-document.enforcement.hard").unwrap();
+    app.wait_for("Checked by the pre-tool gate when enabled")
+        .unwrap();
+    app.wait_for("id:rule-document.shell-deny").unwrap();
+    let hard_panel = bounds(&app, "dialog-panel");
+    let hard_body = bounds(&app, "rule-document.body");
+    let hard_primary = bounds(&app, "rule-document.primary");
+    assert!(
+        (hard_panel.size.height.0 - panel.size.height.0).abs() < 1.0,
+        "dialog height must stay stable ({} vs {})",
+        hard_panel.size.height.0,
+        panel.size.height.0
+    );
+    assert!(
+        hard_body.size.height.0 >= 240.0,
+        "rule body should stay >= 240px with hard guards, got {}",
+        hard_body.size.height.0
+    );
+    assert!(
+        hard_primary.origin.y.0 + hard_primary.size.height.0
+            <= hard_panel.origin.y.0 + hard_panel.size.height.0 + 0.5,
+        "footer must stay visible with hard guards"
+    );
+
+    // Personal destination shows Source segmented control and Profile footer note.
+    app.press("id:rule-document.destination.personal").unwrap();
+    app.wait_for("id:rule-document.origin.operator").unwrap();
+    app.wait_for(
+        "Saves as a suggestion in your Profile. Review and confirm it before agents receive it.",
+    )
+    .unwrap();
+    app.press("id:rule-document.close").unwrap();
+    app.wait_for_gone(
+        "id:rule-document.editable",
+        std::time::Duration::from_secs(5),
+    )
+    .unwrap();
+}
+
 #[component]
 fn SessionsWorkbenchView() -> impl IntoElement {
     let mut initial = Model::fixture();

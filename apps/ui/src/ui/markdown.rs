@@ -68,7 +68,7 @@ fn markdown(state: &EditorState, original: &Node, source: &str) -> Option<String
 
 /// Typography and spacing of the document's parts (no colors: those come
 /// from the palette in [`styles`]). Sizes are steps of the type scale.
-fn classes() -> RichEditorClasses {
+fn classes(document_body: bool) -> RichEditorClasses {
     let map = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
         pairs
             .iter()
@@ -76,7 +76,11 @@ fn classes() -> RichEditorClasses {
             .collect()
     };
     let mut c = RichEditorClasses::default();
-    c.content = Some("gap-2 pl-10 pr-3 py-3".into());
+    c.content = Some(if document_body {
+        "gap-2 pl-10 pr-2 py-2".into()
+    } else {
+        "gap-2 pl-10 pr-3 py-3".into()
+    });
     c.nodes = Some(map(&[
         ("paragraph", "leading-relaxed"),
         ("heading[level=1]", "text-xl font-semibold"),
@@ -189,6 +193,7 @@ fn session_revision(editor: &EditorSession) -> Signal<u64> {
 pub(super) type EscapeHandler = Signal<Option<Rc<dyn Fn() -> bool>>>;
 
 /// Labelled rule editor. The initial source belongs to this mounted draft.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn edit_markdown(
     model: Signal<Model>,
     id: &'static str,
@@ -197,6 +202,7 @@ pub(super) fn edit_markdown(
     editable: impl Fn() -> bool + Clone + 'static,
     on_change: impl Fn(String) + 'static,
     controls: Option<(EscapeHandler, ElementRef)>,
+    document_body: bool,
 ) -> AnyElement {
     let editor = session(&source);
     let original = editor.state().doc().clone();
@@ -368,13 +374,12 @@ pub(super) fn edit_markdown(
         .editable(editable)
         .on_focus(move || focused.set(true))
         .on_blur(move || focused.set(false))
-        .classes(classes())
+        .classes(classes(document_body))
         .styles(move || {
             look.get();
             untracked(|| styles(model))
         })
         .w_full()
-        .h(move || px((window().height.0 * 0.30).clamp(EDITOR_MIN, EDITOR_MAX)))
         .text_size(px(scale::text::BODY))
         .text_color(move || palette(model).text)
         .bubble_menu(bubble)
@@ -388,22 +393,43 @@ pub(super) fn edit_markdown(
                 on_change(value);
             }
         });
+    if document_body {
+        editor_view = editor_view.flex_1().min_h_0();
+    } else {
+        editor_view =
+            editor_view.h(move || px((window().height.0 * 0.30).clamp(EDITOR_MIN, EDITOR_MAX)));
+    }
     if let Some((_, reference)) = controls {
         editor_view = editor_view.element_ref(&reference);
     }
-    view()
-        .w_full()
-        .rounded(px(scale::radius::CONTROL))
-        .border_1()
-        .border_color(move || palette(model).border)
-        .bg(move || palette(model).panel)
-        .focus_within(move |s| {
-            s.border_color(palette(model).primary)
-                .ring(px(3.0))
-                .ring_color(palette(model).primary.opacity(0.25))
-        })
-        .child(editor_view)
-        .into_element()
+    if document_body {
+        view()
+            .w_full()
+            .flex_1()
+            .min_h(px(scale::layout::DOCUMENT_BODY_MIN))
+            .overflow_hidden()
+            .rounded(px(scale::radius::CONTROL))
+            .focus_within(move |s| {
+                s.ring(px(2.0))
+                    .ring_color(palette(model).primary.opacity(0.25))
+            })
+            .child(editor_view)
+            .into_element()
+    } else {
+        view()
+            .w_full()
+            .rounded(px(scale::radius::CONTROL))
+            .border_1()
+            .border_color(move || palette(model).border)
+            .bg(move || palette(model).panel)
+            .focus_within(move |s| {
+                s.border_color(palette(model).primary)
+                    .ring(px(3.0))
+                    .ring_color(palette(model).primary.opacity(0.25))
+            })
+            .child(editor_view)
+            .into_element()
+    }
 }
 
 /// A Markdown editor with the same block and selection controls as a rule.
@@ -422,6 +448,7 @@ pub fn markdown_input(
         || true,
         on_change,
         None,
+        false,
     )
 }
 
@@ -446,6 +473,7 @@ mod tests {
                 || true,
                 move |edited| value.set(edited),
                 None,
+                false,
             ))
             .child(text(move || format!("Stored: {:?}", value.get())))
     }

@@ -762,7 +762,12 @@ fn review_new_rule_prepares_the_selected_profile_destination() {
         app.press(destination).unwrap();
         app.type_text("id:rule-document.title", "Synthetic rule")
             .unwrap();
+        app.press("id:rule-document.tags.add").unwrap();
+        app.wait_for("id:rule-document.tags").unwrap();
         app.type_text("id:rule-document.tags", "synthetic,")
+            .unwrap();
+        app.press_key("escape").unwrap();
+        app.wait_for_gone("id:rule-document.tags", Duration::from_secs(5))
             .unwrap();
         app.type_text("id:rule-document.body", "Keep one change per commit.")
             .unwrap();

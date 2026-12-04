@@ -147,6 +147,14 @@ pub(crate) const SYNC: &str = "<path d='M8 3 4 7l4 4' /> <path d='M4 7h16' /> <p
 pub(crate) const GRIP: &str = "<circle cx='9' cy='5' r='1' /> <circle cx='9' cy='12' r='1' /> <circle cx='9' cy='19' r='1' /> <circle cx='15' cy='5' r='1' /> <circle cx='15' cy='12' r='1' /> <circle cx='15' cy='19' r='1' />";
 /// Horizontal divider (Lucide minus).
 pub(crate) const DIVIDER: &str = "<path d='M5 12h14' />";
+/// Enforcement / protection (Lucide shield).
+pub(crate) const SHIELD: &str = "<path d='M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z' />";
+/// Priority ordering (Lucide arrow-up-down).
+pub(crate) const ARROW_UP_DOWN: &str = "<path d='m3 16 4 4 4-4' /> <path d='M7 20V4' /> <path d='m21 8-4-4-4 4' /> <path d='M17 4v16' />";
+/// Scope folder (Lucide folder).
+pub(crate) const FOLDER: &str = "<path d='M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z' />";
+/// Rule sliders (Lucide sliders-horizontal).
+pub(crate) const SLIDERS: &str = "<path d='M10 5H3' /> <path d='M12 19H3' /> <path d='M14 3v4' /> <path d='M16 17v4' /> <path d='M21 12h-9' /> <path d='M21 19h-5' /> <path d='M21 5h-7' /> <path d='M8 10v4' /> <path d='M8 12H3' />";
 
 #[cfg(test)]
 mod tests {
@@ -179,6 +187,10 @@ mod tests {
             UNDO,
             GRIP,
             DIVIDER,
+            SHIELD,
+            ARROW_UP_DOWN,
+            FOLDER,
+            SLIDERS,
             BOLD,
             ITALIC,
             CODE,

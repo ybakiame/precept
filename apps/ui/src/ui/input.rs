@@ -3,6 +3,7 @@
 //! a validation state. It takes states and slots, never colors or radii; the
 //! caller owns its width and flex.
 use super::prelude::*;
+use super::tokens::wash;
 use std::rc::Rc;
 
 type StateFn = Rc<dyn Fn() -> bool>;
@@ -24,6 +25,7 @@ pub struct Input {
     reference: Option<ElementRef>,
     large: bool,
     document_title: bool,
+    inline_mono: bool,
     password: StateFn,
     max_length: Option<u32>,
     lines: Option<u8>,
@@ -46,6 +48,7 @@ pub fn input(model: Signal<Model>, label: impl Into<SharedString>) -> Input {
         reference: None,
         large: false,
         document_title: false,
+        inline_mono: false,
         password: Rc::new(|| false),
         max_length: None,
         lines: None,
@@ -54,10 +57,16 @@ pub fn input(model: Signal<Model>, label: impl Into<SharedString>) -> Input {
 }
 
 impl Input {
-    /// One-line editable heading within a document.
+    /// One-line borderless editable heading within a document.
     pub fn document_title(mut self) -> Self {
         self.large = true;
         self.document_title = true;
+        self
+    }
+
+    /// Compact inline monospace caption field (e.g. an editable rule key).
+    pub fn inline_mono(mut self) -> Self {
+        self.inline_mono = true;
         self
     }
 
@@ -155,8 +164,14 @@ impl IntoElement for Input {
         let disabled = self.disabled.clone();
         let invalid = self.invalid.clone();
         let invalid_focus = invalid.clone();
+        let document_title = self.document_title;
+        let inline_mono = self.inline_mono;
         let height = if let Some(lines) = self.lines {
             scale::control::MD + f32::from(lines - 1) * scale::text::BODY * 1.5
+        } else if document_title {
+            34.0
+        } else if inline_mono {
+            scale::control::SM
         } else if self.large {
             scale::control::LG
         } else {
@@ -169,42 +184,18 @@ impl IntoElement for Input {
             .masked(move || (self.password)())
             .h(px(height))
             .w_full()
-            .px_3()
-            .border_1()
-            .rounded(px(scale::radius::CONTROL))
-            .bg(move || palette(model).panel)
             .text_color(move || palette(model).text)
-            .text_size(px(if self.document_title {
-                scale::text::TITLE
+            .text_size(px(if document_title {
+                scale::text::DISPLAY
+            } else if inline_mono {
+                scale::text::CAPTION
             } else {
                 scale::text::BODY
             }))
-            .font_weight(if self.document_title {
+            .font_weight(if document_title {
                 FontWeight::SEMIBOLD
             } else {
                 FontWeight::NORMAL
-            })
-            .border_color(move || {
-                let p = palette(model);
-                if invalid() {
-                    p.danger
-                } else if self.document_title {
-                    p.hairline
-                } else {
-                    p.border
-                }
-            })
-            .focus(move |s| {
-                let invalid_ring = invalid_focus.clone();
-                s.border_color(move || {
-                    let p = palette(model);
-                    if invalid_focus() { p.danger } else { p.primary }
-                })
-                .ring(px(3.0))
-                .ring_color(move || {
-                    let p = palette(model);
-                    if invalid_ring() { p.danger } else { p.primary }.opacity(0.25)
-                })
             })
             .disabled(move || disabled())
             .disabled_style(|s| s.opacity(0.45))
@@ -216,6 +207,77 @@ impl IntoElement for Input {
                     cb(v);
                 }
             });
+        field = if document_title {
+            field
+                .px_0()
+                .rounded(px(scale::radius::SMALL))
+                .bg(move || palette(model).panel.opacity(0.0))
+                .style_when(
+                    {
+                        let invalid = invalid.clone();
+                        move || invalid()
+                    },
+                    move |s| s.border_b_1().border_color(move || palette(model).danger),
+                )
+                .focus(move |s| {
+                    let invalid_ring = invalid_focus.clone();
+                    s.ring(px(2.0)).ring_color(move || {
+                        let p = palette(model);
+                        if invalid_ring() { p.danger } else { p.primary }.opacity(0.25)
+                    })
+                })
+        } else if inline_mono {
+            field
+                .font_family(super::fonts::UI_MONO)
+                .px_1p5()
+                .border_1()
+                .rounded(px(scale::radius::SMALL))
+                .bg(move || palette(model).panel.opacity(0.0))
+                .border_color(move || {
+                    let p = palette(model);
+                    if invalid() {
+                        p.danger
+                    } else {
+                        p.panel.opacity(0.0)
+                    }
+                })
+                .hover(move |s| s.bg(move || palette(model).text.opacity(wash::HOVER)))
+                .focus(move |s| {
+                    let invalid_ring = invalid_focus.clone();
+                    s.bg(move || palette(model).panel)
+                        .border_color(move || {
+                            let p = palette(model);
+                            if invalid_focus() { p.danger } else { p.primary }
+                        })
+                        .ring(px(2.0))
+                        .ring_color(move || {
+                            let p = palette(model);
+                            if invalid_ring() { p.danger } else { p.primary }.opacity(0.25)
+                        })
+                })
+        } else {
+            field
+                .px_3()
+                .border_1()
+                .rounded(px(scale::radius::CONTROL))
+                .bg(move || palette(model).panel)
+                .border_color(move || {
+                    let p = palette(model);
+                    if invalid() { p.danger } else { p.border }
+                })
+                .focus(move |s| {
+                    let invalid_ring = invalid_focus.clone();
+                    s.border_color(move || {
+                        let p = palette(model);
+                        if invalid_focus() { p.danger } else { p.primary }
+                    })
+                    .ring(px(3.0))
+                    .ring_color(move || {
+                        let p = palette(model);
+                        if invalid_ring() { p.danger } else { p.primary }.opacity(0.25)
+                    })
+                })
+        };
         if let Some(submit) = submit {
             field = field.on_submit(move |v: &str| submit(v));
         }

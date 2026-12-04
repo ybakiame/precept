@@ -18,6 +18,7 @@ pub struct Tabs {
     items: Vec<AnyElement>,
     disabled: Option<StateFn>,
     spoken: Option<LabelFn>,
+    compact: bool,
 }
 
 /// An empty tab list with the app's sliding selection.
@@ -27,10 +28,17 @@ pub fn tabs(model: Signal<Model>) -> Tabs {
         items: Vec::new(),
         disabled: None,
         spoken: None,
+        compact: false,
     }
 }
 
 impl Tabs {
+    /// Compact segmented control for dialog headers and inline property rows.
+    /// Set before adding tabs.
+    pub fn compact(mut self) -> Self {
+        self.compact = true;
+        self
+    }
     /// While `disabled` holds, no tab takes a press and the list is dimmed;
     /// the selection still shows. Set it before adding tabs.
     pub fn disabled(mut self, disabled: impl Fn() -> bool + 'static) -> Self {
@@ -88,21 +96,37 @@ impl Tabs {
         let selected: StateFn = Rc::new(selected);
         let on_press: PressFn = Rc::new(on_press);
         let color_sel = selected.clone();
+        let weight_sel = selected.clone();
         let a11y_label = label.clone();
+        let compact = self.compact;
         let tab = base_tab()
             .selected(move || selected())
             .accessibility_label(move || Some(a11y_label()))
             .on_press(move || on_press())
-            .px_3()
-            .py_1()
+            .style_when(
+                move || compact,
+                |s| {
+                    s.px_2p5()
+                        .py_0p5()
+                        .min_h(px(scale::control::SM))
+                        .text_size(px(scale::text::CAPTION))
+                },
+            )
+            .style_when(
+                move || !compact,
+                |s| s.px_3().py_1().text_size(px(scale::text::BODY)),
+            )
             .rounded(px(scale::radius::SMALL))
-            .text_size(px(scale::text::BODY))
             .transition_colors()
             .duration(motion::ms(motion::INSTANT))
             .text_color(move || {
                 let p = palette(model);
                 if color_sel() { p.text } else { p.muted }
             })
+            .style_when(
+                move || compact && weight_sel(),
+                |s| s.font_weight(FontWeight::MEDIUM),
+            )
             .hover(move |s| s.text_color(palette(model).text))
             .focus(move |s| s.text_color(palette(model).text))
             .child(text(move || label()));
@@ -123,6 +147,7 @@ impl IntoElement for Tabs {
     fn into_element(self) -> AnyElement {
         let model = self.model;
         let dimmed = self.disabled.clone();
+        let compact = self.compact;
         // One silhouette: a segmented container, its inner radius concentric
         // (CONTROL − 2 ≈ SMALL), and one selection background sliding to
         // the chosen tab natively.
@@ -136,7 +161,10 @@ impl IntoElement for Tabs {
             .rounded(px(scale::radius::CONTROL))
             .border_1()
             .border_color(move || palette(model).hairline)
-            .bg(move || palette(model).panel)
+            .bg(move || {
+                let p = palette(model);
+                if compact { p.inset } else { p.panel }
+            })
             .style_when(
                 move || dimmed.as_ref().is_some_and(|d| d()),
                 |s| s.opacity(DISABLED_OPACITY),
@@ -145,7 +173,10 @@ impl IntoElement for Tabs {
                 s.top_0p5()
                     .bottom_0p5()
                     .rounded(px(scale::radius::SMALL))
-                    .bg(move || palette(model).inset)
+                    .bg(move || {
+                        let p = palette(model);
+                        if compact { p.panel } else { p.inset }
+                    })
                     .shadow_xs()
             })
             .children(self.items)

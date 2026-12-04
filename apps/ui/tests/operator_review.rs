@@ -388,7 +388,10 @@ fn add(app: &mut nsh_testing::Headless, key: &str, value: &str) {
     app.presses("Add convention").unwrap();
     app.type_text("id:rule-document.key", key).unwrap();
     app.type_text("id:rule-document.body", value).unwrap();
+    app.presses("id:rule-document.tags.add").unwrap();
+    app.sees("id:rule-document.tags").unwrap();
     app.type_text("id:rule-document.tags", "review\n").unwrap();
+    app.press_key("escape").unwrap();
     app.presses("id:rule-document.primary").unwrap();
     app.sees("Nothing is written until you apply it").unwrap();
 }

@@ -489,17 +489,16 @@ one, reads the exact target path and text, and copies it for repository review.
 Precept never writes a template. **New repository rule…** opens the rule document
 with **Repository** selected. Review's **New preference…** and the scoped lists'
 **Add preference** and **Add convention** open the same document with their Profile destination selected.
-The title derives a rule key until the operator edits the key. Enforcement,
-selectors, tags and priority are property rows. Repository hard rules also expose
-command and path patterns.
+The document header carries the scope caption (for example `Repository · <workspace>`), the destination switch (**Personal** / **This project** / **Repository**, locked on edits) and the close button. Below it sit a borderless heading-size title input and one caption line holding the inline monospace rule key (derived from the title until edited) and, for Repository rules, the target `.precept/rules/<key>.md` path.
+Properties appear as compact one-line rows in order: **Enforcement** (segmented control plus one muted line stating what it means), **Applies to** (removable scope chips or `All agents` when none, plus one add popover to add a path, language, agent or task tag), **Tags** (removable tag chips plus an add popover holding the tag input and suggested tags), **Priority** (a compact summary such as `Normal · 0` edited in a stepper/input popover), **Source** (`I wrote it` / `An agent suggested it` as a compact segmented control for new Profile suggestions only), and **Hard guards** (only when Enforcement is Hard; repository rules expose blocked shell commands and protected write paths).
 
-The body is Markdown. At the start of a paragraph, type `/` to choose a heading,
+The body is Markdown, placed directly beneath the properties and filling the remaining height of the document dialog (minimum 240 pt) while scrolling inside; the dialog keeps its size and the footer stays visible with a one-line note of what saving does on the left and **Cancel** and the primary action on the right. At the start of a paragraph, type `/` to choose a heading,
 bulleted or numbered list, checklist, quote, code block or divider. Markdown
 prefixes also transform a block while typing. Select text to format it with bold,
 italic, inline code or a link; Tab enters the formatting toolbar and Left/Right
 move between its actions. Block handles expose conversion, movement and deletion.
 The keyboard shortcuts panel lists the shortcut for the current block menu.
-Escape dismisses the active menu before closing the document.
+Escape dismisses any active popover or editor menu before closing the document.
 
 **Suggest** prepares the existing Profile review and Apply step. Edits keep their
 original destination. Confirmed-rule edits retain their explicit Apply step and

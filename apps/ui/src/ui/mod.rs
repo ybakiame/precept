@@ -74,6 +74,7 @@ pub use properties::properties;
 pub use radio::radio_group;
 pub(crate) use rule_document::{
     RuleDocumentMode, RuleReading, rule_document, rule_document_action, rule_document_errors,
+    rule_document_footer_note, rule_document_header,
 };
 pub use section::{section, section_fn};
 pub use sheet::sheet;

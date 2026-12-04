@@ -109,23 +109,35 @@ fn export_document(model: Signal<Model>, m: &Model, source: &ExportTarget) -> An
         return crate::ui::nothing();
     };
     reading.destination = Some(Destination::Repository);
-    view()
-        .gap_2()
-        .child(ui::rule_document(
-            model,
-            ui::RuleDocumentMode::Read(Box::new(reading)),
-        ))
+    scroll()
+        .w_full()
+        .flex_1()
+        .min_h_0()
         .child(
-            text(move || {
-                model.with(|m| {
-                    m.rule_document
-                        .error
-                        .map(|code| m.failure_words(code))
-                        .unwrap_or_default()
-                })
-            })
-            .text_size(px(scale::text::CAPTION))
-            .text_color(move || palette(model).danger),
+            view()
+                .w_full()
+                .px_6()
+                .py_5()
+                .gap_2()
+                .child(ui::rule_document(
+                    model,
+                    ui::RuleDocumentMode::Read(Box::new(reading)),
+                ))
+                .child(when(
+                    move || model.with(|m| m.rule_document.error.is_some()),
+                    move || {
+                        text(move || {
+                            model.with(|m| {
+                                m.rule_document
+                                    .error
+                                    .map(|code| m.failure_words(code))
+                                    .unwrap_or_default()
+                            })
+                        })
+                        .text_size(px(scale::text::CAPTION))
+                        .text_color(move || palette(model).danger)
+                    },
+                )),
         )
         .into_element()
 }
@@ -338,19 +350,26 @@ fn preview_view(model: Signal<Model>) -> AnyElement {
                 ),
         );
     }
-    body.child(
-        text(move || {
-            model
-                .get()
-                .rule_document
-                .error
-                .map(|code| model.get().failure_words(code))
-                .unwrap_or_default()
-        })
-        .text_size(px(scale::text::CAPTION))
-        .text_color(move || palette(model).danger),
-    )
-    .into_element()
+    scroll()
+        .w_full()
+        .flex_1()
+        .min_h_0()
+        .child(body.px_6().py_5().child(when(
+            move || model.with(|m| m.rule_document.error.is_some()),
+            move || {
+                text(move || {
+                    model
+                        .get()
+                        .rule_document
+                        .error
+                        .map(|code| model.get().failure_words(code))
+                        .unwrap_or_default()
+                })
+                .text_size(px(scale::text::CAPTION))
+                .text_color(move || palette(model).danger)
+            },
+        )))
+        .into_element()
 }
 
 pub(crate) fn dialog(model: Signal<Model>) -> impl IntoElement {
@@ -380,36 +399,50 @@ pub(crate) fn dialog(model: Signal<Model>) -> impl IntoElement {
             );
         }
     });
+    let close_dialog = move || {
+        model.update(|m| {
+            if !m.rule_document.busy {
+                m.rule_document.close();
+            }
+        });
+    };
     ui::dialog(model, "")
         .size(ui::DialogSize::Document)
+        .document_layout()
         .title_in_content()
         .close_on_escape(false)
         .title_fn(word(model, Msg::RuleDocumentTitle))
+        .header_fn(move || ui::rule_document_header(model, close_dialog))
+        .footer_note_fn(move || ui::rule_document_footer_note(model))
         .initial_focus(&title_ref)
         .confirm_id("rule-document.primary")
         .content_fn(move || {
-            dynamic(move || {
-                let previewing = previewing.get();
-                untracked(|| {
-                    if previewing {
-                        preview_view(model)
-                    } else {
-                        let m = model.get_untracked();
-                        if let Some(source) = &m.rule_document.export {
-                            export_document(model, &m, source)
+            view()
+                .w_full()
+                .flex_1()
+                .min_h_0()
+                .child(dynamic(move || {
+                    let previewing = previewing.get();
+                    untracked(|| {
+                        if previewing {
+                            preview_view(model)
                         } else {
-                            ui::rule_document(
-                                model,
-                                ui::RuleDocumentMode::Edit {
-                                    title: title_ref,
-                                    escape,
-                                },
-                            )
+                            let m = model.get_untracked();
+                            if let Some(source) = &m.rule_document.export {
+                                export_document(model, &m, source)
+                            } else {
+                                ui::rule_document(
+                                    model,
+                                    ui::RuleDocumentMode::Edit {
+                                        title: title_ref,
+                                        escape,
+                                    },
+                                )
+                            }
                         }
-                    }
-                })
-            })
-            .into_element()
+                    })
+                }))
+                .into_element()
         })
         .cancel_fn(word(model, Msg::Cancel))
         .confirm_fn(move || {
@@ -437,13 +470,7 @@ pub(crate) fn dialog(model: Signal<Model>) -> impl IntoElement {
                     })
         })
         .open(move || open.get())
-        .on_cancel(move || {
-            model.update(|m| {
-                if !m.rule_document.busy {
-                    m.rule_document.close();
-                }
-            })
-        })
+        .on_cancel(close_dialog)
         .on_confirm(move || {
             if previewing.get() {
                 apply_write(model)

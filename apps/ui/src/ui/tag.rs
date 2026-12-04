@@ -9,6 +9,7 @@
 //!   button each, an input that adds on Enter or a comma, the limit and
 //!   validity in its help line, and suggestion buttons below.
 use super::prelude::*;
+use nsh_base::{OpenChangeReason, PopoverEvent, popover};
 use precept_ui_core::i18n::Msg;
 use precept_ui_core::operator::{MAX_TAGS, normalize_tag};
 use std::rc::Rc;
@@ -95,13 +96,15 @@ pub fn tag_toggle(
 }
 
 type TagsFn = Rc<dyn Fn() -> Vec<String>>;
+type OpenChangeFn = Rc<dyn Fn(bool)>;
 
-/// The draft's tags: what is chosen, what is typed, what is offered, and what
-/// adding, removing and typing do. `add` returns whether the tag was taken.
+/// The draft's tags: chosen chips inline plus a `+ Add` popover that holds the
+/// tag input, help/validation line and suggested tags.
 pub struct TagEditor {
     model: Signal<Model>,
     reference: Option<ElementRef>,
     test_id: Option<&'static str>,
+    add_test_id: Option<&'static str>,
     tags: TagsFn,
     draft: Rc<dyn Fn() -> String>,
     suggestions: TagsFn,
@@ -109,6 +112,7 @@ pub struct TagEditor {
     on_add: Rc<dyn Fn(&str) -> bool>,
     on_remove: Rc<dyn Fn(&str)>,
     disabled: Rc<dyn Fn() -> bool>,
+    open: Option<(Rc<dyn Fn() -> bool>, OpenChangeFn)>,
 }
 
 /// An editor over `tags` (read each time they change).
@@ -121,6 +125,7 @@ pub fn tag_editor(
         model,
         reference: None,
         test_id: None,
+        add_test_id: None,
         tags: Rc::new(tags),
         draft: Rc::new(draft),
         suggestions: Rc::new(Vec::new),
@@ -128,6 +133,7 @@ pub fn tag_editor(
         on_add: Rc::new(|_| false),
         on_remove: Rc::new(|_| {}),
         disabled: Rc::new(|| false),
+        open: None,
     }
 }
 
@@ -154,6 +160,18 @@ impl TagEditor {
     }
     pub(super) fn test_id(mut self, id: &'static str) -> Self {
         self.test_id = Some(id);
+        self
+    }
+    pub(super) fn add_test_id(mut self, id: &'static str) -> Self {
+        self.add_test_id = Some(id);
+        self
+    }
+    pub(super) fn open_state(
+        mut self,
+        open: impl Fn() -> bool + 'static,
+        on_open_change: impl Fn(bool) + 'static,
+    ) -> Self {
+        self.open = Some((Rc::new(open), Rc::new(on_open_change)));
         self
     }
 
@@ -192,41 +210,29 @@ impl IntoElement for TagEditor {
             on_remove,
             disabled,
             reference,
+            test_id,
+            add_test_id,
+            open,
             ..
         } = self;
         let state = {
             let (tags, draft) = (tags.clone(), draft.clone());
             computed(move || help(model, &tags(), &draft()))
         };
-        // Typing a comma commits what precedes it; Enter commits the rest.
-        let change = {
-            let (on_add, on_draft) = (on_add.clone(), on_draft.clone());
-            move |value: &str| {
-                if let Some((done, rest)) = value.rsplit_once(',') {
-                    let mut kept = String::new();
-                    for part in done.split(',') {
-                        if !part.trim().is_empty() && !on_add(part) {
-                            kept = part.to_owned();
-                        }
-                    }
-                    on_draft(if kept.is_empty() { rest } else { &kept });
-                } else {
-                    on_draft(value);
-                }
-            }
-        };
-        let submit = {
-            let (on_add, on_draft) = (on_add.clone(), on_draft.clone());
-            move |value: &str| {
-                if !value.trim().is_empty() && on_add(value) {
-                    on_draft("");
-                }
-            }
+        let input_ref = reference.unwrap_or_else(element_ref);
+        let trigger_ref = element_ref();
+        let local_open = signal(false);
+        let (is_open, set_open): (Rc<dyn Fn() -> bool>, OpenChangeFn) = match open {
+            Some(pair) => pair,
+            None => (
+                Rc::new(move || local_open.get()),
+                Rc::new(move |next| local_open.set(next)),
+            ),
         };
         let chips = {
             let (tags, on_remove, disabled) = (tags.clone(), on_remove.clone(), disabled.clone());
             dynamic(move || {
-                let mut row = view().flex_row().flex_wrap().items_center().gap_1();
+                let mut row = view().flex_row().flex_wrap().items_center().gap_1p5();
                 for name in tags() {
                     let remove = on_remove.clone();
                     let spoken_name = name.clone();
@@ -256,6 +262,68 @@ impl IntoElement for TagEditor {
                 row.into_element()
             })
         };
+        let mut add_trigger = super::button(model, "")
+            .label_fn(move || model.get().word(Msg::RuleDocumentTagsAdd).into())
+            .size(super::ButtonSize::Small)
+            .variant(super::ButtonVariant::Ghost)
+            .icon(super::icons::PLUS)
+            .focus_ref(trigger_ref)
+            .selected({
+                let is_open = is_open.clone();
+                move || is_open()
+            })
+            .disabled({
+                let disabled = disabled.clone();
+                let tags = tags.clone();
+                move || disabled() || tags().len() >= MAX_TAGS
+            });
+        if let Some(id) = add_test_id {
+            add_trigger = add_trigger.test_id(id);
+        }
+        // Typing a comma commits what precedes it; Enter commits the rest.
+        let change = {
+            let (on_add, on_draft) = (on_add.clone(), on_draft.clone());
+            move |value: &str| {
+                if let Some((done, rest)) = value.rsplit_once(',') {
+                    let mut kept = String::new();
+                    for part in done.split(',') {
+                        if !part.trim().is_empty() && !on_add(part) {
+                            kept = part.to_owned();
+                        }
+                    }
+                    on_draft(if kept.is_empty() { rest } else { &kept });
+                } else {
+                    on_draft(value);
+                }
+            }
+        };
+        let submit = {
+            let (on_add, on_draft) = (on_add.clone(), on_draft.clone());
+            move |value: &str| {
+                if !value.trim().is_empty() && on_add(value) {
+                    on_draft("");
+                }
+            }
+        };
+        let mut input = super::input(model, "")
+            .label_fn(move || model.get().word(Msg::OperatorTags).into())
+            .placeholder_fn(move || model.get().word(Msg::TagPlaceholder).into())
+            .value({
+                let draft = draft.clone();
+                move || draft()
+            })
+            .invalid(move || state.get().1)
+            .disabled({
+                let disabled = disabled.clone();
+                move || disabled()
+            })
+            .element_ref(&input_ref)
+            .max_length(64)
+            .on_change(change)
+            .on_submit(submit);
+        if let Some(id) = test_id {
+            input = input.test_id(id);
+        }
         let offered = {
             let (suggestions, on_add, on_draft, disabled) = (
                 suggestions.clone(),
@@ -269,11 +337,7 @@ impl IntoElement for TagEditor {
                 if names.is_empty() || tags().len() >= MAX_TAGS {
                     return super::nothing();
                 }
-                let mut row = view().flex_row().flex_wrap().items_center().gap_1().child(
-                    text(model.get().word(Msg::TagSuggestions))
-                        .text_size(px(scale::text::CAPTION))
-                        .text_color(move || palette(model).muted),
-                );
+                let mut row = view().flex_row().flex_wrap().items_center().gap_1();
                 for name in names {
                     let (add, draft, spoken) = (on_add.clone(), on_draft.clone(), name.clone());
                     let disabled = disabled.clone();
@@ -297,33 +361,21 @@ impl IntoElement for TagEditor {
                             }),
                     );
                 }
-                row.into_element()
+                view()
+                    .gap_1()
+                    .child(
+                        text(move || model.get().word(Msg::TagSuggestions))
+                            .text_size(px(scale::text::CAPTION))
+                            .text_color(move || palette(model).muted),
+                    )
+                    .child(row)
+                    .into_element()
             })
         };
-        let mut input = super::input(model, "")
-            .label_fn(move || model.get().word(Msg::OperatorTags).into())
-            .placeholder(model.get().word(Msg::TagPlaceholder))
-            .value(move || draft())
-            .invalid(move || state.get().1)
-            .disabled({
-                let disabled = disabled.clone();
-                move || disabled()
-            })
-            .max_length(64)
-            .on_change(change)
-            .on_submit(submit);
-        if let Some(reference) = &reference {
-            input = input.element_ref(reference);
-        }
-        if let Some(id) = self.test_id {
-            input = input.test_id(id);
-        }
-        view()
+        let popover_body = view()
             .w_full()
-            .gap_1()
-            .child(chips)
+            .gap_2()
             .child(input)
-            .child(offered)
             .child(
                 text(move || state.get().0)
                     .text_size(px(scale::text::CAPTION))
@@ -332,6 +384,36 @@ impl IntoElement for TagEditor {
                         if state.get().1 { p.danger } else { p.muted }
                     }),
             )
+            .child(offered);
+        let apply_popup = super::menu::popup(model);
+        let add_popover = popover()
+            .open(move || Some(is_open()))
+            .placement(Placement::Bottom)
+            .align(Align::Start)
+            .offset(px(4.0))
+            .margin(px(8.0))
+            .on_open_change(move |event: &PopoverEvent| {
+                if let PopoverEvent::OpenChange(next, reason) = event {
+                    set_open(*next);
+                    if !next && *reason == OpenChangeReason::Cancel {
+                        trigger_ref.focus();
+                    }
+                }
+            })
+            .on_open(move || input_ref.focus())
+            .popup_style(move |s| apply_popup(s).w(px(300.0)).p_3().gap_2())
+            .popup_starting_style(super::menu::popup_start)
+            .popup_ending_style(super::menu::popup_end)
+            .trigger(add_trigger)
+            .child(popover_body);
+        view()
+            .w_full()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_1p5()
+            .child(chips)
+            .child(add_popover)
             .into_element()
     }
 }

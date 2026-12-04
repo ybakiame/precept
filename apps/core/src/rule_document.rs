@@ -1,6 +1,7 @@
 //! Shared Desktop rule draft and destination-specific request data.
 use crate::operator::{Enforcement, ExportTarget, Origin, PreferenceRecord, RuleExport, Scope};
 use precept_core::operator::{AppliesTo, RuleOptions};
+pub use precept_core::operator::{PRIORITY_MAX, PRIORITY_MIN};
 use serde_json::{Value, json};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -49,6 +50,15 @@ impl RuleDocument {
             ..Self::default()
         };
     }
+}
+
+/// One selector kind in a rule's `applies_to` list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppliesKind {
+    Path,
+    Language,
+    Agent,
+    TaskTag,
 }
 
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -129,6 +139,83 @@ impl Draft {
             self.tags.sort();
         }
         true
+    }
+
+    pub fn applies_entries(&self) -> Vec<(AppliesKind, String)> {
+        fn split(
+            kind: AppliesKind,
+            text: &str,
+        ) -> impl Iterator<Item = (AppliesKind, String)> + '_ {
+            text.split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(move |s| (kind, s.to_owned()))
+        }
+        split(AppliesKind::Path, &self.paths)
+            .chain(split(AppliesKind::Language, &self.languages))
+            .chain(split(AppliesKind::Agent, &self.agents))
+            .chain(split(AppliesKind::TaskTag, &self.task_tags))
+            .collect()
+    }
+
+    pub fn add_applies(&mut self, kind: AppliesKind, raw: &str) -> bool {
+        let added: Vec<&str> = raw
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect();
+        if added.is_empty() {
+            return false;
+        }
+        let mut candidate = self.clone();
+        let target = match kind {
+            AppliesKind::Path => &mut candidate.paths,
+            AppliesKind::Language => &mut candidate.languages,
+            AppliesKind::Agent => &mut candidate.agents,
+            AppliesKind::TaskTag => &mut candidate.task_tags,
+        };
+        for item in added {
+            if !target.trim().is_empty() {
+                target.push_str(", ");
+            }
+            target.push_str(item);
+        }
+        let Some(canonical) = candidate.applies_to() else {
+            return false;
+        };
+        self.paths = canonical.paths.join(", ");
+        self.languages = canonical.languages.join(", ");
+        self.agents = canonical.agents.join(", ");
+        self.task_tags = canonical.task_tags.join(", ");
+        true
+    }
+
+    pub fn remove_applies(&mut self, kind: AppliesKind, value: &str) {
+        let field = match kind {
+            AppliesKind::Path => &mut self.paths,
+            AppliesKind::Language => &mut self.languages,
+            AppliesKind::Agent => &mut self.agents,
+            AppliesKind::TaskTag => &mut self.task_tags,
+        };
+        let remaining: Vec<&str> = field
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && *s != value)
+            .collect();
+        *field = remaining.join(", ");
+    }
+
+    pub fn step_priority(&mut self, delta: i64) {
+        let current = self.priority().unwrap_or(0);
+        self.set_priority_value(current.saturating_add(delta));
+    }
+
+    pub fn set_priority_value(&mut self, value: i64) {
+        let clamped = value.clamp(
+            precept_core::operator::PRIORITY_MIN,
+            precept_core::operator::PRIORITY_MAX,
+        );
+        self.priority = clamped.to_string();
     }
 
     pub fn applies_to(&self) -> Option<AppliesTo> {
@@ -305,5 +392,38 @@ mod tests {
         let preview = draft.repository_params("alpha").unwrap();
         assert_eq!(preview["shell_deny"], json!([]));
         assert_eq!(preview["write_paths"], json!([]));
+    }
+
+    #[test]
+    fn applies_entries_add_remove_and_validate() {
+        let mut draft = Draft::default();
+        assert!(draft.applies_entries().is_empty());
+        assert!(draft.add_applies(AppliesKind::Path, "tools/"));
+        assert!(draft.add_applies(AppliesKind::Language, "Rust"));
+        assert!(!draft.add_applies(AppliesKind::Path, "../escape"));
+        assert_eq!(
+            draft.applies_entries(),
+            vec![
+                (AppliesKind::Path, "tools/".into()),
+                (AppliesKind::Language, "rust".into()),
+            ]
+        );
+        draft.remove_applies(AppliesKind::Path, "tools/");
+        assert_eq!(
+            draft.applies_entries(),
+            vec![(AppliesKind::Language, "rust".into())]
+        );
+    }
+
+    #[test]
+    fn priority_stepper_clamps_to_valid_range() {
+        let mut draft = Draft::default();
+        assert_eq!(draft.priority(), Some(0));
+        draft.step_priority(10);
+        assert_eq!(draft.priority(), Some(10));
+        draft.step_priority(200);
+        assert_eq!(draft.priority(), Some(100));
+        draft.step_priority(-300);
+        assert_eq!(draft.priority(), Some(-100));
     }
 }

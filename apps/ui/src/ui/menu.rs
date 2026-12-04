@@ -198,7 +198,7 @@ pub(super) fn popup(model: Signal<Model>) -> impl Fn(StyleRefinement) -> StyleRe
 const CHEVRON: &str = "M7 10L12 15L17 10";
 const CHECK: &str = "M5 12.5L10 17L19 7";
 
-fn popup_start(style: StyleRefinement) -> StyleRefinement {
+pub(super) fn popup_start(style: StyleRefinement) -> StyleRefinement {
     if reduce_motion() {
         style
     } else {
@@ -206,7 +206,7 @@ fn popup_start(style: StyleRefinement) -> StyleRefinement {
     }
 }
 
-fn popup_end(style: StyleRefinement) -> StyleRefinement {
+pub(super) fn popup_end(style: StyleRefinement) -> StyleRefinement {
     if reduce_motion() {
         style
     } else {

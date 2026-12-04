@@ -47,8 +47,11 @@ pub struct AlertDialog {
     model: Signal<Model>,
     title: LabelFn,
     title_in_content: bool,
+    document_layout: bool,
+    header: Option<ContentFn>,
     description: Option<LabelFn>,
     content: Option<ContentFn>,
+    footer_note: Option<ContentFn>,
     cancel: LabelFn,
     confirm: LabelFn,
     confirm_disabled: StateFn,
@@ -79,8 +82,11 @@ pub fn alert_dialog(model: Signal<Model>, title: impl Into<SharedString>) -> Ale
         model,
         title: Rc::new(move || title.clone()),
         title_in_content: false,
+        document_layout: false,
+        header: None,
         description: None,
         content: None,
+        footer_note: None,
         cancel: Rc::new(|| "Cancel".into()),
         confirm: Rc::new(|| "Confirm".into()),
         confirm_disabled: Rc::new(|| false),
@@ -112,6 +118,23 @@ impl AlertDialog {
     /// Keeps the dialog's accessible name when the document supplies the heading.
     pub fn title_in_content(mut self) -> Self {
         self.title_in_content = true;
+        self
+    }
+    /// Full-bleed document chrome: edge-to-edge header and footer hairlines,
+    /// fixed document height and a flex content region so an inner editor
+    /// fills the remaining space and scrolls inside.
+    pub fn document_layout(mut self) -> Self {
+        self.document_layout = true;
+        self
+    }
+    /// Custom top chrome bar inside a document dialog.
+    pub fn header_fn(mut self, header: impl Fn() -> AnyElement + 'static) -> Self {
+        self.header = Some(Rc::new(header));
+        self
+    }
+    /// Leading muted note on the left side of the footer bar.
+    pub fn footer_note_fn(mut self, note: impl Fn() -> AnyElement + 'static) -> Self {
+        self.footer_note = Some(Rc::new(note));
         self
     }
     /// Only new scope, consequence or recovery information; never a restatement
@@ -213,8 +236,11 @@ impl IntoElement for AlertDialog {
     fn into_element(self) -> AnyElement {
         let model = self.model;
         let title = self.title.clone();
+        let document_layout = self.document_layout;
+        let custom_header = self.header.clone();
         let description = self.description.clone();
         let content = self.content.clone();
+        let footer_note = self.footer_note.clone();
         let cancel = self.cancel.clone();
         let confirm = self.confirm.clone();
         let confirm_disabled = self.confirm_disabled.clone();
@@ -251,8 +277,6 @@ impl IntoElement for AlertDialog {
                     // above and below, and the content scrolls between the
                     // fixed header and actions.
                     .max_h(move || px((window().height.0 - 48.0).max(240.0)))
-                    .p_6()
-                    .gap_4()
                     .rounded(px(scale::radius::OVERLAY))
                     .border_1()
                     .border_color(move || palette(model).hairline)
@@ -267,61 +291,106 @@ impl IntoElement for AlertDialog {
                             );
                         }
                     });
-                // Header: an optional tone disc, then the title over its
-                // description. The disc keeps a fixed lane so text aligns.
-                let mut heading = view().flex_1().min_w_0().gap_1();
+                if document_layout {
+                    panel = panel
+                        .h(move || {
+                            px((window().height.0 - 48.0)
+                                .clamp(240.0, scale::layout::DIALOG_DOCUMENT_HEIGHT))
+                        })
+                        .overflow_hidden();
+                } else {
+                    panel = panel.p_6().gap_4();
+                }
                 let label = title_text.clone();
-                if !self.title_in_content {
-                    heading = heading.child(
-                        text(move || title_text())
-                            .role(AccessibilityRole::Header)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_size(px(scale::text::SUBTITLE)),
-                    );
-                }
-                if let Some(description) = description.clone() {
-                    heading = heading.child(
-                        text(move || description())
-                            .text_size(px(scale::text::BODY))
-                            .text_color(move || palette(model).muted),
-                    );
-                }
-                let mut header = view().flex_row().items_start().gap_3();
-                if let Some((path, tone)) = header_icon {
-                    let tint = move || {
-                        let p = palette(model);
-                        match tone {
-                            DialogTone::Accent => p.primary,
-                            DialogTone::Danger => p.danger,
-                        }
-                    };
-                    header = header.child(
-                        view()
-                            .size(px(scale::disc::MD))
-                            .flex_shrink_0()
-                            .items_center()
-                            .justify_center()
-                            .rounded(px(scale::radius::PILL))
-                            .bg(move || tint().opacity(crate::ui::tokens::tint::REST))
-                            .text_color(tint)
-                            .child(icon::glyph(path, scale::icon::MD)),
-                    );
-                }
-                if !self.title_in_content || description.is_some() || header_icon.is_some() {
-                    panel = panel.child(header.child(heading));
-                }
-                if let Some(content) = content.clone() {
-                    // Content always fills the panel's content width.
-                    panel = panel.child(
-                        scroll()
-                            .w_full()
-                            .flex_shrink(1.0)
-                            .min_h_0()
-                            .child(view().w_full().pb_1().child(content())),
-                    );
+                if document_layout {
+                    if let Some(bar) = custom_header.clone() {
+                        panel = panel.child(
+                            view()
+                                .flex_shrink_0()
+                                .w_full()
+                                .flex_row()
+                                .flex_wrap()
+                                .items_center()
+                                .gap_2p5()
+                                .pl_6()
+                                .pr_4()
+                                .py_3()
+                                .border_b_1()
+                                .border_color(move || palette(model).hairline)
+                                .child(bar()),
+                        );
+                    }
+                    if let Some(content) = content.clone() {
+                        panel = panel.child(
+                            view()
+                                .w_full()
+                                .flex_1()
+                                .min_h_0()
+                                .overflow_hidden()
+                                .child(content()),
+                        );
+                    }
+                } else {
+                    // Header: an optional tone disc, then the title over its
+                    // description. The disc keeps a fixed lane so text aligns.
+                    let mut heading = view().flex_1().min_w_0().gap_1();
+                    if !self.title_in_content {
+                        heading = heading.child(
+                            text(move || title_text())
+                                .role(AccessibilityRole::Header)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_size(px(scale::text::SUBTITLE)),
+                        );
+                    }
+                    if let Some(description) = description.clone() {
+                        heading = heading.child(
+                            text(move || description())
+                                .text_size(px(scale::text::BODY))
+                                .text_color(move || palette(model).muted),
+                        );
+                    }
+                    let mut header = view().flex_row().items_start().gap_3();
+                    if let Some((path, tone)) = header_icon {
+                        let tint = move || {
+                            let p = palette(model);
+                            match tone {
+                                DialogTone::Accent => p.primary,
+                                DialogTone::Danger => p.danger,
+                            }
+                        };
+                        header = header.child(
+                            view()
+                                .size(px(scale::disc::MD))
+                                .flex_shrink_0()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(scale::radius::PILL))
+                                .bg(move || tint().opacity(crate::ui::tokens::tint::REST))
+                                .text_color(tint)
+                                .child(icon::glyph(path, scale::icon::MD)),
+                        );
+                    }
+                    if !self.title_in_content || description.is_some() || header_icon.is_some() {
+                        panel = panel.child(header.child(heading));
+                    }
+                    if let Some(content) = content.clone() {
+                        // Content always fills the panel's content width.
+                        panel = panel.child(
+                            scroll()
+                                .w_full()
+                                .flex_shrink(1.0)
+                                .min_h_0()
+                                .child(view().w_full().pb_1().child(content())),
+                        );
+                    }
                 }
                 let mut cancel_button = super::button::button(model, "")
                     .label_fn(move || cancel_text())
+                    .variant(if document_layout {
+                        super::button::ButtonVariant::Ghost
+                    } else {
+                        super::button::ButtonVariant::Default
+                    })
                     .on_press(move || {
                         if let Some(cb) = &cancel_cb {
                             cb();
@@ -342,18 +411,49 @@ impl IntoElement for AlertDialog {
                 if let Some(id) = confirm_id {
                     confirm_button = confirm_button.test_id(id);
                 }
-                panel = panel.child(
-                    view()
+                if document_layout {
+                    let mut footer = view()
+                        .flex_shrink_0()
+                        .w_full()
                         .flex_row()
                         .flex_wrap()
-                        .justify_end()
-                        .gap_2()
-                        .pt_4()
+                        .items_center()
+                        .gap_3()
+                        .pl_6()
+                        .pr_4()
+                        .py_3()
                         .border_t_1()
-                        .border_color(move || palette(model).hairline)
-                        .child(cancel_button)
-                        .child(confirm_button),
-                );
+                        .border_color(move || palette(model).hairline);
+                    if let Some(note) = footer_note.clone() {
+                        footer = footer.child(view().flex_1().min_w_0().child(note()));
+                    } else {
+                        footer = footer.child(view().flex_1());
+                    }
+                    panel = panel.child(
+                        footer.child(
+                            view()
+                                .flex_row()
+                                .flex_shrink_0()
+                                .items_center()
+                                .gap_2()
+                                .child(cancel_button)
+                                .child(confirm_button),
+                        ),
+                    );
+                } else {
+                    panel = panel.child(
+                        view()
+                            .flex_row()
+                            .flex_wrap()
+                            .justify_end()
+                            .gap_2()
+                            .pt_4()
+                            .border_t_1()
+                            .border_color(move || palette(model).hairline)
+                            .child(cancel_button)
+                            .child(confirm_button),
+                    );
+                }
                 base_dialog()
                     .label(move || label())
                     .flex_1()
