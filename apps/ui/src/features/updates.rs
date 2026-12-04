@@ -7,7 +7,7 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 use tokens::palette;
-use ui::{ButtonVariant, button, scale, surface};
+use ui::{ButtonVariant, button, scale, setting_row};
 
 #[cfg_attr(test, allow(dead_code))]
 #[derive(Clone, Debug)]
@@ -231,28 +231,13 @@ pub(crate) fn provide_state() {
     provide_context(signal(Phase::Idle));
 }
 
-pub(crate) fn updates(model: Signal<Model>) -> impl IntoElement {
+pub(crate) fn row(model: Signal<Model>, divided: bool) -> impl IntoElement {
     let state = use_context::<Signal<Phase>>().unwrap_or_else(|| signal(Phase::Idle));
     let tag = computed(move || state.get().tag());
     let reveal = ui::motion::reveal();
-    let content = dynamic(move || {
-        let _ = tag.get();
-        view()
-            .gap_3()
-            .items_start()
-            .bind_motion(&reveal)
-            .child(status(model, state))
-            .child(action(model, state))
-            .into_element()
-    });
     let installed = format!("v{}", env!("CARGO_PKG_VERSION"));
-    surface(model)
-        .title_fn(move || model.get().word(Msg::SoftwareUpdates).into())
-        .child(
-            text(move || model.get().word(Msg::UpdateHelp))
-                .text_size(px(scale::text::CAPTION))
-                .text_color(move || palette(model).muted),
-        )
+    let meta = view()
+        .gap_2()
         .child(
             text(move || {
                 model
@@ -263,5 +248,26 @@ pub(crate) fn updates(model: Signal<Model>) -> impl IntoElement {
             .text_size(px(scale::text::CAPTION))
             .text_color(move || palette(model).muted),
         )
-        .child(content)
+        .child(dynamic(move || {
+            let _ = tag.get();
+            view()
+                .bind_motion(&reveal)
+                .child(status(model, state))
+                .into_element()
+        }));
+    let controls = dynamic(move || {
+        let _ = tag.get();
+        view()
+            .bind_motion(&reveal)
+            .child(action(model, state))
+            .into_element()
+    });
+    setting_row(
+        model,
+        move || model.get().word(Msg::SoftwareUpdates).into(),
+        controls,
+    )
+    .help(move || model.get().word(Msg::UpdateHelp).into())
+    .extra(meta)
+    .divided(divided)
 }

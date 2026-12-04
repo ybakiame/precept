@@ -9,7 +9,7 @@ use precept_ui_core::{
     i18n::{Locale, Msg},
 };
 use tokens::palette;
-use ui::{button, field, scale, surface, tabs};
+use ui::{button, scale, setting_row, surface, tabs};
 
 fn note(model: Signal<Model>, key: Msg) -> impl IntoElement {
     text(move || model.get().word(key))
@@ -144,44 +144,58 @@ pub(crate) fn appearance(model: Signal<Model>) -> impl IntoElement {
             surface(model)
                 .title_fn(word(model, Msg::Appearance))
                 .child(
-                    field(model, word(model, Msg::ColorMode), modes)
-                        .help(word(model, Msg::SystemHelp)),
-                )
-                .child(field(
-                    model,
-                    word(model, Msg::HighContrast),
-                    // Two states: a switch.
-                    view().items_start().child(ui::switch(
-                        model,
-                        word(model, Msg::HighContrast),
-                        move || model.get().high_contrast,
-                        || false,
-                        move |on| {
-                            if on != model.get_untracked().high_contrast {
-                                toggle_contrast(model)
-                            }
-                        },
-                    )),
-                ))
-                .child(
-                    field(model, word(model, Msg::Language), languages)
-                        .help(word(model, Msg::PlainData)),
+                    view()
+                        .gap_0()
+                        .child(
+                            setting_row(model, word(model, Msg::ColorMode), modes)
+                                .help(word(model, Msg::SystemHelp))
+                                .divided(false),
+                        )
+                        .child(
+                            setting_row(
+                                model,
+                                word(model, Msg::HighContrast),
+                                // Two states: a switch.
+                                ui::switch(
+                                    model,
+                                    word(model, Msg::HighContrast),
+                                    move || model.get().high_contrast,
+                                    || false,
+                                    move |on| {
+                                        if on != model.get_untracked().high_contrast {
+                                            toggle_contrast(model)
+                                        }
+                                    },
+                                ),
+                            )
+                            .divided(true),
+                        )
+                        .child(
+                            setting_row(model, word(model, Msg::Language), languages)
+                                .help(word(model, Msg::PlainData))
+                                .divided(true),
+                        ),
                 )
                 .child(note(model, Msg::SessionOnly)),
         )
         .child(material::window_material(model))
         .child(
-            surface(model)
-                .title_fn(word(model, Msg::Keyboard))
-                .child(note(model, Msg::KeysSettingsHelp))
-                .child(
-                    view().items_start().child(
-                        button(model, "")
-                            .label_fn(word(model, Msg::KeysOpenPanel))
-                            .icon(ui::icons::KEYBOARD)
-                            .on_press(move || crate::shortcuts::open(model)),
-                    ),
-                ),
+            surface(model).child(
+                view()
+                    .gap_0()
+                    .child(
+                        setting_row(
+                            model,
+                            word(model, Msg::Keyboard),
+                            button(model, "")
+                                .label_fn(word(model, Msg::KeysOpenPanel))
+                                .icon(ui::icons::KEYBOARD)
+                                .on_press(move || crate::shortcuts::open(model)),
+                        )
+                        .help(word(model, Msg::KeysSettingsHelp))
+                        .divided(false),
+                    )
+                    .child(super::updates::row(model, true)),
+            ),
         )
-        .child(super::updates::updates(model))
 }

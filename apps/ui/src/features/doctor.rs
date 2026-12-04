@@ -100,62 +100,86 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
                 .replace("{a}", &a.to_string())
         }
     };
-    surface(model)
+    view()
+        .w_full()
+        .max_w(px(scale::layout::CONTENT_WIDE))
         .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap_1()
+            surface(model)
                 .child(
-                    text(word(model, Msg::DoctorTitle))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(px(scale::text::SUBTITLE)),
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            view()
+                                .flex_1()
+                                .min_w(px(220.0))
+                                .gap_0p5()
+                                .child(
+                                    view()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap_1()
+                                        .child(
+                                            text(word(model, Msg::DoctorTitle))
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_size(px(scale::text::SUBTITLE)),
+                                        )
+                                        .child(ui::info(
+                                            model,
+                                            word(model, Msg::DoctorTitle),
+                                            word(model, Msg::DoctorIntro),
+                                        )),
+                                )
+                                .child(
+                                    text(move || SharedString::from(summary()))
+                                        .text_size(px(scale::text::CAPTION))
+                                        .text_color(move || palette(model).muted)
+                                        .font_weight(FontWeight::MEDIUM),
+                                ),
+                        )
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    button(model, "")
+                                        .label_fn(word(model, Msg::DoctorRecheck))
+                                        .icon(ui::icons::RESET)
+                                        .size(ButtonSize::Small)
+                                        .variant(ButtonVariant::Ghost)
+                                        .on_press(move || recheck(model)),
+                                )
+                                .child(
+                                    button(model, "")
+                                        .label_fn(word(model, Msg::DoctorCopyReport))
+                                        .size(ButtonSize::Small)
+                                        .on_press(move || {
+                                            let m = model.get();
+                                            drop(set_clipboard(doctor::report(
+                                                &m,
+                                                &checks.get().0,
+                                            )));
+                                            ui::notify(
+                                                ui::Tone::Success,
+                                                m.word(Msg::DoctorCopied),
+                                            );
+                                        }),
+                                ),
+                        ),
                 )
-                .child(ui::info(
-                    model,
-                    word(model, Msg::DoctorTitle),
-                    word(model, Msg::DoctorIntro),
-                )),
+                .child(dynamic(move || {
+                    let (list, _) = checks.get();
+                    view()
+                        .children(
+                            list.into_iter()
+                                .enumerate()
+                                .map(move |(i, c)| row(model, i, c)),
+                        )
+                        .into_element()
+                })),
         )
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .gap_2()
-                .child(
-                    text(move || SharedString::from(summary()))
-                        .flex_1()
-                        .min_w(px(180.0))
-                        .font_weight(FontWeight::MEDIUM),
-                )
-                .child(
-                    button(model, "")
-                        .label_fn(word(model, Msg::DoctorRecheck))
-                        .icon(ui::icons::RESET)
-                        .size(ButtonSize::Small)
-                        .variant(ButtonVariant::Ghost)
-                        .on_press(move || recheck(model)),
-                )
-                .child(
-                    button(model, "")
-                        .label_fn(word(model, Msg::DoctorCopyReport))
-                        .size(ButtonSize::Small)
-                        .on_press(move || {
-                            let m = model.get();
-                            drop(set_clipboard(doctor::report(&m, &checks.get().0)));
-                            ui::notify(ui::Tone::Success, m.word(Msg::DoctorCopied));
-                        }),
-                ),
-        )
-        .child(dynamic(move || {
-            let (list, _) = checks.get();
-            view()
-                .children(
-                    list.into_iter()
-                        .enumerate()
-                        .map(move |(i, c)| row(model, i, c)),
-                )
-                .into_element()
-        }))
 }

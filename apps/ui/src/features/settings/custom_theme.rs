@@ -295,8 +295,76 @@ pub(super) fn custom_theme(model: Signal<Model>) -> impl IntoElement {
             )
         },
     );
-    surface(model)
-        .title_fn(move || model.get().word(Msg::CustomTheme).into())
+    let expanded = signal(model.get_untracked().theme == ThemeId::Custom);
+    effect(move || {
+        if model.get().theme == ThemeId::Custom {
+            expanded.set(true);
+        }
+    });
+    let header = view()
+        .test_id("custom-theme-toggle")
+        .role(AccessibilityRole::Button)
+        .label(move || {
+            let m = model.get();
+            format!(
+                "{} — {}",
+                m.word(Msg::CustomTheme),
+                m.word(Msg::CustomStartFrom)
+            )
+        })
+        .accessibility_state(move || AccessibilityState {
+            expanded: Some(expanded.get()),
+            ..Default::default()
+        })
+        .on_press(move || expanded.set(!expanded.get_untracked()))
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .px_2()
+        .py_1p5()
+        .rounded(px(scale::radius::CONTROL))
+        .transition_colors()
+        .duration(ui::motion::ms(ui::motion::FAST))
+        .hover(move |s| s.bg(palette(model).hairline))
+        .focus(move |s| {
+            s.ring(px(2.0))
+                .ring_color(palette(model).primary.opacity(0.55))
+        })
+        .child(
+            view()
+                .text_color(move || palette(model).muted)
+                .rotate(move || {
+                    Radians(if expanded.get() {
+                        std::f32::consts::FRAC_PI_2
+                    } else {
+                        0.0
+                    })
+                })
+                .transition_transform()
+                .duration(ui::motion::ms(ui::motion::FAST))
+                .child(ui::icon::glyph("M9 6L15 12L9 18", scale::icon::SM)),
+        )
+        .child(
+            text(move || model.get().word(Msg::CustomTheme))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(px(scale::text::SUBTITLE)),
+        )
+        .child(
+            text(move || {
+                if expanded.get() {
+                    SharedString::default()
+                } else {
+                    model.get().word(Msg::CustomStartFrom).into()
+                }
+            })
+            .flex_1()
+            .text_size(px(scale::text::CAPTION))
+            .text_color(move || palette(model).muted),
+        );
+    let header = ui::motion::feedback(header);
+    let body = view()
+        .pt_3()
+        .gap_3()
         .child(
             text(move || model.get().word(Msg::CustomThemeHelp))
                 .text_size(px(scale::text::CAPTION))
@@ -336,5 +404,12 @@ pub(super) fn custom_theme(model: Signal<Model>) -> impl IntoElement {
                             })
                         }),
                 ),
-        )
+        );
+    surface(model).child(
+        nsh_base::collapsible()
+            .open(expanded)
+            .reveal(true)
+            .content(body)
+            .child(header),
+    )
 }

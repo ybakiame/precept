@@ -7,7 +7,7 @@ use precept_ui_core::{
     i18n::Msg,
 };
 use tokens::palette;
-use ui::{field, scale, surface, tabs};
+use ui::{scale, setting_row, surface, tabs};
 
 fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
     move || model.with(|m| m.word(key)).into()
@@ -101,22 +101,29 @@ pub(super) fn window_material(model: Signal<Model>) -> impl IntoElement {
     surface(model)
         .title_fn(word(model, Msg::WindowMaterial))
         .child(
-            field(model, word(model, Msg::WindowMaterial), choices).help(move || {
-                model
-                    .with(|m| {
-                        let help = held_solid(m).unwrap_or(if crate::material::needs_restart(m) {
-                            Msg::MaterialRestart
-                        } else {
-                            Msg::MaterialHelp
-                        });
-                        m.word(help)
-                    })
-                    .into()
-            }),
+            view()
+                .gap_0()
+                .child(
+                    setting_row(model, word(model, Msg::WindowMaterial), choices)
+                        .help(move || {
+                            model
+                                .with(|m| {
+                                    let help = held_solid(m).unwrap_or(
+                                        if crate::material::needs_restart(m) {
+                                            Msg::MaterialRestart
+                                        } else {
+                                            Msg::MaterialHelp
+                                        },
+                                    );
+                                    m.word(help)
+                                })
+                                .into()
+                        })
+                        .divided(false),
+                )
+                .child(
+                    setting_row(model, word(model, Msg::BackgroundOpacity), opacity_control)
+                        .divided(true),
+                ),
         )
-        .child(field(
-            model,
-            word(model, Msg::BackgroundOpacity),
-            opacity_control,
-        ))
 }

@@ -58,6 +58,7 @@ fn settings_derive_a_custom_theme_and_offer_window_materials_where_they_exist() 
     app.wait_for("Project: alpha").unwrap();
     app.press("Settings").unwrap();
     app.wait_for("Custom theme").unwrap();
+    app.press("Custom theme").unwrap();
     app.wait_until(
         "contrast readout",
         within,

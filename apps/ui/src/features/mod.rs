@@ -263,12 +263,14 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
         lines.extend(super::runtime_lines(current.locale));
         return body.child(
             view()
+                .w_full()
+                .max_w(px(ui::scale::layout::CONTENT_WIDE))
                 .flex_row()
                 .items_start()
                 .gap_3()
                 .style_when(compact, |s| s.flex_col().gap_2())
                 .child(view().flex_1().min_w_0().child(daemon(model)))
-                .child(view().flex_1().min_w_0().child(card(
+                .child(view().flex_1().min_w_0().child(diagnostics_card(
                     model,
                     current.word(Msg::Diagnostics),
                     lines,
@@ -281,4 +283,34 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
         _ => current.word(Msg::Diagnostics),
     };
     body.child(card(model, title, lines))
+}
+
+fn diagnostics_card(
+    model: Signal<Model>,
+    title: &'static str,
+    lines: Vec<String>,
+) -> impl IntoElement {
+    let mut props = ui::properties(model);
+    let mut has_props = false;
+    let mut plain = Vec::new();
+    for line in lines {
+        if let Some((label, value)) = line.split_once(": ") {
+            props = props.row(label.to_owned(), value);
+            has_props = true;
+        } else {
+            plain.push(line);
+        }
+    }
+    let mut card = ui::surface(model).title(title);
+    if has_props {
+        card = card.child(props);
+    }
+    if !plain.is_empty() {
+        card = card.child(view().gap_1().children(plain.into_iter().map(move |line| {
+            text(line)
+                .text_size(px(ui::scale::text::BODY))
+                .text_color(move || tokens::palette(model).muted)
+        })));
+    }
+    card
 }
