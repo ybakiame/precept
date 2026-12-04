@@ -68,6 +68,7 @@ impl Service {
                     | "project.propose"
                     | "project.gate"
                     | "project.builtins"
+                    | "builtins.defaults"
             )
         {
             return self

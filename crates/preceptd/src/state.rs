@@ -19,6 +19,7 @@ use std::{
 /// from minting unbounded agent credentials and keeps per-request root checks
 /// small. The real capacities are bounded elsewhere (IPC peers, Profile commits).
 pub const MAX_PROJECTS: usize = 256;
+pub const MAX_BUILTINS: usize = 128;
 const MAX_FILE: u64 = 256 * 1024;
 pub const PROJECTS: &str = "projects.json";
 pub const STARTUP: &str = "startup.json";
@@ -45,11 +46,20 @@ struct ProjectEntry {
     /// The operator's display name for it; absent shows the name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     label: Option<String>,
-    /// Enabled built-in rule ids for this project.
+    /// Built-in rule ids explicitly enabled for this project.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     builtins: BTreeSet<String>,
+    /// Built-in rule ids explicitly disabled for this project.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    builtins_off: BTreeSet<String>,
 }
-/// The operator's per-project switches kept with the project set.
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct BuiltinOverrides {
+    pub on: BTreeSet<String>,
+    pub off: BTreeSet<String>,
+}
+/// The operator's settings kept with the project set.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Switches {
     /// External agents off (agent credential not published).
@@ -60,17 +70,27 @@ pub struct Switches {
     pub gated: BTreeSet<String>,
     /// Display names the operator gave (presentation only; never an identity).
     pub labels: BTreeMap<String, String>,
-    /// Enabled built-in rule ids per project.
-    pub builtins: BTreeMap<String, BTreeSet<String>>,
+    pub builtin_defaults: BTreeSet<String>,
+    pub builtin_overrides: BTreeMap<String, BuiltinOverrides>,
 }
 impl Switches {
-    /// A project (re)joins or leaves: shared with agents, no suggestions, no gate, no built-ins.
+    /// A project (re)joins or leaves: shared with agents, no suggestions, no gate,
+    /// and no built-in overrides.
     pub fn reset(&mut self, name: &str) {
         self.withheld.remove(name);
         self.proposers.remove(name);
         self.gated.remove(name);
         self.labels.remove(name);
-        self.builtins.remove(name);
+        self.builtin_overrides.remove(name);
+    }
+
+    pub fn effective_builtins(&self, project: &str) -> BTreeSet<String> {
+        let mut effective = self.builtin_defaults.clone();
+        if let Some(overrides) = self.builtin_overrides.get(project) {
+            effective.extend(overrides.on.iter().cloned());
+            effective.retain(|id| !overrides.off.contains(id));
+        }
+        effective
     }
 }
 /// The longest display name, in characters.
@@ -90,6 +110,8 @@ fn shared() -> bool {
 struct ProjectsFile {
     format: u32,
     projects: Vec<ProjectEntry>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    builtin_defaults: BTreeSet<String>,
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -203,8 +225,15 @@ impl StateDir {
         let mut seen = HashSet::new();
         let mut projects = BTreeMap::new();
         let mut identities = BTreeMap::new();
-        let mut switches = Switches::default();
-        for entry in file.projects {
+        let mut switches = Switches {
+            builtin_defaults: file.builtin_defaults,
+            ..Switches::default()
+        };
+        if switches.builtin_defaults.len() > MAX_BUILTINS {
+            return Err(Error::InvalidRequest);
+        }
+        retain_catalog_ids(&mut switches.builtin_defaults)?;
+        for mut entry in file.projects {
             // Names collide case-insensitively, like their credential files.
             if !precept_ipc::valid_project(&entry.name)
                 || !seen.insert(entry.name.to_ascii_lowercase())
@@ -228,16 +257,19 @@ impl StateDir {
                 }
                 switches.labels.insert(entry.name.clone(), label);
             }
-            if !entry.builtins.is_empty() {
-                if entry.builtins.len() > 128
-                    || entry
-                        .builtins
-                        .iter()
-                        .any(|id| !precept_core::contracts::valid_id(id))
-                {
-                    return Err(Error::InvalidRequest);
-                }
-                switches.builtins.insert(entry.name.clone(), entry.builtins);
+            if entry.builtins.len() + entry.builtins_off.len() > MAX_BUILTINS {
+                return Err(Error::InvalidRequest);
+            }
+            retain_catalog_ids(&mut entry.builtins)?;
+            retain_catalog_ids(&mut entry.builtins_off)?;
+            if !entry.builtins.is_empty() || !entry.builtins_off.is_empty() {
+                switches.builtin_overrides.insert(
+                    entry.name.clone(),
+                    BuiltinOverrides {
+                        on: entry.builtins,
+                        off: entry.builtins_off,
+                    },
+                );
             }
             if let Some(identity) = entry.identity {
                 identities.insert(entry.name.clone(), identity);
@@ -257,17 +289,26 @@ impl StateDir {
         }
         let file = ProjectsFile {
             format: 1,
+            builtin_defaults: switches.builtin_defaults.clone(),
             projects: projects
                 .iter()
-                .map(|(name, root)| ProjectEntry {
-                    name: name.clone(),
-                    root: root.clone(),
-                    identity: identities.get(name).cloned(),
-                    agents: !switches.withheld.contains(name),
-                    propose: switches.proposers.contains(name),
-                    gate: switches.gated.contains(name),
-                    label: switches.labels.get(name).cloned(),
-                    builtins: switches.builtins.get(name).cloned().unwrap_or_default(),
+                .map(|(name, root)| {
+                    let overrides = switches
+                        .builtin_overrides
+                        .get(name)
+                        .cloned()
+                        .unwrap_or_default();
+                    ProjectEntry {
+                        name: name.clone(),
+                        root: root.clone(),
+                        identity: identities.get(name).cloned(),
+                        agents: !switches.withheld.contains(name),
+                        propose: switches.proposers.contains(name),
+                        gate: switches.gated.contains(name),
+                        label: switches.labels.get(name).cloned(),
+                        builtins: overrides.on,
+                        builtins_off: overrides.off,
+                    }
                 })
                 .collect(),
         };
@@ -336,6 +377,14 @@ impl StateDir {
     }
 }
 
+fn retain_catalog_ids(ids: &mut BTreeSet<String>) -> Result<()> {
+    if ids.iter().any(|id| !precept_core::contracts::valid_id(id)) {
+        return Err(Error::InvalidRequest);
+    }
+    ids.retain(|id| precept_core::builtins::get(id).is_some());
+    Ok(())
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
@@ -379,9 +428,13 @@ mod tests {
             proposers: all.clone(),
             gated: all,
             labels: BTreeMap::from([("alpha".to_string(), "Alpha · 主线".to_string())]),
-            builtins: BTreeMap::from([(
-                "alpha".to_string(),
-                BTreeSet::from(["retry-memory-discipline".to_string()]),
+            builtin_defaults: BTreeSet::from(["destructive-git-guard".into()]),
+            builtin_overrides: BTreeMap::from([(
+                "alpha".into(),
+                BuiltinOverrides {
+                    on: BTreeSet::from(["retry-memory-discipline".into()]),
+                    off: BTreeSet::from(["destructive-git-guard".into()]),
+                },
             )]),
         };
         let identities = BTreeMap::from([("alpha".to_string(), identity())]);
@@ -424,6 +477,52 @@ mod tests {
         assert!(s.load_startup().unwrap().is_none());
     }
     #[test]
+    fn project_entries_with_only_builtins_keep_their_explicit_rules() {
+        let (_t, s) = scratch("precept-state-builtins-");
+        s.write(
+            PROJECTS,
+            br#"{"format":1,"projects":[{"name":"alpha","root":"/a","builtins":["retry-memory-discipline","unknown-rule"]}]}"#,
+        )
+        .unwrap();
+        let (_, _, switches) = s.load_projects().unwrap();
+        let enabled = BTreeSet::from(["retry-memory-discipline".into()]);
+        assert!(switches.builtin_defaults.is_empty());
+        assert!(switches.builtin_overrides["alpha"].off.is_empty());
+        assert_eq!(switches.builtin_overrides["alpha"].on, enabled);
+        assert_eq!(switches.effective_builtins("alpha"), enabled);
+        assert!(switches.effective_builtins("beta").is_empty());
+    }
+
+    #[test]
+    fn effective_builtins_merge_defaults_and_overrides_and_reset_only_the_project() {
+        let mut switches = Switches {
+            builtin_defaults: BTreeSet::from(["destructive-git-guard".into()]),
+            builtin_overrides: BTreeMap::from([(
+                "alpha".into(),
+                BuiltinOverrides {
+                    on: BTreeSet::from(["retry-memory-discipline".into()]),
+                    off: BTreeSet::from(["destructive-git-guard".into()]),
+                },
+            )]),
+            ..Switches::default()
+        };
+        assert_eq!(
+            switches.effective_builtins("alpha"),
+            BTreeSet::from(["retry-memory-discipline".into()])
+        );
+        assert_eq!(
+            switches.effective_builtins("beta"),
+            switches.builtin_defaults
+        );
+        switches.reset("alpha");
+        assert!(switches.builtin_overrides.is_empty());
+        assert_eq!(
+            switches.effective_builtins("alpha"),
+            switches.builtin_defaults
+        );
+    }
+
+    #[test]
     fn malformed_shared_oversized_or_colliding_state_refuses() {
         let (_t, s) = scratch("precept-state-bad-");
         let put = |text: &str| {
@@ -441,6 +540,8 @@ mod tests {
             r#"{"format":1,"projects":[{"name":"a","root":"/a","label":" padded "}]}"#,
             r#"{"format":1,"projects":[{"name":"a","root":"/a","label":""}]}"#,
             r#"{"format":1,"projects":[{"name":"a","root":"/a","builtins":["../bad"]}]}"#,
+            r#"{"format":1,"projects":[{"name":"a","root":"/a","builtins_off":["../bad"]}]}"#,
+            r#"{"format":1,"projects":[],"builtin_defaults":["../bad"]}"#,
         ] {
             put(bad);
             assert!(s.load_projects().is_err(), "{bad}");

@@ -276,6 +276,50 @@ pub async fn profile(location: &Location, command: Profile) -> Result<Value> {
     };
     precept_ipc::operator::control(location, method, params).await
 }
+#[derive(Subcommand)]
+pub enum Builtins {
+    /// Read or change the built-in rules inherited by all projects.
+    Defaults {
+        #[arg(long)]
+        enable: Vec<String>,
+        #[arg(long)]
+        disable: Vec<String>,
+        /// Add the recommended built-in rules to the defaults.
+        #[arg(long)]
+        recommended: bool,
+    },
+}
+
+pub async fn builtins(location: &Location, command: Builtins) -> Result<Value> {
+    let Builtins::Defaults {
+        mut enable,
+        disable,
+        recommended,
+    } = command;
+    if recommended {
+        add_recommended(&mut enable, &disable, &[]);
+    }
+    project_write(
+        location,
+        "builtins.defaults",
+        json!({"enable": enable, "disable": disable}),
+    )
+    .await
+}
+
+fn add_recommended(enable: &mut Vec<String>, disable: &[String], inherit: &[String]) {
+    for id in precept_core::builtins::recommended_ids() {
+        if !disable
+            .iter()
+            .chain(inherit)
+            .chain(enable.iter())
+            .any(|other| other == id)
+        {
+            enable.push(id.to_owned());
+        }
+    }
+}
+
 /// The daemon's project set. `check` is a read; `add` and `remove` need the
 /// current Profile's write grant (`profile write enable`).
 #[derive(Subcommand)]
@@ -303,14 +347,17 @@ pub enum Project {
     },
     /// How an MCP client starts precept-mcp for this project (paths, no token).
     Mcp { name: String },
-    /// List or toggle built-in workflow and safety rules for a project.
+    /// List built-in rules or set overrides for a project.
     Builtins {
         name: String,
         #[arg(long = "enable")]
         enable: Vec<String>,
         #[arg(long = "disable")]
         disable: Vec<String>,
-        /// Enable every recommended built-in rule for this project.
+        /// Clear a project override so the rule follows the default.
+        #[arg(long)]
+        inherit: Vec<String>,
+        /// Explicitly enable the recommended rules for this project.
         #[arg(long)]
         recommended: bool,
     },
@@ -435,19 +482,20 @@ pub async fn project(location: &Location, command: Project) -> Result<Value> {
             name,
             mut enable,
             disable,
+            inherit,
             recommended,
         } => {
-            if enable.is_empty() && disable.is_empty() && !recommended {
-                let list =
-                    precept_ipc::operator::control(location, "project.list", json!({})).await?;
-                let active: std::collections::BTreeSet<String> = list
+            if enable.is_empty() && disable.is_empty() && inherit.is_empty() && !recommended {
+                let list = control(location, "project.list", json!({})).await?;
+                let entry = list
                     .as_array()
                     .and_then(|arr| arr.iter().find(|p| p["name"].as_str() == Some(&name)))
-                    .ok_or(Error::NotFound)?["builtins"]
+                    .ok_or(Error::NotFound)?;
+                let active: std::collections::BTreeSet<&str> = entry["builtins"]
                     .as_array()
                     .into_iter()
                     .flatten()
-                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .filter_map(Value::as_str)
                     .collect();
                 let entries: Vec<Value> = precept_core::builtins::ALL
                     .iter()
@@ -464,19 +512,18 @@ pub async fn project(location: &Location, command: Project) -> Result<Value> {
                         })
                     })
                     .collect();
-                return Ok(json!({"name": name, "builtins": entries}));
+                return Ok(json!({
+                    "name": name, "builtins": entries, "overrides": entry["overrides"],
+                    "defaults": entry["defaults"],
+                }));
             }
             if recommended {
-                for id in precept_core::builtins::recommended_ids() {
-                    if !disable.iter().any(|d| d == id) && !enable.iter().any(|e| e == id) {
-                        enable.push(id.to_owned());
-                    }
-                }
+                add_recommended(&mut enable, &disable, &inherit);
             }
-            precept_ipc::operator::control(
+            project_write(
                 location,
                 "project.builtins",
-                json!({"name": name, "enable": enable, "disable": disable}),
+                json!({"name": name, "enable": enable, "disable": disable, "inherit": inherit}),
             )
             .await
         }

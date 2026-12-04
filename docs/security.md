@@ -145,9 +145,9 @@ separate design with its own threat model.
   against unrelated concurrent editors.
 - The pre-tool gate is off until the Operator turns it on per project
   (`project.gate`). It judges committed hard rules' guards and enabled built-in
-  hard guards (using token-boundary shell segment matching and explicit per-project
-  enablement via `project.builtins`), answers through the project's agent
-  capability, fails open (an unreachable daemon, a timeout or an unknown tool
+  hard guards (using token-boundary shell segment matching and the project's
+  effective set from `builtins.defaults` and `project.builtins`), answers through
+  the project's agent capability, fails open (an unreachable daemon, a timeout or an unknown tool
   allows the call) and records each decision in the evidence chain. It mediates
   only the calls a harness routes through its hook.
 - The optional prompt hook reads the developer's message inside its process

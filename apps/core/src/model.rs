@@ -68,7 +68,7 @@ impl Model {
             rules_builtin_open: false,
             builtin_busy: false,
             builtin_error: None,
-            builtin_recommend_open: false,
+            builtin_recommend_preview: Vec::new(),
             rule_author: Default::default(),
             rule_lint: Default::default(),
             detail_page: 0,
@@ -215,6 +215,9 @@ impl Model {
         self.assess.loaded_key = None;
         self.resolution.loaded_key = None;
         self.profile_info = Default::default();
+        self.builtin_busy = false;
+        self.builtin_error = None;
+        self.builtin_recommend_preview.clear();
         self.profile_setup.busy = false;
         self.profile_setup.error = None;
         self.project_add.write_enabled = None;

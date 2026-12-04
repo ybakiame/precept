@@ -1,28 +1,18 @@
-//! Built-in rules shipped with Precept: explicitly toggled per workspace,
-//! never auto-enabled. Committed repository rules and confirmed preferences of
-//! the same key still outrank them.
+//! Built-in defaults and overrides for the selected workspace. Committed
+//! repository rules and confirmed preferences of the same key outrank them.
 use crate::*;
 use precept_ui_core::builtins::{self, BuiltinRule, Category};
 use precept_ui_core::i18n::{Msg, builtin_words};
 use precept_ui_core::operator::{Enforcement, ExportTarget, RuleExport};
 use precept_ui_core::presentation::sanitize;
+use precept_ui_core::projects::active_entry;
+use precept_ui_core::{BuiltinOverride, ProjectEntry};
+use serde_json::{Value, json};
 use tokens::palette;
 use ui::{BadgeVariant, ButtonSize, ButtonVariant, badge, button, scale, surface};
 
 fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
     move || model.get().word(key).into()
-}
-
-fn active_project_name(m: &Model) -> Option<&str> {
-    m.selected_project
-        .as_deref()
-        .or_else(|| m.project().map(|p| p.name.as_str()))
-}
-
-fn active_entry(m: &Model) -> Option<&precept_ui_core::ProjectEntry> {
-    let name = active_project_name(m)?;
-    let data = m.data.as_ref()?;
-    data.directory.iter().find(|entry| entry.name == name)
 }
 
 fn localized_title(m: &Model, rule: &BuiltinRule) -> String {
@@ -37,79 +27,90 @@ fn localized_summary(m: &Model, rule: &BuiltinRule) -> String {
         .to_owned()
 }
 
-fn apply_builtins(
-    model: Signal<Model>,
-    project: String,
-    enable: Vec<String>,
-    disable: Vec<String>,
-    toast: String,
-) {
-    let epoch = model.get().epoch;
+fn writes_ready(m: &Model) -> bool {
+    m.live && m.project_add.write_enabled == Some(true) && !m.builtin_busy
+}
+
+fn apply_builtins(model: Signal<Model>, method: &'static str, params: Value, toast: String) {
+    let (connection_epoch, profile_epoch) = {
+        let m = model.get();
+        if !writes_ready(&m) {
+            return;
+        }
+        (m.connection_epoch, m.profile_epoch)
+    };
     model.update(|m| {
         m.builtin_busy = true;
         m.builtin_error = None;
     });
-    features::profile::call(
+    features::profile::call(model, method, params, move |model, m, result| {
+        if m.connection_epoch != connection_epoch {
+            return;
+        }
+        m.builtin_busy = false;
+        m.builtin_recommend_preview.clear();
+        if m.profile_epoch != profile_epoch {
+            return;
+        }
+        match result {
+            Ok(_) => {
+                m.resolution.loaded_key = None;
+                ui::notify(ui::Tone::Success, toast);
+                spawn(async move { crate::load(model) });
+            }
+            Err(code) => m.builtin_error = Some(code.into()),
+        }
+    });
+}
+
+fn toggle_default(model: Signal<Model>, rule: &BuiltinRule, enabled: bool) {
+    let m = model.get();
+    let (field, message) = if enabled {
+        ("enable", Msg::ToastBuiltinDefaultOn)
+    } else {
+        ("disable", Msg::ToastBuiltinDefaultOff)
+    };
+    let toast = m
+        .word(message)
+        .replace("{name}", &localized_title(&m, rule));
+    apply_builtins(
         model,
-        "project.builtins",
-        serde_json::json!({
-            "name": project,
-            "enable": enable,
-            "disable": disable,
-        }),
-        move |model, m, r| {
-            if m.epoch != epoch {
-                return;
-            }
-            m.builtin_busy = false;
-            match r {
-                Ok(_) => {
-                    m.builtin_recommend_open = false;
-                    m.resolution.loaded_key = None;
-                    ui::notify(ui::Tone::Success, toast);
-                    spawn(async move { crate::load(model) });
-                }
-                Err(code) => m.builtin_error = Some(code.into()),
-            }
-        },
+        "builtins.defaults",
+        json!({(field): [rule.id]}),
+        toast,
     );
 }
 
-fn toggle_rule(model: Signal<Model>, rule: &'static BuiltinRule, enabled: bool) {
+fn set_override(model: Signal<Model>, rule: &BuiltinRule, choice: BuiltinOverride) {
     let m = model.get();
-    let Some(project) = active_project_name(&m).map(str::to_owned) else {
-        return;
+    let Some(project) = m.project() else { return };
+    let (field, message) = match choice {
+        BuiltinOverride::Inherit => ("inherit", Msg::ToastBuiltinInherit),
+        BuiltinOverride::On => ("enable", Msg::ToastBuiltinOn),
+        BuiltinOverride::Off => ("disable", Msg::ToastBuiltinOff),
     };
-    let title = localized_title(&m, rule);
     let toast = m
-        .word(if enabled {
-            Msg::ToastBuiltinOn
-        } else {
-            Msg::ToastBuiltinOff
-        })
-        .replace("{name}", &title);
-    let (enable, disable) = if enabled {
-        (vec![rule.id.to_owned()], vec![])
-    } else {
-        (vec![], vec![rule.id.to_owned()])
-    };
-    apply_builtins(model, project, enable, disable, toast);
+        .word(message)
+        .replace("{name}", &localized_title(&m, rule));
+    apply_builtins(
+        model,
+        "project.builtins",
+        json!({"name": project.name, (field): [rule.id]}),
+        toast,
+    );
 }
 
 fn enable_recommended(model: Signal<Model>) {
     let m = model.get();
-    let Some(project) = active_project_name(&m).map(str::to_owned) else {
-        return;
-    };
-    let enable: Vec<String> = builtins::recommended_ids()
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
-    if enable.is_empty() {
-        return;
+    if !m.builtin_recommend_preview.is_empty() {
+        let toast = m.word(Msg::ToastBuiltinRecommended).to_owned();
+        apply_builtins(
+            model,
+            "builtins.defaults",
+            json!({"enable": m.builtin_recommend_preview}),
+            toast,
+        );
     }
-    let toast = m.word(Msg::ToastBuiltinRecommended).to_owned();
-    apply_builtins(model, project, enable, vec![], toast);
 }
 
 fn open_export(model: Signal<Model>, id: String) {
@@ -140,13 +141,61 @@ fn rule_row(
     model: Signal<Model>,
     m: &Model,
     rule: &'static BuiltinRule,
-    enabled: bool,
-    controls_ready: bool,
+    entry: Option<&ProjectEntry>,
 ) -> AnyElement {
     let title = localized_title(m, rule);
     let summary = localized_summary(m, rule);
     let key = sanitize(rule.key, 64);
     let spoken_toggle = m.word(Msg::BuiltinToggleSpoken).replace("{title}", &title);
+    let spoken_override = m
+        .word(Msg::BuiltinOverrideSpoken)
+        .replace("{title}", &title);
+    let enabled = entry.is_some_and(|entry| entry.builtins.iter().any(|id| id == rule.id));
+    let default_on = entry.is_some_and(|entry| entry.defaults.iter().any(|id| id == rule.id));
+    let choice = entry.map_or(BuiltinOverride::Inherit, |entry| {
+        entry.overrides.choice(rule.id)
+    });
+    let has_project = entry.is_some() && m.project().is_some();
+    let project_choice = ui::tabs(model)
+        .spoken(move || spoken_override.clone().into())
+        .disabled(move || !has_project || !writes_ready(&model.get()))
+        .add_fn_id(
+            format!("rules.builtin.inherit.{}", rule.id),
+            word(
+                model,
+                if default_on {
+                    Msg::BuiltinDefaultOn
+                } else {
+                    Msg::BuiltinDefaultOff
+                },
+            ),
+            move || choice == BuiltinOverride::Inherit,
+            move || {
+                if choice != BuiltinOverride::Inherit {
+                    set_override(model, rule, BuiltinOverride::Inherit);
+                }
+            },
+        )
+        .add_fn_id(
+            format!("rules.builtin.on.{}", rule.id),
+            word(model, Msg::BuiltinOn),
+            move || choice == BuiltinOverride::On,
+            move || {
+                if choice != BuiltinOverride::On {
+                    set_override(model, rule, BuiltinOverride::On);
+                }
+            },
+        )
+        .add_fn_id(
+            format!("rules.builtin.off.{}", rule.id),
+            word(model, Msg::BuiltinOff),
+            move || choice == BuiltinOverride::Off,
+            move || {
+                if choice != BuiltinOverride::Off {
+                    set_override(model, rule, BuiltinOverride::Off);
+                }
+            },
+        );
     let spoken_details = format!("{} · {key}", m.word(Msg::Details));
     let mut header = view()
         .flex_1()
@@ -196,7 +245,7 @@ fn rule_row(
         ),
         None => (None, None),
     };
-    let toggle_id = format!("rules.builtin.toggle.{}", rule.id);
+    let toggle_id = format!("rules.builtin.default.{}", rule.id);
     let detail_id = rule.id.to_owned();
     let export_id = rule.id.to_owned();
     let mut body = view()
@@ -212,20 +261,43 @@ fn rule_row(
                 .items_center()
                 .gap_2()
                 .child(header)
-                .children(resolved_badge)
-                .child(ui::switch_id(
-                    model,
-                    toggle_id,
-                    move || spoken_toggle.clone().into(),
-                    move || enabled,
-                    move || !controls_ready || model.get().builtin_busy,
-                    move |next| toggle_rule(model, rule, next),
-                )),
+                .children(resolved_badge),
         )
         .child(
             text(summary)
                 .text_size(px(scale::text::BODY))
                 .text_color(move || palette(model).text),
+        )
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_4()
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(text(m.word(Msg::BuiltinAllProjects)))
+                        .child(ui::switch_id(
+                            model,
+                            toggle_id,
+                            move || spoken_toggle.clone().into(),
+                            move || default_on,
+                            move || !writes_ready(&model.get()),
+                            move |next| toggle_default(model, rule, next),
+                        )),
+                )
+                .child(
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .child(text(m.word(Msg::BuiltinThisProject)))
+                        .child(project_choice),
+                ),
         )
         .child(
             view()
@@ -255,7 +327,9 @@ fn rule_row(
                         .label_fn(word(model, Msg::ExportRule))
                         .size(ButtonSize::Small)
                         .variant(ButtonVariant::Ghost)
-                        .disabled(move || !controls_ready || model.get().operator.export_busy)
+                        .disabled(move || {
+                            !has_project || !model.get().live || model.get().operator.export_busy
+                        })
                         .on_press(move || open_export(model, export_id.clone())),
                 ),
         );
@@ -274,18 +348,11 @@ fn category_section(
     m: &Model,
     title: Msg,
     category: Category,
-    enabled_ids: &std::collections::BTreeSet<&str>,
-    controls_ready: bool,
+    entry: Option<&ProjectEntry>,
 ) -> AnyElement {
     let mut rows = view().gap_2();
     for rule in builtins::ALL.iter().filter(|r| r.category == category) {
-        rows = rows.child(rule_row(
-            model,
-            m,
-            rule,
-            enabled_ids.contains(rule.id),
-            controls_ready,
-        ));
+        rows = rows.child(rule_row(model, m, rule, entry));
     }
     view()
         .gap_2()
@@ -300,9 +367,6 @@ fn category_section(
 
 /// Preview dialog listing recommended built-in rules before enabling them.
 pub(crate) fn recommend_dialog(model: Signal<Model>) -> impl IntoElement {
-    let recommended: Vec<&'static BuiltinRule> =
-        builtins::ALL.iter().filter(|r| r.recommended).collect();
-    let count = recommended.len();
     ui::dialog(model, "")
         .size(ui::DialogSize::Medium)
         .title_fn(word(model, Msg::BuiltinRecommendTitle))
@@ -310,7 +374,11 @@ pub(crate) fn recommend_dialog(model: Signal<Model>) -> impl IntoElement {
         .content_fn(move || {
             let m = model.get();
             let mut list = view().gap_2().w_full();
-            for rule in &recommended {
+            for rule in m
+                .builtin_recommend_preview
+                .iter()
+                .filter_map(|id| builtins::get(id))
+            {
                 list = list.child(
                     view()
                         .p_2()
@@ -329,36 +397,38 @@ pub(crate) fn recommend_dialog(model: Signal<Model>) -> impl IntoElement {
         })
         .cancel_fn(word(model, Msg::Cancel))
         .confirm_fn(move || {
-            model
-                .get()
-                .word(Msg::BuiltinRecommendApply)
-                .replace("{count}", &count.to_string())
+            let m = model.get();
+            m.word(Msg::BuiltinRecommendApply)
+                .replace("{count}", &m.builtin_recommend_preview.len().to_string())
                 .into()
         })
-        .confirm_disabled(move || model.get().builtin_busy || active_entry(&model.get()).is_none())
-        .open(move || model.get().builtin_recommend_open)
-        .on_cancel(move || model.update(|m| m.builtin_recommend_open = false))
+        .confirm_disabled(move || !writes_ready(&model.get()))
+        .open(move || !model.get().builtin_recommend_preview.is_empty())
+        .on_cancel(move || model.update(|m| m.builtin_recommend_preview.clear()))
         .on_confirm(move || enable_recommended(model))
 }
 
 pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
     let m = model.get();
     let entry = active_entry(&m);
-    let controls_ready = m.live && entry.is_some();
-    let enabled_ids: std::collections::BTreeSet<&str> = entry
-        .map(|e| e.builtins.iter().map(String::as_str).collect())
-        .unwrap_or_default();
-    let enabled_count = builtins::ALL
+    let enabled_ids = entry
+        .as_ref()
+        .map_or(&[][..], |entry| entry.builtins.as_slice());
+    let enabled_count = enabled_ids.len();
+    let has_hard_enabled = enabled_ids
         .iter()
-        .filter(|r| enabled_ids.contains(r.id))
-        .count();
-    let has_hard_enabled = builtins::ALL
-        .iter()
-        .any(|r| enabled_ids.contains(r.id) && r.enforcement == Enforcement::Hard);
-    let gate_off = entry.is_some_and(|e| !e.gate);
-    let rec_pending = builtins::ALL
-        .iter()
-        .any(|r| r.recommended && !enabled_ids.contains(r.id));
+        .filter_map(|id| builtins::get(id))
+        .any(|rule| rule.enforcement == Enforcement::Hard);
+    let gate_off = entry.as_ref().is_some_and(|e| !e.gate);
+    let recommended: Vec<_> = builtins::recommended_ids()
+        .into_iter()
+        .filter(|id| {
+            !entry
+                .as_ref()
+                .is_some_and(|entry| entry.defaults.iter().any(|enabled| enabled == id))
+        })
+        .collect();
+    let rec_pending = !recommended.is_empty();
 
     let mut out = view().gap_4().child(
         surface(model).child(
@@ -390,20 +460,25 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                                 .label_fn(word(model, Msg::BuiltinEnableRecommended))
                                 .size(ButtonSize::Small)
                                 .variant(ButtonVariant::Primary)
-                                .disabled(move || {
-                                    !controls_ready || !rec_pending || model.get().builtin_busy
-                                })
+                                .disabled(move || !rec_pending || !writes_ready(&model.get()))
                                 .on_press(move || {
-                                    model.update(|m| m.builtin_recommend_open = true)
+                                    model.update(|m| {
+                                        m.builtin_recommend_preview = recommended.clone()
+                                    })
                                 }),
                         ),
                 )
                 .child(
-                    text(m.word(if controls_ready {
-                        Msg::BuiltinIntro
-                    } else {
-                        Msg::BuiltinOfflineHelp
-                    }))
+                    text(move || {
+                        let m = model.get();
+                        m.word(if !m.live {
+                            Msg::BuiltinOfflineHelp
+                        } else if m.project_add.write_enabled != Some(true) {
+                            Msg::BuiltinWritesOff
+                        } else {
+                            Msg::BuiltinIntro
+                        })
+                    })
                     .text_size(px(scale::text::CAPTION))
                     .text_color(move || palette(model).muted),
                 ),
@@ -450,15 +525,13 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
         &m,
         Msg::BuiltinCatWorkflow,
         Category::Workflow,
-        &enabled_ids,
-        controls_ready,
+        entry.as_ref(),
     ))
     .child(category_section(
         model,
         &m,
         Msg::BuiltinCatSafety,
         Category::Safety,
-        &enabled_ids,
-        controls_ready,
+        entry.as_ref(),
     ))
 }

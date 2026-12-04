@@ -700,13 +700,23 @@ fn builtin_row(
         m,
         m.resolution.data.as_ref().and_then(|d| d.builtin(&b.id)),
     );
+    let entry = precept_ui_core::projects::active_entry(m);
+    let source = entry.as_ref().map_or(Msg::RuleSourceBuiltIn, |entry| {
+        if entry.overrides.choice(&b.id) == precept_ui_core::BuiltinOverride::On {
+            Msg::BuiltinThisProject
+        } else if entry.defaults.contains(&b.id) {
+            Msg::BuiltinAllProjects
+        } else {
+            Msg::RuleSourceBuiltIn
+        }
+    });
     let mut meta = view()
         .flex_row()
         .flex_wrap()
         .items_center()
         .gap_2()
         .child(
-            text(m.word(Msg::RuleSourceBuiltIn))
+            text(m.word(source))
                 .text_size(px(ui::scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         )
@@ -716,12 +726,7 @@ fn builtin_row(
             .child(ui::badge(model, m.word(Msg::EnforcementHard)).variant(ui::BadgeVariant::Info));
     }
     if b.guards > 0 {
-        let gate_on = m.project().is_some_and(|p| {
-            m.data
-                .as_ref()
-                .and_then(|d| d.directory.iter().find(|e| e.name == p.name))
-                .is_some_and(|e| e.gate)
-        });
+        let gate_on = entry.is_some_and(|e| e.gate);
         meta = meta
             .child(
                 text(

@@ -303,47 +303,75 @@ fn builtins_persist_resolve_gate_and_export_with_real_daemon() {
     let ctx = f.daemon.call(&agent, "context.get", json!({})).unwrap();
     assert_eq!(ctx["builtin_rules"], json!([]));
 
-    // Validation rejects empty, overlapping, or unknown built-in ids.
-    assert_eq!(
-        f.daemon
-            .control("project.builtins", json!({"name": "alpha"}))
-            .err(),
-        Some(Error::InvalidRequest)
-    );
-    assert_eq!(
-        f.daemon
-            .control(
+    let write = f.daemon.credential("operator-write.cap");
+    let apply = |method, params| f.daemon.call(&write, method, params);
+    for credential in [f.daemon.credential("operator.cap"), agent.clone()] {
+        for (method, params) in [
+            ("builtins.defaults", json!({})),
+            (
+                "builtins.defaults",
+                json!({"enable":["retry-memory-discipline"]}),
+            ),
+            (
                 "project.builtins",
-                json!({"name": "alpha", "enable": ["unknown-builtin"]})
-            )
-            .err(),
-        Some(Error::InvalidRequest)
-    );
+                json!({"name":"alpha","disable":["retry-memory-discipline"]}),
+            ),
+        ] {
+            assert_eq!(
+                f.daemon.call(&credential, method, params),
+                Err(Error::Unauthorized)
+            );
+        }
+    }
     assert_eq!(
-        f.daemon
-            .control(
-                "project.builtins",
-                json!({
-                    "name": "alpha",
-                    "enable": ["retry-memory-discipline"],
-                    "disable": ["retry-memory-discipline"]
-                })
-            )
-            .err(),
-        Some(Error::InvalidRequest)
+        apply("builtins.defaults", json!({})).unwrap(),
+        json!({"defaults":[]})
     );
-
-    // Enable one workflow rule and two safety guard rules.
-    let updated = f
-        .daemon
-        .control(
+    for (method, params) in [
+        ("project.builtins", json!({"name":"alpha"})),
+        (
             "project.builtins",
-            json!({
-                "name": "alpha",
-                "enable": ["retry-memory-discipline", "destructive-git-guard", "sensitive-files-guard"]
-            }),
-        )
-        .unwrap();
+            json!({"name":"alpha","enable":["unknown-builtin"]}),
+        ),
+        (
+            "project.builtins",
+            json!({"name":"alpha","disable":["unknown-builtin"]}),
+        ),
+        (
+            "project.builtins",
+            json!({"name":"alpha","inherit":["unknown-builtin"]}),
+        ),
+        (
+            "project.builtins",
+            json!({"name":"alpha","disable":["retry-memory-discipline"],"inherit":["retry-memory-discipline"]}),
+        ),
+        ("builtins.defaults", json!({"enable":["unknown-builtin"]})),
+        ("builtins.defaults", json!({"disable":["unknown-builtin"]})),
+        (
+            "builtins.defaults",
+            json!({"enable":["retry-memory-discipline"],"disable":["retry-memory-discipline"]}),
+        ),
+        ("builtins.defaults", json!({"name":"alpha"})),
+    ] {
+        assert_eq!(apply(method, params), Err(Error::InvalidRequest));
+    }
+    let defaults = json!(["destructive-git-guard", "retry-memory-discipline"]);
+    assert_eq!(
+        apply("builtins.defaults", json!({"enable": defaults})).unwrap(),
+        json!({"defaults": defaults})
+    );
+    f.register(&b, "beta");
+    let beta = f.daemon.credential("agent-beta.cap");
+    let updated = apply(
+        "project.builtins",
+        json!({"name":"alpha","enable":["sensitive-files-guard"]}),
+    )
+    .unwrap();
+    assert_eq!(updated["defaults"], defaults);
+    assert_eq!(
+        updated["overrides"],
+        json!({"on":["sensitive-files-guard"],"off":[]})
+    );
     assert_eq!(
         updated["builtins"],
         json!([
@@ -411,6 +439,49 @@ fn builtins_persist_resolve_gate_and_export_with_real_daemon() {
     assert_eq!(denied_git["rule"]["id"], "destructive-git-guard");
     assert_eq!(denied_git["rule"]["file"], "built-in");
 
+    // Beta inherits the same hard guard but has its own gate switch.
+    let beta_gate = f
+        .daemon
+        .call(
+            &beta,
+            "gate.check",
+            json!({"tool":"shell","command":"git push --force origin main"}),
+        )
+        .unwrap();
+    assert_eq!(beta_gate["decision"], "allow");
+    assert_eq!(beta_gate["gate"], "off");
+
+    let alpha_off = apply(
+        "project.builtins",
+        json!({"name":"alpha","disable":["destructive-git-guard"]}),
+    )
+    .unwrap();
+    assert_eq!(
+        alpha_off["overrides"],
+        json!({"on":["sensitive-files-guard"],"off":["destructive-git-guard"]})
+    );
+    assert_eq!(
+        alpha_off["builtins"],
+        json!(["retry-memory-discipline", "sensitive-files-guard"])
+    );
+    let overridden_gate = f
+        .daemon
+        .call(
+            &agent,
+            "gate.check",
+            json!({"tool":"shell","command":"git push --force origin main"}),
+        )
+        .unwrap();
+    assert_eq!(overridden_gate["decision"], "allow");
+    assert_eq!(
+        apply(
+            "project.builtins",
+            json!({"name":"alpha","inherit":["destructive-git-guard"]})
+        )
+        .unwrap()["builtins"],
+        updated["builtins"]
+    );
+
     let denied_env = f
         .daemon
         .call(
@@ -463,6 +534,17 @@ fn builtins_persist_resolve_gate_and_export_with_real_daemon() {
             .is_file()
     );
 
+    f.daemon
+        .control("profile.write.disable", json!({}))
+        .unwrap();
+    assert_eq!(
+        f.daemon.call(
+            &write,
+            "builtins.defaults",
+            json!({"disable":["retry-memory-discipline"]})
+        ),
+        Err(Error::Unauthorized)
+    );
     // Persistence across daemon restart.
     f.daemon.kill();
     f.daemon = Daemon::relaunch(f.temp.path(), "run-a");
@@ -474,6 +556,8 @@ fn builtins_persist_resolve_gate_and_export_with_real_daemon() {
         .iter()
         .find(|p| p["name"] == "alpha")
         .unwrap();
+    assert_eq!(alpha_after["defaults"], defaults);
+    assert_eq!(alpha_after["overrides"], updated["overrides"]);
     assert_eq!(
         alpha_after["builtins"],
         json!([

@@ -304,7 +304,7 @@ msg_keys! {
     WslHelperRefused, WslHelperIncompatible, WslBridgeTimeout, WslBridgeDisconnected,
     WslDaemonUnreachable, WslRuntimeRefused, WslQueryTimedOut, ReviewErrorUnavailableWsl,
     CustomTheme, CustomThemeHelp, SeedAccent, SeedBackground, SeedText, SeedShownAs, SeedChangeOf, CustomReadability, CustomStartFrom, CustomReset, WindowMaterial, MaterialSolid, MaterialMica, MaterialMicaAlt, MaterialAcrylic, MaterialHelp, MaterialUnavailable, MaterialHighContrast, MaterialRestart, BackgroundOpacity,
-    RulesTabBuiltIn, BuiltinCatWorkflow, BuiltinCatSafety, BuiltinIntro, BuiltinEnableRecommended, BuiltinCount, BuiltinGateOffHint, BuiltinRecommendTitle, BuiltinRecommendBody, BuiltinRecommendApply, BuiltinToggleSpoken, ToastBuiltinOn, ToastBuiltinOff, ToastBuiltinRecommended, RuleSourceBuiltIn, BuiltinEffectiveHeading, BuiltinNoneEffective, BuiltinOfflineHelp,
+    RulesTabBuiltIn, BuiltinCatWorkflow, BuiltinCatSafety, BuiltinIntro, BuiltinEnableRecommended, BuiltinCount, BuiltinGateOffHint, BuiltinRecommendTitle, BuiltinRecommendBody, BuiltinRecommendApply, BuiltinToggleSpoken, BuiltinOverrideSpoken, BuiltinAllProjects, BuiltinThisProject, BuiltinDefaultOn, BuiltinDefaultOff, BuiltinOn, BuiltinOff, ToastBuiltinInherit, ToastBuiltinDefaultOn, ToastBuiltinDefaultOff, BuiltinWritesOff, ToastBuiltinOn, ToastBuiltinOff, ToastBuiltinRecommended, RuleSourceBuiltIn, BuiltinEffectiveHeading, BuiltinNoneEffective, BuiltinOfflineHelp,
     BuiltinRetryTitle, BuiltinRetrySummary,
     BuiltinVerificationTitle, BuiltinVerificationSummary,
     BuiltinSessionTitle, BuiltinSessionSummary,

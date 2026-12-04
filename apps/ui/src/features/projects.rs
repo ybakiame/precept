@@ -451,6 +451,8 @@ fn list(model: Signal<Model>) -> impl IntoElement {
                     propose: false,
                     gate: false,
                     builtins: Vec::new(),
+                    overrides: Default::default(),
+                    defaults: Vec::new(),
                 })
                 .collect(),
             None => Vec::new(),

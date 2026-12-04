@@ -336,6 +336,54 @@ fn add(f: &Fixture, name: &str, root: &str) -> precept_ipc::Result<Value> {
 }
 
 #[test]
+fn new_projects_inherit_builtin_defaults_and_removal_clears_overrides() {
+    let f = Fixture::created();
+    let b = f.daemon.enable();
+    f.register(&b, "alpha");
+    let write = f.daemon.credential("operator-write.cap");
+    let apply = |method, params| f.daemon.call(&write, method, params).unwrap();
+    let default = "destructive-git-guard";
+    let project_only = "retry-memory-discipline";
+    apply("builtins.defaults", json!({"enable":[default]}));
+    let gamma = repository(f.temp.path(), "gamma");
+    add(&f, "gamma", &gamma).unwrap();
+    let list = f.daemon.control("project.list", json!({})).unwrap();
+    for name in ["alpha", "gamma"] {
+        let entry = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["name"] == name)
+            .unwrap();
+        assert_eq!(entry["builtins"], json!([default]));
+        assert_eq!(entry["overrides"], json!({"on":[],"off":[]}));
+    }
+    let mut mcp = mcp::Mcp::start(&f.daemon, "gamma");
+    assert_eq!(mcp.context(json!({}))["builtin_rules"][0]["id"], default);
+    apply(
+        "project.builtins",
+        json!({"name":"gamma","enable":[project_only],"disable":[default]}),
+    );
+    assert_eq!(
+        mcp.context(json!({}))["builtin_rules"][0]["id"],
+        project_only
+    );
+    drop(mcp);
+    remove(&f, "gamma").unwrap();
+    add(&f, "gamma", &gamma).unwrap();
+    let mut mcp = mcp::Mcp::start(&f.daemon, "gamma");
+    let rules = mcp.context(json!({}))["builtin_rules"].clone();
+    assert_eq!(rules.as_array().unwrap().len(), 1);
+    assert_eq!(rules[0]["id"], default);
+
+    assert_eq!(
+        apply("builtins.defaults", json!({"disable":[default]})),
+        json!({"defaults":[]})
+    );
+    assert_eq!(mcp.context(json!({}))["builtin_rules"], json!([]));
+}
+
+#[test]
 fn add_applies_at_once_persists_and_remove_revokes_without_touching_the_profile() {
     let mut f = Fixture::created();
     let base = f.temp.path().to_path_buf();

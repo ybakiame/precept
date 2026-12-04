@@ -17,6 +17,7 @@ pub struct Tabs {
     model: Signal<Model>,
     items: Vec<AnyElement>,
     disabled: Option<StateFn>,
+    spoken: Option<LabelFn>,
 }
 
 /// An empty tab list with the app's sliding selection.
@@ -25,6 +26,7 @@ pub fn tabs(model: Signal<Model>) -> Tabs {
         model,
         items: Vec::new(),
         disabled: None,
+        spoken: None,
     }
 }
 
@@ -33,6 +35,12 @@ impl Tabs {
     /// the selection still shows. Set it before adding tabs.
     pub fn disabled(mut self, disabled: impl Fn() -> bool + 'static) -> Self {
         self.disabled = Some(Rc::new(disabled));
+        self
+    }
+
+    /// The accessible name of a segmented group.
+    pub fn spoken(mut self, spoken: impl Fn() -> SharedString + 'static) -> Self {
+        self.spoken = Some(Rc::new(spoken));
         self
     }
 
@@ -61,17 +69,17 @@ impl Tabs {
     /// its label), for navigation tabs that tests and UIA scripts drive.
     pub fn add_fn_id(
         self,
-        id: &'static str,
+        id: impl Into<SharedString>,
         label: impl Fn() -> SharedString + 'static,
         selected: impl Fn() -> bool + 'static,
         on_press: impl Fn() + 'static,
     ) -> Self {
-        self.add_inner(Some(id), Rc::new(label), selected, on_press)
+        self.add_inner(Some(id.into()), Rc::new(label), selected, on_press)
     }
 
     fn add_inner(
         mut self,
-        id: Option<&'static str>,
+        id: Option<SharedString>,
         label: LabelFn,
         selected: impl Fn() -> bool + 'static,
         on_press: impl Fn() + 'static,
@@ -99,7 +107,7 @@ impl Tabs {
             .focus(move |s| s.text_color(palette(model).text))
             .child(text(move || label()));
         let tab = match id {
-            Some(id) => tab.test_id(id),
+            Some(id) => tab.test_id(&id),
             None => tab,
         };
         let tab = match self.disabled.clone() {
@@ -119,6 +127,7 @@ impl IntoElement for Tabs {
         // (CONTROL − 2 ≈ SMALL), and one selection background sliding to
         // the chosen tab natively.
         base_tabs()
+            .accessibility_label(move || self.spoken.as_ref().map(|spoken| spoken()))
             .flex_row()
             .flex_wrap()
             .self_start()

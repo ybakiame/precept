@@ -200,6 +200,9 @@ impl Profiles {
             hooks.removed(&p.name);
             return Ok(json!({"removed":p.name}));
         }
+        if matches!(method, "project.builtins" | "builtins.defaults") {
+            return self.set_builtins(authority, method, params);
+        }
         if access != Access::Operator {
             return Err(Error::Unauthorized);
         }
@@ -211,9 +214,6 @@ impl Profiles {
         }
         if method == "project.gate" {
             return self.set_gate(params);
-        }
-        if method == "project.builtins" {
-            return self.set_builtins(params);
         }
         if method == "project.agents" {
             return self.set_agents(params, hooks);

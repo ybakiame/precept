@@ -1,5 +1,5 @@
-//! Writing a confirmed project convention to the repository over a real
-//! daemon: the preview, the write, and the dialog closing on success.
+//! The Rules page over a real daemon: built-in defaults and overrides, and
+//! previewing and exporting a confirmed project convention.
 //! Real NSH components and IPC; not native GUI/Wayland/TTY evidence.
 #![cfg(feature = "native")]
 #[path = "support/patience.rs"]
@@ -153,7 +153,7 @@ where
 /// the Profile reply), and writes are on: no "Writes are off" notice.
 
 #[test]
-fn a_confirmed_convention_is_written_after_its_preview() {
+fn rules_settings_and_repository_export_apply_after_operator_actions() {
     let f = Fixture::new();
     let db = f.root.path().join("state/profile.sqlite3");
     precept_ipc::transport::private_dir(db.parent().unwrap(), true).unwrap();
@@ -217,6 +217,7 @@ fn a_confirmed_convention_is_written_after_its_preview() {
     let mut app = nsh_testing::Headless::start(cfg).unwrap();
     app.sees("Daemon status").unwrap();
     app.presses("Rules").unwrap();
+    exercise_builtin_controls(&f, &mut app);
     app.presses("Project conventions · alpha").unwrap();
     app.wait_until("row listed", patience::PATIENCE, |s| {
         s.count("role:button[#1 · commit-style · confirmed · r2]")
@@ -263,6 +264,49 @@ fn a_confirmed_convention_is_written_after_its_preview() {
         .unwrap();
     assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
 }
+fn exercise_builtin_controls(f: &Fixture, app: &mut nsh_testing::Headless) {
+    const RULE: &str = "retry-memory-discipline";
+    let project = || f.call("project.list", json!({})).unwrap()[0].clone();
+
+    app.presses("id:rules.builtin").unwrap();
+    app.sees("0/12 enabled").unwrap();
+    app.presses(&format!("id:rules.builtin.default.{RULE}"))
+        .unwrap();
+    app.sees("1/12 enabled").unwrap();
+    assert_eq!(project()["defaults"], json!([RULE]));
+    assert_eq!(project()["overrides"], json!({"on":[],"off":[]}));
+
+    app.presses(&format!("id:rules.builtin.off.{RULE}"))
+        .unwrap();
+    app.sees("0/12 enabled").unwrap();
+    assert_eq!(project()["overrides"]["off"], json!([RULE]));
+
+    app.presses("id:rules.builtin.enable-recommended").unwrap();
+    app.sees("Enable recommended built-in rules").unwrap();
+    assert_eq!(project()["defaults"], json!([RULE]));
+    app.presses("Enable 11 rules").unwrap();
+    app.sees("11/12 enabled").unwrap();
+    assert_eq!(project()["overrides"]["off"], json!([RULE]));
+    assert_eq!(
+        project()["defaults"].as_array().unwrap().len(),
+        precept_core::builtins::recommended_ids().len()
+    );
+
+    app.presses(&format!("id:rules.builtin.on.{RULE}")).unwrap();
+    app.sees("12/12 enabled").unwrap();
+    assert_eq!(project()["overrides"], json!({"on":[RULE],"off":[]}));
+
+    app.presses(&format!("id:rules.builtin.inherit.{RULE}"))
+        .unwrap();
+    app.wait_until("workspace follows Default", patience::PATIENCE, |screen| {
+        screen
+            .accessibility_state(&format!("id:rules.builtin.inherit.{RULE}"))
+            .is_ok_and(|state| state.selected)
+    })
+    .unwrap();
+    assert_eq!(project()["overrides"], json!({"on":[],"off":[]}));
+}
+
 fn contains_text(app: &mut nsh_testing::Headless, needle: &str) {
     app.wait_until(needle, patience::PATIENCE, |s| {
         s.texts().iter().any(|t| t.contains(needle))

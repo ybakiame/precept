@@ -492,7 +492,9 @@ work is called done. "RM" is what reduced motion does.
 
 | Change | Motion | RM |
 | --- | --- | --- |
-| Rules view changes (Effective ↔ Personal ↔ Project conventions) | The views are two pages: each draws the segmented control in the same place, so its selection appears at once on the new view; the page itself uses the shared page change | Appears |
+| Rules view changes (Effective ↔ Built-in ↔ Personal ↔ Project conventions) | Each view draws the segmented control in the same place, so its selection appears at once on the new view. The page uses the shared page change | Appears |
+| Built-in default or workspace override changes | The switch uses the shared `FAST` track and thumb transitions. The segmented control uses its native selection indicator. Controls are disabled during the write and refreshed counts and sources appear in place | Instant |
+| Enable recommended opens or closes | Uses the shared confirmation dialog and its scrim and panel transitions | Appears |
 | Resolution arrives or changes | The count row, marks and reasons appear in place with the page's rebuild; no entrance, no motion on data | — |
 | Rule resolution read starts | A muted "Reading how each rule resolves…" line in place of the counts, no spinner on the page | — |
 | Records list built or refreshed | Rows appear in place without an entrance; paging and profile/list updates never replay motion | — |

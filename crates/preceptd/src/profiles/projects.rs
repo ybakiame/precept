@@ -1,5 +1,5 @@
 use super::*;
-use crate::state::MAX_PROJECTS;
+use crate::state::{MAX_BUILTINS, MAX_PROJECTS};
 use precept_ipc::{Access, peer::Peer};
 use std::{collections::BTreeSet, path::Path};
 
@@ -472,50 +472,87 @@ impl Profiles {
         let s = self.state.lock().unwrap();
         s.switches.gated.contains(project) && s.roots.contains_key(project)
     }
-    /// `project.builtins`: enables and/or disables built-in rules for one
-    /// listed project. Persisted atomically in daemon-private `projects.json`.
-    pub(super) fn set_builtins(&self, params: Value) -> Result<Value> {
+    /// Changes built-in defaults or workspace overrides in daemon-private state.
+    pub(super) fn set_builtins(
+        &self,
+        authority: &Peer,
+        method: &str,
+        params: Value,
+    ) -> Result<Value> {
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        struct BuiltinsParams {
-            name: String,
+        struct DefaultsParams {
             #[serde(default)]
             enable: Vec<String>,
             #[serde(default)]
             disable: Vec<String>,
         }
-        let p: BuiltinsParams = crate::decode(params)?;
-        if p.enable.is_empty() && p.disable.is_empty() {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct ProjectParams {
+            name: String,
+            #[serde(default)]
+            enable: Vec<String>,
+            #[serde(default)]
+            disable: Vec<String>,
+            #[serde(default)]
+            inherit: Vec<String>,
+        }
+
+        let access = authority.access();
+        if !matches!(access, Access::OperatorWrite { .. }) {
+            return Err(Error::Unauthorized);
+        }
+        let (project, enable, disable, inherit) = if method == "project.builtins" {
+            let p: ProjectParams = crate::decode(params)?;
+            (Some(p.name), p.enable, p.disable, p.inherit)
+        } else {
+            let p: DefaultsParams = crate::decode(params)?;
+            (None, p.enable, p.disable, Vec::new())
+        };
+        let mut requested = BTreeSet::new();
+        for group in [&enable, &disable, &inherit] {
+            let unique: BTreeSet<_> = group.iter().collect();
+            if group.len() > MAX_BUILTINS
+                || unique
+                    .iter()
+                    .any(|id| precept_core::builtins::get(id).is_none())
+                || !requested.is_disjoint(&unique)
+            {
+                return Err(Error::InvalidRequest);
+            }
+            requested.extend(unique);
+        }
+        if project.is_some() && requested.is_empty() {
             return Err(Error::InvalidRequest);
         }
-        if p.enable
-            .iter()
-            .any(|id| precept_core::builtins::get(id).is_none())
-            || p.disable
-                .iter()
-                .any(|id| !precept_core::contracts::valid_id(id))
-        {
-            return Err(Error::InvalidRequest);
-        }
-        let enable_set: BTreeSet<&str> = p.enable.iter().map(String::as_str).collect();
-        if p.disable.iter().any(|id| enable_set.contains(id.as_str())) {
-            return Err(Error::InvalidRequest);
-        }
+
         let mut s = self.state.lock().unwrap();
-        if !s.projects.contains_key(&p.name) && !s.unavailable.contains_key(&p.name) {
-            return Err(Error::NotFound);
+        authority.check()?;
+        let grant = s.grant.as_ref().ok_or(Error::Unauthorized)?;
+        if grant.access() != access || grant.check().is_err() {
+            return Err(Error::Unauthorized);
         }
         let mut switches = s.switches.clone();
-        let entry = switches.builtins.entry(p.name.clone()).or_default();
-        for id in &p.enable {
-            entry.insert(id.clone());
+        if let Some(name) = &project {
+            if !s.projects.contains_key(name) && !s.unavailable.contains_key(name) {
+                return Err(Error::NotFound);
+            }
+            let overrides = switches.builtin_overrides.entry(name.clone()).or_default();
+            overrides.on.retain(|id| !requested.contains(id));
+            overrides.off.retain(|id| !requested.contains(id));
+            overrides.on.extend(enable.iter().cloned());
+            overrides.off.extend(disable.iter().cloned());
+            if overrides.on.is_empty() && overrides.off.is_empty() {
+                switches.builtin_overrides.remove(name);
+            }
+        } else {
+            switches
+                .builtin_defaults
+                .retain(|id| !requested.contains(id));
+            switches.builtin_defaults.extend(enable);
         }
-        for id in &p.disable {
-            entry.remove(id);
-        }
-        if entry.is_empty() {
-            switches.builtins.remove(&p.name);
-        }
+
         if switches != s.switches {
             let mut file = s.projects.clone();
             file.extend(s.unavailable.clone());
@@ -523,15 +560,15 @@ impl Profiles {
                 .save_projects(&file, &s.identities, &switches)?;
             s.switches = switches;
         }
-        let active: Vec<&str> = s
-            .switches
-            .builtins
-            .get(&p.name)
-            .into_iter()
-            .flatten()
-            .filter(|id| precept_core::builtins::get(id).is_some())
-            .map(String::as_str)
-            .collect();
-        Ok(json!({"name": p.name, "builtins": active}))
+        let defaults = &s.switches.builtin_defaults;
+        Ok(match project {
+            Some(name) => json!({
+                "name": name,
+                "builtins": s.switches.effective_builtins(&name),
+                "overrides": s.switches.builtin_overrides.get(&name).cloned().unwrap_or_default(),
+                "defaults": defaults,
+            }),
+            None => json!({"defaults": defaults}),
+        })
     }
 }

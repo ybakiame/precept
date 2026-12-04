@@ -53,7 +53,7 @@ origin and a review history.
 
 | Scope | Lives in | Authority |
 | --- | --- | --- |
-| Built-in | Curated catalog compiled into Precept; enabled per project by the operator | Opt-in per project; below repository rules and confirmed preferences |
+| Built-in | Curated catalog compiled into Precept, with defaults and project overrides in daemon-private state | Operator opt-in, below repository rules and confirmed preferences |
 | Personal | The user-local Profile | Operator review |
 | Project preference | The Profile, keyed by project | Operator review |
 | Project contract | The repository (reviewed rule files) | Repository review |
@@ -148,10 +148,13 @@ Add-ons, for the cases that need them:
 
 The gate evaluates committed hard rules first and then enabled built-in hard
 guards not replaced by a repository rule of the same key: Profile conventions
-never deny a call. Built-in rules never turn on automatically; they start off on
-every project until the operator enables individual rules or confirms the
-recommended starter set, and any enabled built-in can be exported into
-`.precept/rules/` with preview to customize for a repository. The pointer matters
+never deny a call. Built-in rules never turn on automatically. The personal
+defaults start empty. The operator can enable individual defaults or confirm
+the recommended set for all current and future projects. Each project can
+explicitly turn a rule on or off, or inherit its default. A built-in hard
+guard requires the pre-tool gate to be on in that project. The operator can
+preview and export any catalog rule into `.precept/rules/` to customize it
+for a repository. The pointer matters
 most without hooks; with hooks the briefing already tells the agent where its
 context is.
 

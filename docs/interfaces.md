@@ -246,11 +246,28 @@ Claude-shaped harnesses) adds the memory correction reminder under
 `prompt_hooks`. Each event can be added, removed or refreshed independently.
 Gate entry status is under `gate_hooks`, with `gate` for the project's switch.
 Operator-only `project.gate {name, enabled}` turns the gate on or off (off by default;
-persisted in daemon state; a project rejoins with it off). Operator-only
-`project.builtins {name, enable?, disable?}` enables or disables curated built-in
-rule ids per project (`precept project builtins NAME [--enable ID...] [--disable
-ID...] [--recommended]`; all off by default, listed under `builtins` in
-`project.list`).
+persisted in daemon state; a project rejoins with it off).
+
+- Operator-write `builtins.defaults {enable?, disable?}` sets the personal
+  default built-in rule IDs for every current and future project. Both optional
+  lists take catalog IDs. Defaults start empty. With no changes, it reads the
+  current set. Reply is `{defaults: [id]}`.
+- Operator-write `project.builtins {name, enable?, disable?, inherit?}` sets
+  explicit on or off overrides or clears overrides to inherit the default.
+  Each optional list takes catalog IDs and at least one list must be nonempty.
+  Reply is `{name, builtins: [id], overrides: {on: [id], off: [id]}, defaults: [id]}`.
+  `builtins` is the project's effective enabled set. Removing the project
+  clears its overrides. Unknown IDs and IDs appearing in multiple lists are
+  refused by both methods.
+
+Operator read-only `project.list` includes `builtins`, `overrides` and
+`defaults` for each project. In the CLI, `precept project builtins NAME` lists
+the catalog with the project's effective activation, overrides and defaults.
+Use `--enable ID`, `--disable ID`, `--inherit ID` or `--recommended` to set
+project overrides. Use `precept builtins defaults` to read the personal
+defaults, with `--enable ID`, `--disable ID` or `--recommended` to change them.
+Both CLI commands require Profile writes for changes, and reading defaults
+directly also uses the write credential.
 
 Records carry a **stamp** so review orders them by version, not by time:
 `{release, head?}`, the daemon's release and the full commit id the project's

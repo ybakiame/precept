@@ -33,6 +33,10 @@ enum Query {
         #[command(subcommand)]
         command: operator::Project,
     },
+    Builtins {
+        #[command(subcommand)]
+        command: operator::Builtins,
+    },
     HandoffRecord {
         project: String,
         task: String,
@@ -128,6 +132,7 @@ async fn run(args: Args) -> precept_ipc::Result<serde_json::Value> {
         Query::Profile { command } => return operator::profile(&args.location, command).await,
         Query::Sync { command } => return sync::run(&args.location, command).await,
         Query::Project { command } => return operator::project(&args.location, command).await,
+        Query::Builtins { command } => return operator::builtins(&args.location, command).await,
         Query::Preferences { command } => {
             return operator::preferences(&args.location, command).await;
         }

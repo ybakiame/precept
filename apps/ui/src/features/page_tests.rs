@@ -231,6 +231,7 @@ fn BuiltinRulesView() -> impl IntoElement {
     let mut initial = Model::fixture();
     initial.live = true;
     initial.section = Section::Rules;
+    initial.project_add.write_enabled = Some(true);
     let snapshot = Arc::make_mut(initial.data.as_mut().unwrap());
     snapshot.directory = vec![precept_ui_core::ProjectEntry {
         name: "alpha".into(),
@@ -240,18 +241,38 @@ fn BuiltinRulesView() -> impl IntoElement {
         agents: true,
         propose: false,
         gate: false,
-        builtins: vec!["destructive-git-guard".into()],
+        builtins: vec!["destructive-git-guard".into(), "reuse-before-build".into()],
+        overrides: precept_ui_core::BuiltinOverrides {
+            on: vec!["reuse-before-build".into()],
+            off: vec!["retry-memory-discipline".into()],
+        },
+        defaults: vec![
+            "destructive-git-guard".into(),
+            "retry-memory-discipline".into(),
+        ],
     }];
-    snapshot.projects[0].context.builtin_rules = vec![precept_ui_core::BuiltinRule {
-        id: "destructive-git-guard".into(),
-        key: "destructive-git-guard".into(),
-        title: "Block destructive Git history rewrites".into(),
-        text: "Never rewrite shared Git history.".into(),
-        tags: vec!["git".into(), "safety".into()],
-        category: "safety".into(),
-        enforcement: "hard".into(),
-        guards: 7,
-    }];
+    snapshot.projects[0].context.builtin_rules = vec![
+        precept_ui_core::BuiltinRule {
+            id: "destructive-git-guard".into(),
+            key: "destructive-git-guard".into(),
+            title: "Block destructive Git history rewrites".into(),
+            text: "Never rewrite shared Git history.".into(),
+            tags: vec!["git".into(), "safety".into()],
+            category: "safety".into(),
+            enforcement: "hard".into(),
+            guards: 7,
+        },
+        precept_ui_core::BuiltinRule {
+            id: "reuse-before-build".into(),
+            key: "reuse-before-build".into(),
+            title: "Reuse before building".into(),
+            text: "Search for an existing implementation first.".into(),
+            tags: vec!["workflow".into()],
+            category: "workflow".into(),
+            enforcement: "advisory".into(),
+            guards: 0,
+        },
+    ];
     let model = signal(initial);
     nsh_core::element::desktop::window()
         .id("main")
@@ -278,12 +299,28 @@ fn builtin_rules_tab_renders_catalog_gate_warning_and_recommend_preview() {
     // Effective view renders the active built-in rule.
     app.wait_for("Built-in rules").unwrap();
     assert!(app.screen().shows("Block destructive Git history rewrites"));
+    assert!(app.screen().shows("All projects"));
+    assert!(app.screen().shows("This project"));
 
     // Switch to the Built-in tab and inspect the catalog, counts, and gate-off warning.
     app.press("id:rules.builtin").unwrap();
     app.wait_for("Workflow & memory discipline").unwrap();
     assert!(app.screen().shows("Safety guards (pre-tool gate)"));
-    assert!(app.screen().shows("1/12 enabled"));
+    assert!(app.screen().shows("2/12 enabled"));
+    assert!(app.screen().shows("Default · on"));
+    assert!(app.screen().shows("Default · off"));
+    let screen = app.screen();
+    let default = screen
+        .accessibility_state("id:rules.builtin.default.retry-memory-discipline")
+        .unwrap();
+    assert_eq!(default.checked, Some(nsh_core::Checked::True));
+    for id in [
+        "id:rules.builtin.off.retry-memory-discipline",
+        "id:rules.builtin.on.reuse-before-build",
+        "id:rules.builtin.inherit.destructive-git-guard",
+    ] {
+        assert!(screen.accessibility_state(id).unwrap().selected);
+    }
     assert!(app.screen().shows(
         "Pre-tool gate is off for this workspace — turn it on in Agents to enforce safety guards."
     ));
@@ -291,7 +328,17 @@ fn builtin_rules_tab_renders_catalog_gate_warning_and_recommend_preview() {
     // Pressing Enable recommended opens the preview dialog listing the rules.
     app.press("id:rules.builtin.enable-recommended").unwrap();
     app.wait_for("Enable recommended built-in rules").unwrap();
-    assert!(app.screen().shows("Enable 12 rules"));
+    assert!(app.screen().shows("Enable 10 rules"));
+    assert!(app.screen().shows(
+        "Add these rules to the defaults for current and future workspaces. Workspace overrides still apply."
+    ));
+    app.press("Cancel").unwrap();
+    app.wait_for_gone(
+        "Enable recommended built-in rules",
+        std::time::Duration::from_secs(5),
+    )
+    .unwrap();
+    assert!(app.screen().shows("2/12 enabled"));
 }
 
 #[test]

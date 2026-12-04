@@ -545,6 +545,8 @@ mod tests {
                 propose: false,
                 gate: false,
                 builtins: Vec::new(),
+                overrides: Default::default(),
+                defaults: Vec::new(),
             }];
         model
     }

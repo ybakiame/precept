@@ -426,7 +426,19 @@ the current check result (checks pass n/m, check failing with the file, or check
 could not run), declared enforcement and guard count, and for guarded rules whether
 the gate is on; uncommitted and invalid files
 are named below them. In Rules → **Project conventions**, a confirmed record offers
-**Write to repository…**, and Rules → **Built-in** offers the same action on
+**Write to repository…**.
+
+Rules → **Built-in** shows a switch labeled **All projects** on each rule for
+the personal default. For the selected workspace, **Default** shows whether the
+rule inherits on or off, and **On** and **Off** set explicit overrides.
+**Enable recommended** previews the recommended rules that will be added to the
+defaults for current and future workspaces. Changing defaults or overrides
+requires Profile writes. The Built-in count shows the selected workspace's
+enabled set. Rules → **Effective** identifies active built-ins as **All
+projects** or **This project**. A workspace must also turn on its pre-tool gate
+for an enabled built-in hard guard to apply.
+
+Rules → **Built-in** also offers **Write to repository…** on
 each curated rule: a dialog previews the exact file and path and writes it;
 when the file exists and differs it shows the change as a diff and **Update file**
 keeps the checks, guards and allowed values written in the file. The operator

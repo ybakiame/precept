@@ -393,21 +393,12 @@ impl Profiles {
                 .and_then(|identity| Repository::open_expected(root, identity).ok())
                 .is_some_and(|repository| repository.path() == root)
         };
-        let mut out: Vec<Value> = projects
+        let out = projects
             .iter()
-            .map(|(name, root)| {
-                let agents = !switches.withheld.contains(name);
-                let propose = switches.proposers.contains(name);
-                let gate = switches.gated.contains(name);
-                let builtins: Vec<&str> = switches
-                    .builtins
-                    .get(name)
-                    .into_iter()
-                    .flatten()
-                    .filter(|id| precept_core::builtins::get(id).is_some())
-                    .map(String::as_str)
-                    .collect();
-                let state = if !current(name, root) {
+            .map(|(name, root)| (name, root, false))
+            .chain(unavailable.iter().map(|(name, root)| (name, root, true)))
+            .map(|(name, root, unavailable)| {
+                let state = if unavailable || !current(name, root) {
                     "unavailable"
                 } else if roots.contains_key(name) {
                     "ready"
@@ -416,20 +407,20 @@ impl Profiles {
                 } else {
                     "unregistered"
                 };
-                json!({"name":name,"label":switches.labels.get(name),"root":root,"state":state,"agents":agents,"propose":propose,"gate":gate,"builtins":builtins})
+                json!({
+                    "name": name,
+                    "label": switches.labels.get(name),
+                    "root": root,
+                    "state": state,
+                    "agents": !switches.withheld.contains(name),
+                    "propose": switches.proposers.contains(name),
+                    "gate": switches.gated.contains(name),
+                    "builtins": switches.effective_builtins(name),
+                    "overrides": switches.builtin_overrides.get(name).cloned().unwrap_or_default(),
+                    "defaults": switches.builtin_defaults,
+                })
             })
             .collect();
-        out.extend(unavailable.iter().map(|(name, root)| {
-            let builtins: Vec<&str> = switches
-                .builtins
-                .get(name)
-                .into_iter()
-                .flatten()
-                .filter(|id| precept_core::builtins::get(id).is_some())
-                .map(String::as_str)
-                .collect();
-            json!({"name":name,"label":switches.labels.get(name),"root":root,"state":"unavailable","agents":!switches.withheld.contains(name),"propose":switches.proposers.contains(name),"gate":switches.gated.contains(name),"builtins":builtins})
-        }));
         Value::Array(out)
     }
     /// Enabled built-in rule ids for `project` (known catalog entries only).
@@ -438,13 +429,6 @@ impl Profiles {
         if !s.roots.contains_key(project) {
             return BTreeSet::new();
         }
-        s.switches
-            .builtins
-            .get(project)
-            .into_iter()
-            .flatten()
-            .filter(|id| precept_core::builtins::get(id).is_some())
-            .cloned()
-            .collect()
+        s.switches.effective_builtins(project)
     }
 }

@@ -100,7 +100,8 @@ or move existing data automatically.
 | Data | Authority / source of truth | State and change path |
 | --- | --- | --- |
 | Personal preferences, including project-scoped choices | Human-reviewed user-local SQLite | Explicit operator action; never tracked Profile files |
-| Project switches (`propose`, `gate`, `builtins`) | Daemon-private `projects.json` | Explicit operator action per project (`project.propose`, `project.gate`, `project.builtins`); all default off |
+| Project switches (`propose`, `gate`) | Daemon-private `projects.json` | Explicit operator action per project (`project.propose`, `project.gate`). Both default off |
+| Built-in rule activation | Daemon-private `projects.json` | Operator-write `builtins.defaults` and `project.builtins` set personal defaults and project overrides |
 | Personal sync identity, trust, clocks, tombstones and apply recovery | Daemon-private per-Profile sidecar (`personal-sync-<profile_id>.json`, format 1) | Explicit OperatorWrite pairing/trust/export; preference changes use the current OperatorWrite grant and daemon-owned writer |
 | Project contracts | Repository-owned AGENTS/docs and reviewed engineering configuration | Bounded live reads; no automatic prose interpretation or file creation |
 | Work sessions | Daemon-private state (`sessions-<project>.json`, format 2) | Agent `session.*` with flat structured items, single-item operations and required CAS; open, handover (waiting for pickup) and closed, with explicit takeover; a resume with a conversation id rebinds the session; done refuses open items; items may continue another session's item; agents' claims (with an optional stated `ran_on` commit) and reported developer decisions stay reported and daemon-stamped, while observed, enforced and verified levels are attached by the daemon at close; operator `sessions.delete` and `assess.get`; format 1 coordination lists normalize on read |
@@ -121,6 +122,12 @@ current root does not match the stored
 identity, stay listed but unavailable; the daemon never adopts or repairs them
 automatically. The operator can explicitly remove and re-add such a project. GUI,
 bridge and agent clients never scan directories.
+
+The project state stores one initially empty set of built-in defaults for all
+projects. Each project stores explicit on and off overrides. The daemon
+resolves enabled built-ins as the defaults plus the project's on overrides,
+minus its off overrides. Removing a project clears both override sets. The
+pre-tool gate remains an independent per-project switch.
 
 ## Profile and write ownership
 

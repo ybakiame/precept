@@ -17,6 +17,8 @@ fn ready() -> Model {
         propose: false,
         gate: false,
         builtins: Vec::new(),
+        overrides: Default::default(),
+        defaults: Vec::new(),
     }];
     m.data = Some(std::sync::Arc::new(data));
     m.phase = Phase::Ready;

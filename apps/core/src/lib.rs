@@ -191,10 +191,39 @@ pub struct ProjectEntry {
     /// The pre-tool gate answers for its hard rules (`project.gate`).
     #[serde(default)]
     pub gate: bool,
-    /// Enabled built-in rule ids for this workspace.
+    /// Effective enabled built-in ids for this workspace.
     #[serde(default)]
     pub builtins: Vec<String>,
+    /// The workspace's explicit choices.
+    pub overrides: BuiltinOverrides,
+    /// The operator's defaults for all workspaces.
+    pub defaults: Vec<String>,
 }
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+pub struct BuiltinOverrides {
+    pub on: Vec<String>,
+    pub off: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BuiltinOverride {
+    Inherit,
+    On,
+    Off,
+}
+
+impl BuiltinOverrides {
+    pub fn choice(&self, id: &str) -> BuiltinOverride {
+        if self.off.iter().any(|rule| rule == id) {
+            BuiltinOverride::Off
+        } else if self.on.iter().any(|rule| rule == id) {
+            BuiltinOverride::On
+        } else {
+            BuiltinOverride::Inherit
+        }
+    }
+}
+
 impl Snapshot {
     pub fn validate(&self) -> Result<(), &'static str> {
         let mut seen = std::collections::HashSet::new();
@@ -411,8 +440,8 @@ pub struct Model {
     pub rules_builtin_open: bool,
     pub builtin_busy: bool,
     pub builtin_error: Option<String>,
-    /// Preview dialog for "Enable recommended" built-in rules.
-    pub builtin_recommend_open: bool,
+    /// The recommended built-in IDs shown in the open preview.
+    pub builtin_recommend_preview: Vec<&'static str>,
     /// Visual `.precept/rules/<id>.md` authoring wizard state.
     pub rule_author: rule_author::RuleAuthorState,
     /// Operator-only repository diagnostics and the copy-only template dialog.

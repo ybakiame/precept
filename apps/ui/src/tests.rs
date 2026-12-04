@@ -540,6 +540,8 @@ fn AgentsDisclosureView() -> impl IntoElement {
             propose: false,
             gate: false,
             builtins: Vec::new(),
+            overrides: Default::default(),
+            defaults: Vec::new(),
         }];
     let model = signal(initial);
     nsh_core::element::desktop::window()

@@ -570,6 +570,8 @@ mod display_name_tests {
             propose: false,
             gate: false,
             builtins: Vec::new(),
+            overrides: Default::default(),
+            defaults: Vec::new(),
         }];
         m.data = Some(Arc::new(snapshot));
         assert_eq!(m.visible_lines()[0], "Project: Precept");
