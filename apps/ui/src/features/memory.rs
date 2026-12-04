@@ -731,15 +731,21 @@ fn filter_controls(model: Signal<Model>, list: &[Entry]) -> impl IntoElement {
         },
     );
     view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
         .gap_2()
         .child(
             view()
+                .flex_1()
+                .min_w(px(280.0))
                 .flex_row()
                 .flex_wrap()
                 .items_center()
                 .gap_2()
                 .child(
-                    view().flex_1().min_w(px(200.0)).child(
+                    view().w(px(220.0)).min_w(px(180.0)).child(
                         ui::input(model, "")
                             .test_id("memory.filter")
                             .label_fn(word(model, Msg::Filter))
@@ -750,6 +756,14 @@ fn filter_controls(model: Signal<Model>, list: &[Entry]) -> impl IntoElement {
                             }),
                     ),
                 )
+                .child(chips),
+        )
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_1()
                 .child(
                     button(model, "")
                         .test_id("memory.select-prunable")
@@ -766,9 +780,33 @@ fn filter_controls(model: Signal<Model>, list: &[Entry]) -> impl IntoElement {
                                 }
                             });
                         }),
+                )
+                .child(
+                    button(model, "")
+                        .label_fn(word(model, Msg::RefreshList))
+                        .size(ButtonSize::Small)
+                        .variant(ButtonVariant::Ghost)
+                        .icon(ui::icons::RESET)
+                        .loading(move || model.get().memory.busy)
+                        .on_press(move || {
+                            if let Some(p) = model.get().selected_project.clone() {
+                                load(model, p);
+                            }
+                        }),
+                )
+                .child(
+                    button(model, "")
+                        .label_fn(word(model, Msg::MemoryClear))
+                        .size(ButtonSize::Small)
+                        .variant(ButtonVariant::Ghost)
+                        .icon(ui::icons::TRASH)
+                        .disabled(move || {
+                            let m = model.get();
+                            m.memory.busy || m.memory.list.as_ref().is_none_or(Vec::is_empty)
+                        })
+                        .on_press(move || model.update(|m| m.memory.clear = true)),
                 ),
         )
-        .child(chips)
 }
 
 fn batch_toolbar(model: Signal<Model>) -> impl IntoElement {
@@ -839,60 +877,9 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
         )
     });
     view()
-        .gap_4()
-        .max_w(px(scale::layout::CONTENT))
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .gap_2()
-                .child(
-                    text(move || {
-                        let m = model.get();
-                        let list = m.memory.list.clone().unwrap_or_default();
-                        Kind::ALL
-                            .iter()
-                            .map(|k| {
-                                format!(
-                                    "{} {}",
-                                    m.word(k.heading()),
-                                    list.iter().filter(|e| e.kind == *k).count()
-                                )
-                            })
-                            .collect::<Vec<_>>()
-                            .join(" · ")
-                    })
-                    .flex_1()
-                    .text_size(px(scale::text::CAPTION))
-                    .text_color(move || palette(model).muted),
-                )
-                .child(
-                    button(model, "")
-                        .label_fn(word(model, Msg::RefreshList))
-                        .size(ButtonSize::Small)
-                        .variant(ButtonVariant::Ghost)
-                        .icon(ui::icons::RESET)
-                        .loading(move || model.get().memory.busy)
-                        .on_press(move || {
-                            if let Some(p) = model.get().selected_project.clone() {
-                                load(model, p);
-                            }
-                        }),
-                )
-                .child(
-                    button(model, "")
-                        .label_fn(word(model, Msg::MemoryClear))
-                        .size(ButtonSize::Small)
-                        .variant(ButtonVariant::Ghost)
-                        .icon(ui::icons::TRASH)
-                        .disabled(move || {
-                            let m = model.get();
-                            m.memory.busy || m.memory.list.as_ref().is_none_or(Vec::is_empty)
-                        })
-                        .on_press(move || model.update(|m| m.memory.clear = true)),
-                ),
-        )
+        .w_full()
+        .gap_3()
+        .max_w(px(scale::layout::CONTENT_WIDE))
         .child(batch_toolbar(model))
         .child(dynamic(move || {
             let (list, error, filter, state_filter, _) = state.get();
@@ -964,9 +951,27 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                     )
                     .into_element()
             };
+            let summary_line = text(move || {
+                let m = model.get();
+                let list = m.memory.list.clone().unwrap_or_default();
+                Kind::ALL
+                    .iter()
+                    .map(|k| {
+                        format!(
+                            "{} {}",
+                            m.word(k.heading()),
+                            list.iter().filter(|e| e.kind == *k).count()
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            })
+            .text_size(px(scale::text::CAPTION))
+            .text_color(move || palette(model).muted);
             view()
                 .gap_3()
                 .child(filter_controls(model, &list))
+                .child(summary_line)
                 .child(body)
                 .into_element()
         }))

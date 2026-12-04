@@ -990,7 +990,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
     };
     view()
         .gap_4()
-        .max_w(px(scale::layout::CONTENT))
+        .max_w(px(scale::layout::CONTENT_WIDE))
         .child(
             surface(model)
                 .title_fn(word(model, Msg::SessionsDestination))
@@ -1072,7 +1072,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                     if list.is_empty() {
                         return ui::empty(model, m.word(Msg::SessionsEmpty))
                             .description(m.word(Msg::SessionsEmptyHelp))
-                            .icon(ui::icons::AGENTS)
+                            .icon(ui::icons::LIST)
                             .into_element();
                     }
                     let closed_count = list.iter().filter(|s| s.status == "closed").count();
@@ -1089,24 +1089,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                                         m.word(Msg::SessionsNoActiveHelp)
                                             .replace("{n}", &closed_count.to_string()),
                                     )
-                                    .icon(ui::icons::AGENTS),
-                            )
-                            .child(
-                                view().flex_row().justify_center().child(
-                                    button(model, "")
-                                        .label_fn(move || {
-                                            let m = model.get();
-                                            let closed = counts(&m).map_or(0, |(_, c)| c);
-                                            m.word(Msg::SessionsShowClosed)
-                                                .replace("{n}", &closed.to_string())
-                                                .into()
-                                        })
-                                        .size(ButtonSize::Small)
-                                        .variant(ButtonVariant::Ghost)
-                                        .on_press(move || {
-                                            model.update(|m| m.sessions.show_closed = true)
-                                        }),
-                                ),
+                                    .icon(ui::icons::LIST),
                             )
                             .into_element();
                     }

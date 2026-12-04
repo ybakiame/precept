@@ -252,6 +252,7 @@ fn revision(model: Signal<Model>, m: &Model, r: &Revision, index: usize) -> AnyE
 
 /// The Assess page (mounted by the shell, outside the per-change rebuild).
 pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
+    let show_all_unknown = signal(false);
     let state = computed(move || {
         let m = model.get();
         (m.assess.data.clone(), m.assess.error.clone(), m.locale)
@@ -287,7 +288,47 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
             )
             .variant(BadgeVariant::Danger)
         };
-        let mut unknown = surface(model).title(m.word(Msg::AssessUnknownTitle));
+        let all_unknown = show_all_unknown.get();
+        let zh = m.locale == precept_ui_core::i18n::Locale::ZhCn;
+        let not_run_total = a.unknown.not_run.len();
+        let shown_not_run = if all_unknown {
+            not_run_total
+        } else {
+            not_run_total.min(3)
+        };
+        let mut unknown = surface(model);
+        let mut unknown_header = view()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                text(m.word(Msg::AssessUnknownTitle))
+                    .role(AccessibilityRole::Header)
+                    .font_weight(FontWeight::SEMIBOLD),
+            );
+        if not_run_total > 3 {
+            let remaining = not_run_total - 3;
+            let toggle_label = if all_unknown {
+                if zh {
+                    "收起".to_owned()
+                } else {
+                    "Show fewer".to_owned()
+                }
+            } else if zh {
+                format!("展开全部 {not_run_total} 项（+{remaining}）")
+            } else {
+                format!("Show all {not_run_total} (+{remaining})")
+            };
+            unknown_header = unknown_header.child(
+                button(model, "")
+                    .label_fn(move || toggle_label.clone().into())
+                    .size(ButtonSize::Small)
+                    .variant(ui::ButtonVariant::Ghost)
+                    .on_press(move || show_all_unknown.set(!show_all_unknown.get_untracked())),
+            );
+        }
+        unknown = unknown.child(unknown_header);
         let mut any = false;
         if a.unknown.done_without_claims > 0 {
             any = true;
@@ -305,7 +346,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                     .replace("{n}", &a.unknown.historical_claims.to_string()),
             ));
         }
-        for n in &a.unknown.not_run {
+        for n in a.unknown.not_run.iter().take(shown_not_run) {
             any = true;
             let mut detail = view()
                 .gap_0p5()
@@ -344,10 +385,16 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                 );
             }
             if !a.unknown.not_run.is_empty() {
-                parts.push(format!("{} not run", a.unknown.not_run.len()));
+                parts.push(format!(
+                    "{} {}",
+                    a.unknown.not_run.len(),
+                    m.word(Msg::ClaimNotRun)
+                ));
             }
             parts.join(" · ")
         };
+        let chain_heading = if zh { "证据链" } else { "Evidence chain" };
+        let coverage_heading = if zh { "覆盖范围" } else { "Coverage" };
         let kpi_bar = ui::list_surface(model).child(
             view()
                 .flex_row()
@@ -358,7 +405,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                         .min_w(px(200.0))
                         .p_3()
                         .gap_1p5()
-                        .child(caption(model, "Evidence chain".into()))
+                        .child(caption(model, chain_heading.into()))
                         .child(view().items_start().child(chain)),
                 )
                 .child(
@@ -369,12 +416,16 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                         .gap_1()
                         .border_l_1()
                         .border_color(move || palette(model).hairline)
-                        .child(caption(
-                            model,
-                            m.word(Msg::AssessCoverage)
-                                .replace("{connections}", &a.coverage.connections.to_string())
-                                .replace("{sessions}", &a.coverage.sessions.to_string()),
-                        )),
+                        .child(caption(model, coverage_heading.into()))
+                        .child(
+                            text(
+                                m.word(Msg::AssessCoverage)
+                                    .replace("{connections}", &a.coverage.connections.to_string())
+                                    .replace("{sessions}", &a.coverage.sessions.to_string()),
+                            )
+                            .text_size(px(scale::text::CAPTION))
+                            .text_color(move || palette(model).text),
+                        ),
                 )
                 .child(
                     view()
@@ -393,9 +444,6 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                 ),
         );
         let mut out = view().gap_4().child(kpi_bar);
-        if any {
-            out = out.child(unknown);
-        }
         if a.revisions.is_empty() {
             out = out.child(caption(model, m.word(Msg::AssessEmpty).into()));
         } else {
@@ -407,27 +455,36 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                 .child(text(m.word(Msg::AssessRevisions)).font_weight(FontWeight::SEMIBOLD))
                 .child(list);
         }
+        if any {
+            out = out.child(unknown);
+        }
         out.into_element()
     });
     view()
+        .w_full()
         .gap_4()
-        .max_w(px(scale::layout::CONTENT))
-        .child(
-            // Refresh at the trailing edge, as on every other page.
-            view().flex_row().justify_end().child(
-                button(model, "")
-                    .test_id("assess.refresh")
-                    .variant(ui::ButtonVariant::Ghost)
-                    .label_fn(word(model, Msg::AssessRefresh))
-                    .icon(ui::icons::REFRESH)
-                    .size(ButtonSize::Small)
-                    .loading(move || model.get().assess.busy)
-                    .on_press(move || {
-                        if let Some(p) = model.get().selected_project.clone() {
-                            load(model, p);
-                        }
-                    }),
-            ),
-        )
+        .max_w(px(scale::layout::CONTENT_WIDE))
         .child(body)
+}
+
+/// Top-bar Assess refresh button, mounted alongside the Activity segmented bar.
+pub(crate) fn refresh_button(model: Signal<Model>) -> impl IntoElement {
+    let hidden = move || shell::current(&model.get()) != shell::Destination::Assess;
+    view()
+        .style_when(hidden, |s| s.hidden())
+        .accessibility_elements_hidden(hidden)
+        .child(
+            button(model, "")
+                .test_id("assess.refresh")
+                .variant(ui::ButtonVariant::Ghost)
+                .label_fn(word(model, Msg::AssessRefresh))
+                .icon(ui::icons::REFRESH)
+                .size(ButtonSize::Small)
+                .loading(move || model.get().assess.busy)
+                .on_press(move || {
+                    if let Some(p) = model.get().selected_project.clone() {
+                        load(model, p);
+                    }
+                }),
+        )
 }

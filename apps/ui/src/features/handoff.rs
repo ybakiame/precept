@@ -131,14 +131,48 @@ pub(crate) fn saved(model: Signal<Model>) -> impl IntoElement {
 pub(crate) fn handoff(model: Signal<Model>) -> impl IntoElement {
     let m = model.get();
     let p = m.project().expect("ready project");
-    let mut body = view().flex_shrink_0().gap_3();
+    let mut body = view()
+        .w_full()
+        .max_w(px(ui::scale::layout::CONTENT_WIDE))
+        .flex_shrink_0()
+        .gap_3();
     let Some(h) = p.handoff.as_ref().filter(|h| h.task_id == m.queried_task) else {
+        let mut lines = m.visible_lines().into_iter();
+        let first_line = lines.next().unwrap_or_default();
+        let rest_line = lines.collect::<Vec<_>>().join(" · ");
         return body
-            .child(shell::card(
-                model,
-                m.word(Msg::ResumeSummary),
-                m.visible_lines(),
-            ))
+            .child(
+                ui::surface(model)
+                    .child(
+                        ui::empty(model, m.word(Msg::ResumeSummary))
+                            .icon(ui::icons::section_path(precept_ui_core::Section::Handoff))
+                            .description(if rest_line.is_empty() {
+                                first_line.clone()
+                            } else {
+                                rest_line.clone()
+                            })
+                            .action(
+                                ui::button(model, "")
+                                    .label_fn(move || {
+                                        model.get().word(Msg::SessionsDestination).into()
+                                    })
+                                    .variant(ui::ButtonVariant::Ghost)
+                                    .size(ui::ButtonSize::Small)
+                                    .on_press(move || {
+                                        shell::go(model, shell::Destination::Sessions)
+                                    }),
+                            ),
+                    )
+                    .child(
+                        text(if rest_line.is_empty() {
+                            String::new()
+                        } else {
+                            first_line
+                        })
+                        .text_size(px(ui::scale::text::CAPTION))
+                        .text_color(move || palette(model).muted),
+                    ),
+            )
             .child(saved(model));
     };
     let caption = |s: String| {

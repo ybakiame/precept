@@ -138,6 +138,8 @@ fn workspace_shell(
                                 .style_when(compact, |s| s.px_2().pt_2().gap_2())
                                 .child(
                                     view()
+                                        .w_full()
+                                        .max_w(px(ui::scale::layout::CONTENT_WIDE))
                                         .flex_row()
                                         .flex_wrap()
                                         .items_center()
@@ -146,10 +148,19 @@ fn workspace_shell(
                                         .style_when(activity_off, |s| s.hidden())
                                         .accessibility_elements_hidden(activity_off)
                                         .child(activity_tabs(model))
-                                        .child(task_input(model, task_ref)),
+                                        .child(
+                                            view()
+                                                .flex_row()
+                                                .items_center()
+                                                .gap_2()
+                                                .child(task_input(model, task_ref))
+                                                .child(features::assess::refresh_button(model)),
+                                        ),
                                 )
                                 .child(
                                     view()
+                                        .w_full()
+                                        .max_w(px(ui::scale::layout::CONTENT_WIDE))
                                         .flex_row()
                                         .flex_wrap()
                                         .items_center()
