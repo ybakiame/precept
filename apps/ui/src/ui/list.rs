@@ -603,7 +603,7 @@ const MAX_PROGRESS_SEGMENTS: usize = 24;
 pub fn progress_bar(model: Signal<Model>, done: usize, doing: usize, todo: usize) -> AnyElement {
     let total = done + doing + todo;
     if total == 0 {
-        return view().into_element();
+        return super::nothing();
     }
     let (s_done, s_doing, s_todo) = if total <= MAX_PROGRESS_SEGMENTS {
         (done, doing, todo)

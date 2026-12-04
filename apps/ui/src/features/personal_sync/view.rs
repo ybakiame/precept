@@ -14,16 +14,6 @@ fn caption(model: Signal<Model>, value: impl Fn() -> String + 'static) -> impl I
         .text_color(move || palette(model).muted)
 }
 
-fn notice(model: Signal<Model>, key: Msg) -> impl IntoElement {
-    view()
-        .p_3()
-        .rounded(px(scale::radius::CONTAINER))
-        .border_1()
-        .border_color(move || palette(model).hairline)
-        .bg(move || ui::tokens::canvas_panel(model))
-        .child(text(move || model.get().word(key)).text_size(px(scale::text::CAPTION)))
-}
-
 fn merge_label(item: &precept_ui_core::operator::PersonalSyncPreviewItem) -> Msg {
     if item.applied {
         Msg::SyncAlreadyApplied
@@ -86,8 +76,9 @@ fn preview_row(
         .child(if conflict {
             view().w(px(20.0)).into_element()
         } else {
-            ui::checkbox(
+            ui::checkbox_id(
                 model,
+                "sync.preview.include",
                 move || {
                     model
                         .get()
@@ -215,7 +206,8 @@ fn conflict_choice(model: Signal<Model>, key: &str) -> AnyElement {
     for (choice, label) in choices {
         let key = key.clone();
         let checked_key = key.clone();
-        group = group.option_fn(
+        group = group.option_fn_id(
+            "sync.conflict.choice",
             move || model.get().word(label).into(),
             move || {
                 model
@@ -262,6 +254,7 @@ fn conflict_choice(model: Signal<Model>, key: &str) -> AnyElement {
                 )
                 .child(
                     ui::input(model, "")
+                        .test_id("sync.manual.value")
                         .label_fn(word(model, Msg::SyncManualValue))
                         .multiline(4)
                         .max_length(4096)
@@ -287,6 +280,7 @@ fn conflict_choice(model: Signal<Model>, key: &str) -> AnyElement {
                 )
                 .child(
                     ui::input(model, "")
+                        .test_id("sync.manual.tags")
                         .label_fn(word(model, Msg::SyncManualTags))
                         .max_length(256)
                         .value(move || {
@@ -309,8 +303,9 @@ fn conflict_choice(model: Signal<Model>, key: &str) -> AnyElement {
                             })
                         }),
                 )
-                .child(ui::switch(
+                .child(ui::switch_id(
                     model,
+                    "sync.manual.enabled",
                     word(model, Msg::SyncManualEnabled),
                     move || {
                         model
@@ -401,6 +396,7 @@ fn preview(model: Signal<Model>) -> impl IntoElement {
                         .gap_2()
                         .child(
                             button(model, "")
+                                .test_id("sync.preview.apply")
                                 .label_fn(word(model, Msg::SyncApply))
                                 .variant(ButtonVariant::Primary)
                                 .disabled(move || {
@@ -415,6 +411,7 @@ fn preview(model: Signal<Model>) -> impl IntoElement {
                         )
                         .child(
                             button(model, "")
+                                .test_id("sync.preview.cancel")
                                 .label_fn(word(model, Msg::Cancel))
                                 .on_press(move || model.update(|m| m.sync.discard_preview())),
                         ),
@@ -426,7 +423,7 @@ fn outcome(model: Signal<Model>) -> impl IntoElement {
     dynamic(move || {
         let m = model.get();
         let Some(apply) = &m.sync.apply else {
-            return view().into_element();
+            return crate::ui::nothing();
         };
         let mut body = view().gap_2();
         if apply.uncertain {
@@ -434,13 +431,15 @@ fn outcome(model: Signal<Model>) -> impl IntoElement {
                 .child(text(m.word(Msg::SyncUncertain)).text_color(move || palette(model).warning))
                 .child(
                     button(model, "")
+                        .test_id("sync.retry")
                         .label_fn(word(model, Msg::SyncRetry))
-                        .variant(ButtonVariant::Primary)
+                        .variant(ButtonVariant::Default)
                         .disabled(move || model.get().sync.busy)
                         .on_press(move || super::workflow::apply(model, true)),
                 )
                 .child(
                     button(model, "")
+                        .test_id("sync.abort")
                         .label_fn(word(model, Msg::SyncAbort))
                         .disabled(move || model.get().sync.busy)
                         .on_press(move || super::workflow::abort(model)),
@@ -481,42 +480,112 @@ fn outcome(model: Signal<Model>) -> impl IntoElement {
 
 pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
     view()
-        .max_w(px(scale::layout::CONTENT_WIDE))
-        .gap_4()
-        .child(caption(model, move || {
-            model.get().word(Msg::SyncIntro).into()
-        }))
+        .max_w(px(scale::layout::SETUP))
+        .gap_6()
         .child(
             view()
-                .style_when(move || model.get().live, |s| s.hidden())
-                .child(notice(model, Msg::SyncConnectFirst)),
+                .gap_1()
+                .child(
+                    text(move || model.get().word(Msg::SyncStatusTitle))
+                        .role(AccessibilityRole::Header)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(px(scale::text::TITLE)),
+                )
+                .child(
+                    text(move || {
+                        let m = model.get();
+                        if !m.live {
+                            SharedString::from(m.word(Msg::SyncConnectFirst))
+                        } else if !m.profile_info.as_ref().is_some_and(|info| info.selected) {
+                            m.word(Msg::SyncNoProfile).into()
+                        } else if writes_on(model) {
+                            m.word(Msg::SyncStatusReady)
+                                .replace("{target}", &crate::features::setup::target_name(&m))
+                                .into()
+                        } else {
+                            m.word(Msg::SyncStatusWritesOff)
+                                .replace("{target}", &crate::features::setup::target_name(&m))
+                                .into()
+                        }
+                    })
+                    .test_id("sync.status")
+                    .text_color(move || palette(model).muted),
+                )
+                .child(caption(model, move || {
+                    model.get().word(Msg::SyncIntro).into()
+                })),
         )
         .child(
             view()
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                // Both actions hidden: so is the row, or the page's gap shows.
                 .style_when(
                     move || {
-                        model
-                            .get()
-                            .profile_info
-                            .as_ref()
-                            .is_some_and(|info| info.selected)
+                        let m = model.get();
+                        m.live && m.profile_info.as_ref().is_some_and(|info| info.selected)
                     },
                     |s| s.hidden(),
                 )
-                .child(notice(model, Msg::SyncNoProfile)),
-        )
-        .child(
-            view()
-                .gap_2()
-                .style_when(move || writes_on(model), |s| s.hidden())
-                .child(notice(model, Msg::SyncWritesOff))
                 .child(
-                    button(model, "")
-                        .label_fn(word(model, Msg::SyncEnableWrites))
-                        .size(ButtonSize::Small)
-                        .disabled(move || !ready(model) || model.get().profile_setup.busy)
-                        .loading(move || model.get().profile_setup.busy)
-                        .on_press(move || crate::features::profile::enable_writes(model, |_| {})),
+                    view()
+                        .style_when(move || model.get().live, |s| s.hidden())
+                        .accessibility_elements_hidden(move || model.get().live)
+                        .child(
+                            button(model, "")
+                                .test_id("sync.go-connection")
+                                .label_fn(word(model, Msg::GoToConnection))
+                                .on_press(move || {
+                                    shell::go_setup(model, precept_ui_core::SetupTab::Connection)
+                                }),
+                        ),
+                )
+                .child(
+                    view()
+                        .style_when(
+                            move || {
+                                !model.get().live
+                                    || model
+                                        .get()
+                                        .profile_info
+                                        .as_ref()
+                                        .is_some_and(|info| info.selected)
+                            },
+                            |s| s.hidden(),
+                        )
+                        .accessibility_elements_hidden(move || {
+                            !model.get().live
+                                || model
+                                    .get()
+                                    .profile_info
+                                    .as_ref()
+                                    .is_some_and(|info| info.selected)
+                        })
+                        .child(
+                            button(model, "")
+                                .test_id("sync.go-profile")
+                                .label_fn(word(model, Msg::GoToProfile))
+                                .on_press(move || {
+                                    shell::go_setup(model, precept_ui_core::SetupTab::Profile)
+                                }),
+                        ),
+                )
+                .child(
+                    view()
+                        .style_when(move || !ready(model) || writes_on(model), |s| s.hidden())
+                        .accessibility_elements_hidden(move || !ready(model) || writes_on(model))
+                        .child(
+                            button(model, "")
+                                .test_id("sync.enable-writes")
+                                .label_fn(word(model, Msg::SyncEnableWrites))
+                                .size(ButtonSize::Small)
+                                .disabled(move || !ready(model) || model.get().profile_setup.busy)
+                                .loading(move || model.get().profile_setup.busy)
+                                .on_press(move || {
+                                    crate::features::profile::enable_writes(model, |_| {})
+                                }),
+                        ),
                 ),
         )
         .child(dynamic(move || {
@@ -535,34 +604,25 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                                 _ => m.word(Msg::OperatorFailed),
                             },
                         ))
+                        .test_id("sync.error")
                         .text_color(move || palette(model).error),
                     )
                     .into_element();
             }
-            view().into_element()
+            crate::ui::nothing()
         }))
         .child(
             view()
-                .flex_row()
-                .flex_wrap()
-                .items_stretch()
-                .gap_4()
-                .child(
-                    view()
-                        .flex_1()
-                        .min_w(px(360.0))
-                        .child(super::forms::export_form(model)),
-                )
-                .child(
-                    view()
-                        .flex_1()
-                        .min_w(px(360.0))
-                        .child(super::forms::import_form(model)),
-                ),
+                .gap_6()
+                .style_when(move || model.get().sync.preview.is_some(), |s| s.hidden())
+                .accessibility_elements_hidden(move || model.get().sync.preview.is_some())
+                .child(super::forms::export_form(model))
+                .child(super::forms::import_form(model)),
         )
         .child(
             view()
                 .style_when(move || model.get().sync.preview.is_none(), |s| s.hidden())
+                .accessibility_elements_hidden(move || model.get().sync.preview.is_none())
                 .child(preview(model)),
         )
         .child(outcome(model))

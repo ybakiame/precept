@@ -260,7 +260,7 @@ impl IntoElement for TagEditor {
             dynamic(move || {
                 let names = suggestions();
                 if names.is_empty() || tags().len() >= MAX_TAGS {
-                    return view().into_element();
+                    return super::nothing();
                 }
                 let mut row = view().flex_row().flex_wrap().items_center().gap_1().child(
                     text(model.get().word(Msg::TagSuggestions))

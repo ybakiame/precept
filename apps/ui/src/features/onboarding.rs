@@ -111,6 +111,13 @@ fn rail_step(
     number: u8,
     label: Msg,
 ) -> AnyElement {
+    let test_id = match step {
+        OnboardingStep::Connection => "guide.step.connection",
+        OnboardingStep::Profile => "guide.step.profile",
+        OnboardingStep::Workspace => "guide.step.workspace",
+        OnboardingStep::Agents => "guide.step.agents",
+        OnboardingStep::Complete => "guide.step.complete",
+    };
     slide.row(
         step,
         ui::guide_step(
@@ -120,6 +127,7 @@ fn rail_step(
             move || model.get().word(state_word(model, step)).into(),
         )
         .selected(move || model.get().onboarding_step == step)
+        .test_id(test_id)
         .done(move || {
             model.get().onboarding_step == OnboardingStep::Complete || required_done(model, step)
         })
@@ -331,7 +339,7 @@ fn step_content(model: Signal<Model>, step: OnboardingStep) -> AnyElement {
         OnboardingStep::Workspace => view()
             .gap_6()
             .child(heading(model, step))
-            .child(super::projects::page(model))
+            .child(super::projects::onboarding(model))
             .into_element(),
         OnboardingStep::Agents => view()
             .gap_6()
@@ -559,6 +567,13 @@ mod tests {
     }
 
     #[component]
+    fn ChineseGuide() -> impl IntoElement {
+        let mut model = ready_model();
+        model.locale = precept_ui_core::i18n::Locale::ZhCn;
+        console(signal(model))
+    }
+
+    #[component]
     fn LockedGuide() -> impl IntoElement {
         let mut model = Model::loading();
         model.onboarding_open = true;
@@ -724,5 +739,41 @@ mod tests {
         app.wait_for("Connect to your daemon").unwrap();
         app.press_key("Escape").unwrap();
         app.wait_for("What agents receive in alpha").unwrap();
+    }
+
+    #[test]
+    fn guide_steps_have_stable_ids_and_chinese_text_fits_desktop() {
+        let mut cfg = EngineConfig::new(Root::of::<ReadyGuide>());
+        cfg.viewport = Size::new(px(1180.0), px(780.0));
+        let mut app = nsh_testing::Headless::start(cfg).unwrap();
+        app.wait_for("Connect to your daemon").unwrap();
+        for id in [
+            "id:guide.skip",
+            "id:guide.primary",
+            "id:guide.step.connection",
+            "id:guide.step.profile",
+            "id:guide.step.workspace",
+            "id:guide.step.agents",
+        ] {
+            app.wait_for(id).unwrap();
+        }
+        app.press("id:guide.step.profile").unwrap();
+        app.wait_for("Choose your private Profile").unwrap();
+        app.wait_for("id:guide.back").unwrap();
+
+        let mut cfg = EngineConfig::new(Root::of::<ChineseGuide>());
+        cfg.viewport = Size::new(px(1180.0), px(780.0));
+        let mut app = nsh_testing::Headless::start(cfg).unwrap();
+        app.wait_for("设置 Precept").unwrap();
+        app.press("id:guide.step.profile").unwrap();
+        app.wait_for("选择私有 Profile").unwrap();
+        for id in ["id:guide.step.profile", "id:guide.back", "id:guide.primary"] {
+            let bounds = app.screen().layout(id).unwrap().unwrap().bounds;
+            assert!(bounds.origin.x.0 >= 0.0, "{id}: {bounds:?}");
+            assert!(
+                bounds.origin.x.0 + bounds.size.width.0 <= 1180.0,
+                "{id} exceeds Desktop width: {bounds:?}"
+            );
+        }
     }
 }

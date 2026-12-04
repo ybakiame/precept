@@ -448,7 +448,7 @@ fn item_indicator(model: Signal<Model>, state: WorkItemState) -> AnyElement {
 
 fn item_section(model: Signal<Model>, title: Msg, items: &[WorkItem]) -> AnyElement {
     if items.is_empty() {
-        return view().into_element();
+        return crate::ui::nothing();
     }
     let m = model.get_untracked();
     view()
@@ -854,7 +854,7 @@ fn detail_footer(model: Signal<Model>) -> impl IntoElement {
         let _ = shown.get();
         let m = model.get_untracked();
         let Some(s) = m.sessions.opened().cloned() else {
-            return view().into_element();
+            return crate::ui::nothing();
         };
         let id = s.id.clone();
         let handoff_id = s.id.clone();
@@ -941,7 +941,7 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
                 let _ = shown.get();
                 let m = model.get_untracked();
                 let Some(s) = m.sessions.opened().cloned() else {
-                    return view().into_element();
+                    return crate::ui::nothing();
                 };
                 let (done_n, doing_n, todo_n) = item_counts(&s);
                 let doing = s
@@ -1197,7 +1197,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                     .into_element();
             }
             let Some(items) = items else {
-                return view().into_element();
+                return crate::ui::nothing();
             };
             if items.is_empty() {
                 return surface(model)

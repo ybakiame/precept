@@ -266,7 +266,7 @@ pub(super) fn hook_cell(
 pub(super) fn gate_row(model: Signal<Model>) -> impl IntoElement {
     let m = model.get_untracked();
     let Some(entry) = active_entry(&m) else {
-        return view().into_element();
+        return crate::ui::nothing();
     };
     let on = entry.gate;
     let name = entry.name.clone();

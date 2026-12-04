@@ -1,6 +1,6 @@
 //! The Profile: one per daemon, shared by every project (application-wide).
 //!
-//! Set up once from a card shown where it is needed (Dashboard, Workspaces,
+//! Set up once from a form shown where it is needed (Dashboard, Workspaces,
 //! Connection) while none is selected: the daemon suggests a path in its own
 //! private state folder; "Select at start" is on by default; nothing is created
 //! or selected before the operator's click. Once selected, the Connection page
@@ -10,7 +10,7 @@
 use crate::*;
 use precept_ui_core::i18n::Msg;
 use tokens::palette;
-use ui::{BadgeVariant, ButtonSize, ButtonVariant, badge, button, field, input, scale, surface};
+use ui::{ButtonSize, ButtonVariant, button, field, input, scale, surface};
 
 fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
     move || model.get().word(key).into()
@@ -167,6 +167,14 @@ pub(crate) fn watch_count(model: Signal<Model>) {
         let _ = key.get();
         untracked(|| count(model));
     });
+}
+
+fn writes_word(m: &Model) -> Msg {
+    if m.profile_info.as_ref().is_some_and(|i| i.write_enabled) {
+        Msg::WritesOn
+    } else {
+        Msg::WritesOff
+    }
 }
 
 /// Selected, written state as last read (`None`: not read yet).
@@ -352,25 +360,8 @@ fn error_note(model: Signal<Model>) -> impl IntoElement {
     .text_color(move || palette(model).error)
 }
 
-/// A badge whose words and tone follow the model (rebuilt only when they change).
-fn state_badge(model: Signal<Model>, f: fn(&Model) -> (Msg, bool)) -> impl IntoElement {
-    let state = computed(move || {
-        let m = model.get();
-        let (key, good) = f(&m);
-        (m.word(key).to_owned(), good)
-    });
-    dynamic(move || {
-        let (label, good) = state.get();
-        badge(model, label).variant(if good {
-            BadgeVariant::Success
-        } else {
-            BadgeVariant::Neutral
-        })
-    })
-}
-
-/// The first-run card: one explicit create (or select) of the Profile.
-pub(crate) fn setup(model: Signal<Model>) -> impl IntoElement {
+/// The first-run form: one explicit create (or select) of the Profile.
+pub(crate) fn setup(model: Signal<Model>, show_next: bool) -> impl IntoElement {
     // A file already at the suggested path: offer to use it first.
     let existing = move || {
         let m = model.get();
@@ -387,6 +378,7 @@ pub(crate) fn setup(model: Signal<Model>) -> impl IntoElement {
                     model,
                     word(model, Msg::ProfileFile),
                     input(model, "")
+                        .test_id("profile.file")
                         .label_fn(word(model, Msg::ProfileFile))
                         .value(move || model.get().profile_setup.path.clone())
                         .on_change(move |v: &str| {
@@ -395,17 +387,14 @@ pub(crate) fn setup(model: Signal<Model>) -> impl IntoElement {
                 )
                 .help(word(model, Msg::ProfileFileHelp)),
             )
-            .child(
-                view().items_start().child(
-                    button(model, "")
-                        .label_fn(word(model, Msg::SelectAtStart))
-                        .size(ButtonSize::Small)
-                        .selected(move || model.get().profile_setup.remember)
-                        .on_press(move || {
-                            model.update(|m| m.profile_setup.remember = !m.profile_setup.remember)
-                        }),
-                ),
-            )
+            .child(view().items_start().child(ui::switch_id(
+                model,
+                "profile.remember",
+                word(model, Msg::SelectAtStart),
+                move || model.get().profile_setup.remember,
+                move || model.get().profile_setup.busy,
+                move |_| model.update(|m| m.profile_setup.remember = !m.profile_setup.remember),
+            )))
             .child(caption(model, |m| {
                 m.profile_info
                     .as_ref()
@@ -420,6 +409,7 @@ pub(crate) fn setup(model: Signal<Model>) -> impl IntoElement {
                     .gap_2()
                     .child(
                         button(model, "")
+                            .test_id("profile.create-or-select")
                             .label_fn(move || {
                                 model
                                     .get()
@@ -430,7 +420,11 @@ pub(crate) fn setup(model: Signal<Model>) -> impl IntoElement {
                                     })
                                     .into()
                             })
-                            .variant(ButtonVariant::Primary)
+                            .variant(if show_next {
+                                ButtonVariant::Primary
+                            } else {
+                                ButtonVariant::Default
+                            })
                             .disabled(move || model.get().profile_setup.params().is_none())
                             .loading(move || model.get().profile_setup.busy)
                             .on_press(move || {
@@ -447,6 +441,7 @@ pub(crate) fn setup(model: Signal<Model>) -> impl IntoElement {
                     .child(
                         view().style_when(existing, |s| s.hidden()).child(
                             button(model, "")
+                                .test_id("profile.use-existing")
                                 .label_fn(word(model, Msg::UseExistingProfile))
                                 .disabled(move || model.get().profile_setup.params().is_none())
                                 .on_press(move || create_or_select(model, "profile.select")),
@@ -469,86 +464,110 @@ pub(crate) fn section(model: Signal<Model>, show_next: bool) -> impl IntoElement
     let current = view()
         .gap_4()
         .child(
-            surface(model)
-                .title_fn(word(model, Msg::ProfileSection))
+            ui::section_fn(model, word(model, Msg::ProfileSection))
                 .child(
-                    view()
-                        .gap_3()
-                        .child(
-                            view()
-                                .flex_row()
-                                .flex_wrap()
-                                .items_center()
-                                .gap_2()
-                                .child(state_badge(model, |_| (Msg::OperatorSelected, true)))
-                                .child(caption(model, |m| {
-                                    Some(if m.profile_info.as_ref().is_some_and(|i| i.remembered) {
-                                        Msg::SelectedAtStart
-                                    } else {
-                                        Msg::NotSelectedAtStart
-                                    })
-                                }))
+                    ui::list(model)
+                        .row(
+                            ui::list_row(model)
+                                .child(ui::status_dot(model, || ui::Status::Ok))
                                 .child(
                                     view()
-                                        .style_when(
-                                            move || {
-                                                !model
-                                                    .get()
-                                                    .profile_info
+                                        .flex_1()
+                                        .min_w_0()
+                                        .gap_0p5()
+                                        .child(text(move || {
+                                            model.get().word(Msg::OperatorSelected)
+                                        }))
+                                        .child(caption(model, |m| {
+                                            Some(
+                                                if m.profile_info
                                                     .as_ref()
-                                                    .is_some_and(|i| i.startup_profile)
-                                            },
-                                            |s| s.hidden(),
-                                        )
-                                        .child(
-                                            button(model, "")
-                                                .label_fn(word(model, Msg::ForgetStartup))
-                                                .size(ButtonSize::Small)
-                                                .on_press(move || forget(model)),
-                                        ),
-                                ),
-                        )
-                        .child(
-                            view()
-                                .flex_row()
-                                .flex_wrap()
-                                .items_center()
-                                .gap_2()
-                                .child(state_badge(model, |m| {
-                                    let on =
-                                        m.profile_info.as_ref().is_some_and(|i| i.write_enabled);
-                                    (if on { Msg::WritesOn } else { Msg::WritesOff }, on)
-                                }))
-                                .child(view().flex_1())
-                                // Two states: a switch, not a button pair.
-                                .child(ui::switch(
-                                    model,
-                                    word(model, Msg::WritesSwitch),
-                                    writes_on,
-                                    move || model.get().profile_setup.busy,
-                                    move |on| {
-                                        if on {
-                                            enable_writes(model, |_| {})
-                                        } else {
-                                            disable_writes(model)
-                                        }
-                                    },
-                                )),
-                        )
-                        .child(caption(model, |_| Some(Msg::WritesHelp)))
-                        .child(caption(model, |m| {
-                            m.profile_info.as_ref().and_then(|info| {
-                                info.write_restore_failure.as_ref().map(|reason| {
-                                    if reason == "identity_mismatch" {
-                                        Msg::DoctorWriteRestoreIdentityMismatch
-                                    } else {
-                                        Msg::DoctorWriteRestoreFailed
+                                                    .is_some_and(|i| i.remembered)
+                                                {
+                                                    Msg::SelectedAtStart
+                                                } else {
+                                                    Msg::NotSelectedAtStart
+                                                },
+                                            )
+                                        })),
+                                )
+                                .trailing(dynamic(move || {
+                                    if !model
+                                        .get()
+                                        .profile_info
+                                        .as_ref()
+                                        .is_some_and(|i| i.startup_profile)
+                                    {
+                                        return crate::ui::nothing();
                                     }
-                                })
-                            })
-                        }))
-                        .child(error_note(model)),
-                ),
+                                    button(model, "")
+                                        .test_id("profile.forget-startup")
+                                        .label_fn(word(model, Msg::ForgetStartup))
+                                        .size(ButtonSize::Small)
+                                        .on_press(move || forget(model))
+                                        .into_element()
+                                })),
+                        )
+                        .row(
+                            ui::list_row(model)
+                                .child(
+                                    view()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .gap_0p5()
+                                        .child(text(move || model.get().word(Msg::WritesSwitch)))
+                                        .child(caption(model, |_| Some(Msg::WritesHelp))),
+                                )
+                                .trailing(
+                                    view()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(
+                                            view()
+                                                .flex_row()
+                                                .items_center()
+                                                .gap_2()
+                                                .child(ui::status_dot(model, move || {
+                                                    if writes_on() {
+                                                        ui::Status::Ok
+                                                    } else {
+                                                        ui::Status::Warning
+                                                    }
+                                                }))
+                                                .child(text(move || {
+                                                    model.get().word(writes_word(&model.get()))
+                                                })),
+                                        )
+                                        .child(ui::switch_id(
+                                            model,
+                                            "profile.writes",
+                                            word(model, Msg::WritesSwitch),
+                                            writes_on,
+                                            move || model.get().profile_setup.busy,
+                                            move |on| {
+                                                if on {
+                                                    enable_writes(model, |_| {})
+                                                } else {
+                                                    disable_writes(model)
+                                                }
+                                            },
+                                        )),
+                                ),
+                        ),
+                )
+                .child(caption(model, |m| {
+                    m.profile_info.as_ref().and_then(|info| {
+                        info.write_restore_failure.as_ref().map(|reason| {
+                            if reason == "identity_mismatch" {
+                                Msg::DoctorWriteRestoreIdentityMismatch
+                            } else {
+                                Msg::DoctorWriteRestoreFailed
+                            }
+                        })
+                    })
+                }))
+                .child(error_note(model)),
         )
         .child(
             view()
@@ -561,8 +580,14 @@ pub(crate) fn section(model: Signal<Model>, show_next: bool) -> impl IntoElement
                     },
                     |s| s.hidden(),
                 )
+                .accessibility_elements_hidden(move || {
+                    let m = model.get();
+                    !show_next
+                        || !super::setup::step_done(&m, precept_ui_core::SetupTab::Workspaces)
+                })
                 .child(
                     button(model, "")
+                        .test_id("profile.next-workspaces")
                         .label_fn(word(model, Msg::NextStepWorkspaces))
                         .size(ButtonSize::Small)
                         .on_press(move || {
@@ -572,24 +597,26 @@ pub(crate) fn section(model: Signal<Model>, show_next: bool) -> impl IntoElement
         );
     let offline = dynamic(move || {
         let m = model.get();
-        surface(model)
-            .child(
-                ui::empty(model, m.word(Msg::ProfileOfflineTitle))
-                    .icon(icons::PROFILE)
-                    .description(m.word(Msg::ProfileOfflineBody))
-                    .action(
-                        button(model, "")
-                            .label_fn(word(model, Msg::GoToConnection))
-                            .variant(ButtonVariant::Primary)
-                            .on_press(move || {
-                                shell::go_setup(model, precept_ui_core::SetupTab::Connection)
-                            }),
-                    ),
+        ui::empty(model, m.word(Msg::ProfileOfflineTitle))
+            .icon(icons::PROFILE)
+            .description(m.word(Msg::ProfileOfflineBody))
+            .action(
+                button(model, "")
+                    .test_id("profile.go-connection")
+                    .label_fn(word(model, Msg::GoToConnection))
+                    .variant(if show_next {
+                        ButtonVariant::Primary
+                    } else {
+                        ButtonVariant::Default
+                    })
+                    .on_press(move || {
+                        shell::go_setup(model, precept_ui_core::SetupTab::Connection)
+                    }),
             )
             .into_element()
     });
     view()
-        .max_w(px(scale::layout::CONTENT))
+        .max_w(px(scale::layout::SETUP))
         .child(
             view()
                 .style_when(move || model.get().live, |s| s.hidden())
@@ -601,7 +628,7 @@ pub(crate) fn section(model: Signal<Model>, show_next: bool) -> impl IntoElement
                     move || !model.get().live || selected(&model.get()) != Some(false),
                     |s| s.hidden(),
                 )
-                .child(setup(model)),
+                .child(setup(model, show_next)),
         )
         .child(
             view()

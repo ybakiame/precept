@@ -17,6 +17,7 @@ pub struct RadioGroup {
     model: Signal<Model>,
     label: LabelFn,
     options: Vec<AnyElement>,
+    listed: bool,
 }
 
 /// An empty group; `label` is what screen readers call the set.
@@ -25,10 +26,17 @@ pub fn radio_group(model: Signal<Model>, label: impl Fn() -> SharedString + 'sta
         model,
         label: Rc::new(label),
         options: Vec::new(),
+        listed: false,
     }
 }
 
 impl RadioGroup {
+    /// Draw the options as hairline-divided rows in one list surface.
+    pub fn listed(mut self) -> Self {
+        self.listed = true;
+        self
+    }
+
     /// Add an option: its label, whether it is the chosen one, and what
     /// choosing it does. The app owns the value; choosing never unchecks.
     pub fn option(
@@ -41,9 +49,30 @@ impl RadioGroup {
         self.option_fn(move || label.clone(), checked, on_select)
     }
 
+    /// An option with a stable automation id.
+    pub fn option_fn_id(
+        self,
+        id: &'static str,
+        label: impl Fn() -> SharedString + 'static,
+        checked: impl Fn() -> bool + 'static,
+        on_select: impl Fn() + 'static,
+    ) -> Self {
+        self.option_inner(Some(id), label, checked, on_select)
+    }
+
     /// An option whose localized label follows the current model.
     pub fn option_fn(
+        self,
+        label: impl Fn() -> SharedString + 'static,
+        checked: impl Fn() -> bool + 'static,
+        on_select: impl Fn() + 'static,
+    ) -> Self {
+        self.option_inner(None, label, checked, on_select)
+    }
+
+    fn option_inner(
         mut self,
+        id: Option<&'static str>,
         label: impl Fn() -> SharedString + 'static,
         checked: impl Fn() -> bool + 'static,
         on_select: impl Fn() + 'static,
@@ -58,19 +87,16 @@ impl RadioGroup {
             checked.clone(),
             label.clone(),
         );
+        let listed = self.listed;
         let row = base_radio()
             .checked(move || checked())
             .accessibility_label(move || Some(c_a11y()))
             .on_change(move |_: &bool| on_select())
+            .w_full()
             .flex_row()
             .items_center()
             .gap_2()
-            .px_2()
-            .py_1()
             .min_h(px(scale::control::MD))
-            .rounded(px(scale::radius::CONTROL))
-            .border_2()
-            .border_color(move || palette(model).panel.opacity(0.0))
             .bg(move || {
                 if c_row() {
                     palette(model).inset
@@ -79,20 +105,36 @@ impl RadioGroup {
                 }
             })
             .hover(move |s| s.bg(move || mix(palette(model).inset, palette(model).text, 0.07)))
-            .active(move |s| s.bg(move || mix(palette(model).inset, palette(model).text, 0.13)))
-            .focus(move |s| s.border_color(move || palette(model).primary))
-            .child(indicator(model, c_dot))
-            .child(
-                text(move || label())
-                    .text_size(px(scale::text::BODY))
-                    .text_color(move || {
-                        if c_text() {
-                            palette(model).text
-                        } else {
-                            palette(model).muted
-                        }
-                    }),
-            );
+            .active(move |s| s.bg(move || mix(palette(model).inset, palette(model).text, 0.13)));
+        let row = if let Some(id) = id {
+            row.test_id(id)
+        } else {
+            row
+        };
+        let row = if listed {
+            row.px_4().py_3().focus_visible(move |s| {
+                s.ring(px(2.0))
+                    .ring_color(move || palette(model).primary.opacity(0.55))
+            })
+        } else {
+            row.px_2()
+                .py_1()
+                .rounded(px(scale::radius::CONTROL))
+                .border_2()
+                .border_color(move || palette(model).panel.opacity(0.0))
+                .focus(move |s| s.border_color(move || palette(model).primary))
+        };
+        let row = row.child(indicator(model, c_dot)).child(
+            text(move || label())
+                .text_size(px(scale::text::BODY))
+                .text_color(move || {
+                    if c_text() {
+                        palette(model).text
+                    } else {
+                        palette(model).muted
+                    }
+                }),
+        );
         self.options.push(motion::feedback(row).into_element());
         self
     }
@@ -126,10 +168,33 @@ fn indicator(model: Signal<Model>, checked: StateFn) -> impl IntoElement {
 impl IntoElement for RadioGroup {
     fn into_element(self) -> AnyElement {
         let label = self.label;
-        base_radio_group()
+        let model = self.model;
+        let listed = self.listed;
+        let options = self.options.into_iter().enumerate().map(|(index, option)| {
+            if !listed || index == 0 {
+                option
+            } else {
+                view()
+                    .border_t_1()
+                    .border_color(move || palette(model).hairline)
+                    .child(option)
+                    .into_element()
+            }
+        });
+        let group = base_radio_group()
             .accessibility_label(move || Some(label()))
-            .gap_0p5()
-            .children(self.options)
-            .into_element()
+            .gap_0()
+            .children(options);
+        if self.listed {
+            group
+                .overflow_hidden()
+                .rounded(px(scale::radius::CONTAINER))
+                .border_1()
+                .border_color(move || palette(model).hairline)
+                .bg(move || super::tokens::canvas_panel(model))
+                .into_element()
+        } else {
+            group.gap_0p5().into_element()
+        }
     }
 }

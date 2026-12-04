@@ -131,7 +131,7 @@ fn import_row(
                                 .variant(ui::BadgeVariant::Success)
                                 .into_element()
                         } else {
-                            view().into_element()
+                            crate::ui::nothing()
                         }),
                 )
                 .child(
@@ -175,7 +175,7 @@ pub(super) fn import_dialog(model: Signal<Model>) -> impl IntoElement {
                 .child(dynamic(move || {
                     let m = model.get();
                     let Some(scan) = &m.operator.import else {
-                        return view().into_element();
+                        return crate::ui::nothing();
                     };
                     if scan.project.is_empty() {
                         return text(m.word(Msg::ImportScanning))

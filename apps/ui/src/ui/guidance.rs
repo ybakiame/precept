@@ -16,6 +16,7 @@ pub struct GuideStep {
     done: StateFn,
     disabled: StateFn,
     quiet_selection: StateFn,
+    test_id: Option<&'static str>,
     on_press: PressFn,
 }
 
@@ -35,6 +36,7 @@ pub fn guide_step(
         done: Rc::new(|| false),
         disabled: Rc::new(|| false),
         quiet_selection: Rc::new(|| false),
+        test_id: None,
         on_press: Rc::new(|| {}),
     }
 }
@@ -58,6 +60,11 @@ impl GuideStep {
     /// Whether a shared indicator draws the selected fill instead of this row.
     pub fn quiet_selection(mut self, quiet: impl Fn() -> bool + 'static) -> Self {
         self.quiet_selection = Rc::new(quiet);
+        self
+    }
+    /// Stable automation id for this step.
+    pub fn test_id(mut self, id: &'static str) -> Self {
+        self.test_id = Some(id);
         self
     }
     /// Enters this step.
@@ -84,6 +91,7 @@ impl IntoElement for GuideStep {
         let visible_description = self.description;
         let on_press = self.on_press;
         base_button()
+            .test_id(self.test_id.unwrap_or("guide.step"))
             .accessibility_label(move || Some(accessibility_label()))
             .selected(move || selected.get())
             .disabled(move || disabled.get())

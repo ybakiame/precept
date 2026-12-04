@@ -57,7 +57,9 @@ pub mod control {
 pub mod layout {
     /// The shared content column for setup, workspace utilities and review.
     pub const CONTENT: f32 = 960.0;
-    /// Wide multi-column workspace content width (Agents, Dashboard, Personal sync, Runtime checks).
+    /// Focused setup pages and persistent setup forms.
+    pub const SETUP: f32 = 840.0;
+    /// Wide multi-column workspace content width (Agents and Dashboard).
     pub const CONTENT_WIDE: f32 = 1080.0;
     /// The narrowest anchored popup (menus, selects).
     pub const POPUP: f32 = 192.0;

@@ -16,6 +16,29 @@ pub fn checkbox(
     disabled: impl Fn() -> bool + 'static,
     on_change: impl Fn(bool) + 'static,
 ) -> impl IntoElement {
+    checkbox_inner(model, None, label, checked, disabled, on_change)
+}
+
+/// A checkbox with a stable automation identifier.
+pub fn checkbox_id(
+    model: Signal<Model>,
+    id: &'static str,
+    label: impl Fn() -> SharedString + 'static,
+    checked: impl Fn() -> bool + 'static,
+    disabled: impl Fn() -> bool + 'static,
+    on_change: impl Fn(bool) + 'static,
+) -> impl IntoElement {
+    checkbox_inner(model, Some(id), label, checked, disabled, on_change)
+}
+
+fn checkbox_inner(
+    model: Signal<Model>,
+    id: Option<&'static str>,
+    label: impl Fn() -> SharedString + 'static,
+    checked: impl Fn() -> bool + 'static,
+    disabled: impl Fn() -> bool + 'static,
+    on_change: impl Fn(bool) + 'static,
+) -> impl IntoElement {
     let lit = computed(checked);
     let base = nsh_base::checkbox()
         .checked(move || lit.get())
@@ -50,5 +73,10 @@ pub fn checkbox(
                 .duration(motion::ms(motion::FAST))
                 .child(icon::glyph(CHECK, 12.0)),
         );
+    let base = if let Some(id) = id {
+        base.test_id(id)
+    } else {
+        base
+    };
     motion::feedback(base)
 }

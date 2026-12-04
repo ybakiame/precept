@@ -421,220 +421,199 @@ fn name_cell(entry: &ProjectEntry) -> AnyElement {
         .text_size(px(scale::text::BODY))
         .into_element()
 }
-/// The name (when a display name hides it) and the folder.
-fn detail_line(entry: &ProjectEntry) -> Option<String> {
+/// Folder basename, branch, registration and agent-sharing state. The full
+/// root stays in the edit workflow, never in the management list.
+fn detail_line(m: &Model, entry: &ProjectEntry) -> String {
     use precept_ui_core::presentation::sanitize;
-    let root = (!entry.root.is_empty()).then(|| sanitize(&entry.root, 512));
-    match (&entry.label, root) {
-        (Some(_), Some(root)) => Some(format!("{} · {root}", sanitize(&entry.name, 64))),
-        (Some(_), None) => Some(sanitize(&entry.name, 64)),
-        (None, root) => root,
+    let mut parts = Vec::new();
+    if entry.label.is_some() {
+        parts.push(sanitize(&entry.name, 64));
+    }
+    if !entry.root.is_empty() {
+        let folder = std::path::Path::new(&entry.root)
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| m.word(Msg::Unknown).into());
+        parts.push(sanitize(&folder, 128));
+    }
+    let branch = m.data.as_ref().and_then(|data| {
+        data.projects
+            .iter()
+            .find(|project| project.name == entry.name)
+            .and_then(|project| project.context.repository.branch.clone())
+    });
+    parts.push(branch.unwrap_or_else(|| m.word(Msg::Unknown).into()));
+    parts.push(
+        m.word(if entry.agents {
+            Msg::AgentsShared
+        } else {
+            Msg::AgentsNotShared
+        })
+        .into(),
+    );
+    if entry.propose {
+        parts.push(m.word(Msg::WorkspaceSuggestionsOn).into());
+    }
+    parts.join(" · ")
+}
+
+fn entries(m: &Model) -> Vec<ProjectEntry> {
+    match &m.data {
+        Some(d) if !d.directory.is_empty() => d.directory.clone(),
+        Some(d) => d
+            .projects
+            .iter()
+            .map(|p| ProjectEntry {
+                name: p.name.clone(),
+                label: None,
+                root: String::new(),
+                state: "ready".into(),
+                agents: true,
+                propose: false,
+                gate: false,
+                builtins: Vec::new(),
+                overrides: Default::default(),
+                defaults: Vec::new(),
+            })
+            .collect(),
+        None => Vec::new(),
     }
 }
 
-/// The list of projects: name, root, state and Remove, on fixed lanes.
-fn list(model: Signal<Model>) -> impl IntoElement {
-    let entries = computed(move || {
-        let m = model.get();
-        let live = m.live;
-        let entries: Vec<ProjectEntry> = match &m.data {
-            Some(d) if !d.directory.is_empty() => d.directory.clone(),
-            Some(d) => d
-                .projects
-                .iter()
-                .map(|p| ProjectEntry {
-                    name: p.name.clone(),
-                    label: None,
-                    root: String::new(),
-                    state: "ready".into(),
-                    agents: true,
-                    propose: false,
-                    gate: false,
-                    builtins: Vec::new(),
-                    overrides: Default::default(),
-                    defaults: Vec::new(),
-                })
-                .collect(),
-            None => Vec::new(),
-        };
-        (live, entries, m.locale)
+fn add_button(model: Signal<Model>, guide: bool, id: &'static str) -> impl IntoElement {
+    button(model, "")
+        .test_id(id)
+        .label_fn(word(model, Msg::AddWorkspaceCta))
+        .icon(icons::PLUS)
+        .variant(if guide {
+            ButtonVariant::Default
+        } else {
+            ButtonVariant::Primary
+        })
+        .on_press(move || model.update(|m| m.project_add.open = true))
+}
+
+fn row_menu(model: Signal<Model>, entry: &ProjectEntry) -> AnyElement {
+    let name = entry.name.clone();
+    let shown = entry.label.clone().unwrap_or_else(|| name.clone());
+    let action_name = shown.clone();
+    let mut menu = ui::menu(model, move || {
+        model.get().word(Msg::WorkspaceRowActions).into()
+    })
+    .test_id("workspace.row-actions")
+    .quiet()
+    .spoken(move || {
+        model
+            .get()
+            .word(Msg::WorkspaceRowActionsSpoken)
+            .replace("{name}", &action_name)
+            .into()
     });
-    surface(model)
-        .child(
+    if matches!(entry.state.as_str(), "unregistered" | "moved") {
+        let moved = entry.state == "moved";
+        let register_name = name.clone();
+        let label_name = name.clone();
+        menu = menu.command_fn_id(
+            "workspace.register",
+            move || {
+                let m = model.get();
+                let action = if moved {
+                    if writes_on(model) {
+                        m.word(Msg::UseCurrentFolderSpoken)
+                    } else {
+                        m.word(Msg::EnableAndUseCurrentFolder)
+                    }
+                } else if writes_on(model) {
+                    m.word(Msg::RegisterProjectSpoken)
+                } else {
+                    m.word(Msg::EnableAndRegisterSpoken)
+                };
+                format!("{action} {label_name}").into()
+            },
+            move || {
+                if !model.get_untracked().project_add.busy {
+                    register(model, register_name.clone())
+                }
+            },
+        );
+    }
+    let editing = entry.clone();
+    let edit_name = shown.clone();
+    let remove_name = name.clone();
+    menu.command_fn_id(
+        "workspace.edit",
+        move || format!("{} {edit_name}", model.get().word(Msg::EditProjectSpoken)).into(),
+        move || edit(model, &editing),
+    )
+    .destructive_command_fn_id(
+        "workspace.remove",
+        move || format!("{} {remove_name}", model.get().word(Msg::RemoveConfirm)).into(),
+        move || model.update(|m| m.project_remove = Some(name.clone())),
+    )
+    .into_element()
+}
+
+/// The list of projects: identity and state on hairline rows, commands in a
+/// row menu. Switching remains solely in the sidebar workspace switcher.
+fn list(model: Signal<Model>, guide: bool) -> impl IntoElement {
+    let listed = computed(move || {
+        let m = model.get();
+        (m.live, entries(&m), m.locale)
+    });
+    ui::section_fn(model, word(model, Msg::ManagedWorkspaces))
+        .trailing(
             view()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .child(
-                    view()
-                        .flex_1()
-                        .min_w(px(180.0))
-                        .gap_0p5()
-                        .child(
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    text(move || model.get().word(Msg::ManagedWorkspaces))
-                                        .role(AccessibilityRole::Header)
-                                        .font_weight(FontWeight::SEMIBOLD),
-                                )
-                                .child(dynamic(move || {
-                                    let count = entries.get().1.len();
-                                    if count > 0 {
-                                        badge(model, count.to_string())
-                                            .variant(BadgeVariant::Neutral)
-                                            .into_element()
-                                    } else {
-                                        view().into_element()
-                                    }
-                                })),
-                        )
-                        .child(note(model, |_| Some(Msg::WorkspacesIntro))),
+                .style_when(
+                    move || {
+                        let m = model.get();
+                        !m.live || m.project_add.open || listed.get().1.is_empty()
+                    },
+                    |s| s.hidden(),
                 )
-                .child(
-                    view()
-                        .style_when(
-                            move || {
-                                let m = model.get();
-                                !m.live || m.project_add.open || entries.get().1.is_empty()
-                            },
-                            |s| s.hidden(),
-                        )
-                        .child(
-                            button(model, "")
-                                .label_fn(word(model, Msg::AddProject))
-                                .icon(icons::PLUS)
-                                .size(ButtonSize::Small)
-                                .variant(ButtonVariant::Primary)
-                                .on_press(move || model.update(|m| m.project_add.open = true)),
-                        ),
-                ),
+                .accessibility_elements_hidden(move || {
+                    let m = model.get();
+                    !m.live || m.project_add.open || listed.get().1.is_empty()
+                })
+                .child(add_button(model, guide, "workspace.add-page")),
         )
         .child(dynamic(move || {
-            let (live, entries, _) = entries.get();
+            let (live, entries, _) = listed.get();
             if entries.is_empty() {
                 return ui::empty(model, model.get_untracked().word(Msg::NoProjectsYet))
                     .icon(icons::section_path(precept_ui_core::Section::Projects))
                     .description(model.get_untracked().word(Msg::NextStepSetupBody))
-                    .action(
-                        button(model, "")
-                            .label_fn(word(model, Msg::AddProject))
-                            .icon(icons::PLUS)
-                            .variant(ButtonVariant::Primary)
-                            .on_press(move || model.update(|m| m.project_add.open = true)),
-                    )
+                    .action(add_button(model, guide, "workspace.add-empty"))
                     .into_element();
             }
-            view()
-                .children(entries.into_iter().enumerate().map(move |(index, entry)| {
-                    let name = entry.name.clone();
-                    let mut row = view()
-                        .flex_row()
-                        .items_center()
-                        .gap_3()
-                        .py_2()
-                        .min_h(px(scale::control::LG))
-                        .style_when(move || index > 0, |s| s.border_t_1())
-                        .border_color(move || palette(model).hairline)
-                        .child({
-                            let mut info =
-                                view().flex_1().min_w_0().gap_0p5().child(name_cell(&entry));
-                            if let Some(detail) = detail_line(&entry) {
-                                info = info.child(
-                                    text(detail)
-                                        .font_family(crate::ui::fonts::UI_MONO)
-                                        .text_size(px(scale::text::CAPTION))
-                                        .text_color(move || palette(model).muted),
-                                );
-                            }
-                            info
-                        })
-                        .child(state_badge(model, &entry.state));
-                    if live && matches!(entry.state.as_str(), "unregistered" | "moved") {
-                        let name = entry.name.clone();
-                        // A moved record takes the same write: the Profile's
-                        // record moves to the folder the daemon serves.
-                        let moved = entry.state == "moved";
-                        row = row.child(
-                            button(model, "")
-                                // Like Add, says when the press also turns writes on.
-                                .label_fn(move || {
-                                    model
-                                        .get()
-                                        .word(match (moved, writes_on(model)) {
-                                            (true, true) => Msg::UseCurrentFolder,
-                                            (true, false) => Msg::EnableAndUseCurrentFolder,
-                                            (false, true) => Msg::RegisterProject,
-                                            (false, false) => Msg::EnableAndRegister,
-                                        })
-                                        .into()
-                                })
-                                .spoken({
-                                    let name = entry.name.clone();
-                                    move || {
-                                        let m = model.get();
-                                        let action = if moved {
-                                            m.word(Msg::UseCurrentFolderSpoken)
-                                        } else if writes_on(model) {
-                                            m.word(Msg::RegisterProjectSpoken)
-                                        } else {
-                                            m.word(Msg::EnableAndRegisterSpoken)
-                                        };
-                                        format!("{action} {name}").into()
-                                    }
-                                })
-                                .size(ButtonSize::Small)
-                                .disabled(move || model.get().project_add.busy)
-                                .on_press(move || register(model, name.clone())),
-                        );
-                    }
-                    if live {
-                        let editing = entry.clone();
-                        row = row.child(
-                            button(model, "")
-                                .label_fn(word(model, Msg::EditProject))
-                                .spoken({
-                                    let shown =
-                                        entry.label.clone().unwrap_or_else(|| entry.name.clone());
-                                    move || {
-                                        format!(
-                                            "{} {shown}",
-                                            model.get().word(Msg::EditProjectSpoken)
-                                        )
-                                        .into()
-                                    }
-                                })
-                                .size(ButtonSize::Small)
-                                .on_press(move || edit(model, &editing)),
-                        );
-                        row = row.child(
-                            button(model, "")
-                                .label_fn(word(model, Msg::RemoveProject))
-                                .spoken({
-                                    let name = entry.name.clone();
-                                    move || {
-                                        format!("{} {name}", model.get().word(Msg::RemoveConfirm))
-                                            .into()
-                                    }
-                                })
-                                .size(ButtonSize::Small)
-                                .on_press(move || {
-                                    model.update(|m| m.project_remove = Some(name.clone()))
-                                }),
-                        );
-                    }
-                    row
-                }))
-                .into_element()
+            let m = model.get_untracked();
+            let mut list = ui::list(model).test_id("workspace.list");
+            for entry in entries {
+                let info = view()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_0p5()
+                    .child(name_cell(&entry))
+                    .child(
+                        text(detail_line(&m, &entry))
+                            .text_size(px(scale::text::CAPTION))
+                            .text_color(move || palette(model).muted),
+                    );
+                let mut row = ui::list_row(model)
+                    .test_id("workspace.row")
+                    .align_start()
+                    .child(info)
+                    .trailing(state_badge(model, &entry.state));
+                if live {
+                    row = row.trailing(row_menu(model, &entry));
+                }
+                list = list.row(row);
+            }
+            list.into_element()
         }))
 }
 
 /// The add form: folder (dialog or typed), the daemon's check, the name, Add.
-fn add_form(model: Signal<Model>) -> impl IntoElement {
+fn add_form(model: Signal<Model>, guide: bool) -> impl IntoElement {
     let checked = computed(move || model.get().project_add.check.clone());
     let status = dynamic(move || {
         let (key, variant) = match checked.get() {
@@ -659,6 +638,7 @@ fn add_form(model: Signal<Model>) -> impl IntoElement {
         .child(
             view().flex_1().min_w_0().child(
                 input(model, "")
+                    .test_id("workspace.add.folder")
                     .label_fn(word(model, Msg::ProjectFolder))
                     .value(move || model.get().project_add.path.clone())
                     .on_change(move |v: &str| model.update(|m| m.project_add.set_path(v.into())))
@@ -667,143 +647,179 @@ fn add_form(model: Signal<Model>) -> impl IntoElement {
         )
         .child(
             button(model, "")
+                .test_id("workspace.add.choose")
                 .label_fn(word(model, Msg::ChooseFolder))
                 .on_press(move || choose(model)),
         )
         .child(
             button(model, "")
+                .test_id("workspace.add.check")
                 .label_fn(word(model, Msg::CheckFolder))
                 .disabled(move || model.get().project_add.path.trim().is_empty())
                 .loading(move || model.get().project_add.check == Check::Checking)
                 .on_press(move || check(model)),
         );
     let has_profile = move || model.get().project_add.profile_selected == Some(true);
-    surface(model).title_fn(word(model, Msg::AddProject)).child(
-        view()
-            .gap_4()
-            .child(
-                field(model, word(model, Msg::ProjectFolder), folder)
-                    .help(word(model, Msg::ProjectFolderHelp)),
-            )
-            .child(status)
-            .child(
-                field(
-                    model,
-                    word(model, Msg::ProjectName),
-                    input(model, "")
-                        .label_fn(word(model, Msg::ProjectName))
-                        .max_length(64)
-                        .value(move || model.get().project_add.name.clone())
-                        .invalid(move || {
-                            let n = &model.get().project_add.name;
-                            !n.is_empty() && !precept_ui_core::projects::valid_name(n)
-                        })
-                        .on_change(move |v: &str| {
-                            model.update(|m| m.project_add.set_name(v.into()))
-                        })
-                        .on_submit(move |_: &str| add(model)),
+    surface(model)
+        .title_fn(word(model, Msg::AddWorkspaceCta))
+        .child(
+            view()
+                .gap_4()
+                .child(
+                    field(model, word(model, Msg::ProjectFolder), folder)
+                        .help(word(model, Msg::ProjectFolderHelp)),
                 )
-                .help(word(model, Msg::ProjectNameHelp)),
-            )
-            .child(note(model, |m| {
-                m.project_add.error.as_deref().map(|e| {
-                    if e == "dialog" {
-                        Msg::DialogUnavailable
-                    } else {
-                        refusal(e)
-                    }
-                })
-            }))
-            .child(note(model, move |m| match m.project_add.profile_selected {
-                Some(false) => Some(Msg::NeedsProfile),
-                Some(true) if m.project_add.write_enabled != Some(true) => Some(Msg::NeedsWrite),
-                _ => None,
-            }))
-            .child(
-                view()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(
-                        button(model, "")
-                            .label_fn(move || {
-                                model
-                                    .get()
-                                    .word(if writes_on(model) {
-                                        Msg::AddConfirm
-                                    } else {
-                                        Msg::EnableAndAdd
-                                    })
-                                    .into()
+                .child(status)
+                .child(
+                    field(
+                        model,
+                        word(model, Msg::ProjectName),
+                        input(model, "")
+                            .test_id("workspace.add.name")
+                            .label_fn(word(model, Msg::ProjectName))
+                            .max_length(64)
+                            .value(move || model.get().project_add.name.clone())
+                            .invalid(move || {
+                                let n = &model.get().project_add.name;
+                                !n.is_empty() && !precept_ui_core::projects::valid_name(n)
                             })
-                            .variant(ButtonVariant::Primary)
-                            .disabled(move || {
-                                !has_profile()
-                                    || model.get().project_add.ready().is_none()
-                                    || model.get().profile_setup.busy
+                            .on_change(move |v: &str| {
+                                model.update(|m| m.project_add.set_name(v.into()))
                             })
-                            .loading(move || model.get().project_add.busy)
-                            .on_press(move || add(model)),
+                            .on_submit(move |_: &str| add(model)),
                     )
-                    .child(
-                        button(model, "")
-                            .label_fn(word(model, Msg::Cancel))
-                            .on_press(move || model.update(|m| m.project_add.reset())),
-                    ),
-            ),
-    )
+                    .help(word(model, Msg::ProjectNameHelp)),
+                )
+                .child(note(model, |m| {
+                    m.project_add.error.as_deref().map(|e| {
+                        if e == "dialog" {
+                            Msg::DialogUnavailable
+                        } else {
+                            refusal(e)
+                        }
+                    })
+                }))
+                .child(note(model, move |m| match m.project_add.profile_selected {
+                    Some(false) => Some(Msg::NeedsProfile),
+                    Some(true) if m.project_add.write_enabled != Some(true) => {
+                        Some(Msg::NeedsWrite)
+                    }
+                    _ => None,
+                }))
+                .child(
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap_2()
+                        .child(
+                            button(model, "")
+                                .test_id("workspace.add.confirm")
+                                .label_fn(move || {
+                                    model
+                                        .get()
+                                        .word(if writes_on(model) {
+                                            Msg::AddConfirm
+                                        } else {
+                                            Msg::EnableAndAdd
+                                        })
+                                        .into()
+                                })
+                                .variant(if guide {
+                                    ButtonVariant::Default
+                                } else {
+                                    ButtonVariant::Primary
+                                })
+                                .disabled(move || {
+                                    !has_profile()
+                                        || model.get().project_add.ready().is_none()
+                                        || model.get().profile_setup.busy
+                                })
+                                .loading(move || model.get().project_add.busy)
+                                .on_press(move || add(model)),
+                        )
+                        .child(
+                            button(model, "")
+                                .test_id("workspace.add.cancel")
+                                .label_fn(word(model, Msg::Cancel))
+                                .on_press(move || model.update(|m| m.project_add.reset())),
+                        ),
+                ),
+        )
 }
 
-/// The Workspaces tab (mounted inside Runtime checks, outside per-change page
-/// rebuilds, so its fields keep focus while typing). Purely manages workspaces.
-pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
+fn page_content(model: Signal<Model>, guide: bool) -> impl IntoElement {
     let profile_notice = dynamic(move || {
         let m = model.get();
         if !m.live || m.project_add.profile_selected != Some(false) {
-            return view().into_element();
+            return crate::ui::nothing();
         }
-        view()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .p_3()
-            .rounded(px(scale::radius::CONTAINER))
-            .border_1()
-            .border_color(move || palette(model).hairline)
-            .bg(move || ui::tokens::canvas_panel(model))
-            .child(badge(model, m.word(Msg::OperatorUnselected)).variant(BadgeVariant::Warning))
-            .child(
-                text(move || model.get().word(Msg::NeedsProfile))
-                    .flex_1()
-                    .min_w(px(180.0))
-                    .text_size(px(scale::text::CAPTION))
-                    .text_color(move || palette(model).muted),
-            )
-            .child(
-                button(model, "")
-                    .label_fn(word(model, Msg::GoToProfile))
-                    .size(ButtonSize::Small)
-                    .variant(ButtonVariant::Primary)
-                    .on_press(move || shell::go_setup(model, precept_ui_core::SetupTab::Profile)),
+        ui::list(model)
+            .row(
+                ui::list_row(model)
+                    .child(ui::status_dot(model, || ui::Status::Attention))
+                    .child(
+                        text(move || model.get().word(Msg::NeedsProfile))
+                            .flex_1()
+                            .min_w_0()
+                            .text_color(move || palette(model).muted),
+                    )
+                    .trailing(
+                        button(model, "")
+                            .test_id("workspace.go-profile")
+                            .label_fn(word(model, Msg::GoToProfile))
+                            .size(ButtonSize::Small)
+                            .on_press(move || {
+                                shell::go_setup(model, precept_ui_core::SetupTab::Profile)
+                            }),
+                    ),
             )
             .into_element()
     });
     view()
-        .gap_4()
-        .max_w(px(scale::layout::CONTENT))
-        .child(profile_notice)
-        .child(list(model))
+        .gap_6()
+        .max_w(px(scale::layout::SETUP))
         .child(
-            view()
-                .style_when(move || model.get().live, |s| s.hidden())
-                .child(note(model, |m| (!m.live).then_some(Msg::DemoProjects))),
+            text(move || {
+                let m = model.get();
+                if m.live && m.phase == Phase::Unavailable {
+                    SharedString::from(m.word(Msg::WorkspacesStatusUnavailable))
+                } else if !m.live {
+                    m.word(Msg::WorkspacesStatusOffline).into()
+                } else if m.project_add.profile_selected == Some(false) {
+                    m.word(Msg::WorkspacesStatusNoProfile).into()
+                } else {
+                    let count = entries(&m).len();
+                    if count == 0 {
+                        m.word(Msg::WorkspacesStatusEmpty).into()
+                    } else {
+                        m.word(Msg::WorkspacesStatusReady)
+                            .replace("{count}", &count.to_string())
+                            .into()
+                    }
+                }
+            })
+            .test_id("workspace.status")
+            .text_color(move || palette(model).muted),
         )
+        .child(profile_notice)
+        .child(list(model, guide))
         .child(
             view()
                 .style_when(move || !model.get().project_add.open, |s| s.hidden())
-                .child(add_form(model)),
+                .accessibility_elements_hidden(move || !model.get().project_add.open)
+                .child(add_form(model, guide)),
         )
+}
+
+/// The standalone Workspaces management page.
+pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
+    page_content(model, false)
+}
+
+/// The same guarded workflow embedded in the launch guide. Its footer owns
+/// primary emphasis, so Add stays an ordinary action here.
+pub(crate) fn onboarding(model: Signal<Model>) -> impl IntoElement {
+    page_content(model, true)
 }
 
 /// The removal confirmation; a sibling of the page's scroll region.
@@ -832,6 +848,7 @@ pub(crate) fn remove_dialog(model: Signal<Model>) -> impl IntoElement {
                 .into()
         })
         .confirm_disabled(move || model.get().project_add.busy)
+        .action_ids("workspace.remove.cancel", "workspace.remove.confirm")
         .open(move || model.get().project_remove.is_some())
         .on_cancel(move || model.update(|m| m.project_remove = None))
         .on_confirm(move || remove(model))
@@ -842,7 +859,7 @@ fn edit_status(model: Signal<Model>) -> AnyElement {
     dynamic(move || {
         let d = model.get().project_edit.clone().unwrap_or_default();
         if !d.moving() {
-            return view().into_element();
+            return crate::ui::nothing();
         }
         let (key, variant) = match &d.check {
             Check::Idle => return view().into_element(),
@@ -903,11 +920,13 @@ pub(crate) fn edit_dialog(model: Signal<Model>) -> impl IntoElement {
                 )
                 .child(
                     button(model, "")
+                        .test_id("workspace.edit.choose")
                         .label_fn(word(model, Msg::ChooseFolder))
                         .on_press(move || edit_choose(model)),
                 )
                 .child(
                     button(model, "")
+                        .test_id("workspace.edit.check")
                         .label_fn(word(model, Msg::CheckFolder))
                         .disabled(move || !draft().moving())
                         .loading(move || draft().check == Check::Checking)
@@ -968,6 +987,7 @@ pub(crate) fn edit_dialog(model: Signal<Model>) -> impl IntoElement {
             let m = model.get();
             m.profile_setup.busy || !m.project_edit.as_ref().is_some_and(EditDraft::ready)
         })
+        .action_ids("workspace.edit.cancel", "workspace.edit.save")
         .open(move || model.get().project_edit.is_some())
         .on_cancel(move || model.update(|m| m.project_edit = None))
         .on_confirm(move || save(model))

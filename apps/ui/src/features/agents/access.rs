@@ -13,7 +13,7 @@ pub(super) fn project_access(model: Signal<Model>) -> impl IntoElement {
     });
     dynamic(move || {
         let (Some(entry), _) = state.get() else {
-            return view().into_element();
+            return crate::ui::nothing();
         };
         let m = model.get_untracked();
         let name = entry.name.clone();

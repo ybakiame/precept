@@ -198,7 +198,7 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
     let offline_view = dynamic(move || {
         let m = model.get();
         if matches!(m.connection.target, Target::Local | Target::Wsl) {
-            return view().into_element();
+            return crate::ui::nothing();
         }
         view()
             .pb_4()

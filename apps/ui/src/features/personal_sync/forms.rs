@@ -20,6 +20,8 @@ fn busy(model: Signal<Model>) -> bool {
 fn file_field(
     model: Signal<Model>,
     label: Msg,
+    id: &'static str,
+    choose_id: &'static str,
     value: impl Fn() -> String + 'static,
     set: fn(&mut State, String),
     save: bool,
@@ -34,6 +36,7 @@ fn file_field(
             .child(
                 view().flex_1().min_w_0().child(
                     input(model, "")
+                        .test_id(id)
                         .label_fn(word(model, label))
                         .value(value)
                         .disabled(move || busy(model))
@@ -42,6 +45,7 @@ fn file_field(
             )
             .child(
                 button(model, "")
+                    .test_id(choose_id)
                     .label_fn(word(
                         model,
                         if save {
@@ -97,6 +101,7 @@ pub(super) fn export_form(model: Signal<Model>) -> impl IntoElement {
                     model,
                     word(model, Msg::SyncExportPassword),
                     input(model, "")
+                        .test_id("sync.export.password")
                         .label_fn(word(model, Msg::SyncExportPassword))
                         .masked(move || !model.get().sync.export.show_password)
                         .max_length(1024)
@@ -110,6 +115,8 @@ pub(super) fn export_form(model: Signal<Model>) -> impl IntoElement {
                 .child(file_field(
                     model,
                     Msg::SyncOutputFile,
+                    "sync.export.output",
+                    "sync.export.choose",
                     move || model.get().sync.export.output_path.clone(),
                     |state, value| state.export.output_path = value,
                     true,
@@ -129,6 +136,7 @@ pub(super) fn export_form(model: Signal<Model>) -> impl IntoElement {
                                 .gap_2()
                                 .child(
                                     button(model, "")
+                                        .test_id("sync.export.generate")
                                         .label_fn(word(model, Msg::SyncGeneratePassword))
                                         .variant(ButtonVariant::Ghost)
                                         .disabled(move || busy(model))
@@ -144,6 +152,7 @@ pub(super) fn export_form(model: Signal<Model>) -> impl IntoElement {
                                 )
                                 .child(
                                     button(model, "")
+                                        .test_id("sync.export.show-password")
                                         .label_fn(move || {
                                             let m = model.get();
                                             m.word(if m.sync.export.show_password {
@@ -165,6 +174,7 @@ pub(super) fn export_form(model: Signal<Model>) -> impl IntoElement {
                         )
                         .child(
                             button(model, "")
+                                .test_id("sync.export.confirm")
                                 .label_fn(word(model, Msg::SyncExportConfirm))
                                 .variant(ButtonVariant::Primary)
                                 .loading(move || {
@@ -194,6 +204,8 @@ pub(super) fn import_form(model: Signal<Model>) -> impl IntoElement {
                 .child(file_field(
                     model,
                     Msg::SyncEnvelopeFile,
+                    "sync.import.file",
+                    "sync.import.choose",
                     move || model.get().sync.import.envelope_path.clone(),
                     |state, value| {
                         state.discard_preview();
@@ -205,6 +217,7 @@ pub(super) fn import_form(model: Signal<Model>) -> impl IntoElement {
                     model,
                     word(model, Msg::SyncImportPassword),
                     input(model, "")
+                        .test_id("sync.import.password")
                         .label_fn(word(model, Msg::SyncImportPassword))
                         .password()
                         .max_length(1024)
@@ -220,8 +233,9 @@ pub(super) fn import_form(model: Signal<Model>) -> impl IntoElement {
                 .child(
                     view().flex_row().justify_end().child(
                         button(model, "")
+                            .test_id("sync.import.preview")
                             .label_fn(word(model, Msg::SyncPreview))
-                            .variant(ButtonVariant::Primary)
+                            .variant(ButtonVariant::Default)
                             .loading(move || {
                                 let m = model.get();
                                 m.sync.busy && m.sync.form_action == Some(FormAction::Preview)

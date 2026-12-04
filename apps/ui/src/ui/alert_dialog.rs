@@ -49,6 +49,8 @@ pub struct AlertDialog {
     confirm: LabelFn,
     confirm_disabled: StateFn,
     confirm_variant: super::button::ButtonVariant,
+    cancel_id: Option<&'static str>,
+    confirm_id: Option<&'static str>,
     size: DialogSize,
     icon: Option<(&'static str, DialogTone)>,
     open: StateFn,
@@ -77,6 +79,8 @@ pub fn alert_dialog(model: Signal<Model>, title: impl Into<SharedString>) -> Ale
         confirm: Rc::new(|| "Confirm".into()),
         confirm_disabled: Rc::new(|| false),
         confirm_variant: super::button::ButtonVariant::Danger,
+        cancel_id: None,
+        confirm_id: None,
         size: DialogSize::Small,
         icon: None,
         open: Rc::new(|| false),
@@ -155,6 +159,12 @@ impl AlertDialog {
         self.confirm = Rc::new(label);
         self
     }
+    /// Stable automation ids for the cancel and confirm buttons.
+    pub fn action_ids(mut self, cancel: &'static str, confirm: &'static str) -> Self {
+        self.cancel_id = Some(cancel);
+        self.confirm_id = Some(confirm);
+        self
+    }
     /// Whether the dialog is presented; the caller owns this state.
     pub fn open(mut self, open: impl Fn() -> bool + 'static) -> Self {
         self.open = Rc::new(open);
@@ -190,6 +200,8 @@ impl IntoElement for AlertDialog {
         let open = self.open.clone();
         let initial_focus = self.initial_focus;
         let confirm_variant = self.confirm_variant;
+        let cancel_id = self.cancel_id;
+        let confirm_id = self.confirm_id;
         let width = self.size.width();
         let header_icon = self.icon;
         let is_open = computed(move || open());
@@ -281,14 +293,17 @@ impl IntoElement for AlertDialog {
                             .child(view().w_full().pb_1().child(content())),
                     );
                 }
-                let cancel_button = super::button::button(model, "")
+                let mut cancel_button = super::button::button(model, "")
                     .label_fn(move || cancel_text())
                     .on_press(move || {
                         if let Some(cb) = &cancel_cb {
                             cb();
                         }
                     });
-                let confirm_button = super::button::button(model, "")
+                if let Some(id) = cancel_id {
+                    cancel_button = cancel_button.test_id(id);
+                }
+                let mut confirm_button = super::button::button(model, "")
                     .label_fn(move || confirm_text())
                     .variant(confirm_variant)
                     .disabled(move || confirm_disabled())
@@ -297,6 +312,9 @@ impl IntoElement for AlertDialog {
                             cb();
                         }
                     });
+                if let Some(id) = confirm_id {
+                    confirm_button = confirm_button.test_id(id);
+                }
                 panel = panel.child(
                     view()
                         .flex_row()

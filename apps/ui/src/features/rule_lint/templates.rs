@@ -22,7 +22,7 @@ fn template_choices(model: Signal<Model>) -> impl IntoElement {
 fn preview(model: Signal<Model>) -> impl IntoElement {
     dynamic(move || {
         let Some(template) = model.get().rule_lint.selected_template else {
-            return view().into_element();
+            return crate::ui::nothing();
         };
         view()
             .gap_3()

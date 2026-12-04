@@ -51,7 +51,7 @@ mod guidance;
 pub use alert_dialog::{DialogSize, DialogTone, alert_dialog, dialog};
 pub use badge::{BadgeVariant, badge};
 pub use button::{ButtonSize, ButtonVariant, button, copy_button, icon_button};
-pub use checkbox::{CHECKBOX_SIZE, checkbox};
+pub use checkbox::{CHECKBOX_SIZE, checkbox, checkbox_id};
 pub use choice::choice_card;
 pub use color::{color_dot, color_picker, tag_color};
 pub use diff::text_diff;
@@ -80,3 +80,11 @@ pub use switch::{labeled_switch, quick_tile, switch, switch_id, tile_spacer};
 pub use tabs::tabs;
 pub use tag::{tag_editor, tag_list, tag_toggle};
 pub use toast::{Tone, notify, toaster};
+
+/// What a conditional part renders when it has nothing to show: not laid
+/// out, so a parent's gap does not count it (an empty view would leave a
+/// blank gap in every column with spacing).
+pub fn nothing() -> nsh_core::prelude::AnyElement {
+    use nsh_core::prelude::*;
+    view().hidden().into_element()
+}

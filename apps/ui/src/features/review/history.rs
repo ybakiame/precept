@@ -12,7 +12,7 @@ pub(super) fn history_tab(model: Signal<Model>) -> AnyElement {
         .as_ref()
         .filter(|i| m.operator.selected_id == Some(i.record.id))
     else {
-        return view().into_element();
+        return crate::ui::nothing();
     };
     let heading = text(m.word(Msg::ReviewHistoryTab))
         .role(AccessibilityRole::Header)

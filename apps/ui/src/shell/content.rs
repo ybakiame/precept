@@ -245,7 +245,7 @@ fn workspace_shell(
                                                             .into_element(),
                                                         Destination::Onboarding
                                                         | Destination::Review => {
-                                                            view().into_element()
+                                                            crate::ui::nothing()
                                                         }
                                                     })
                                                 })),

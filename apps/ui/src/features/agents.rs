@@ -91,7 +91,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                 )
                 .into_element();
         }
-        view().into_element()
+        crate::ui::nothing()
     });
     view()
         .gap_4()

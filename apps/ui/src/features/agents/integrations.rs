@@ -31,7 +31,7 @@ fn refresh_details(model: Signal<Model>) -> impl IntoElement {
     dynamic(move || {
         let m = model.get();
         let Some(r) = m.agents.refresh.clone().filter(|r| r.count() > 0) else {
-            return view().into_element();
+            return crate::ui::nothing();
         };
         let agent = |v: &str| {
             precept_ui_core::agents::agent(v)
@@ -320,7 +320,7 @@ pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
         let m = model.get();
         let count = m.agents.refresh.as_ref().map_or(0, |r| r.count());
         if count == 0 {
-            return view().into_element();
+            return crate::ui::nothing();
         }
         let broken = m.agents.refresh.as_ref().is_some_and(|r| r.broken());
         button(model, "")

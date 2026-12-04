@@ -116,7 +116,7 @@ fn tag_filters(model: Signal<Model>, current: &Model) -> AnyElement {
         .child(if several {
             caption(model, current.word(Msg::TagFilterHelp).into())
         } else {
-            view().into_element()
+            crate::ui::nothing()
         })
         .into_element()
 }

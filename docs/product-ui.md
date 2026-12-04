@@ -122,13 +122,22 @@ Organize navigation around two main groups plus utilities:
   `✓` once setup is complete (re-opening automatically if a setup destination
   is active).
   **Runtime checks** unites **Connection** and **Profile** as two step
-  tabs with live completion indicators (`✓` or `n/2`). **Workspaces**
-  is a separate management page directly below it, strictly for registration,
-  editing (a display name, and the new folder of a moved project) and removal; a
-  project this Profile records at its old folder (moved while another Profile was
-  selected) is listed as such, with **Use current folder** to move the record;
-  clicking a workspace row never switches the active project. A display name
-  leads wherever a project is shown; the row keeps the name beside its folder.
+  tabs with live completion indicators and a one-line status sentence first
+  (for example `Connected to archlinux · Profile selected · writes on`).
+  Connection presents its target choices and checks as hairline lists with
+  status dots and words; **Check again** stays beside the Checks heading and
+  manual coordinates stay behind **Advanced**. Each screen has at most one
+  primary commitment. **Workspaces** is a separate management page directly
+  below Runtime checks, strictly for registration, editing (a display name,
+  and the new folder of a moved project) and removal. It leads with the
+  observed registration state and one primary **Add workspace…**. Each
+  workspace is one hairline row: display name, folder name only (never the
+  full path), branch, registration and agent-sharing state, with register,
+  edit and remove commands in a row menu. A project this Profile records at
+  its old folder (moved while another Profile was selected) is listed as such,
+  with **Use current folder** to move the record; clicking a workspace row
+  never switches the active project. A display name leads wherever a project
+  is shown; the row keeps the name beside its folder.
   **Agents** follows Workspaces and keeps the launch-guide order: its first section
   shares the workspace selected above, followed by active-first MCP and hook
   integrations.
@@ -316,12 +325,17 @@ explicit **Refresh**. A session's sheet lists the calls made in that session.
 
 ### Personal sync
 
-**Personal sync** is Profile-scoped. Its default page has two persistent forms:
-**Export encrypted preferences** and **Import and merge preferences**, followed by
-the import comparison and the latest operation outcome. Devices may initialize
-independently; the default password-based workflow never requires an invitation,
-matching owner identity, key rotation or identity reset. Advanced recipient-key
-pairing and recovery remain available through the native CLI.
+**Personal sync** is Profile-scoped. It leads with one sentence naming the
+connection, Profile and write state. Its default page has two persistent,
+full-width forms in reading order: **Export encrypted preferences**, then
+**Import and merge preferences**, followed by the import comparison and the
+latest operation outcome. Only the current decision has primary emphasis:
+Export on the default forms, or Apply while a preview is open. In the launch
+guide, embedded setup commits are ordinary actions and the footer owns primary
+emphasis. Devices may initialize independently; the default password-based
+workflow never requires an invitation, matching owner
+identity, key rotation or identity reset. Advanced recipient-key pairing and
+recovery remain available through the native CLI.
 
 Export takes a masked password (12 characters minimum), a password generator,
 an explicit show/hide action and a new `.age` output path. The user saves the

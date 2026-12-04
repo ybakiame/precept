@@ -561,7 +561,7 @@ fn detail_footer(model: Signal<Model>) -> impl IntoElement {
         let _ = shown.get();
         let m = model.get_untracked();
         let Some(e) = m.memory.opened().cloned() else {
-            return view().into_element();
+            return crate::ui::nothing();
         };
         let edit = e.clone();
         let delete_id = e.id.clone();
@@ -697,7 +697,7 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
                 let _ = shown.get();
                 let m = model.get_untracked();
                 let Some(e) = m.memory.opened().cloned() else {
-                    return view().into_element();
+                    return crate::ui::nothing();
                 };
                 let pin_id = e.id.clone();
                 let updated = relative_ms(m.locale, e.updated_ms);
@@ -1377,7 +1377,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                     .into_element();
             }
             let Some(list) = list else {
-                return view().into_element();
+                return crate::ui::nothing();
             };
             if list.is_empty() {
                 return surface(model)

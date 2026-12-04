@@ -1615,3 +1615,338 @@ fn activity_pages_sessions_sheet_handoff_assess_dedup_agent_and_chinese() {
     app.press("id:activity.handoff").unwrap();
     app.wait_for("已保存的交接").unwrap();
 }
+
+fn setup_model() -> Model {
+    use precept_ui_core::connection::{DaemonStatus, Discovery, Target};
+    use precept_ui_core::operator::{Binding, ProfileInfo};
+
+    let mut initial = ready_live_dashboard_model();
+    initial.setup_open = true;
+    initial.setup_tab = precept_ui_core::SetupTab::Connection;
+    initial.sync_open = false;
+    initial.onboarding_open = false;
+    initial.phase = Phase::Ready;
+    initial.connection.target = Target::Local;
+    initial.connection.runtime = "/tmp/precept-runtime".into();
+    initial.connection.endpoint = "/tmp/precept.sock".into();
+    initial.connection_draft = initial.connection.clone();
+    initial.probe = precept_ui_core::Probe::Found(Discovery {
+        version: precept_ui_core::connection::DISCOVERY_VERSION,
+        user: "operator".into(),
+        helper: String::new(),
+        runtime: "/tmp/precept-runtime".into(),
+        endpoint: "/tmp/precept.sock".into(),
+        systemd: true,
+        unit_installed: true,
+        release: env!("CARGO_PKG_VERSION").into(),
+        daemon: DaemonStatus::Ready {
+            profile_selected: true,
+        },
+    });
+    *initial.profile_info = Some(ProfileInfo {
+        selected: true,
+        binding: Some(Binding {
+            profile_id: "a".repeat(32),
+            generation: "b".repeat(32),
+            owner_epoch: 1,
+        }),
+        write_enabled: true,
+        remembered: true,
+        startup_profile: true,
+        ..Default::default()
+    });
+    initial.project_add.profile_selected = Some(true);
+    initial.project_add.write_enabled = Some(true);
+    let snapshot = Arc::make_mut(initial.data.as_mut().unwrap());
+    snapshot.directory = vec![
+        precept_ui_core::ProjectEntry {
+            name: "alpha".into(),
+            label: Some("Alpha display".into()),
+            root: "/home/u/alpha".into(),
+            state: "ready".into(),
+            agents: true,
+            propose: true,
+            gate: true,
+            builtins: Vec::new(),
+            overrides: Default::default(),
+            defaults: Vec::new(),
+        },
+        precept_ui_core::ProjectEntry {
+            name: "beta".into(),
+            label: None,
+            root: "/home/u/beta".into(),
+            state: "unregistered".into(),
+            agents: false,
+            propose: false,
+            gate: false,
+            builtins: Vec::new(),
+            overrides: Default::default(),
+            defaults: Vec::new(),
+        },
+    ];
+    initial
+}
+
+#[component]
+fn SetupWorkbench() -> impl IntoElement {
+    console(signal(setup_model()))
+}
+
+#[component]
+fn RuntimeErrorWorkbench() -> impl IntoElement {
+    let mut initial = setup_model();
+    initial.probe = precept_ui_core::Probe::Failed(
+        precept_ui_core::connection::discovery_status::NO_EXECUTABLE,
+    );
+    console(signal(initial))
+}
+
+#[component]
+fn EmptyWorkspacesWorkbench() -> impl IntoElement {
+    let mut initial = setup_model();
+    initial.setup_tab = precept_ui_core::SetupTab::Workspaces;
+    initial.selected_project = None;
+    let snapshot = Arc::make_mut(initial.data.as_mut().unwrap());
+    snapshot.directory.clear();
+    snapshot.projects.clear();
+    console(signal(initial))
+}
+
+#[component]
+fn UnavailableWorkspacesWorkbench() -> impl IntoElement {
+    let mut initial = setup_model();
+    initial.setup_tab = precept_ui_core::SetupTab::Workspaces;
+    initial.phase = Phase::Unavailable;
+    console(signal(initial))
+}
+
+#[component]
+fn OfflineSyncWorkbench() -> impl IntoElement {
+    let mut initial = Model::fixture();
+    initial.live = false;
+    initial.sync_open = true;
+    *initial.profile_info = None;
+    console(signal(initial))
+}
+
+#[component]
+fn SyncErrorWorkbench() -> impl IntoElement {
+    let mut initial = setup_model();
+    initial.setup_open = false;
+    initial.sync_open = true;
+    initial.sync.error = Some("InvalidRequest".into());
+    console(signal(initial))
+}
+
+fn desktop_config(root: Root) -> EngineConfig {
+    let mut config = EngineConfig::new(root);
+    config.viewport = Size::new(px(1180.0), px(780.0));
+    config
+}
+
+fn assert_horizontal_fit(app: &nsh_testing::Headless, selectors: &[&str]) {
+    for selector in selectors {
+        let bounds = app
+            .screen()
+            .layout(selector)
+            .unwrap()
+            .unwrap_or_else(|| panic!("no layout for {selector}"))
+            .bounds;
+        assert!(bounds.origin.x.0 >= 0.0, "{selector}: {bounds:?}");
+        assert!(
+            bounds.origin.x.0 + bounds.size.width.0 <= 1180.0,
+            "{selector} exceeds Desktop width: {bounds:?}"
+        );
+    }
+}
+
+#[test]
+fn runtime_setup_is_status_led_listed_keyboard_reachable_and_chinese_fits() {
+    let mut app =
+        nsh_testing::Headless::start(desktop_config(Root::of::<SetupWorkbench>())).unwrap();
+    app.wait_for("Precept is running").unwrap();
+    app.wait_for("Connected to This computer · Profile selected · writes on")
+        .unwrap();
+    for text in [
+        "systemd user session",
+        "Daemon service",
+        "Daemon",
+        "Profile",
+    ] {
+        assert!(app.screen().shows(text), "missing check {text}");
+    }
+    for id in [
+        "id:setup.guide.reopen",
+        "id:setup.connection",
+        "id:setup.profile",
+        "id:connection.target.local",
+        "id:connection.target.synthetic",
+        "id:connection.check-again",
+        "id:connection.advanced",
+        "id:connection.connect",
+    ] {
+        app.wait_for(id).unwrap();
+    }
+    app.press("id:connection.advanced").unwrap();
+    app.wait_for("id:connection.runtime").unwrap();
+    app.clear("id:connection.runtime").unwrap();
+    app.type_text("id:connection.runtime", "relative/runtime")
+        .unwrap();
+    assert_eq!(
+        app.screen().input_text("id:connection.runtime").unwrap(),
+        Some("relative/runtime")
+    );
+    app.press("id:setup.profile").unwrap();
+    app.wait_for("Selected at every daemon start").unwrap();
+    app.wait_for("id:profile.writes").unwrap();
+    app.wait_for("id:profile.forget-startup").unwrap();
+
+    app.press_key("mod+l").unwrap();
+    app.wait_for("已连接 本机 · 已选择 Profile · 写入已开启")
+        .unwrap();
+    app.wait_for("写入已开启").unwrap();
+    assert_horizontal_fit(
+        &app,
+        &["id:setup.status", "id:setup.profile", "id:profile.writes"],
+    );
+
+    let mut app =
+        nsh_testing::Headless::start(desktop_config(Root::of::<RuntimeErrorWorkbench>())).unwrap();
+    app.wait_for("Install preceptd.exe beside Precept Desktop.")
+        .unwrap();
+    assert!(app.screen().shows("Checks"));
+}
+
+#[test]
+fn workspaces_use_row_menus_folder_names_and_cover_empty_unavailable_and_chinese() {
+    let mut app =
+        nsh_testing::Headless::start(desktop_config(Root::of::<SetupWorkbench>())).unwrap();
+    app.wait_for("Precept is running").unwrap();
+    app.press("id:nav.workspaces").unwrap();
+    app.wait_for("2 workspace(s) registered. Switch the active workspace in the sidebar.")
+        .unwrap();
+    app.wait_for("Alpha display").unwrap();
+    app.wait_for("alpha · alpha · master · Shared with agents · suggestions on")
+        .unwrap();
+    app.wait_for("beta · master · Not shared").unwrap();
+    assert!(!app.screen().shows("/home/u/alpha"));
+    assert_eq!(app.screen().count("id:workspace.row").unwrap(), 2);
+
+    let beta_actions = "id:workspace.row-actions >> nth=1";
+    app.press(beta_actions).unwrap();
+    app.wait_for("id:workspace.register").unwrap();
+    app.wait_for("id:workspace.edit").unwrap();
+    app.wait_for("id:workspace.remove").unwrap();
+    app.press("id:workspace.edit").unwrap();
+    app.wait_for("id:project.edit.label").unwrap();
+    app.press("id:workspace.edit.cancel").unwrap();
+    app.wait_for_gone("id:project.edit.label", std::time::Duration::from_secs(5))
+        .unwrap();
+
+    app.press("id:workspace.row-actions >> nth=0").unwrap();
+    app.press("id:workspace.remove").unwrap();
+    app.wait_for("id:workspace.remove.confirm").unwrap();
+    app.press("id:workspace.remove.cancel").unwrap();
+    app.press("id:workspace.add-page").unwrap();
+    for id in [
+        "id:workspace.add.folder",
+        "id:workspace.add.choose",
+        "id:workspace.add.check",
+        "id:workspace.add.name",
+        "id:workspace.add.confirm",
+        "id:workspace.add.cancel",
+    ] {
+        app.wait_for(id).unwrap();
+    }
+    app.press("id:workspace.add.cancel").unwrap();
+
+    app.press_key("mod+l").unwrap();
+    app.wait_for("已登记 2 个工作区。可在左侧栏切换当前工作区。")
+        .unwrap();
+    assert_horizontal_fit(&app, &["id:workspace.status", "id:workspace.list"]);
+
+    let mut empty =
+        nsh_testing::Headless::start(desktop_config(Root::of::<EmptyWorkspacesWorkbench>()))
+            .unwrap();
+    empty
+        .wait_for("No workspaces registered yet. Add an existing Git checkout.")
+        .unwrap();
+    empty.wait_for("id:workspace.add-empty").unwrap();
+    assert_eq!(empty.screen().count("id:workspace.row").unwrap(), 0);
+
+    let mut unavailable =
+        nsh_testing::Headless::start(desktop_config(Root::of::<UnavailableWorkspacesWorkbench>()))
+            .unwrap();
+    unavailable
+        .wait_for("The workspace list could not be read. Reconnect, then try again.")
+        .unwrap();
+}
+
+#[test]
+fn personal_sync_forms_status_errors_offline_recovery_and_chinese_fit() {
+    let mut app =
+        nsh_testing::Headless::start(desktop_config(Root::of::<SetupWorkbench>())).unwrap();
+    app.wait_for("Precept is running").unwrap();
+    app.press("id:nav.personal-sync").unwrap();
+    app.wait_for("Move preferences between devices").unwrap();
+    app.wait_for("Connected to This computer · Profile selected · writes on. Export or import an encrypted preferences file.")
+        .unwrap();
+    for id in [
+        "id:sync.export.password",
+        "id:sync.export.output",
+        "id:sync.export.choose",
+        "id:sync.export.generate",
+        "id:sync.export.show-password",
+        "id:sync.export.confirm",
+        "id:sync.import.file",
+        "id:sync.import.choose",
+        "id:sync.import.password",
+        "id:sync.import.preview",
+    ] {
+        app.wait_for(id).unwrap();
+    }
+    app.type_text("id:sync.export.password", "desktop-test-passphrase")
+        .unwrap();
+    app.press("id:sync.export.show-password").unwrap();
+    app.wait_for("Hide password").unwrap();
+    app.type_text("id:sync.import.file", "preferences.age")
+        .unwrap();
+    app.type_text("id:sync.import.password", "desktop-test-passphrase")
+        .unwrap();
+    assert!(app.screen().enabled("id:sync.import.preview").unwrap());
+
+    app.press_key("mod+l").unwrap();
+    app.wait_for("在设备之间迁移偏好").unwrap();
+    app.wait_for("导出加密偏好").unwrap();
+    app.wait_for("导入并合并偏好").unwrap();
+    assert_horizontal_fit(
+        &app,
+        &[
+            "id:sync.status",
+            "id:sync.export.confirm",
+            "id:sync.import.preview",
+        ],
+    );
+
+    let mut offline =
+        nsh_testing::Headless::start(desktop_config(Root::of::<OfflineSyncWorkbench>())).unwrap();
+    offline
+        .wait_for("Connect to a live daemon before using personal sync.")
+        .unwrap();
+    offline.press("id:sync.go-connection").unwrap();
+    offline
+        .wait_for("Not connected. Choose where the daemon runs, then connect.")
+        .unwrap();
+
+    let mut error =
+        nsh_testing::Headless::start(desktop_config(Root::of::<SyncErrorWorkbench>())).unwrap();
+    error.wait_for("id:sync.error").unwrap();
+    assert!(
+        error
+            .screen()
+            .texts()
+            .iter()
+            .any(|text| text.starts_with("Personal sync failed:"))
+    );
+    assert_horizontal_fit(&error, &["id:sync.error"]);
+}

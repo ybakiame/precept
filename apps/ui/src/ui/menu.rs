@@ -15,8 +15,10 @@ type StateFn = Rc<dyn Fn() -> bool>;
 type PressFn = Rc<dyn Fn()>;
 
 struct Item {
-    label: SharedString,
-    checked: StateFn,
+    label: LabelFn,
+    checked: Option<StateFn>,
+    destructive: bool,
+    test_id: Option<&'static str>,
     on_select: PressFn,
 }
 
@@ -80,9 +82,50 @@ impl Menu {
         checked: impl Fn() -> bool + 'static,
         on_select: impl Fn() + 'static,
     ) -> Self {
+        let label = label.into();
         self.items.push(Item {
-            label: label.into(),
-            checked: Rc::new(checked),
+            label: Rc::new(move || label.clone()),
+            checked: Some(Rc::new(checked)),
+            destructive: false,
+            test_id: None,
+            on_select: Rc::new(on_select),
+        });
+        self
+    }
+
+    /// An ordinary command with a stable automation id on its menu item.
+    pub fn command_fn_id(
+        self,
+        id: &'static str,
+        label: impl Fn() -> SharedString + 'static,
+        on_select: impl Fn() + 'static,
+    ) -> Self {
+        self.push_command(Some(id), label, false, on_select)
+    }
+
+    /// A destructive command with a stable automation id. Confirmation remains
+    /// the caller's responsibility.
+    pub fn destructive_command_fn_id(
+        self,
+        id: &'static str,
+        label: impl Fn() -> SharedString + 'static,
+        on_select: impl Fn() + 'static,
+    ) -> Self {
+        self.push_command(Some(id), label, true, on_select)
+    }
+
+    fn push_command(
+        mut self,
+        id: Option<&'static str>,
+        label: impl Fn() -> SharedString + 'static,
+        destructive: bool,
+        on_select: impl Fn() + 'static,
+    ) -> Self {
+        self.items.push(Item {
+            label: Rc::new(label),
+            checked: None,
+            destructive,
+            test_id: id,
             on_select: Rc::new(on_select),
         });
         self
@@ -211,14 +254,15 @@ impl IntoElement for Menu {
             .items
             .into_iter()
             .map(|item| {
-                let (checked, mark, on_select) = (
-                    item.checked.clone(),
-                    item.checked.clone(),
-                    item.on_select.clone(),
-                );
-                base_menu_item()
-                    .checked(move || Some(checked()))
-                    .role(Some(AccessibilityRole::MenuItemRadio))
+                let on_select = item.on_select.clone();
+                let label = item.label.clone();
+                let destructive = item.destructive;
+                let mut row = base_menu_item()
+                    .role(Some(if item.checked.is_some() {
+                        AccessibilityRole::MenuItemRadio
+                    } else {
+                        AccessibilityRole::Menuitem
+                    }))
                     .on_select(move || on_select())
                     .flex_row()
                     .items_center()
@@ -228,12 +272,22 @@ impl IntoElement for Menu {
                     .min_h(px(scale::control::MD))
                     .rounded(px(scale::radius::CONTROL))
                     .text_size(px(scale::text::BODY))
-                    .text_color(move || palette(model).text)
+                    .text_color(move || {
+                        if destructive {
+                            palette(model).danger
+                        } else {
+                            palette(model).text
+                        }
+                    })
                     .hover(move |s| s.bg(palette(model).inset))
                     .active(move |s| s.bg(mix(palette(model).inset, palette(model).text, 0.07)))
-                    .focus(move |s| s.bg(palette(model).inset))
-                    .child(
-                        // Fixed lane: the mark never moves the label.
+                    .focus(move |s| s.bg(palette(model).inset));
+                if let Some(id) = item.test_id {
+                    row = row.test_id(id);
+                }
+                if let Some(checked) = item.checked {
+                    let mark = checked.clone();
+                    row = row.checked(move || Some(checked())).child(
                         view()
                             .size(px(scale::icon::SM))
                             .items_center()
@@ -243,9 +297,9 @@ impl IntoElement for Menu {
                                     .style_when(move || !mark(), |s| s.hidden())
                                     .child(icon::glyph(CHECK, scale::icon::SM)),
                             ),
-                    )
-                    .child(text(item.label.clone()))
-                    .into_element()
+                    );
+                }
+                row.child(text(move || label())).into_element()
             })
             .collect();
         base_menu()

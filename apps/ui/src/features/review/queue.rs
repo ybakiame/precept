@@ -510,7 +510,7 @@ pub(super) fn loaded_list(
             if index < count {
                 row(index)
             } else {
-                view().into_element()
+                crate::ui::nothing()
             }
         })
     })

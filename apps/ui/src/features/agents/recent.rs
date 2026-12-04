@@ -109,7 +109,7 @@ pub(crate) fn activity(model: Signal<Model>) -> impl IntoElement {
                     .into_element();
             }
             let Some(page) = a.page else {
-                return view().into_element();
+                return crate::ui::nothing();
             };
             if page.events.is_empty() {
                 return surface(model)

@@ -8,11 +8,25 @@ use super::{ButtonVariant, button};
 pub struct NavIdentity {
     id: &'static str,
     icon_path: &'static str,
+    number: Option<u8>,
 }
 
 impl NavIdentity {
     pub const fn new(id: &'static str, icon_path: &'static str) -> Self {
-        Self { id, icon_path }
+        Self {
+            id,
+            icon_path,
+            number: None,
+        }
+    }
+
+    /// Identity and number of one Runtime checks step.
+    pub const fn step(id: &'static str, icon_path: &'static str, number: u8) -> Self {
+        Self {
+            id,
+            icon_path,
+            number: Some(number),
+        }
     }
 }
 
@@ -52,7 +66,7 @@ pub fn nav_item_counted(
     let count = computed(count);
     let pill = dynamic(move || {
         let Some(n) = count.get() else {
-            return view().into_element();
+            return super::nothing();
         };
         let shown = if n > 99 {
             "99+".to_owned()
@@ -90,40 +104,132 @@ pub fn nav_item_counted(
         .on_press(on_press)
 }
 
-/// A setup step tab: its icon, visible label, and a success check in the
-/// trailing lane once complete.
-/// The check grows in when the step completes.
+/// A Runtime checks step tab: a numbered or completed disc, label, live detail
+/// line and selected border. The completion check grows in once.
 pub fn step_item(
     model: Signal<Model>,
     identity: NavIdentity,
     label: impl Fn() -> SharedString + 'static,
-    spoken: impl Fn() -> SharedString + 'static,
+    detail: impl Fn() -> SharedString + 'static,
     selected: impl Fn() -> bool + 'static,
     done: impl Fn() -> bool + 'static,
     on_press: impl Fn() + 'static,
 ) -> impl IntoElement {
+    let number = identity.number.expect("step identity requires a number");
+    let selected = computed(selected);
     let done = computed(done);
-    let check = dynamic(move || {
-        if !done.get() {
-            return view().into_element();
-        }
-        let pop = motion::pop();
-        view()
-            .text_color(move || palette(model).success)
-            .bind_motion(&pop)
-            .child(icon::glyph(super::icons::CHECK, scale::icon::SM))
-            .into_element()
-    });
-    button(model, "")
+    let label = std::rc::Rc::new(label);
+    let spoken = label.clone();
+    let visible_label = label;
+    let on_press = std::rc::Rc::new(on_press);
+    #[cfg(target_os = "windows")]
+    let keyboard_ref = {
+        let reference = element_ref();
+        let press = on_press.clone();
+        super::button::activate_on_keys(reference, || true, move || press());
+        reference
+    };
+    let press = on_press.clone();
+    let row = base_button()
         .test_id(identity.id)
-        .label_fn(label)
-        .spoken(spoken)
-        .variant(ButtonVariant::Ghost)
-        .icon(identity.icon_path)
-        .full_width()
-        .selected(selected)
-        .trailing(check)
-        .on_press(on_press)
+        .accessibility_label(move || Some(spoken()))
+        .selected(move || selected.get())
+        .w_full()
+        .min_h(px(64.0))
+        .p_3()
+        .gap_3()
+        .flex_row()
+        .items_center()
+        .rounded(px(scale::radius::CONTAINER))
+        .border_1()
+        .border_color(move || {
+            if selected.get() {
+                palette(model).primary
+            } else {
+                palette(model).hairline
+            }
+        })
+        .bg(move || {
+            if selected.get() {
+                palette(model).inset
+            } else {
+                super::tokens::canvas_panel(model)
+            }
+        })
+        .hover(move |s| {
+            s.bg(move || {
+                mix(
+                    super::tokens::canvas_panel(model),
+                    palette(model).text,
+                    super::tokens::wash::HOVER,
+                )
+            })
+        })
+        .active(move |s| s.bg(move || palette(model).inset))
+        .focus_visible(move |s| {
+            s.border_color(palette(model).primary)
+                .ring(px(2.0))
+                .ring_color(palette(model).primary.opacity(0.55))
+        })
+        .on_press(move || press())
+        .child(
+            view()
+                .size(px(scale::disc::MD))
+                .flex_shrink_0()
+                .items_center()
+                .justify_center()
+                .rounded(px(scale::radius::PILL))
+                .bg(move || {
+                    if done.get() {
+                        palette(model).success
+                    } else {
+                        palette(model).inset
+                    }
+                })
+                .text_color(move || {
+                    if done.get() {
+                        palette(model).panel
+                    } else {
+                        palette(model).muted
+                    }
+                })
+                .child(dynamic(move || {
+                    if done.get() {
+                        let pop = motion::pop();
+                        view()
+                            .bind_motion(&pop)
+                            .child(icon::glyph(super::icons::CHECK, scale::icon::SM))
+                            .into_element()
+                    } else {
+                        text(number.to_string())
+                            .tabular_nums()
+                            .text_size(px(scale::text::CAPTION))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .into_element()
+                    }
+                })),
+        )
+        .child(
+            view()
+                .flex_1()
+                .min_w_0()
+                .gap_0p5()
+                .child(
+                    text(move || visible_label())
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_size(px(scale::text::BODY))
+                        .text_color(move || palette(model).text),
+                )
+                .child(
+                    text(detail)
+                        .text_size(px(scale::text::CAPTION))
+                        .text_color(move || palette(model).muted)
+                        .truncate(),
+                ),
+        );
+    #[cfg(target_os = "windows")]
+    let row = row.element_ref(&keyboard_ref);
+    motion::feedback(row)
 }
 
 /// One selection for a column of rows in several groups (the sidebar): the

@@ -32,7 +32,7 @@ pub(super) fn apply_dialog(model: Signal<Model>, destructive: bool) -> impl Into
                 .child(dynamic(move || {
                     let m = model.get();
                     let Some(review) = &m.operator.review else {
-                        return view().into_element();
+                        return crate::ui::nothing();
                     };
                     let mut lines = vec![review.method.clone()];
                     if let Some(r) = &review.record {

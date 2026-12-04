@@ -382,7 +382,7 @@ Compact layouts tighten padding, never height.
 | `button` | Default (`panel` fill, `hairline` edge; `inset` on hover), Primary, Danger, Ghost (`muted` text, hover wash brightening to `text`); selected, disabled, loading; `leading` and `trailing` slots | 1 pt edge, label centered in the frame. Keyboard focus (`focus-visible`): the edge takes `primary` and a 2 pt `primary` ring sits outside it; pointer clicks leave no outline. Loading keeps width and shows a spinner beside the label |
 | `icon_button` | Ghost square of the control height; selected (a pressed toggle) | Accessible name required; press scale 0.95 |
 | `copy_button` | Any button variant | Shows its result in place: the copy glyph swaps to a check that pops in and the label to "Copied" for 1.5 s, so no notification is sent |
-| `nav_item`, `step_item`, `nav_item_counted` | Ghost full-width rows | Selected destination uses `inset` fill, `primary` icon and medium label; `step_item` has the trailing done check, `nav_item_counted` the count pill |
+| `nav_item`, `step_item`, `nav_item_counted` | Ghost full-width rows; `step_item` adds a numbered/done disc and caption detail for Runtime checks | Selected destination uses `inset` fill, `primary` icon and medium label; `step_item` has a selected border and completion check, `nav_item_counted` the count pill |
 | `guide_step` | Current, done, disabled; shared sliding selection | One numbered launch-guide row with a short explanation; its number becomes a done check |
 | `section` | Muted 13/600 heading, optional `trailing` slot (small ghost action or summary), 8 pt gap | Default section wrapper above lists and fact strips; replaces card titles |
 | `list`, `list_row`, `list_group_header` | `canvas_panel` container (`CONTAINER` radius, `hairline` edge, `overflow-hidden`), hairline-divided rows (12×16 padding, or 8×16 `compact`), optional `warning_tint`, optional `trailing` slot, 12/600 muted group header on faint `inset` tint, hover wash, `inset` selection | Default container for collections; stays translucent over a window material |
@@ -396,8 +396,8 @@ Compact layouts tighten padding, never height.
 | `input` | Medium, Large, multiline; invalid, disabled | `panel` fill, `border` edge, 12 inner padding; focus: `primary` (or `danger` when invalid) edge and a soft 3 pt ring |
 | `markdown_input` | — | A framed document: a toolbar (undo, redo, bold, italic, strikethrough, inline code, heading, bulleted and numbered lists, quote, code block; each pressed while it applies at the caret), the document styled node by node (classes for type and spacing, palette colors for markers, quotes, code and links), and a status bar with word and character counts and an Edit / Markdown switch showing the stored form. Its height yields between 96 and 280 so its dialog fits the window |
 | `field` | Label, control, help or error | Label 12 / 500; help directly under the control |
-| `tabs`, `radio_group` | Segmented; selected; tabs disabled as a whole | One silhouette; one selected fill. Disabled tabs dim to 45 % and keep showing the selection |
-| `menu`, `info` (popover), `tooltip` | Default bordered trigger or quiet ghost trigger with leading avatar tile and caption subtitle | `raised`, hairline, `CONTAINER`, `shadow_lg`; grow or fade from the trigger; tooltips also open on keyboard focus |
+| `tabs`, `radio_group` | Segmented tabs; radio rows can use the hairline-list variant; selected; disabled as a whole | One silhouette for tabs; listed radios share row padding and dividers. Disabled tabs dim to 45 % and keep showing the selection |
+| `menu`, `info` (popover), `tooltip` | Default bordered trigger or quiet ghost trigger with leading avatar tile and caption subtitle; menu choices are radio items or ordinary/destructive commands | `raised`, hairline, `CONTAINER`, `shadow_lg`; grow or fade from the trigger; tooltips also open on keyboard focus |
 | `dialog`, `alert_dialog` | Sizes S 400, M 520, L 640; optional header icon | See below |
 | `sheet` | Trailing, 440–520 (360 compact) | `raised`; header with optional reactive `subtitle_fn`, scrolling body, pinned footer |
 | `toast` | Success, Info, Error | See below |
@@ -589,21 +589,24 @@ work is called done. "RM" is what reduced motion does.
 | A Same conversation row is pressed | The sheet stays open and switches to that session's content in place; no extra entrance | Instant |
 | Relative time tooltip opens on hover or focus | Shared tooltip fades in place with the absolute UTC minute; page layout never moves | Appears |
 
-**Connection, Profile, Workspaces page, Agents**
+**Runtime checks, Workspaces, Agents**
 
 | Change | Motion | RM |
 | --- | --- | --- |
+| Runtime Connection ↔ Profile selection | The shared step-tab border, fill and label color transition with `INSTANT`; the selected panel stays mounted and appears without replaying the page entrance | Instant |
+| Runtime status or check result arrives | The status words and hairline rows replace in place; a newly completed check reveals with `BASE`, rising 4, once | Appears |
+| Advanced disclosure opens / closes | The shared disclosure chevron turns with `FAST`; the region reveals with the shared collapsible motion and does not move other chrome | Instant |
 | Check / Start / Connect / Add running | The button dims, holds its width and shows a turning spinner; the label stays | Spinner rests |
-| A check's result arrives | The result fades in rising 4, `BASE`, once per new result | Appears |
 | Local daemon executable found or missing | The same result reveal; no layout-shifting decoration | Appears |
+| Workspace row menu opens / closes | The shared menu grows from its trigger with `SLOW` and leaves with `BASE`; focus returns to the trigger | Appears / disappears |
+| Workspace added, registered, moved or removed | The affected hairline row updates in place without an entrance; the menu command closes before the guarded write | — |
 | Status tooltip opens on hover or keyboard focus | The shared tooltip fades in place; the page does not move | Appears |
-| Deprecated-record filter changes | The existing switch thumb and track transition, `FAST`; the list updates without an entrance replay | Instant |
 | Configuration copied | As every copy button: glyph swap and "Copied" in place, no toast | Swap without scale |
 | Agent activity refreshing | The Refresh button shows its turning spinner; rows stay until the reply replaces them | Spinner rests |
 | Agent activity empty | The empty state appears in place without an entrance | — |
 | A switch or quick tile turns on or off | The thumb slides and the track, icon well and edge cross-fade to `primary` (`FAST`); disabled while the daemon writes | Instant |
 | AGENTS.md tile switched on | The confirmation dialog opens as every dialog (scale and fade from 0.96, `BASE`), previewing the exact block; switching off removes at once | Appears |
-| Project Edit… pressed | The edit dialog opens as every dialog (scale and fade from 0.96, `BASE`) with the display name and folder fields | Appears |
+| Project Edit… chosen | The edit dialog opens as every dialog (scale and fade from 0.96, `BASE`) with the display name and folder fields | Appears |
 | A moved folder's check arrives | The badge under the fields fades in rising 4, `BASE`, once per new result; Save enables only after an accepted check | Appears |
 | Project saved or moved | The dialog closes as every dialog; the success toast names the display name; the row updates in place without an entrance | Disappears |
 
@@ -611,13 +614,13 @@ work is called done. "RM" is what reduced motion does.
 
 | Change | Motion | RM |
 | --- | --- | --- |
-| Export and import forms | Two persistent surfaces share their leading edge and keep their fields mounted; no decorative entrance | — |
+| Export and import forms | Two persistent full-width sections share their leading edge and keep their fields mounted; no decorative entrance | — |
+| Sync status, empty, unavailable or writes-off state arrives | The leading status sentence and any inline action replace in place without an entrance | — |
 | Export, decrypt, preview or apply running | The invoking button dims, holds its width and shows a turning spinner; its label stays | Spinner rests |
 | Apply dialog opens / closes | The existing dialog scrim fades in `FAST`; the panel grows from 0.97 and rises 8, `SLOW` | Appears |
 | Conflict choice changes | The shared segmented selection fill slides natively, `BASE`; the preview updates without a page entrance | Instant selection |
 | Preview replaces an earlier preview | The comparison region cross-fades in rising 4, `BASE`; the file and passphrase fields keep their contents | Appears |
 | Apply succeeds or is refused | The inline outcome fades in rising 4, `BASE`; an uncertain outcome keeps its exact retry action visible | Appears |
-| Empty, unavailable or writes-off state arrives | The state appears in place without an entrance | — |
 
 Sound: none. Precept is a quiet developer tool.
 

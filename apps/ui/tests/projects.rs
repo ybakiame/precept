@@ -183,8 +183,8 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
         !app.screen()
             .shows("Only the daemon's projects; switching clears the task lookup.")
     );
-    app.sees("Add project…").unwrap();
-    app.presses("Add project…").unwrap();
+    app.sees("Add workspace…").unwrap();
+    app.presses("id:workspace.add-page").unwrap();
     // A folder that is not a repository root is refused by the daemon.
     app.type_text("Folder", f.root.path().to_str().unwrap())
         .unwrap();
@@ -222,9 +222,11 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     app.presses("Workspaces").unwrap();
     // With writes off, the one explicit click enables them for this run and adds.
     app.sees("Enable writes and add").unwrap();
-    // Register says so too while writes are off.
+    // Register says so too while writes are off, inside the row menu.
+    app.presses("Actions for alpha").unwrap();
     app.sees("Enable writes and register in this Profile: alpha")
         .unwrap();
+    app.press_key("escape").unwrap();
     app.presses("Enable writes and add").unwrap();
     // The daemon's list now has gamma, ready, and its agent credential.
     contains(&mut app, "gamma");
@@ -238,6 +240,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     // records it here, and only its row offers that.
     contains(&mut app, "Not in this Profile");
     assert!(!app.screen().shows("Register in this Profile: gamma"));
+    app.presses("Actions for alpha").unwrap();
     app.presses("Register in this Profile: alpha").unwrap();
     let start = Instant::now();
     while f.call("project.list", json!({})).unwrap()[0]["state"] != "ready" {
@@ -246,6 +249,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     }
     contains(&mut app, "Registered in this Profile: alpha");
     // Each row's Remove names its project for screen readers.
+    app.presses("Actions for alpha").unwrap();
     app.presses("Remove alpha").unwrap();
     app.sees("Remove this project?").unwrap();
     app.presses("Remove").unwrap();
@@ -427,8 +431,8 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     let delta = f.root.path().join("delta");
     std::fs::create_dir_all(delta.join(".git")).unwrap();
     app.press_key("alt+2").unwrap();
-    app.sees("Add project…").unwrap();
-    app.presses("Add project…").unwrap();
+    app.sees("Add workspace…").unwrap();
+    app.presses("id:workspace.add-page").unwrap();
     // The form may still be settling from the previous add: type until the
     // field holds the path.
     let path = delta.canonicalize().unwrap().to_str().unwrap().to_owned();
@@ -725,6 +729,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     std::fs::create_dir_all(moved.join(".git")).unwrap();
     let moved = moved.canonicalize().unwrap().to_str().unwrap().to_owned();
     app.press_key("alt+2").unwrap();
+    app.presses("Actions for delta").unwrap();
     app.presses("Edit project delta").unwrap();
     app.sees("Edit project").unwrap();
     contains(&mut app, "Its name, delta, stays the project's identity");
@@ -756,9 +761,11 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
         std::thread::sleep(Duration::from_millis(20));
     }
     // The display name leads everywhere; the row keeps the name beside the folder.
-    contains(&mut app, &format!("delta · {moved}"));
+    contains(&mut app, "delta · delta-moved");
+    assert!(!app.screen().shows(&moved));
     app.sees("Delta · 主线").unwrap();
     // Clearing it shows the name again, without touching the folder.
+    app.presses("Actions for Delta · 主线").unwrap();
     app.presses("Edit project Delta · 主线").unwrap();
     app.clear("id:project.edit.label").unwrap();
     app.presses("Save").unwrap();

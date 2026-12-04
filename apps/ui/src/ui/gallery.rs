@@ -8,7 +8,7 @@ use super::{
     AttentionTone, BadgeVariant, ButtonSize, ButtonVariant, NavIdentity, Status, alert_dialog,
     attention_row, badge, button, empty, fact, fact_strip, field, guide_step, input,
     labeled_switch, list, list_row, menu, nav_item, properties, quick_tile, radio_group, section,
-    slider, surface, switch, tabs, tile_spacer,
+    slider, step_item, surface, switch, tabs, tile_spacer,
 };
 use precept_ui_core::appearance::{ColorMode, ThemeId};
 
@@ -184,6 +184,14 @@ pub fn Gallery() -> impl IntoElement {
             |group, (i, name)| group.option(name, move || choice.get() == i, move || choice.set(i)),
         )
         .into_element();
+    let listed_radios = ["archlinux", "Ubuntu-24.04", "Debian"]
+        .into_iter()
+        .enumerate()
+        .fold(
+            radio_group(model, || "Listed distribution".into()).listed(),
+            |group, (i, name)| group.option(name, move || choice.get() == i, move || choice.set(i)),
+        )
+        .into_element();
     let labeled = field(
         model,
         || "Linux runtime directory".into(),
@@ -214,6 +222,17 @@ pub fn Gallery() -> impl IntoElement {
         },
     )
     .into_element();
+    let runtime_place = signal(0_u8);
+    let runtime_step = step_item(
+        model,
+        NavIdentity::step("gallery.step.connection", INBOX, 1),
+        || "Connection".into(),
+        || "WSL · archlinux".into(),
+        move || runtime_place.get() == 0,
+        || true,
+        move || runtime_place.set(0),
+    )
+    .into_element();
     let project = signal(0usize);
     let picker = view()
         .w(px(scale::layout::SIDEBAR))
@@ -221,6 +240,22 @@ pub fn Gallery() -> impl IntoElement {
             menu(model, move || ["alpha", "beta"][project.get()].into()),
             |m, (i, name)| m.item(name, move || project.get() == i, move || project.set(i)),
         ))
+        .into_element();
+    let commands = view()
+        .w(px(scale::layout::SIDEBAR))
+        .child(
+            menu(model, || "Actions".into())
+                .command_fn_id(
+                    "gallery.command.edit",
+                    || "Edit project alpha".into(),
+                    || {},
+                )
+                .destructive_command_fn_id(
+                    "gallery.command.remove",
+                    || "Remove alpha".into(),
+                    || {},
+                ),
+        )
         .into_element();
     let facts = properties(model)
         .row("Branch", "master")
@@ -700,14 +735,14 @@ pub fn Gallery() -> impl IntoElement {
                         .child(row(model, "Badges", vec![badges]))
                         .child(row(model, "Inputs", vec![fields]))
                         .child(row(model, "Field", vec![labeled]))
-                        .child(row(model, "Radio group", vec![radios]))
+                        .child(row(model, "Radio group", vec![radios, listed_radios]))
                         .child(row(model, "Switches", vec![switches]))
                         .child(row(model, "Sliders", vec![sliders]))
-                        .child(row(model, "Navigation", vec![navigation]))
+                        .child(row(model, "Navigation", vec![navigation, runtime_step]))
                         .child(row(model, "Launch guide step", vec![guide]))
                         .child(list_and_attention)
                         .child(strip_demo)
-                        .child(row(model, "Menu", vec![picker]))
+                        .child(row(model, "Menu", vec![picker, commands]))
                         .child(row(model, "Properties", vec![facts]))
                         .child(row(model, "Empty", vec![empty_state]))
                         .child(row(model, "Destructive", vec![destructive]))
@@ -762,7 +797,7 @@ mod tests {
             );
         }
         // A radio press checks its option (the app owns the value).
-        app.press("Ubuntu-24.04").unwrap();
+        app.press("Ubuntu-24.04 >> nth=0").unwrap();
         // A destination press selects it; facts read as one element each.
         app.press("Preferences").unwrap();
         app.wait_for("Branch: master").unwrap();

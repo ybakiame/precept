@@ -63,7 +63,7 @@ pub(super) fn record_scope_tabs(model: Signal<Model>) -> impl IntoElement {
     // Left out of the tree in the inbox, so it takes no space there.
     dynamic(move || {
         if inbox.get() {
-            return view().into_element();
+            return crate::ui::nothing();
         }
         untracked(|| view().pb_4().child(rules_tabs(model)).into_element())
     })

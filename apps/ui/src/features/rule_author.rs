@@ -363,7 +363,7 @@ fn edit_view(model: Signal<Model>) -> AnyElement {
 fn preview_view(model: Signal<Model>) -> AnyElement {
     let m = model.get();
     let Some(preview) = m.rule_author.preview.clone() else {
-        return view().into_element();
+        return crate::ui::nothing();
     };
     let (state_msg, state_variant) = match (preview.valid, preview.state.as_str()) {
         (false, _) | (_, "invalid") => (Msg::RuleAuthorStateInvalid, BadgeVariant::Danger),

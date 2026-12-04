@@ -367,10 +367,10 @@ pub(super) fn detail_footer(model: Signal<Model>, delete_open: Signal<bool>) -> 
     });
     dynamic(move || {
         let (Some(status), inspected, editable, mode, _) = state.get() else {
-            return view().into_element();
+            return crate::ui::nothing();
         };
         if !inspected {
-            return view().into_element();
+            return crate::ui::nothing();
         }
         let mut left = view().flex_row().flex_wrap().items_center().gap_1p5();
         if editable {
@@ -635,7 +635,7 @@ pub(crate) fn export_dialog(model: Signal<Model>) -> impl IntoElement {
         .content_fn(move || {
             let m = model.get();
             let Some(p) = preview() else {
-                return view().into_element();
+                return crate::ui::nothing();
             };
             let state = match (p.valid, p.state.as_str()) {
                 (false, _) => Some((Msg::ExportInvalid, palette(model).danger)),

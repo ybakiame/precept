@@ -1,5 +1,5 @@
-//! Runtime checks: one guided setup surface combining Connection and Profile
-//! as two tabs with live completion state. Workspaces has its own page.
+//! Runtime checks: one status-led setup surface combining Connection and
+//! Profile as detailed step tabs. Workspaces has its own page.
 use crate::*;
 use precept_ui_core::{SetupTab, i18n::Msg};
 use tokens::palette;
@@ -15,6 +15,23 @@ pub(crate) fn completed_count(m: &Model) -> u8 {
         .count() as u8
 }
 
+pub(crate) fn target_name(m: &Model) -> String {
+    match m.connection.target {
+        precept_ui_core::connection::Target::Wsl if !m.connection.distribution.is_empty() => {
+            m.connection.distribution.clone()
+        }
+        _ => m.target_label().into(),
+    }
+}
+
+fn writes_word(m: &Model) -> Msg {
+    if m.profile_info.as_ref().is_some_and(|i| i.write_enabled) {
+        Msg::RuntimeWritesOn
+    } else {
+        Msg::RuntimeWritesOff
+    }
+}
+
 fn tab_label(tab: SetupTab) -> Msg {
     match tab {
         SetupTab::Connection => Msg::Connection,
@@ -23,85 +40,118 @@ fn tab_label(tab: SetupTab) -> Msg {
     }
 }
 
-fn tab_icon(tab: SetupTab) -> &'static str {
-    match tab {
-        SetupTab::Connection => icons::CONNECTION,
-        SetupTab::Profile => icons::PROFILE,
-        SetupTab::Workspaces => icons::section_path(precept_ui_core::Section::Projects),
-    }
-}
-
-fn step_tab(model: Signal<Model>, tab: SetupTab) -> impl IntoElement {
+fn step_tab(model: Signal<Model>, tab: SetupTab, number: u8) -> impl IntoElement {
     ui::step_item(
         model,
-        ui::NavIdentity::new(
+        ui::NavIdentity::step(
             match tab {
                 SetupTab::Connection => "setup.connection",
                 SetupTab::Profile => "setup.profile",
                 SetupTab::Workspaces => "setup.workspaces",
             },
-            tab_icon(tab),
+            match tab {
+                SetupTab::Connection => icons::CONNECTION,
+                SetupTab::Profile => icons::PROFILE,
+                SetupTab::Workspaces => icons::section_path(precept_ui_core::Section::Projects),
+            },
+            number,
         ),
         move || model.get().word(tab_label(tab)).into(),
-        move || model.get().word(tab_label(tab)).into(),
+        move || {
+            let m = model.get();
+            match tab {
+                SetupTab::Connection => shell::target_words(&m).into(),
+                SetupTab::Profile if m.profile_info.as_ref().is_some_and(|i| i.selected) => m
+                    .word(Msg::RuntimeProfileDetail)
+                    .replace("{writes}", m.word(writes_word(&m)))
+                    .into(),
+                _ => m.word(Msg::RuntimeProfilePending).into(),
+            }
+        },
         move || model.get().setup_tab == tab,
         move || step_done(&model.get(), tab),
         move || shell::go_setup(model, tab),
     )
 }
 
-/// The Runtime checks page (Connection and Profile).
-pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
-    let bar = view()
+fn heading(model: Signal<Model>) -> impl IntoElement {
+    view()
         .flex_row()
         .flex_wrap()
-        .gap_1()
-        .p_1()
-        .max_w(px(scale::layout::CONTENT))
-        .rounded(px(scale::radius::CONTAINER))
-        .border_1()
-        .border_color(move || palette(model).hairline)
-        .bg(move || ui::tokens::canvas_panel(model))
+        .items_start()
+        .gap_4()
         .child(
             view()
                 .flex_1()
-                .min_w(px(140.0))
-                .child(step_tab(model, SetupTab::Connection)),
+                .min_w(px(280.0))
+                .gap_1()
+                .child(
+                    text(move || {
+                        let m = model.get();
+                        m.word(if m.live && completed_count(&m) == 2 {
+                            Msg::RuntimeReadyTitle
+                        } else {
+                            Msg::RuntimeSetupTitle
+                        })
+                    })
+                    .role(AccessibilityRole::Header)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(px(scale::text::TITLE)),
+                )
+                .child(
+                    text(move || {
+                        let m = model.get();
+                        if !m.live {
+                            return SharedString::from(m.word(Msg::RuntimeStatusOffline));
+                        }
+                        let profile = if m.profile_info.as_ref().is_some_and(|i| i.selected) {
+                            Msg::RuntimeProfileSelected
+                        } else {
+                            Msg::RuntimeProfilePending
+                        };
+                        m.word(Msg::RuntimeStatusConnected)
+                            .replace("{target}", &target_name(&m))
+                            .replace("{profile}", m.word(profile))
+                            .replace("{writes}", m.word(writes_word(&m)))
+                            .into()
+                    })
+                    .test_id("setup.status")
+                    .text_color(move || palette(model).muted),
+                ),
         )
         .child(
-            view()
-                .flex_1()
-                .min_w(px(140.0))
-                .child(step_tab(model, SetupTab::Profile)),
-        );
+            ui::button(model, "")
+                .test_id("setup.guide.reopen")
+                .label_fn(move || model.get().word(Msg::LaunchGuideReopen).into())
+                .icon(icons::BRAND)
+                .variant(ui::ButtonVariant::Ghost)
+                .size(ui::ButtonSize::Small)
+                .on_press(move || shell::reopen_onboarding(model)),
+        )
+}
 
+/// The Runtime checks page (Connection and Profile).
+pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
     view()
-        .gap_4()
+        .gap_6()
+        .max_w(px(scale::layout::SETUP))
+        .child(heading(model))
         .child(
             view()
                 .flex_row()
                 .flex_wrap()
-                .items_center()
-                .justify_between()
                 .gap_2()
-                .max_w(px(scale::layout::CONTENT))
-                .child(
-                    text(move || {
-                        let m = model.get();
-                        format!("{}/2 · {}", completed_count(&m), m.word(Msg::RuntimeChecks))
-                    })
-                    .text_size(px(scale::text::CAPTION))
-                    .text_color(move || palette(model).muted),
-                )
-                .child(
-                    ui::button(model, "")
-                        .label_fn(move || model.get().word(Msg::LaunchGuideReopen).into())
-                        .icon(icons::BRAND)
-                        .size(ui::ButtonSize::Small)
-                        .on_press(move || shell::reopen_onboarding(model)),
-                ),
+                .child(view().flex_1().min_w(px(280.0)).child(step_tab(
+                    model,
+                    SetupTab::Connection,
+                    1,
+                )))
+                .child(view().flex_1().min_w(px(280.0)).child(step_tab(
+                    model,
+                    SetupTab::Profile,
+                    2,
+                ))),
         )
-        .child(bar)
         .child(
             view()
                 .style_when(

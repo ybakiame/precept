@@ -176,7 +176,7 @@ fn destination(model: Signal<Model>, item: Destination, path: &'static str) -> A
         });
         let trailing = dynamic(move || {
             if !attention.get() {
-                return view().into_element();
+                return crate::ui::nothing();
             }
             ui::status_dot(model, || ui::Status::Warning).into_element()
         });

@@ -16,7 +16,7 @@ fn apply_dialog(model: Signal<Model>) -> impl IntoElement {
         .content_fn(move || {
             dynamic(move || {
                 let Some(apply) = model.get().sync.apply.clone() else {
-                    return view().into_element();
+                    return crate::ui::nothing();
                 };
                 view()
                     .gap_2()
@@ -42,7 +42,7 @@ fn apply_dialog(model: Signal<Model>) -> impl IntoElement {
                     .child(dynamic(move || {
                         let m = model.get();
                         let Some(apply) = &m.sync.apply else {
-                            return view().into_element();
+                            return crate::ui::nothing();
                         };
                         if apply.uncertain {
                             return view()
@@ -72,7 +72,7 @@ fn apply_dialog(model: Signal<Model>) -> impl IntoElement {
                                 )
                                 .into_element();
                         }
-                        view().into_element()
+                        crate::ui::nothing()
                     }))
                     .into_element()
             })
@@ -90,6 +90,7 @@ fn apply_dialog(model: Signal<Model>) -> impl IntoElement {
             m.word(key).into()
         })
         .confirm_disabled(move || model.get().sync.busy)
+        .action_ids("sync.apply.cancel", "sync.apply.confirm")
         .open(move || model.get().sync.dialog == Dialog::Apply)
         .on_cancel(move || model.update(|m| m.sync.close_dialog()))
         .on_confirm(move || {

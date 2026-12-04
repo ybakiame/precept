@@ -73,7 +73,7 @@ pub fn choice_card(
             )
             .child(dynamic(move || {
                 if !checked.get() {
-                    return view().into_element();
+                    return super::nothing();
                 }
                 let pop = motion::pop();
                 view()
