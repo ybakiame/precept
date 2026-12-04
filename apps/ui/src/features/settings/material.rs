@@ -61,7 +61,7 @@ pub(super) fn window_material(model: Signal<Model>) -> impl IntoElement {
         .flex_row()
         .items_center()
         .gap_3()
-        .max_w(px(scale::layout::CONTENT / 2.0))
+        .w(px(scale::layout::SETTING_RANGE))
         .child(
             view().flex_1().child(
                 ui::slider(
