@@ -138,18 +138,28 @@ fn workspace_shell(
                                 .style_when(compact, |s| s.px_2().pt_2().gap_2())
                                 .child(
                                     view()
+                                        .flex_row()
+                                        .flex_wrap()
+                                        .items_center()
+                                        .justify_between()
+                                        .gap_3()
                                         .style_when(activity_off, |s| s.hidden())
                                         .accessibility_elements_hidden(activity_off)
-                                        .child(activity_tabs(model)),
+                                        .child(activity_tabs(model))
+                                        .child(task_input(model, task_ref)),
                                 )
-                                .child(task_input(model, task_ref))
                                 .child(
                                     view()
+                                        .flex_row()
+                                        .flex_wrap()
+                                        .items_center()
+                                        .justify_between()
+                                        .gap_3()
                                         .style_when(effective_off, |s| s.hidden())
                                         .accessibility_elements_hidden(effective_off)
-                                        .child(features::review::rules_tabs(model)),
+                                        .child(features::review::rules_tabs(model))
+                                        .child(preference_input(model, filter_ref)),
                                 )
-                                .child(preference_input(model, filter_ref))
                                 .child(review::panel(model))
                                 .child(projects::remove_dialog(model))
                                 .child(projects::edit_dialog(model))

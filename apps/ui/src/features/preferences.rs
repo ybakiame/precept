@@ -30,16 +30,28 @@ fn tag_filters(model: Signal<Model>, current: &Model) -> AnyElement {
         .icon(ui::icons::TAG)
         .on_press(move || features::tags::open(model));
     if counts.is_empty() {
-        return view().flex_row().child(colors).into_element();
+        return view()
+            .flex_row()
+            .items_center()
+            .justify_end()
+            .child(colors)
+            .into_element();
     }
-    let mut row = view().flex_row().flex_wrap().items_center().gap_1().child(
-        ui::button(model, "")
-            .label_fn(move || model.get().word(Msg::TagsAll).into())
-            .size(ui::ButtonSize::Small)
-            .variant(ui::ButtonVariant::Ghost)
-            .selected(move || model.get().tag_filter.is_empty())
-            .on_press(move || model.update(|m| m.clear_tags())),
-    );
+    let mut row = view()
+        .flex_1()
+        .min_w_0()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_1()
+        .child(
+            ui::button(model, "")
+                .label_fn(move || model.get().word(Msg::TagsAll).into())
+                .size(ui::ButtonSize::Small)
+                .variant(ui::ButtonVariant::Ghost)
+                .selected(move || model.get().tag_filter.is_empty())
+                .on_press(move || model.update(|m| m.clear_tags())),
+        );
     for (name, count) in counts {
         let (is, toggle) = (name.clone(), name.clone());
         row = row.child(ui::tag_toggle(
@@ -56,18 +68,13 @@ fn tag_filters(model: Signal<Model>, current: &Model) -> AnyElement {
         .child(
             view()
                 .flex_row()
+                .flex_wrap()
                 .items_center()
+                .justify_between()
                 .gap_2()
-                .child(
-                    text(current.word(Msg::TagFilter))
-                        .flex_1()
-                        .text_size(px(ui::scale::text::CAPTION))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(move || palette(model).muted),
-                )
+                .child(row)
                 .child(colors),
         )
-        .child(row)
         .child(if several {
             text(current.word(Msg::TagFilterHelp))
                 .text_size(px(ui::scale::text::CAPTION))
@@ -187,12 +194,17 @@ fn row(model: Signal<Model>, r: &Preference, index: usize) -> AnyElement {
         r.id.and_then(|id| m.resolution.data.as_ref()?.profile(id)),
     );
     view()
-        .p_3()
+        .px_4()
+        .py_3()
         .gap_1()
-        .rounded(px(ui::scale::radius::CONTAINER))
         .bg(move || palette(model).panel)
-        .border_1()
-        .border_color(move || palette(model).hairline)
+        .hover(move |s| {
+            s.bg(ui::tokens::mix(
+                palette(model).panel,
+                palette(model).text,
+                0.04,
+            ))
+        })
         .child(
             view()
                 .flex_row()
@@ -373,12 +385,18 @@ fn rule_row(model: Signal<Model>, r: &precept_ui_core::RepositoryRule, index: us
         );
     }
     view()
-        .p_3()
+        .px_4()
+        .py_3()
         .gap_1()
-        .rounded(px(ui::scale::radius::CONTAINER))
-        .bg(move || palette(model).panel)
-        .border_1()
+        .style_when(move || index > 0, |s| s.border_t_1())
         .border_color(move || palette(model).hairline)
+        .hover(move |s| {
+            s.bg(ui::tokens::mix(
+                palette(model).panel,
+                palette(model).text,
+                0.04,
+            ))
+        })
         .child(
             view()
                 .flex_row()
@@ -436,11 +454,14 @@ fn contracts(model: Signal<Model>, current: &Model) -> impl IntoElement {
     let mut section = view()
         .gap_2()
         .child(text(current.word(Msg::ContractsHeading)).font_weight(FontWeight::SEMIBOLD));
-    for (i, r) in rules.iter().take(50).enumerate() {
-        section = section.child(rule_row(model, r, i));
-    }
     if rules.is_empty() {
         section = section.child(note(current.word(Msg::ContractsNone).into()));
+    } else {
+        let mut list = ui::list_surface(model);
+        for (i, r) in rules.iter().take(50).enumerate() {
+            list = list.child(rule_row(model, r, i));
+        }
+        section = section.child(list);
     }
     if let Some(c) = &context {
         let pending = c.pending_rules.len();
@@ -647,7 +668,12 @@ fn resolved_section(
     )
 }
 
-fn builtin_row(model: Signal<Model>, m: &Model, b: &precept_ui_core::BuiltinRule) -> AnyElement {
+fn builtin_row(
+    model: Signal<Model>,
+    m: &Model,
+    b: &precept_ui_core::BuiltinRule,
+    index: usize,
+) -> AnyElement {
     let key = sanitize(&b.key, 64);
     let name = precept_ui_core::i18n::builtin_words(&b.id)
         .map_or_else(|| sanitize(&b.title, 80), |(t, _)| m.word(t).to_owned());
@@ -710,12 +736,18 @@ fn builtin_row(model: Signal<Model>, m: &Model, b: &precept_ui_core::BuiltinRule
     }
     let detail_id = b.id.clone();
     view()
-        .p_3()
+        .px_4()
+        .py_3()
         .gap_1()
-        .rounded(px(ui::scale::radius::CONTAINER))
-        .bg(move || palette(model).panel)
-        .border_1()
+        .style_when(move || index > 0, |s| s.border_t_1())
         .border_color(move || palette(model).hairline)
+        .hover(move |s| {
+            s.bg(ui::tokens::mix(
+                palette(model).panel,
+                palette(model).text,
+                0.04,
+            ))
+        })
         .child(
             view()
                 .flex_row()
@@ -761,15 +793,21 @@ fn builtins_section(model: Signal<Model>, current: &Model) -> Option<AnyElement>
         .project()
         .map(|p| &p.context.builtin_rules)
         .filter(|r| !r.is_empty())?;
-    let mut section = view().gap_2().child(
-        text(current.word(Msg::BuiltinEffectiveHeading))
-            .role(AccessibilityRole::Header)
-            .font_weight(FontWeight::SEMIBOLD),
-    );
-    for b in rules.iter().take(50) {
-        section = section.child(builtin_row(model, current, b));
+    let mut list = ui::list_surface(model);
+    for (i, b) in rules.iter().take(50).enumerate() {
+        list = list.child(builtin_row(model, current, b, i));
     }
-    Some(section.into_element())
+    Some(
+        view()
+            .gap_2()
+            .child(
+                text(current.word(Msg::BuiltinEffectiveHeading))
+                    .role(AccessibilityRole::Header)
+                    .font_weight(FontWeight::SEMIBOLD),
+            )
+            .child(list)
+            .into_element(),
+    )
 }
 
 pub(crate) fn preferences(model: Signal<Model>) -> impl IntoElement {
@@ -816,22 +854,24 @@ pub(crate) fn preferences(model: Signal<Model>) -> impl IntoElement {
         ));
     } else {
         list = list.child(
-            virtual_list(rows.len(), {
-                let rows = rows.clone();
-                move |at: Position| {
+            ui::list_surface(model).child(
+                virtual_list(rows.len(), {
                     let rows = rows.clone();
-                    dynamic(move || {
-                        let index = at.index();
-                        match rows.get(index) {
-                            Some(r) => row(model, r, index),
-                            None => view().into_element(),
-                        }
-                    })
-                }
-            })
-            .viewport(ListViewport::Parent)
-            .estimated_item_size(px(104.0))
-            .separator(|| view().h(px(8.0))),
+                    move |at: Position| {
+                        let rows = rows.clone();
+                        dynamic(move || {
+                            let index = at.index();
+                            match rows.get(index) {
+                                Some(r) => row(model, r, index),
+                                None => view().into_element(),
+                            }
+                        })
+                    }
+                })
+                .viewport(ListViewport::Parent)
+                .estimated_item_size(px(104.0))
+                .separator(move || view().h(px(1.0)).bg(move || palette(model).hairline)),
+            ),
         );
     }
     body = body

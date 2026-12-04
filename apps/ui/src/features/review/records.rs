@@ -139,9 +139,11 @@ pub(super) fn page_toolbar(model: Signal<Model>) -> impl IntoElement {
             move || set_scope(false),
         );
     view()
+        .w_full()
         .flex_row()
         .flex_wrap()
         .items_center()
+        .justify_between()
         .gap_2()
         .child(
             view()
@@ -336,7 +338,15 @@ pub(super) fn record_row(
         r.revision
     );
     view()
-        .py_1()
+        .px_3()
+        .py_2p5()
+        .hover(move |s| {
+            s.bg(ui::tokens::mix(
+                palette(model).panel,
+                palette(model).text,
+                0.04,
+            ))
+        })
         .child(record_line(
             model,
             r,

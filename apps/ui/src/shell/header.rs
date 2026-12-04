@@ -5,7 +5,6 @@ use super::{
 };
 use crate::*;
 use precept_ui_core::{SetupTab, i18n::Msg};
-use tokens::palette;
 
 /// The page's longer explanation, shown behind the header's info button.
 fn page_help(m: &Model) -> Option<String> {
@@ -162,36 +161,26 @@ fn page_actions(model: Signal<Model>) -> impl IntoElement {
 
 pub(super) fn task_input(model: Signal<Model>, task_ref: ElementRef) -> impl IntoElement {
     view()
-        .gap_1()
+        .flex_row()
+        .items_center()
+        .gap_2()
         .style_when(
             move || current(&model.get()) != Destination::Handoff,
             |s| s.hidden(),
         )
         .accessibility_elements_hidden(move || current(&model.get()) != Destination::Handoff)
         .child(
-            text(move || model.get().word(Msg::TaskHint))
-                .text_size(px(ui::scale::text::CAPTION))
-                .text_color(move || palette(model).muted),
+            view().w(px(220.0)).min_w(px(160.0)).child(
+                ui::input(model, "")
+                    .label_fn(move || model.get().word(Msg::TaskId).into())
+                    .element_ref(&task_ref)
+                    .value(move || model.get().task_id)
+                    .placeholder("Task ID")
+                    .on_change(move |v| model.update(|m| m.task_id = v.chars().take(121).collect()))
+                    .on_submit(move |_| reconnect(model)),
+            ),
         )
-        .child(
-            view()
-                .flex_row()
-                .gap_2()
-                .child(
-                    view().flex_1().child(
-                        ui::input(model, "")
-                            .label_fn(move || model.get().word(Msg::TaskId).into())
-                            .element_ref(&task_ref)
-                            .value(move || model.get().task_id)
-                            .placeholder("Task ID")
-                            .on_change(move |v| {
-                                model.update(|m| m.task_id = v.chars().take(121).collect())
-                            })
-                            .on_submit(move |_| reconnect(model)),
-                    ),
-                )
-                .child(control(model, Msg::Lookup, move || reconnect(model))),
-        )
+        .child(control(model, Msg::Lookup, move || reconnect(model)))
 }
 
 pub(super) fn preference_input(model: Signal<Model>, filter_ref: ElementRef) -> impl IntoElement {
@@ -200,10 +189,10 @@ pub(super) fn preference_input(model: Signal<Model>, filter_ref: ElementRef) -> 
         current(&m) != Destination::Rules || m.operator.open || m.rules_builtin_open
     };
     view()
-        .gap_1()
+        .w(px(240.0))
+        .min_w(px(180.0))
         .style_when(hidden, |s| s.hidden())
         .accessibility_elements_hidden(hidden)
-        .gap_2()
         .child(
             ui::input(model, "")
                 .label_fn(move || model.get().word(Msg::Filter).into())

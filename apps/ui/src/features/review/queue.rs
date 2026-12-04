@@ -110,8 +110,8 @@ pub(super) fn queue_row(
             trailing.child(ui::badge(model, m.word(Msg::Selected)).variant(ui::BadgeVariant::Info));
     }
     view()
-        .p_2()
-        .rounded(px(ui::scale::radius::CONTROL))
+        .px_3()
+        .py_2p5()
         .transition_colors()
         .duration(ui::motion::ms(ui::motion::FAST))
         .ease_out()
@@ -441,11 +441,11 @@ pub(super) fn loaded_list(
     .keys(move || ids.clone())
     .viewport(ListViewport::Parent)
     .estimated_item_size(px(64.0))
-    .separator(|| view().h(px(4.0)));
+    .separator(move || view().h(px(1.0)).bg(move || palette(model).hairline));
     if more {
         list = list.on_load_more(move || load());
     }
-    body.child(list)
+    body.child(ui::list_surface(model).child(list))
         .child(view().w_full().items_center().py_2().child(footer))
         .into_element()
 }
