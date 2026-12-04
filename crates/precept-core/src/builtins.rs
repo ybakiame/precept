@@ -138,7 +138,9 @@ Use Precept's project memory as a shared notebook for this project, not a log.
 
 - Recall before trying something that may have been tried, and before relying on a fact about this machine.
 - Remember durable facts about the environment, cautions and lessons that will help the next agent; one note per subject, updated rather than duplicated.
+- Use `recall` with `upkeep: true` to review the upkeep index (notes written this session, possible duplicates, unused notes, fading notes, unresolved attempts and disputed notes) and tidy them by merging, replacing, reaffirming or forgetting obsolete notes.
 - Reaffirm a note that held when you relied on it. When the developer corrects a belief, replace the note with `remember` and `replaces`, or `dispute` it right away if the correction is unsettled.
+- Forgetting an obsolete note with `forget` is recoverable by the developer for 14 days, so you can clean up stale agent notes safely; never forget a note the developer pinned or edited, or one you cannot verify (use `dispute` instead).
 - Memory is unreviewed: repository rules, confirmed preferences and current code win over it.";
 
 const PREFERENCE_CAPTURE_BODY: &str = "\

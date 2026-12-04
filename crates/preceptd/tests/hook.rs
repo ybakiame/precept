@@ -162,12 +162,25 @@ fn prompt_correction_matches_locally_and_sends_only_a_title_index_read() {
         accept_handshake(&mut stream, std::slice::from_ref(&proxy_agent))
             .await
             .unwrap();
+        let mut daemon = Client::connect(&f.daemon.location, &agent).await.unwrap();
+        // First the checkout of the session folder (a path, never the prompt).
+        let frame = read_frame(&mut stream).await.unwrap();
+        assert!(!frame.to_string().contains(marker));
+        let request: Request = serde_json::from_value(frame).unwrap();
+        assert_eq!(request.method, "project.worktree");
+        let checkout = daemon
+            .request(&request.method, request.params)
+            .await
+            .unwrap();
+        write_frame(&mut stream, &Response::ok(request.id, checkout))
+            .await
+            .unwrap();
+        // Then the title index; the prompt is matched locally.
         let frame = read_frame(&mut stream).await.unwrap();
         assert!(!frame.to_string().contains(marker));
         let request: Request = serde_json::from_value(frame).unwrap();
         assert_eq!(request.method, "memory.index");
         assert_eq!(request.params, json!({"client":"claude-code hook"}));
-        let mut daemon = Client::connect(&f.daemon.location, &agent).await.unwrap();
         let index = daemon
             .request(&request.method, request.params)
             .await

@@ -75,13 +75,15 @@ fn claims_handover_takeover_assess_and_handoff_keep_levels_apart() {
         id.as_str()
     );
     // A claim, as it happens: reported, stamped with this commit and a clean worktree.
-    let s = call(
+    call(
         "session.update",
         json!({"id":id,"expected_rev":1,"client":"agent-a 1.0","operations":[
             {"op":"claim","claim":{"id":"unit","check":"cargo test","status":"PASS","item":"tests"}}
         ]}),
     )
     .unwrap();
+    // Updates answer only what changed; the claim is read from the session.
+    let s = call("session.get", json!({"id":id})).unwrap();
     let c = &s["claims"][0];
     assert_eq!(
         (c["level"].as_str(), c["currency"].as_str()),

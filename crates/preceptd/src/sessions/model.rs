@@ -16,6 +16,7 @@ pub const MAX_CONSTRAINTS: usize = 8;
 pub const MAX_TAKEOVERS: usize = 16;
 pub const MAX_CANDIDATES: usize = 5;
 pub const MAX_DECISIONS: usize = 12;
+pub const MAX_SUPERSEDED_DECISIONS: usize = 24;
 pub const MAX_DECISION_FILES: usize = 8;
 pub const MAX_PATH: usize = 200;
 
@@ -30,6 +31,10 @@ pub enum ClaimStatus {
     Skipped,
     #[serde(rename = "NOT_RUN")]
     NotRun,
+}
+
+fn one_run() -> u32 {
+    1
 }
 
 /// An agent's own account of a check it ran (or did not): always level
@@ -53,6 +58,9 @@ pub struct Claim {
     /// or full lowercase hash) when it is recorded after HEAD moved on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ran_on: Option<String>,
+    /// How many times this check has been recorded in this session.
+    #[serde(default = "one_run")]
+    pub runs: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
     pub at_ms: u64,
@@ -109,6 +117,12 @@ pub struct Decision {
     pub files: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item: Option<String>,
+    /// Earlier decision id in this session that this decision supersedes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supersedes: Option<String>,
+    /// Later decision id in this session that superseded this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub superseded_by: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
     pub at_ms: u64,
@@ -127,6 +141,8 @@ pub struct NewDecision {
     pub files: Vec<String>,
     #[serde(default, deserialize_with = "present")]
     pub item: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    pub supersedes: Option<String>,
 }
 
 /// What the daemon itself recorded about the session when it was closed or
@@ -212,6 +228,7 @@ impl ItemState {
 #[serde(deny_unknown_fields)]
 pub struct Item {
     pub id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub text: String,
     pub kind: ItemKind,
     pub state: ItemState,
@@ -357,6 +374,12 @@ pub struct Session {
     pub updated_on: Option<crate::stamp::Stamp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closed_on: Option<crate::stamp::Stamp>,
+    /// Earlier session this session continued from (`start_session continues_session`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continues_session: Option<String>,
+    /// Newer session that continued this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continued_by: Option<String>,
 }
 
 pub(super) fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
@@ -395,6 +418,9 @@ pub struct Update {
     /// Close only: `done` (default) or `handover`.
     #[serde(default, deserialize_with = "present")]
     pub outcome: Option<String>,
+    /// Start only: continue an open or handed-over session (requires `expected_rev`).
+    #[serde(default, deserialize_with = "present")]
+    pub continues_session: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -452,6 +478,8 @@ impl LegacySession {
             started_on: None,
             updated_on: None,
             closed_on: None,
+            continues_session: None,
+            continued_by: None,
         };
         normalize_legacy_dependencies(&mut session.items);
         session
@@ -646,7 +674,12 @@ pub fn valid_item_id(id: &str) -> bool {
 
 pub fn validate_items(items: &[Item]) -> Result<(), Error> {
     if items.len() > MAX_ITEMS {
-        return Err(invalid("items", format!("at most {MAX_ITEMS} items")));
+        return Err(invalid(
+            "items",
+            format!(
+                "at most {MAX_ITEMS} items; continue into a new session with start_session continues_session"
+            ),
+        ));
     }
     let mut by_id = HashMap::new();
     for (index, item) in items.iter().enumerate() {

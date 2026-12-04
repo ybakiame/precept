@@ -107,6 +107,7 @@ fn weight_follows_kind_pin_confirmations_and_fades() {
         confirmed_ms: now - confirmed_days_ago * DAY_MS,
         edited_by_operator: false,
         by: None,
+        created_by: None,
         session: None,
         history: vec![],
         changes: vec![],
@@ -429,6 +430,7 @@ fn reads_carry_a_verify_notice_after_a_week_without_confirmation() {
         confirmed_ms: now - 8 * DAY_MS,
         edited_by_operator: false,
         by: None,
+        created_by: None,
         session: None,
         history: vec![],
         changes: vec![],
@@ -656,4 +658,264 @@ fn a_lesson_resolves_an_attempt_which_leaves_the_brief_until_the_lesson_goes() {
     m.forget(&s, "alpha", &lesson.id, true).unwrap();
     assert_eq!(m.get(&s, "alpha", &attempt.id).unwrap().resolved_by, None);
     assert!(brief(&m).contains(&attempt.id));
+}
+
+#[test]
+fn agent_forget_is_recoverable_for_14_days_while_operator_delete_is_immediate() {
+    let (_t, s) = state();
+    let m = Memory::new();
+    let (a, _) = m
+        .remember(
+            &s,
+            "alpha",
+            Kind::Caution,
+            "Agent note",
+            "Recoverable body",
+            Some("claude".into()),
+            None,
+            &stamp(),
+        )
+        .unwrap();
+    let (b, _) = m
+        .remember(
+            &s,
+            "alpha",
+            Kind::Lesson,
+            "Operator deleted",
+            "Immediate body",
+            Some("claude".into()),
+            None,
+            &stamp(),
+        )
+        .unwrap();
+    // Agent forget moves note to recently forgotten; invisible to agents.
+    m.forget_by(&s, "alpha", &a.id, true, Some("codex".into()))
+        .unwrap();
+    assert_eq!(m.get(&s, "alpha", &a.id), Err(Error::NotFound));
+    assert!(
+        m.recall(&s, "alpha", None, None, 10)
+            .unwrap()
+            .iter()
+            .all(|e| e.id != a.id)
+    );
+    assert!(!m.for_context(&s, "alpha").to_string().contains(&a.id));
+    let forgotten = m.list_forgotten(&s, "alpha").unwrap();
+    assert_eq!(forgotten.len(), 1);
+    assert_eq!(forgotten[0].entry.id, a.id);
+    assert_eq!(forgotten[0].forgotten_by.as_deref(), Some("codex"));
+
+    // Operator delete is immediate (never lands in forgotten).
+    m.forget_by(&s, "alpha", &b.id, false, None).unwrap();
+    assert_eq!(m.list_forgotten(&s, "alpha").unwrap().len(), 1);
+
+    // Operator can restore a recently forgotten note (conflict if same kind+title exists).
+    let (dup, _) = m
+        .remember(
+            &s,
+            "alpha",
+            Kind::Caution,
+            "agent  NOTE",
+            "Replacement",
+            None,
+            None,
+            &stamp(),
+        )
+        .unwrap();
+    assert_eq!(
+        m.restore_forgotten(&s, "alpha", &a.id),
+        Err(Error::Conflict)
+    );
+    m.forget_by(&s, "alpha", &dup.id, false, None).unwrap();
+    let restored = m.restore_forgotten(&s, "alpha", &a.id).unwrap();
+    assert_eq!(restored.id, a.id);
+    assert_eq!(restored.body, "Recoverable body");
+    assert!(m.list_forgotten(&s, "alpha").unwrap().is_empty());
+
+    // Operator permanent delete from recently forgotten.
+    m.forget_by(&s, "alpha", &a.id, true, Some("claude".into()))
+        .unwrap();
+    m.delete_forgotten(&s, "alpha", &a.id).unwrap();
+    assert!(m.list_forgotten(&s, "alpha").unwrap().is_empty());
+    assert_eq!(m.delete_forgotten(&s, "alpha", &a.id), Err(Error::NotFound));
+
+    // Notes forgotten > 14 days ago expire automatically on load.
+    let (old_note, _) = m
+        .remember(
+            &s,
+            "alpha",
+            Kind::Lesson,
+            "Expired note",
+            "Gone after 14d",
+            None,
+            None,
+            &stamp(),
+        )
+        .unwrap();
+    m.forget_by(&s, "alpha", &old_note.id, true, None).unwrap();
+    let raw = s.read("memory-alpha.json").unwrap().unwrap();
+    let mut doc: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    let expired_ts = now_ms().saturating_sub(FORGOTTEN_RETENTION_MS + DAY_MS);
+    doc["forgotten"][0]["forgotten_ms"] = serde_json::json!(expired_ts);
+    s.write("memory-alpha.json", doc.to_string().as_bytes())
+        .unwrap();
+    assert!(m.list_forgotten(&s, "alpha").unwrap().is_empty());
+    assert_eq!(
+        m.restore_forgotten(&s, "alpha", &old_note.id),
+        Err(Error::NotFound)
+    );
+    let pruned: serde_json::Value =
+        serde_json::from_str(&s.read("memory-alpha.json").unwrap().unwrap()).unwrap();
+    assert!(pruned.get("forgotten").is_none());
+}
+
+#[test]
+fn upkeep_orders_six_categories() {
+    let now = 200 * DAY_MS;
+    let make = |id: &str, kind: Kind, title: &str| Entry {
+        id: id.into(),
+        kind,
+        title: title.into(),
+        body: "body".into(),
+        pinned: false,
+        confirmations: 0,
+        ever_reaffirmed: false,
+        recalls: 0,
+        created_ms: now - 2 * DAY_MS,
+        updated_ms: now - 2 * DAY_MS,
+        confirmed_ms: now - 2 * DAY_MS,
+        edited_by_operator: false,
+        by: Some("claude".into()),
+        created_by: None,
+        session: None,
+        history: vec![],
+        changes: vec![],
+        proposed: None,
+        basis: None,
+        written_on: None,
+        confirmed_on: None,
+        resolved_by: None,
+        replaced_by: None,
+        disputed: None,
+    };
+    let mut e_session = make("0000000000000001", Kind::Lesson, "Session note");
+    e_session.session = Some("sess-1".into());
+    let e_dup_a = make(
+        "0000000000000002",
+        Kind::Caution,
+        "Cargo offline build flags",
+    );
+    let e_dup_b = make(
+        "0000000000000003",
+        Kind::Caution,
+        "Cargo offline build flag",
+    );
+    let mut e_unused = make("0000000000000004", Kind::Lesson, "Old unused note");
+    e_unused.confirmed_ms = now - 20 * DAY_MS;
+    e_unused.updated_ms = now - 20 * DAY_MS;
+    let mut e_fading = make("0000000000000005", Kind::Lesson, "Fading note");
+    e_fading.recalls = 3;
+    e_fading.confirmed_ms = now - 70 * DAY_MS;
+    e_fading.updated_ms = now - 70 * DAY_MS;
+    let mut e_attempt = make("0000000000000006", Kind::Attempt, "Unresolved try");
+    e_attempt.by = Some("codex".into());
+    let mut e_disputed = make("0000000000000007", Kind::Caution, "Contested note");
+    e_disputed.disputed = Some(model::Dispute {
+        by: Some("codex".into()),
+        at_ms: now - DAY_MS,
+        reason: "Code changed".into(),
+    });
+    let mut e_healthy = make("0000000000000008", Kind::Environment, "Healthy rustc");
+    e_healthy.recalls = 1;
+    let all = vec![
+        e_disputed, e_attempt, e_fading, e_unused, e_dup_b, e_dup_a, e_session, e_healthy,
+    ];
+    let list = store::build_upkeep(&all, now, Some("sess-1"), None, None, None, 50);
+    let categories: Vec<&str> = list
+        .iter()
+        .map(|v| v["category"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        categories,
+        vec![
+            "this_session",
+            "duplicate",
+            "duplicate",
+            "unused",
+            "fading",
+            "unresolved_attempt",
+            "disputed",
+        ]
+    );
+    assert!(list.iter().all(|v| v["id"] != "0000000000000008"));
+    assert!(
+        list.iter()
+            .all(|v| !v["reason"].as_str().unwrap().is_empty())
+    );
+    let codex = store::build_upkeep(&all, now, None, None, Some(Some("codex")), None, 50);
+    assert_eq!(codex.len(), 1);
+    assert_eq!(codex[0]["id"], "0000000000000006");
+}
+
+#[test]
+fn recall_filters_by_original_or_current_author_and_since_ms() {
+    let (_t, s) = state();
+    let m = Memory::new();
+    let (n1, _) = m
+        .remember(
+            &s,
+            "alpha",
+            Kind::Lesson,
+            "Claude note",
+            "text",
+            Some("claude".into()),
+            None,
+            &stamp(),
+        )
+        .unwrap();
+    let (n2, _) = m
+        .remember(
+            &s,
+            "alpha",
+            Kind::Lesson,
+            "Codex note",
+            "text",
+            Some("codex".into()),
+            None,
+            &stamp(),
+        )
+        .unwrap();
+    m.remember(
+        &s,
+        "alpha",
+        Kind::Lesson,
+        "Claude note",
+        "updated text",
+        Some("codex".into()),
+        None,
+        &stamp(),
+    )
+    .unwrap();
+    let only_claude = m
+        .recall_filtered(&s, "alpha", None, None, Some(Some("claude")), None, 10)
+        .unwrap();
+    assert_eq!(only_claude.len(), 1);
+    assert_eq!(only_claude[0].id, n1.id);
+    assert_eq!(
+        m.recall_filtered(&s, "alpha", None, None, Some(Some("codex")), None, 10)
+            .unwrap()
+            .len(),
+        2
+    );
+    let future = m
+        .recall_filtered(
+            &s,
+            "alpha",
+            None,
+            None,
+            None,
+            Some(n2.updated_ms.saturating_add(60_000)),
+            10,
+        )
+        .unwrap();
+    assert!(future.is_empty());
 }

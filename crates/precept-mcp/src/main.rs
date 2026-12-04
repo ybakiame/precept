@@ -4,6 +4,7 @@
 //! anywhere else. Only the daemon reads storage/repository data.
 mod binding;
 mod bridge;
+mod checkout;
 mod protocol;
 #[cfg(test)]
 mod tests;

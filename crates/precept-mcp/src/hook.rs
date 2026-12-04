@@ -15,6 +15,7 @@ use precept_ipc::{Access, Client, Location, load_credential};
 use serde_json::{Value, json};
 use std::io::Read;
 
+mod checkout;
 mod hook_prompt;
 
 /// The agent named by `--vendor`: any harness in the catalog.
@@ -177,12 +178,61 @@ fn stale_warning(path: &str, stale: &[Value]) -> Option<String> {
     Some(out)
 }
 
+/// Daemon-verified checkout for a hook run.
+struct HookCheckout {
+    client: Client,
+    /// Canonical root of the checkout (main root or linked worktree root),
+    /// used to make written/read paths repository-relative.
+    root: Option<std::path::PathBuf>,
+    /// Canonical linked worktree root to attach as `worktree` on subsequent
+    /// daemon requests (`None` for the main checkout).
+    worktree: Option<std::path::PathBuf>,
+}
+
+/// Connects to the daemon and asks `project.worktree` whether any session
+/// directory lies in this project's main checkout or a verified linked
+/// worktree. Returns `Ok(None)` when outside the project (print nothing).
+async fn resolve_checkout(args: &Args, stdin: &[u8]) -> precept_ipc::Result<Option<HookCheckout>> {
+    let mut client = connect(args).await?;
+    let Some(_) = &args.root else {
+        return Ok(Some(HookCheckout {
+            client,
+            root: None,
+            worktree: None,
+        }));
+    };
+    let dirs = session_dirs(stdin);
+    for dir in dirs {
+        if !dir.is_absolute() {
+            continue;
+        }
+        if let Some(checkout) = checkout::resolve(&mut client, &dir).await? {
+            let worktree = checkout.linked.then(|| checkout.root.clone());
+            return Ok(Some(HookCheckout {
+                client,
+                root: Some(checkout.root),
+                worktree,
+            }));
+        }
+    }
+    Ok(None)
+}
+
 /// Asks which committed claims about the file in `stdin` fail.
-async fn read_check(args: &Args, stdin: &[u8]) -> precept_ipc::Result<Option<String>> {
+async fn read_check(
+    args: &Args,
+    stdin: &[u8],
+    checkout: &mut HookCheckout,
+) -> precept_ipc::Result<Option<String>> {
     let Some(path) = read_path(stdin) else {
         return Ok(None);
     };
-    let Some(root) = args.root.as_ref().and_then(|r| r.canonicalize().ok()) else {
+    let Some(root) = checkout
+        .root
+        .as_ref()
+        .or(args.root.as_ref())
+        .and_then(|r| r.canonicalize().ok())
+    else {
         return Ok(None);
     };
     let cwd = session_dirs(stdin)
@@ -193,13 +243,11 @@ async fn read_check(args: &Args, stdin: &[u8]) -> precept_ipc::Result<Option<Str
     let Some(relative) = repo_relative(&root, &cwd, &path) else {
         return Ok(None);
     };
-    let mut client = connect(args).await?;
-    let answer = client
-        .request(
-            "doc.check",
-            json!({"paths":[relative],"client":args.label()}),
-        )
-        .await?;
+    let mut params = json!({"paths":[relative],"client":args.label()});
+    if let Some(wt) = &checkout.worktree {
+        params["worktree"] = json!(wt);
+    }
+    let answer = checkout.client.request("doc.check", params).await?;
     let stale = answer["stale"].as_array().cloned().unwrap_or_default();
     Ok(stale_warning(&relative, &stale))
 }
@@ -218,10 +266,17 @@ fn read_output(vendor: &Agent, warning: &str) -> Option<Value> {
 /// The reminder shown before compaction: keep the work state in the
 /// project's sessions (the agent's own records), naming the open session
 /// when there is one.
-async fn compact_note(args: &Args, stdin: &[u8]) -> precept_ipc::Result<String> {
-    let mut client = connect(args).await?;
-    let context = client
-        .request("context.get", context_params(args, stdin))
+async fn compact_note(
+    args: &Args,
+    stdin: &[u8],
+    checkout: &mut HookCheckout,
+) -> precept_ipc::Result<String> {
+    let context = checkout
+        .client
+        .request(
+            "context.get",
+            context_params(args, stdin, checkout.worktree.as_deref()),
+        )
         .await?;
     // This conversation's own session when the harness named it; otherwise
     // the newest open one.
@@ -325,18 +380,26 @@ fn deny_output(vendor: &Agent, reason: &str) -> Value {
 }
 
 /// Asks the gate about the call in `stdin`; `Some(reason)` to deny.
-async fn gate(args: &Args, stdin: &[u8]) -> precept_ipc::Result<Option<String>> {
+async fn gate(
+    args: &Args,
+    stdin: &[u8],
+    checkout: &mut HookCheckout,
+) -> precept_ipc::Result<Option<String>> {
     let Some(call) = tool_call(stdin) else {
         return Ok(None);
     };
-    let mut client = connect(args).await?;
-    let params = match call {
+    let mut params = match call {
         Call::Shell(command) => {
             json!({"tool":"shell","command":command,"client":args.label()})
         }
         Call::Write(paths) => {
-            // Only paths inside the project are judged.
-            let Some(root) = args.root.as_ref().and_then(|r| r.canonicalize().ok()) else {
+            // Only paths inside the project (or its linked worktree) are judged.
+            let Some(root) = checkout
+                .root
+                .as_ref()
+                .or(args.root.as_ref())
+                .and_then(|r| r.canonicalize().ok())
+            else {
                 return Ok(None);
             };
             let cwd = session_dirs(stdin)
@@ -355,7 +418,10 @@ async fn gate(args: &Args, stdin: &[u8]) -> precept_ipc::Result<Option<String>> 
             json!({"tool":"write","paths":paths,"client":args.label()})
         }
     };
-    let answer = client.request("gate.check", params).await?;
+    if let Some(wt) = &checkout.worktree {
+        params["worktree"] = json!(wt);
+    }
+    let answer = checkout.client.request("gate.check", params).await?;
     Ok((answer["decision"] == "deny").then(|| {
         answer["reason"]
             .as_str()
@@ -467,19 +533,31 @@ fn conversation(stdin: &[u8]) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// What the hook asks for: the context, with this conversation when known.
-fn context_params(args: &Args, stdin: &[u8]) -> Value {
+/// What the hook asks for: the context, with this conversation and linked
+/// worktree when known.
+fn context_params(args: &Args, stdin: &[u8], worktree: Option<&std::path::Path>) -> Value {
     let mut params = json!({"include_documents":false,"client":args.label()});
     if let Some(id) = conversation(stdin) {
         params["conversation"] = json!(id);
     }
+    if let Some(wt) = worktree {
+        params["worktree"] = json!(wt);
+    }
     params
 }
 
-async fn briefing(args: &Args, moment: Moment, stdin: &[u8]) -> precept_ipc::Result<String> {
-    let mut client = connect(args).await?;
-    let context = client
-        .request("context.get", context_params(args, stdin))
+async fn briefing(
+    args: &Args,
+    moment: Moment,
+    stdin: &[u8],
+    checkout: &mut HookCheckout,
+) -> precept_ipc::Result<String> {
+    let context = checkout
+        .client
+        .request(
+            "context.get",
+            context_params(args, stdin, checkout.worktree.as_deref()),
+        )
         .await?;
     Ok(render(&args.project, &context, moment))
 }
@@ -495,75 +573,51 @@ async fn main() {
         }
         return;
     }
-    let outside = args.root.as_ref().is_some_and(|root| !inside(root, &stdin));
-    if args.event == Event::PreTool {
-        let denied = if outside {
-            None
-        } else {
-            let run =
-                tokio::time::timeout(std::time::Duration::from_secs(4), gate(&args, &stdin)).await;
-            match run {
-                Ok(Ok(reason)) => reason,
-                Ok(Err(e)) => {
-                    eprintln!("precept-hook: gate not asked ({e})");
-                    None
-                }
-                Err(_) => {
-                    eprintln!("precept-hook: gate not asked (timeout)");
-                    None
-                }
-            }
+    // Skip daemon calls entirely for tool calls this hook does not judge.
+    if args.event == Event::PreTool && tool_call(&stdin).is_none() {
+        return;
+    }
+    if args.event == Event::PostRead && read_path(&stdin).is_none() {
+        return;
+    }
+    let in_main_root = args.root.as_ref().is_none_or(|root| inside(root, &stdin));
+    let timeout = std::time::Duration::from_secs(4);
+    let run = tokio::time::timeout(timeout, async {
+        let Some(mut checkout) = resolve_checkout(&args, &stdin).await? else {
+            return Ok::<Option<Value>, precept_ipc::Error>(None);
         };
-        if let Some(reason) = denied {
-            println!("{}", deny_output(args.vendor, &reason));
-        }
-        return;
-    }
-    if outside {
-        return;
-    }
-    if args.event == Event::PreCompact {
-        let run = tokio::time::timeout(
-            std::time::Duration::from_secs(4),
-            compact_note(&args, &stdin),
-        )
-        .await;
-        match run {
-            Ok(Ok(note)) => {
-                if let Some(out) = compact_output(args.vendor, &note) {
-                    println!("{out}");
-                }
+        match args.event {
+            Event::PreTool => Ok(gate(&args, &stdin, &mut checkout)
+                .await?
+                .map(|reason| deny_output(args.vendor, &reason))),
+            Event::PreCompact => {
+                let note = compact_note(&args, &stdin, &mut checkout).await?;
+                Ok(compact_output(args.vendor, &note))
             }
-            Ok(Err(e)) => eprintln!("precept-hook: compact note skipped ({e})"),
-            Err(_) => eprintln!("precept-hook: compact note skipped (timeout)"),
-        }
-        return;
-    }
-    if args.event == Event::PostRead {
-        let run =
-            tokio::time::timeout(std::time::Duration::from_secs(4), read_check(&args, &stdin))
-                .await;
-        match run {
-            Ok(Ok(Some(warning))) => {
-                if let Some(out) = read_output(args.vendor, &warning) {
-                    println!("{out}");
-                }
+            Event::PostRead => Ok(read_check(&args, &stdin, &mut checkout)
+                .await?
+                .and_then(|warning| read_output(args.vendor, &warning))),
+            Event::SessionStart => {
+                let text = briefing(&args, moment(&stdin), &stdin, &mut checkout).await?;
+                Ok(Some(output(args.vendor, &text)))
             }
-            Ok(Ok(None)) => {}
-            Ok(Err(e)) => eprintln!("precept-hook: read not checked ({e})"),
-            Err(_) => eprintln!("precept-hook: read not checked (timeout)"),
+            Event::Prompt => Ok(None),
         }
-        return;
-    }
-    let run = tokio::time::timeout(
-        std::time::Duration::from_secs(4),
-        briefing(&args, moment(&stdin), &stdin),
-    )
+    })
     .await;
+    let label = match args.event {
+        Event::PreTool => "gate not asked",
+        Event::PreCompact => "compact note skipped",
+        Event::PostRead => "read not checked",
+        Event::SessionStart => "no briefing",
+        Event::Prompt => "",
+    };
     match run {
-        Ok(Ok(text)) => println!("{}", output(args.vendor, &text)),
-        Ok(Err(e)) => eprintln!("precept-hook: no briefing ({e})"),
-        Err(_) => eprintln!("precept-hook: no briefing (timeout)"),
+        Ok(Ok(Some(out))) => println!("{out}"),
+        Ok(Ok(None)) => {}
+        Ok(Err(e)) if in_main_root => eprintln!("precept-hook: {label} ({e})"),
+        Err(_) if in_main_root => eprintln!("precept-hook: {label} (timeout)"),
+        Ok(Err(_)) | Err(_) => {}
     }
 }
 

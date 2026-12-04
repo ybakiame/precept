@@ -227,6 +227,7 @@ pub struct ContextResolver<'a> {
     worktree: &'a dyn WorktreeInspector,
     documents: &'a dyn DocumentRepository,
     root_identity: Option<repo_fs::RootIdentity>,
+    checkout_root: Option<PathBuf>,
     builtins: std::collections::BTreeSet<String>,
 }
 impl<'a> ContextResolver<'a> {
@@ -246,12 +247,21 @@ impl<'a> ContextResolver<'a> {
             worktree,
             documents,
             root_identity: None,
+            checkout_root: None,
             builtins: std::collections::BTreeSet::new(),
         };
         resolver.bound_project()?;
         Ok(resolver)
     }
     pub fn with_root_identity(mut self, identity: repo_fs::RootIdentity) -> Self {
+        self.root_identity = Some(identity);
+        self
+    }
+    /// Serve repository rules, contracts, documents and Git inspection from a
+    /// daemon-verified linked worktree root instead of the main checkout root,
+    /// while keeping all project-scoped preferences and handoffs on `project`.
+    pub fn with_checkout_root(mut self, root: PathBuf, identity: repo_fs::RootIdentity) -> Self {
+        self.checkout_root = Some(root);
         self.root_identity = Some(identity);
         self
     }
@@ -267,9 +277,12 @@ impl<'a> ContextResolver<'a> {
         snapshot.with_reviewed(self.worktree.reviewed(project, contracts::DIR))
     }
     fn bound_project(&self) -> Result<Project> {
-        let p = self.registry.project(&self.project)?;
+        let mut p = self.registry.project(&self.project)?;
         if p.name != self.project {
             return Err(Error::UnknownProject);
+        }
+        if let Some(root) = &self.checkout_root {
+            p.root = root.clone();
         }
         Ok(p)
     }

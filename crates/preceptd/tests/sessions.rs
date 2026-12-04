@@ -104,8 +104,11 @@ fn work_moves_between_agents_through_their_sessions() {
     )
     .unwrap();
     assert_eq!(updated["rev"], 3);
-    assert_eq!(updated["items"][1]["state"], "doing");
-    assert_eq!(updated["items"][1]["owner"], "codex 1.0");
+    assert_eq!(updated["changes"].as_array().unwrap().len(), 2);
+    assert!(updated.get("items").is_none());
+    let current = call("session.get", json!({"id":id})).unwrap();
+    assert_eq!(current["items"][1]["state"], "doing");
+    assert_eq!(current["items"][1]["owner"], "codex 1.0");
     assert_eq!(
         call(
             "session.update",
@@ -409,8 +412,22 @@ fn mcp_structured_session_round_trip_returns_full_state_and_precise_errors() {
     );
     assert_eq!(recorded["result"]["isError"], false, "{recorded}");
     let text = recorded["result"]["content"][0]["text"].as_str().unwrap();
-    assert!(text.contains("\"ran_on\":\"ef449ec\""), "{text}");
+    assert!(
+        text.starts_with(&format!("Session `{id}` (open, rev 4).")),
+        "{text}"
+    );
     assert!(text.contains("Ship the API later"), "{text}");
+    assert!(text.contains("gates at the release commit"), "{text}");
+    assert!(
+        !text.contains("\"items\""),
+        "update reply must stay compact: {text}"
+    );
+    let full = mcp.request(
+        "tools/call",
+        json!({"name":"get_work_session","arguments":{"session_id":id}}),
+    );
+    let full_text = full["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(full_text.contains("\"ran_on\":\"ef449ec\""), "{full_text}");
     let closed = mcp.request(
         "tools/call",
         json!({"name":"close_session","arguments":{
@@ -673,4 +690,116 @@ fn mcp_agent_flag_labels_activity_and_keeps_one_session_per_process() {
             .iter()
             .any(|e| e["kind"] == "started" && e["client"] == "workbuddy · precept 1.0.0")
     );
+}
+
+#[test]
+fn long_sessions_supersede_dedup_continue_and_return_compact_updates() {
+    let f = Fixture::created();
+    let b = f.daemon.enable();
+    f.register(&b, "alpha");
+    f.daemon
+        .control("project.propose", json!({"name":"alpha","enabled":true}))
+        .unwrap();
+    let mut mcp = Mcp::start(&f.daemon, "alpha");
+    let started = mcp.request(
+        "tools/call",
+        json!({"name":"start_session","arguments":{
+            "goal":"Long refactor",
+            "constraints":["keep API","no push"],
+            "items":[
+                {"id":"a","text":"Part A","state":"done"},
+                {"id":"b","text":"Part B","state":"doing"}
+            ]
+        }}),
+    );
+    assert_eq!(started["result"]["isError"], false, "{started}");
+    let start_text = started["result"]["content"][0]["text"].as_str().unwrap();
+    let first: Value = serde_json::from_str(start_text.split_once('\n').unwrap().1).unwrap();
+    let old_id = first["id"].as_str().unwrap().to_owned();
+
+    // Record 10 decisions (hitting near-cap warning at 10/12) + duplicate check twice.
+    let mut ops = Vec::new();
+    for i in 0..10 {
+        ops.push(
+            json!({"op":"decide","decision":{"id":format!("d{i}"),"text":format!("Choice {i}")}}),
+        );
+    }
+    ops.push(json!({"op":"claim","claim":{"id":"unit","check":"cargo test","status":"FAIL"}}));
+    ops.push(json!({"op":"claim","claim":{"check":"cargo test","status":"PASS"}}));
+    let upd = mcp.request(
+        "tools/call",
+        json!({"name":"update_work_state","arguments":{
+            "session_id": old_id, "expected_rev": 1, "operations": ops
+        }}),
+    );
+    assert_eq!(upd["result"]["isError"], false, "{upd}");
+    let upd_text = upd["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(
+        upd_text.starts_with(&format!("Session `{old_id}` (open, rev 2).")),
+        "{upd_text}"
+    );
+    assert!(upd_text.contains("runs: 2"), "{upd_text}");
+    assert!(upd_text.contains("active decisions at 10/12"), "{upd_text}");
+    assert!(
+        !upd_text.contains("\"items\""),
+        "compact reply must not dump JSON"
+    );
+
+    // Supersede d0 and verify via get_work_session.
+    let sup = mcp.request(
+        "tools/call",
+        json!({"name":"update_work_state","arguments":{
+            "session_id": old_id, "expected_rev": 2,
+            "operations":[{"op":"decide","decision":{"id":"d0-new","text":"Revised 0","supersedes":"d0"}}]
+        }}),
+    );
+    assert_eq!(sup["result"]["isError"], false, "{sup}");
+    assert!(
+        sup["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("supersedes `d0`")
+    );
+
+    // Continue into a new session with CAS protection.
+    let stale_cont = mcp.request(
+        "tools/call",
+        json!({"name":"start_session","arguments":{
+            "continues_session": old_id, "expected_rev": 2
+        }}),
+    );
+    assert_eq!(stale_cont["result"]["isError"], true);
+    let cont = mcp.request(
+        "tools/call",
+        json!({"name":"start_session","arguments":{
+            "continues_session": old_id, "expected_rev": 3
+        }}),
+    );
+    assert_eq!(cont["result"]["isError"], false, "{cont}");
+    let cont_text = cont["result"]["content"][0]["text"].as_str().unwrap();
+    let next: Value = serde_json::from_str(cont_text.split_once('\n').unwrap().1).unwrap();
+    let new_id = next["id"].as_str().unwrap().to_owned();
+    assert_eq!(next["continues_session"], old_id);
+    assert_eq!(next["items"].as_array().unwrap().len(), 1);
+    assert_eq!(next["items"][0]["continues"], format!("{old_id}/b"));
+    assert_eq!(next["constraints"], json!(["keep API", "no push"]));
+    // 10 active decisions carried over (d0 was superseded so excluded).
+    assert_eq!(next["decisions"].as_array().unwrap().len(), 10);
+
+    // Old session points to new_id and is handed over.
+    let old_full = mcp.request(
+        "tools/call",
+        json!({"name":"get_work_session","arguments":{"session_id": old_id}}),
+    );
+    let old_json: Value = serde_json::from_str(
+        old_full["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .split_once('\n')
+            .unwrap()
+            .1,
+    )
+    .unwrap();
+    assert_eq!(old_json["status"], "handover");
+    assert_eq!(old_json["continued_by"], new_id);
 }

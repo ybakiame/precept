@@ -1,7 +1,6 @@
-use super::{Args, connect};
+use super::{Args, inside, resolve_checkout};
 use precept_core::note_match;
 use serde_json::{Value, json};
-use std::path::Path;
 
 const ENGLISH: &[&str] = &[
     "that's wrong",
@@ -44,28 +43,37 @@ pub(super) async fn correction(args: &Args, stdin: &[u8]) -> Option<Value> {
     if !args.vendor.full_events {
         return None;
     }
-    let root = args.root.as_ref()?.canonicalize().ok()?;
+    let root = args.root.as_ref()?;
     let input: Value = serde_json::from_slice(stdin).ok()?;
-    let cwd = Path::new(input.get("cwd")?.as_str()?);
-    if !cwd.is_absolute() || !cwd.canonicalize().ok()?.starts_with(root) {
-        return None;
-    }
     let prompt = input.get("prompt")?.as_str()?;
     if !looks_like_correction(prompt) {
         return None;
     }
     let query = note_match::terms(prompt);
     let mut context = REMINDER.to_owned();
-    // The only daemon request has a fixed method and carries the hook label.
-    // The prompt and terms stay here, including when the daemon is unreachable.
     let index = tokio::time::timeout(std::time::Duration::from_secs(4), async {
-        connect(args)
-            .await?
-            .request("memory.index", json!({"client": args.label()}))
+        let Some(mut checkout) = resolve_checkout(args, stdin).await? else {
+            return Ok(None);
+        };
+        let mut params = json!({"client": args.label()});
+        if let Some(wt) = checkout.worktree {
+            params["worktree"] = json!(wt);
+        }
+        checkout
+            .client
+            .request("memory.index", params)
             .await
+            .map(Some)
     })
     .await;
-    if let Ok(Ok(index)) = index
+    let index = match index {
+        Ok(Ok(Some(index))) => Some(index),
+        Ok(Ok(None)) => return None,
+        Ok(Err(precept_ipc::Error::ScopeMismatch)) => return None,
+        _ if !inside(root, stdin) => return None,
+        _ => None,
+    };
+    if let Some(index) = index
         && let Some(notes) = index["entries"].as_array()
     {
         let mut matches: Vec<_> = notes

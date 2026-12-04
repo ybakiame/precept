@@ -3,8 +3,12 @@
 //! in the session-start briefing (environment first), recall ranks and
 //! counts, and the operator edits, pins, restores, deletes and clears them.
 //! Kept outside the Profile.
+#[allow(dead_code)]
+#[path = "support/mcp.rs"]
+mod mcp;
 #[allow(dead_code)] // Shared harness; this suite uses part of it.
 mod support;
+use mcp::Mcp;
 use precept_ipc::Error;
 use serde_json::{Value, json};
 use support::*;
@@ -331,17 +335,18 @@ fn agents_keep_project_memory_and_the_operator_governs_it() {
             .err(),
         Some(Error::NotFound)
     );
-    // An agent forgets; the operator clears the rest.
-    call("memory.forget", json!({"id":id})).unwrap();
+    // An agent cannot forget a note the operator pinned or edited; the
+    // operator clears it.
     assert_eq!(
         call("memory.forget", json!({"id":id})),
-        Err(Error::NotFound)
+        Err(Error::MemoryProtected)
     );
     assert_eq!(
         f.daemon
             .control("memories.clear", json!({"project":"alpha"}))
             .unwrap()["cleared"],
-        1
+        2,
+        "the protected note and the other agent note"
     );
     // Every agent call is in the project's activity.
     let events = f
@@ -470,4 +475,167 @@ fn a_lesson_marks_the_attempt_it_resolves_and_recall_shows_the_counts() {
         .unwrap();
     let relevant = context["memory"]["relevant"].to_string();
     assert!(relevant.contains(&lesson) && !relevant.contains(&attempt));
+}
+
+#[test]
+fn memory_upkeep_recoverable_forget_and_tidy_prompt_work_end_to_end() {
+    let f = Fixture::created();
+    let b = f.daemon.enable();
+    f.register(&b, "alpha");
+    f.daemon
+        .control("project.propose", json!({"name":"alpha","enabled":true}))
+        .unwrap();
+    let mut mcp = Mcp::start_with_agent(&f.daemon, "alpha", "claude");
+
+    // Verify prompts capability: prompts/list and prompts/get (`tidy-memory`).
+    let listed_prompts = mcp.request("prompts/list", json!({}));
+    assert_eq!(
+        listed_prompts["result"]["prompts"][0]["name"],
+        "tidy-memory"
+    );
+    let prompt = mcp.request("prompts/get", json!({"name": "tidy-memory"}));
+    let prompt_text = prompt["result"]["messages"][0]["content"]["text"]
+        .as_str()
+        .unwrap();
+    assert!(prompt_text.contains("upkeep"));
+    assert!(prompt_text.contains("dispute"));
+    let unknown_prompt = mcp.request("prompts/get", json!({"name": "no-such"}));
+    assert_eq!(unknown_prompt["error"]["code"], -32602);
+
+    // Start a work session so notes written now are attributed to this session.
+    let started = mcp.request(
+        "tools/call",
+        json!({"name":"start_session","arguments":{"goal":"Tidy memory"}}),
+    );
+    assert_eq!(started["result"]["isError"], false);
+
+    // Write notes from this agent and another agent directly via IPC.
+    let r1 = mcp.request(
+        "tools/call",
+        json!({"name":"remember","arguments":{"kind":"caution","title":"Build cache flag","body":"Use --offline."}}),
+    );
+    assert_eq!(r1["result"]["isError"], false);
+    let r2 = mcp.request(
+        "tools/call",
+        json!({"name":"remember","arguments":{"kind":"attempt","title":"Tried mirror","body":"Timed out."}}),
+    );
+    assert_eq!(r2["result"]["isError"], false);
+    let agent_cred = f.daemon.credential("agent-alpha.cap");
+    let dup = f
+        .daemon
+        .call(
+            &agent_cred,
+            "memory.remember",
+            json!({"kind":"caution","title":"Build cache flags","body":"Also offline.","client":"codex"}),
+        )
+        .unwrap()["entry"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // `recall` with `mine: true` returns only claude's notes.
+    let mine = mcp.request(
+        "tools/call",
+        json!({"name":"recall","arguments":{"mine":true}}),
+    );
+    let mine_text = mine["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(mine_text.contains("Build cache flag"));
+    assert!(!mine_text.contains("Build cache flags"));
+
+    // `recall` with `upkeep: true` surfaces session notes first, then duplicate.
+    let upkeep = mcp.request(
+        "tools/call",
+        json!({"name":"recall","arguments":{"upkeep":true}}),
+    );
+    let upkeep_text = upkeep["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(
+        upkeep_text.contains("written in this session"),
+        "{upkeep_text}"
+    );
+    assert!(
+        upkeep_text.contains("possible duplicate of"),
+        "{upkeep_text}"
+    );
+    assert!(
+        upkeep_text.find("written in this session").unwrap()
+            < upkeep_text.find("possible duplicate of").unwrap()
+    );
+
+    // Agent forgets the duplicate -> recoverable for 14 days; operator can list,
+    // restore or permanently delete; agents cannot call operator forgotten IPC.
+    let forgot = mcp.request(
+        "tools/call",
+        json!({"name":"forget","arguments":{"id": dup}}),
+    );
+    assert_eq!(forgot["result"]["isError"], false);
+    assert!(
+        forgot["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("recoverable")
+    );
+    assert_eq!(
+        f.daemon.call(
+            &agent_cred,
+            "memories.forgotten.list",
+            json!({"project":"alpha"})
+        ),
+        Err(Error::Unauthorized)
+    );
+    let forgotten = f
+        .daemon
+        .control("memories.forgotten.list", json!({"project":"alpha"}))
+        .unwrap();
+    assert_eq!(forgotten["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(forgotten["entries"][0]["id"], dup);
+    let request = json!({"project":"alpha","id":dup});
+    assert_eq!(
+        f.daemon
+            .control("memories.forgotten.restore", request.clone()),
+        Err(Error::Unauthorized)
+    );
+    assert_eq!(
+        f.daemon
+            .call(&agent_cred, "memories.forgotten.delete", request),
+        Err(Error::Unauthorized)
+    );
+
+    let restored = f
+        .daemon
+        .call(
+            &f.daemon.credential("operator-write.cap"),
+            "memories.forgotten.restore",
+            json!({"project":"alpha","id": dup}),
+        )
+        .unwrap();
+    assert_eq!(restored["entry"]["id"], dup);
+    assert!(
+        f.daemon
+            .control("memories.forgotten.list", json!({"project":"alpha"}))
+            .unwrap()["entries"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    // Forget again, then operator deletes permanently.
+    mcp.request(
+        "tools/call",
+        json!({"name":"forget","arguments":{"id": dup}}),
+    );
+    f.daemon
+        .call(
+            &f.daemon.credential("operator-write.cap"),
+            "memories.forgotten.delete",
+            json!({"project":"alpha","id": dup}),
+        )
+        .unwrap();
+    assert!(
+        f.daemon
+            .control("memories.forgotten.list", json!({"project":"alpha"}))
+            .unwrap()["entries"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
 }

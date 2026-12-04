@@ -1,6 +1,7 @@
 //! Which Precept build recorded something, and on which commit of the
 //! project's checkout: read by the daemon at that moment, never supplied by
 //! a caller, so later review orders records by version rather than by time.
+use precept_core::git_head::LinkedWorktree;
 use serde::{Deserialize, Serialize};
 
 /// This daemon's release.
@@ -12,7 +13,7 @@ pub struct Stamp {
     /// The Precept release that recorded it.
     pub release: String,
     /// The commit the project's HEAD named; absent when it could not be read
-    /// exactly (no project root, a linked worktree, an unborn branch).
+    /// exactly (no project root, an unborn branch, an unexpected ref).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub head: Option<String>,
     /// The worktree when a check was claimed: `clean`, or `dirty:` and the
@@ -22,14 +23,26 @@ pub struct Stamp {
 }
 
 impl Stamp {
-    /// The stamp for `project` now.
+    /// The stamp for `project`'s main checkout now.
     pub fn now(profiles: &crate::profiles::Profiles, project: &str) -> Self {
-        Self {
-            release: RELEASE.into(),
-            head: profiles
+        Self::now_in(profiles, project, None)
+    }
+    /// The stamp for `project` now, from `worktree` when given.
+    pub fn now_in(
+        profiles: &crate::profiles::Profiles,
+        project: &str,
+        worktree: Option<&LinkedWorktree>,
+    ) -> Self {
+        let head = match worktree {
+            Some(wt) => wt.head.clone(),
+            None => profiles
                 .repository(project)
                 .ok()
                 .and_then(|r| precept_core::git_head::head(&r)),
+        };
+        Self {
+            release: RELEASE.into(),
+            head,
             worktree: None,
         }
     }
@@ -37,9 +50,23 @@ impl Stamp {
     /// (status and the bounded fingerprint), so only claims and their
     /// currency use it, never the per-event evidence stamp.
     pub fn with_worktree(profiles: &crate::profiles::Profiles, project: &str) -> Self {
-        let mut stamp = Self::now(profiles, project);
-        stamp.worktree = profiles.read().ok().and_then(|(_, roots)| {
-            let root = roots.get(project)?.clone();
+        Self::with_worktree_in(profiles, project, None)
+    }
+    /// [`Self::with_worktree`] for `worktree` when given, else the main checkout.
+    pub fn with_worktree_in(
+        profiles: &crate::profiles::Profiles,
+        project: &str,
+        worktree: Option<&LinkedWorktree>,
+    ) -> Self {
+        let mut stamp = Self::now_in(profiles, project, worktree);
+        let root = match worktree {
+            Some(wt) => Some(wt.root.clone()),
+            None => profiles
+                .read()
+                .ok()
+                .and_then(|(_, roots)| roots.get(project).cloned()),
+        };
+        stamp.worktree = root.and_then(|root| {
             use precept_core::WorktreeInspector;
             let tree = crate::worktree::GitInspector::default()
                 .inspect(

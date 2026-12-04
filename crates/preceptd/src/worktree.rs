@@ -616,6 +616,48 @@ mod tests {
         (tree.head, tree.branch, tree.change_count.unwrap())
     }
     #[test]
+    fn linked_checkout_registry_and_git_inspector_agree() {
+        use precept_core::{git_head, repo_fs::Repository};
+        let dir = repo();
+        let main = dir.path().canonicalize().unwrap();
+        let linked = main.join("linked");
+        git_test(
+            &main,
+            &[
+                "worktree",
+                "add",
+                "-qb",
+                "linked-testing",
+                linked.to_str().unwrap(),
+            ],
+        );
+        fs::write(linked.join("tracked.txt"), "linked commit\n").unwrap();
+        git_test(&linked, &["commit", "-qam", "linked revision"]);
+        let repository = Repository::open(&main).unwrap();
+        let checkout = git_head::resolve_worktree(&repository, &linked).unwrap();
+        assert_ne!(checkout.head, git_head::head(&repository));
+        let tree = GitInspector::default()
+            .inspect(&project(&checkout.root), true)
+            .unwrap();
+        assert_eq!(tree.head, checkout.head);
+        assert_eq!(tree.branch, checkout.branch);
+        assert_eq!(tree.dirty, Some(false));
+        fs::write(linked.join("tracked.txt"), "uncommitted\n").unwrap();
+        assert_eq!(
+            GitInspector::default()
+                .inspect(&project(&checkout.root), true)
+                .unwrap()
+                .dirty,
+            Some(true)
+        );
+        git_test(
+            &main,
+            &["worktree", "remove", "--force", linked.to_str().unwrap()],
+        );
+        assert!(git_head::resolve_worktree(&repository, &linked).is_none());
+    }
+
+    #[test]
     fn one_status_answers_like_separate_commands_in_two_rounds_of_processes() {
         let dir = repo();
         let root = dir.path();

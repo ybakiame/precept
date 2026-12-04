@@ -101,13 +101,23 @@ separate design with its own threat model.
   (`project.agents`): an unshared project has no agent credential, and a held
   token is refused. `precept-mcp` is stdio-only (no port); the GUI shows client
   configuration to copy and never writes other tools' files.
+- The daemon admits agent folders under the registered checkout or a verified
+  linked Git worktree. It checks up to 64 entries in the registered checkout's
+  `.git/worktrees` registry. The candidate entry's `gitdir` and checkout's
+  `.git` file must point to each other, and `commondir` must point to the
+  registered checkout's Git directory. A bare repository, submodule, mismatched
+  pointer, symlink or reparse point cannot establish a linked checkout. Nested
+  Git markers end the enclosing checkout's scope, and a linked checkout
+  cannot overlap another registered root. Each request from a linked checkout
+  rechecks its entry. Repository reads and claim stamps use the verified
+  checkout. Grants and daemon-private records stay on the registered project.
 - Agent activity is recorded per project as an evidence chain in the daemon's
   private state (`evidence-<project>.jsonl`, 0600; at most 1500 entries, the
   oldest dropped with the last dropped hash kept as the base). Each entry holds
   the method kind, outcome, counts, the client's self-reported label and the work
   session id `precept-mcp` attaches, for a gate denial the key of the
   committed rule that denied, and a stamp (the daemon's release and the commit
-  the project's HEAD names, read by the daemon, never supplied by the caller),
+  the verified checkout's HEAD names, read by the daemon, never supplied by the caller),
   never values, selectors, task ids, paths,
   commands, file contents or tokens, plus the SHA-256 of the entry before: an edit or a
   removal in the middle is detected and reported, which is integrity, not a
@@ -115,7 +125,7 @@ separate design with its own threat model.
   Refused handshakes, which carry no project, stay in daemon memory. Readable by
   the Operator alone.
 - The session-start hook is read-only, uses the project's agent capability,
-  stays silent outside the project root and fails open. Its entry in Claude Code's,
+  stays silent outside a served checkout and fails open. Its entry in Claude Code's,
   Codex's, Kimi Code's, Antigravity's, Qoder's, Qoder CN's, WorkBuddy's,
   WorkBuddy AI's or CodeBuddy's user configuration is added or removed by the daemon only on an
   Operator request carrying the reported file digest, touching only Precept's
@@ -151,7 +161,7 @@ separate design with its own threat model.
   allows the call) and records each decision in the evidence chain. It mediates
   only the calls a harness routes through its hook.
 - The optional prompt hook reads the developer's message inside its process
-  for a supported harness working inside the configured project root. For a
+  for a supported harness working inside a served checkout. For a
   possible correction, it requests only the project's note identifiers, kinds
   and titles, then matches titles locally. The prompt and its terms never
   leave the hook process and are never logged, persisted or added to evidence.
@@ -176,6 +186,8 @@ separate design with its own threat model.
   migrated. Sessions are read back by the project's agents as context, never as
   rules, and grant nothing. Validation errors name the field and reason.
   Work-state transition errors may also name stored item ids and states.
+  Continuation uses the predecessor's revision and persists both session
+  links in a single write. The predecessor stays readable and cannot reopen.
   Evidence records the error code alone.
 - Project memory follows the same boundary: agents' notes written only where
   the operator allows agent writes, bounded, kept in `memory-<project>.json`
@@ -183,8 +195,13 @@ separate design with its own threat model.
   labelled unreviewed wherever it is delivered, and edited, deleted or cleared
   by the operator at will. Agents may add, correct, replace, dispute, reaffirm
   and forget notes. Replaced and disputed notes are withheld from briefings
-  and recall searches. Only the operator may settle a dispute. Nothing in
-  memory confirms, enables or outranks a rule.
+  and routine recall searches. Only the operator may settle a dispute. Agent
+  forgetting moves an unprotected note into a private list of up to 64 notes.
+  The daemon excludes expired entries after 14 days and discards them on the
+  next memory access. Forgotten notes are invisible to agents. OperatorWrite
+  authorizes restoration or permanent deletion from that list. Agents cannot
+  forget pinned or operator-edited notes. Nothing in memory confirms, enables
+  or outranks a rule.
 - Preference confirmation binds the exact record/revision/scope. Only confirmed
   applicable values reach effective context; repository contracts remain authoritative.
 - Document bodies are opt-in, narrowly allowlisted, bounded and contained. Native

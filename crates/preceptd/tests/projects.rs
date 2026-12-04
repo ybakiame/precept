@@ -292,7 +292,8 @@ fn a_replaced_root_is_unavailable_to_metadata_and_agent_reads_without_restart() 
     assert!(listed_states(&f.daemon).contains(&("alpha".into(), "unavailable".into())));
     let agent = f.daemon.credential("agent-alpha.cap");
     assert_eq!(
-        f.daemon.call(&agent, "project.root", json!({})),
+        f.daemon
+            .call(&agent, "project.worktree", json!({"path": root})),
         Err(Error::UnsafeRuntime)
     );
     let context = f.daemon.call(&agent, "context.get", json!({})).unwrap();

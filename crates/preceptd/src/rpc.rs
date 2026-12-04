@@ -1,21 +1,35 @@
 use super::*;
+use precept_core::git_head::LinkedWorktree;
 
 impl Service {
     /// The committed rule checks of `project` evaluated now, from the same
     /// projection agents read: `(rule key, status, passed, total)` for every
     /// rule that has checks. `None` when the project could not be read.
-    pub(crate) fn rule_checks(&self, project: &str) -> Option<Vec<(String, String, u64, u64)>> {
+    pub(crate) fn rule_checks_in(
+        &self,
+        project: &str,
+        checkout: Option<&LinkedWorktree>,
+    ) -> Option<Vec<(String, String, u64, u64)>> {
         let (store, roots) = self.profiles.read().ok()?;
-        let root = roots.get(project)?;
-        let identity = self.profiles.root_identity(project).ok()?;
+        let root = match checkout {
+            Some(wt) => &wt.root,
+            None => roots.get(project)?,
+        };
+        let identity = match checkout {
+            Some(wt) => wt.identity.clone(),
+            None => self.profiles.root_identity(project).ok()?,
+        };
         let git = worktree::GitInspector::default();
         let Ok(resolver) =
             ContextResolver::new(project, &store, &store, &store, &git, &FileDocuments)
         else {
             return None;
         };
+        let resolver = match checkout {
+            Some(wt) => resolver.with_checkout_root(wt.root.clone(), wt.identity.clone()),
+            None => resolver.with_root_identity(identity),
+        };
         let context = resolver
-            .with_root_identity(identity)
             .with_builtins(self.profiles.builtins(project))
             .prepare_context(false, &Default::default())
             .and_then(|prepared| prepared.finish(root));
@@ -46,6 +60,8 @@ impl Service {
         &self,
         authority: &precept_ipc::peer::Peer,
         request: Request,
+        session: Option<&str>,
+        checkout: Option<&LinkedWorktree>,
     ) -> precept_ipc::Result<Value> {
         let access = authority.access();
         let params = request.params;
@@ -80,6 +96,54 @@ impl Service {
         // here (never supplied by the caller).
         if request.method == "sessions.handoff" {
             return sessions::api::handoff(self, authority, params);
+        }
+        if matches!(
+            request.method.as_str(),
+            "memories.forgotten.restore" | "memories.forgotten.delete"
+        ) {
+            if !matches!(access, Access::OperatorWrite { .. }) {
+                return Err(Error::Unauthorized);
+            }
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct ForgottenWrite {
+                project: String,
+                id: String,
+            }
+            let p: ForgottenWrite = decode(params)?;
+            return self
+                .profiles
+                .write_project_sidecar(authority, &p.project, |state| {
+                    if request.method == "memories.forgotten.restore" {
+                        let entry = self.memory.restore_forgotten(state, &p.project, &p.id)?;
+                        Ok(json!({"entry": entry.view(memory::now_ms())}))
+                    } else {
+                        self.memory.delete_forgotten(state, &p.project, &p.id)?;
+                        Ok(json!({"deleted": p.id}))
+                    }
+                });
+        }
+        if request.method == "memories.forgotten.list" {
+            if access != Access::Operator {
+                return Err(Error::Unauthorized);
+            }
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct ForgottenList {
+                project: String,
+            }
+            let p: ForgottenList = decode(params)?;
+            if !self.profiles.listed(&p.project) {
+                return Err(Error::NotFound);
+            }
+            let entries = self
+                .memory
+                .list_forgotten(self.profiles.state_dir(), &p.project)?;
+            let now = memory::now_ms();
+            return Ok(json!({
+                "entries": entries.iter().map(|f| f.view(now)).collect::<Vec<_>>(),
+                "retention_days": memory::FORGOTTEN_RETENTION_DAYS,
+            }));
         }
         if matches!(access, Access::OperatorWrite { .. }) {
             return Err(Error::Unauthorized);
@@ -503,7 +567,7 @@ impl Service {
             request.method.as_str(),
             "session.start" | "session.get" | "session.update" | "session.close"
         ) {
-            return sessions::api::handle(self, authority, &request.method, params);
+            return sessions::api::handle(self, authority, &request.method, params, checkout);
         }
         // Project memory: agents write and recall their own notes (with the
         // operator's permission for agent writes); the operator reads, edits,
@@ -558,16 +622,28 @@ impl Service {
                 #[serde(default)]
                 index: Option<bool>,
                 #[serde(default)]
+                mine: Option<bool>,
+                #[serde(default)]
+                since_ms: Option<u64>,
+                #[serde(default)]
+                upkeep: Option<bool>,
+                #[serde(default)]
                 basis: Option<String>,
                 #[serde(default)]
                 client: Option<String>,
                 #[serde(default)]
                 resolves: Option<String>,
+                #[serde(default)]
                 replaces: Option<String>,
             }
             let p: P = decode(params)?;
             let now = memory::now_ms();
             if (p.resolves.is_some() || p.replaces.is_some()) && request.method != "memory.remember"
+            {
+                return Err(Error::InvalidRequest);
+            }
+            if (p.mine.is_some() || p.since_ms.is_some() || p.upkeep.is_some())
+                && request.method != "memory.recall"
             {
                 return Err(Error::InvalidRequest);
             }
@@ -578,7 +654,7 @@ impl Service {
                         _ => return Err(Error::InvalidRequest),
                     };
                     let by = p.client.as_deref().and_then(activity::client_label);
-                    let stamp = crate::stamp::Stamp::now(&self.profiles, &project);
+                    let stamp = crate::stamp::Stamp::now_in(&self.profiles, &project, checkout);
                     let (entry, what) = self.memory.remember_linked(
                         state,
                         &project,
@@ -586,7 +662,7 @@ impl Service {
                         &title,
                         &body,
                         by,
-                        None,
+                        session.map(str::to_owned),
                         &stamp,
                         p.resolves.as_deref(),
                         p.replaces.as_deref(),
@@ -601,22 +677,45 @@ impl Service {
                         &project,
                         &id,
                         p.basis.as_deref(),
-                        &crate::stamp::Stamp::now(&self.profiles, &project),
+                        &crate::stamp::Stamp::now_in(&self.profiles, &project, checkout),
                     )?;
                     let entry = self.promote(&project, entry);
                     Ok(json!({"entry": entry.view(now)}))
                 }
                 "memory.forget" => {
                     let id = p.id.ok_or(Error::InvalidRequest)?;
-                    self.memory.forget(state, &project, &id, true)?;
-                    Ok(json!({"forgotten": id}))
+                    let by = p.client.as_deref().and_then(activity::client_label);
+                    self.memory.forget_by(state, &project, &id, true, by)?;
+                    Ok(json!({
+                        "forgotten": id,
+                        "recoverable_days": memory::FORGOTTEN_RETENTION_DAYS,
+                    }))
                 }
                 "memory.recall" => {
-                    let entries = self.memory.recall(
+                    let caller = p.client.as_deref().and_then(activity::client_label);
+                    let mine = p.mine.unwrap_or(false).then_some(caller.as_deref());
+                    if p.upkeep.unwrap_or(false) {
+                        if p.query.is_some() || p.index.unwrap_or(false) {
+                            return Err(Error::InvalidRequest);
+                        }
+                        let entries = self.memory.upkeep(
+                            state,
+                            &project,
+                            session,
+                            p.kind,
+                            mine,
+                            p.since_ms,
+                            p.limit.unwrap_or(50),
+                        )?;
+                        return Ok(json!({"entries": entries, "upkeep": true}));
+                    }
+                    let entries = self.memory.recall_filtered(
                         state,
                         &project,
                         p.query.as_deref(),
                         p.kind,
+                        mine,
+                        p.since_ms,
                         p.limit.unwrap_or(8),
                     )?;
                     if p.index.unwrap_or(false) {
@@ -719,7 +818,7 @@ impl Service {
                     .view(now)})),
                 "memories.delete" => {
                     let id = id()?;
-                    self.memory.forget(state, &p.project, &id, false)?;
+                    self.memory.forget_by(state, &p.project, &id, false, None)?;
                     Ok(json!({"deleted": id}))
                 }
                 "memories.delete_batch" => {
@@ -774,13 +873,48 @@ impl Service {
         }
         // Where an agent capability's own project lives: precept-mcp asks
         // each published capability to find the one for its session's folder.
-        if request.method == "project.root" {
+        // Whether a path lies in this project's main checkout or a verified
+        // linked Git worktree of it. Verified strictly from this project's own
+        // `.git/worktrees` registry and bidirectional `.git` check.
+        if request.method == "project.worktree" {
             let Access::Agent { project } = access else {
                 return Err(Error::Unauthorized);
             };
-            let _: Empty = decode(params)?;
-            let repository = self.profiles.repository(&project)?;
-            return Ok(json!({"project": project, "root": repository.path()}));
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct WorktreeParams {
+                path: PathBuf,
+                #[serde(default)]
+                #[allow(dead_code)]
+                client: Option<String>,
+            }
+            let p: WorktreeParams = decode(params)?;
+            let Some(candidate) = precept_core::git_head::canonical_candidate(&p.path) else {
+                return Ok(json!({"served": false}));
+            };
+            let main = self.profiles.repository(&project)?;
+            // Check linked worktrees first so worktrees nested inside the main
+            // checkout (e.g. `.claude/worktrees/<name>`) resolve as worktrees.
+            if let Some(wt) = self.profiles.resolve_worktree(&project, &candidate)?
+                && let Some(depth) = precept_core::git_head::checkout_depth(&wt.root, &candidate)
+            {
+                return Ok(json!({
+                    "served": true,
+                    "kind": "worktree",
+                    "project": project,
+                    "root_depth": depth,
+                    "worktree": {"folder": wt.folder, "branch": wt.branch},
+                }));
+            }
+            if let Some(depth) = precept_core::git_head::checkout_depth(main.path(), &candidate) {
+                return Ok(json!({
+                    "served": true,
+                    "kind": "main",
+                    "project": project,
+                    "root_depth": depth,
+                }));
+            }
+            return Ok(json!({"served": false, "project": project}));
         }
         // The pre-tool gate: a harness hook asks whether a tool call breaks a
         // committed hard rule's guard. Off unless the operator turned it on.
@@ -814,18 +948,22 @@ impl Service {
                 return Ok(json!({"decision":"allow","gate":"off"}));
             }
             let (_, roots) = self.profiles.read()?;
-            let root = roots.get(&project).ok_or(Error::NotFound)?.clone();
+            let root = match checkout {
+                Some(wt) => wt.root.clone(),
+                None => roots.get(&project).ok_or(Error::NotFound)?.clone(),
+            };
             let bound = precept_core::Project {
                 name: project.clone(),
                 root: root.clone(),
             };
-            let snapshot = self.profiles.snapshot(&project)?.with_reviewed(
-                precept_core::WorktreeInspector::reviewed(
+            let snapshot = self
+                .profiles
+                .snapshot_for(&project, checkout)?
+                .with_reviewed(precept_core::WorktreeInspector::reviewed(
                     &worktree::GitInspector::default(),
                     &bound,
                     precept_core::contracts::DIR,
-                ),
-            );
+                ));
             let denial = check(&snapshot, &call)
                 .or_else(|| check_builtins(&self.profiles.builtins(&project), &snapshot, &call));
             return Ok(match denial {
@@ -884,18 +1022,22 @@ impl Service {
                 return Err(Error::InvalidRequest);
             }
             let (_, roots) = self.profiles.read()?;
-            let root = roots.get(&project).ok_or(Error::NotFound)?.clone();
+            let root = match checkout {
+                Some(wt) => wt.root.clone(),
+                None => roots.get(&project).ok_or(Error::NotFound)?.clone(),
+            };
             let bound = precept_core::Project {
                 name: project.clone(),
                 root: root.clone(),
             };
-            let snapshot = self.profiles.snapshot(&project)?.with_reviewed(
-                precept_core::WorktreeInspector::reviewed(
+            let snapshot = self
+                .profiles
+                .snapshot_for(&project, checkout)?
+                .with_reviewed(precept_core::WorktreeInspector::reviewed(
                     &worktree::GitInspector::default(),
                     &bound,
                     precept_core::contracts::DIR,
-                ),
-            );
+                ));
             let stale = precept_core::contracts::gate::stale(&snapshot, &d.paths);
             return Ok(json!({"stale": stale}));
         }
@@ -1057,9 +1199,12 @@ impl Service {
         }
         let git = worktree::GitInspector::default();
         let resolver = ContextResolver::new(&project, &store, &store, &store, &git, &FileDocuments)
-            .map_err(|_| Error::NotFound)?
-            .with_root_identity(self.profiles.root_identity(&project)?)
-            .with_builtins(self.profiles.builtins(&project));
+            .map_err(|_| Error::NotFound)?;
+        let resolver = match checkout {
+            Some(wt) => resolver.with_checkout_root(wt.root.clone(), wt.identity.clone()),
+            None => resolver.with_root_identity(self.profiles.root_identity(&project)?),
+        }
+        .with_builtins(self.profiles.builtins(&project));
         let result = if let Some(task) = task {
             resolver.handoff(&task)
         } else if let Some(key) = key {
@@ -1075,8 +1220,8 @@ impl Service {
                 .map_err(|_| Error::Unavailable)?;
             #[cfg(test)]
             process_tests::before_context_finish();
-            // Recheck the selected/authorized root after assembly, then let the
-            // core re-read the bounded source. Lease publication checks follow.
+            // Recheck the selected/authorized root (and linked worktree, if any)
+            // after assembly, then let the core re-read the bounded source.
             let current = store
                 .read_project(&project)
                 .ok()
@@ -1084,7 +1229,18 @@ impl Service {
             if current.as_ref() != roots.get(&project) {
                 return Err(Error::UnsafeRuntime);
             }
-            prepared.finish(current.as_ref().ok_or(Error::UnsafeRuntime)?)
+            if let Some(wt) = checkout {
+                let verified = self
+                    .profiles
+                    .resolve_worktree(&project, &wt.root)?
+                    .ok_or(Error::ScopeMismatch)?;
+                if verified.root != wt.root || verified.identity != wt.identity {
+                    return Err(Error::ScopeMismatch);
+                }
+                prepared.finish(&verified.root)
+            } else {
+                prepared.finish(current.as_ref().ok_or(Error::UnsafeRuntime)?)
+            }
         };
         let mut result = result.map_err(|e| match e {
             precept_core::Error::HandoffNotFound | precept_core::Error::UnknownProject => {
@@ -1095,9 +1251,17 @@ impl Service {
         // Context carries the project's recent work sessions: where other
         // agents left the work (agents' own records, not reviewed rules).
         if request.method == "context.get" && result.is_object() {
+            if let Some(wt) = checkout {
+                let branch = result
+                    .pointer("/repository/branch")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .or_else(|| wt.branch.clone());
+                result["worktree"] = json!({"folder": wt.folder, "branch": branch});
+            }
             let state = self.profiles.state_dir();
             let work = self.sessions.for_context(state, &project);
-            let head = crate::stamp::Stamp::now(&self.profiles, &project).head;
+            let head = crate::stamp::Stamp::now_in(&self.profiles, &project, checkout).head;
             result["work_sessions"] = Value::Array(
                 work.iter()
                     .map(|s| sessions::api::with_levels(s, head.as_deref()))
@@ -1113,7 +1277,7 @@ impl Service {
             result["work_hint"] = json!({
                 "may_record": self.profiles.can_propose(&project),
                 "conversation_session": mine.map(|s| json!({"id":s.id,"rev":s.rev})),
-                "waiting": open.iter().filter(|s| s.status == "handover").take(3)
+                "waiting": open.iter().filter(|s| s.status == "handover" && s.continued_by.is_none()).take(3)
                     .map(|s| json!({"id":s.id,"goal":s.goal,"rev":s.rev})).collect::<Vec<_>>(),
             });
             // And the rules the gate denied lately, so the next agent does not

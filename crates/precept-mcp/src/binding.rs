@@ -1,5 +1,5 @@
 use precept_ipc::{Access, Client, Credential, Location, load_credential};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::path::PathBuf;
 
 /// Maximum client label length kept, in characters.
@@ -48,14 +48,22 @@ pub(super) fn format_client_label(agent: Option<&str>, info: Option<&str>) -> Op
 }
 
 /// What every tool says outside a registered project.
-pub(super) const UNBOUND: &str = "This folder is not part of a project registered in Precept (or its agent access is off), so Precept has nothing for it. Continue without Precept.";
+pub(super) const UNBOUND: &str = "This folder is not part of a project registered in Precept (or a linked Git worktree of one, or its agent access is off), so Precept has nothing for it. Continue without Precept.";
 
-/// The project whose registered root holds every one of `dirs`, through the
-/// agent capabilities published in the runtime directory: each is asked for
-/// its own root. `None` when no project or more than one matches.
-pub(super) async fn resolve(location: &Location, dirs: &[PathBuf]) -> Option<(String, Credential)> {
-    let dirs: Vec<_> = dirs.iter().filter_map(|d| d.canonicalize().ok()).collect();
-    if dirs.is_empty() {
+/// The bound project, its loaded credential, and (when the session folder
+/// lies in a daemon-verified linked Git worktree) that worktree's canonical root.
+pub(super) struct Binding {
+    pub(super) project: String,
+    pub(super) credential: Credential,
+    pub(super) worktree: Option<PathBuf>,
+}
+
+/// The project whose registered root (or verified linked Git worktree) holds
+/// every one of `dirs`, decided daemon-side through each published agent
+/// capability (`project.worktree`). `None` when no project or more than one
+/// matches, or when `dirs` span distinct checkouts.
+pub(super) async fn resolve(location: &Location, dirs: &[PathBuf]) -> Option<Binding> {
+    if dirs.is_empty() || dirs.iter().any(|d| !d.is_absolute()) {
         return None;
     }
     let runtime = location.root().ok()?;
@@ -71,7 +79,7 @@ pub(super) async fn resolve(location: &Location, dirs: &[PathBuf]) -> Option<(St
         .take(256)
         .collect();
     names.sort();
-    let mut found = None;
+    let mut found: Option<Binding> = None;
     for name in names {
         let Ok(path) = location.credential_path(Some(&name)) else {
             continue;
@@ -89,20 +97,39 @@ pub(super) async fn resolve(location: &Location, dirs: &[PathBuf]) -> Option<(St
         let Ok(mut client) = Client::connect(location, &credential).await else {
             continue;
         };
-        let Ok(answer) = client.request("project.root", json!({})).await else {
-            continue;
-        };
-        let Some(root) = answer["root"]
-            .as_str()
-            .and_then(|r| std::path::Path::new(r).canonicalize().ok())
-        else {
-            continue;
-        };
-        if dirs.iter().all(|d| d.starts_with(&root)) {
+        let mut checkout = None;
+        let mut all_served = true;
+        for (index, dir) in dirs.iter().enumerate() {
+            if index > 0 && index.is_multiple_of(precept_ipc::MAX_REQUESTS) {
+                let Ok(next) = Client::connect(location, &credential).await else {
+                    all_served = false;
+                    break;
+                };
+                client = next;
+            }
+            let Ok(Some(current)) = crate::checkout::resolve(&mut client, dir).await else {
+                all_served = false;
+                break;
+            };
+            match &checkout {
+                None => checkout = Some(current),
+                Some(prev) if prev == &current => {}
+                Some(_) => {
+                    all_served = false;
+                    break;
+                }
+            }
+        }
+        if let (true, Some(checkout)) = (all_served, checkout) {
             if found.is_some() {
                 return None;
             }
-            found = Some((name, credential));
+            let worktree = checkout.linked.then_some(checkout.root);
+            found = Some(Binding {
+                project: name,
+                credential,
+                worktree,
+            });
         }
     }
     found

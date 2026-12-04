@@ -271,10 +271,11 @@ directly also uses the write credential.
 
 Records carry a **stamp** so review orders them by version, not by time:
 `{release, head?}`, the daemon's release and the full commit id the project's
-HEAD names, read by the daemon from `.git` inside the pinned root (`HEAD`, then
-its loose ref or `packed-refs`; no Git process) and never supplied by a caller.
-`head` is absent when it cannot be read exactly (a linked worktree, an unborn
-branch, an unexpected ref). Evidence entries carry `stamp` (and `activity.list`
+HEAD names, read by the daemon from `.git` inside the pinned root (`HEAD`, or
+`.git/worktrees/<name>/HEAD` for a verified linked worktree, then its loose ref
+or `packed-refs`; no Git process) and never supplied by a caller.
+`head` is absent when it cannot be read exactly (an unborn branch or an
+unexpected ref). Evidence entries carry `stamp` (and `activity.list`
 returns it); work sessions carry `started_on`, `updated_on` and `closed_on`,
 and each item `changed_on` (its creation or last state change); memory notes
 carry `written_on` (the current body; each history entry keeps its own) and
@@ -550,15 +551,33 @@ The Rust `precept-mcp` binary uses newline-delimited UTF-8 JSON-RPC; stdout cont
 protocol output and failures are sanitized. One `precept` server, started with
 the runtime directory, endpoint and optional `--agent NAME` (a wire name in the
 agent catalog), serves every registered project: it binds to the
-project whose registered root holds the session's folder. The folder is the
+project whose registered root—or a daemon-verified linked Git worktree of it—holds
+the session's folder. The folder is the
 client's MCP roots when the client offers them in `initialize` (the server asks
 `roots/list` after `notifications/initialized` and again on
 `notifications/roots/list_changed`), else the working directory the client started
-it in; roots spanning more than one project, or none, bind nothing. To find the
-project it asks each published agent capability for its own root (agent
-`project.root`, which answers only the caller's project) and then uses only the
-matching capability. Unbound, every tool answers that the folder is not a
-registered project. Tool arguments cannot change scope. Each tool call reloads
+it in; roots spanning more than one project or checkout, or none, bind nothing.
+To find the project it asks each published agent capability `project.worktree
+{path}` and then uses only the matching capability. The reply is `{served:
+false}` or `{served: true, project, kind, root_depth, worktree?}`. `kind` is
+`main` or `worktree`, and `root_depth` is the number of parents between the
+supplied folder and the checkout root.
+Linked worktrees are verified strictly from the registered root's
+`.git/worktrees/<name>/gitdir` registry (bounded to 64 entries) and the
+worktree's `.git` file pointing back to `<main>/.git/worktrees/<name>`. The
+entry's `commondir` must resolve to the registered checkout's `.git` directory.
+Links, reparse points, mismatched entries, bare repositories and submodules
+are refused. A nested Git marker ends the enclosing checkout's scope. When bound to a
+linked worktree, `precept-mcp` attaches that canonical worktree path on every
+daemon request and the daemon re-verifies it on every request (`ScopeMismatch`
+once removed, causing `precept-mcp` to return the unbound error on each call).
+In a linked worktree, briefings, `get_effective_context`, repository
+rules and contracts, HEAD/branch/worktree-clean facts and claim stamps come from
+the worktree's checkout—with `context.get` reporting `worktree {folder, branch}`
+(folder name only, no private path)—while memory, work sessions, handoffs,
+suggestions and grants remain shared on the project. Unbound, every tool answers
+that the folder is not part of a registered project (or linked Git worktree of
+one). Tool arguments cannot change scope. Each tool call reloads
 only the bound project's currently published agent capability, so a daemon
 restart does not require a new MCP stdio session. Requests are never replayed
 automatically; a call made during the restart can fail and be retried explicitly.
@@ -607,19 +626,30 @@ each rule worded as `context.explain` words it but without its `value`, plus
 2000 rules). It is read-only and operator-only; an agent credential gets
 `Unsupported`, and any other field is `InvalidRequest`.
 
-Work sessions: `start_session {goal, conversation_id?, resume_session_id?,
-expected_rev?, items?, constraints?}`, `update_work_state {session_id, expected_rev, goal?,
-operations?}`, `close_session {session_id, expected_rev, outcome?, summary?, claims?}` and
-`get_work_session {session_id}` call agent `session.start` / `session.update` /
-`session.close` / `session.get`. They are accepted only where the operator allows
-the project's agents to write (`project.propose`), need no write grant and never
-touch the Profile. Each `precept-mcp` process generates one random conversation key
-(`mcp-<16 lowercase hex>`) at start and sends it as `conversation` on `start_session`
-and `get_effective_context` whenever the caller omits `conversation_id` (an explicit
-`conversation_id` always wins). A start with a conversation id returns the agent's open session
-for it; `resume_session_id` explicitly resumes any open session in the same
-project and requires its `expected_rev`; with a conversation id it also binds the
-session to that conversation. Each start replies with `relevant_notes`, up to
+Work sessions: `start_session {goal?, conversation_id?, resume_session_id?,
+continues_session?, expected_rev?, items?, constraints?}`, `update_work_state
+{session_id, expected_rev, goal?, operations?}`, `close_session {session_id,
+expected_rev, outcome?, summary?, claims?}` and `get_work_session {session_id}`
+call agent `session.start` / `session.update` / `session.close` / `session.get`.
+They are accepted only where the operator allows the project's agents to write
+(`project.propose`), need no write grant and never touch the Profile. Each
+`precept-mcp` process generates one random conversation key (`mcp-<16 lowercase
+hex>`) at start and sends it as `conversation` on `start_session` and
+`get_effective_context` whenever the caller omits `conversation_id` (an explicit
+`conversation_id` always wins). A start with a conversation id returns the
+agent's open session for it. `resume_session_id` explicitly resumes an open or
+waiting-for-pickup session in the same project and requires its `expected_rev`. With a
+conversation id it also binds the session to that conversation.
+`continues_session` (with `expected_rev`; `goal` optional, defaulting to the old
+session's goal) atomically closes the old open or handed-over session as
+`handover`, starts a new open session carrying its open items (as `continues`
+links, with completed dependencies filtered out and unfinished dependencies
+retained), its constraints
+and its active decisions, and sets mutual `continues_session` / `continued_by`
+pointers on the two sessions. A stale `expected_rev` returns `Conflict`.
+An already-continued session stays readable and cannot be resumed or continued
+again. Each
+start replies with `relevant_notes`, up to
 three `{id, kind, title}` entries matched against the goal and item text using
 lowercase ASCII words and overlapping CJK character pairs. Matching titles
 count double, with ties ordered by note weight. The list excludes fading,
@@ -694,15 +724,28 @@ enforced or granted. `claim {claim}` records a check as it happens, and
 `close_session` takes final `claims`: `{id?, check (120), status (PASS, FAIL,
 SKIPPED, NOT_RUN), reason? (200; required for SKIPPED and NOT_RUN), item?,
 scope? (120), reverifies? (<session id>/<claim id>), ran_on? (lowercase commit
-hash, 7 to 64 characters)}`, at most 24 per session.
+hash, 7 to 64 characters)}`, at most 24 distinct checks per session. Recording a
+claim whose `check` text equals an existing claim's replaces that claim in place
+and increments `runs`. Its id stays stable for `reverifies` references.
 A claim is always level `reported`; there is no argument that sets a level. The
 daemon stamps it with the release, HEAD and the worktree (`clean`, or `dirty:`
 and the bounded fingerprint) at that moment. `ran_on` is the agent's statement
 of the commit the check ran on, for a check recorded after HEAD moved; it is not
 checked against Git. `decide {decision}` records a decision the developer made
 during the work: `{id?, text (200), reason? (200), files? (at most 8
-repository-relative paths, no `..`), item?}`, at most 12 per session, stamped
-with the release and HEAD. A decision is the agent's report, level `reported`:
+repository-relative paths, no `..`), item?, supersedes? (<decision id>)}`, at
+most 12 active decisions per session, stamped with the release and HEAD.
+Passing `supersedes` marks an earlier active decision in the same session as
+superseded (`status: superseded`, `superseded_by`): it stays readable (up to 24
+superseded decisions retained, oldest dropped beyond that) and no longer counts
+toward the 12-active cap. Errors at any session cap (items, constraints, claims,
+decisions) state the cap and name `start_session` `continues_session`.
+`session.update` (`update_work_state`) returns a compact reply containing only
+the new revision, one line per change (`changes`), and warnings (`warnings`:
+stale claims and caps near)—preserving the first sentence format
+(`Session \`id\` (status, rev N).`) without repeating the full session JSON.
+`start_session`, `close_session` and `get_work_session` keep returning the full
+session state. A decision is the agent's report, level `reported`:
 it records a choice and authorizes nothing; the contract files it names are
 where the decision actually lands. At close (either outcome) the
 daemon attaches `attached {at_ms, on, observed, enforced, verified}`: the
@@ -753,10 +796,10 @@ read by the daemon at that moment, never supplied by the caller. Like
 already have committed; inspect the task id before retrying. Agent session calls
 are in the activity log as `session`.
 
-Project memory: `remember {kind, title, body, resolves?, replaces?}`, `recall {query?, kind?, limit?,
-index?}` (or `recall {id}` alone, which fetches one note's full text through
-agent `memory.get {id}` without counting a recall), `reaffirm {id, basis?}`,
-`dispute {id, reason}` and
+Project memory: `remember {kind, title, body, resolves?, replaces?}`, `recall
+{query?, kind?, limit?, index?, mine?, since_ms?, upkeep?}` (or `recall {id}`
+alone, which fetches one note's full text through agent `memory.get {id}`
+without counting a recall), `reaffirm {id, basis?}`, `dispute {id, reason}` and
 `forget {id}` call agent `memory.remember` / `memory.recall` / `memory.get` /
 `memory.reaffirm` / `memory.dispute` / `memory.forget`. Kinds: `environment`
 (facts about this machine), `caution`, `lesson`, `attempt`. Memory is agents'
@@ -801,7 +844,21 @@ counting double) and then weight, at most 20, and counts a recall for each
 returned note. With `index: true` the matches come back as one-line summaries
 (`id`, `kind`, `title`, `weight`, `confirmations`, `recalls` with this read
 counted, and `resolved_by` on a resolved attempt; no body) for the agent to pick from before
-fetching full text by id. Every read carries `unverified_days` (days since the
+fetching full text by id. `mine: true` filters to notes written or last updated
+by this agent label; `since_ms` filters to notes updated at or after that Unix
+millisecond timestamp. With `upkeep: true` (cannot combine with `query` or
+`index`; does not count recalls; `limit` up to 50), `recall` returns an ordered
+upkeep index listing candidates in this priority order: notes written in the
+current work session, possible duplicates (same kind and near-identical title),
+notes never recalled or reaffirmed and older than 14 days, fading notes,
+unresolved attempts, and disputed notes—each line naming the id, flags (`pinned`,
+`operator-edited`) and why it is listed. Agent `forget` is recoverable: instead
+of immediate deletion, the note moves to a bounded recently-forgotten list (at
+most 64 notes, retained for 14 days and purged on the next memory access),
+hidden from agents in briefings, searches and `memory.get`. Agents cannot
+forget pinned or operator-edited notes. Operator deletes
+(`memories.delete`, `memories.delete_batch`, `memories.clear`) remain immediate.
+Every read carries `unverified_days` (days since the
 last confirmation); from 7 days it also carries a `notice` telling the agent
 to verify the note against the current code before relying on it. `reaffirm`
 may state a `basis` (at most 300 characters: what verified the note), kept on
@@ -812,13 +869,18 @@ suggest and writes are on; never confirmed); the note records it as `proposed`.
 Agent and operator `context.get` add `memory`: counts by kind, every
 environment note (at most 8) and the five heaviest others that are not fading,
 at most 2.5 KiB of text, resolved attempts left out; the session-start briefing renders it as **Project
-memory** in its own budget of at most 3 KiB after the rules. Operator
-`memories.list {project}` returns every note with its weight and flags;
+memory** in its own budget of at most 3 KiB after the rules. Operator `memories.list {project}` returns every note with its weight and flags;
 `memories.edit {project, id, title?, body?, pinned?}` (a body change is the
 operator's correction; a taken title is `Conflict`), `memories.restore
 {project, id, index?}`, `memories.delete {project, id}`, `memories.delete_batch
 {project, ids}` and `memories.clear
-{project}` change it; `memories.import {project, entries:[{kind, title, body,
+{project}` change it; `memories.forgotten.list {project}` lists non-expired
+agent-forgotten notes (with `forgotten_ms`, `forgotten_by`, `expires_ms`),
+`memories.forgotten.restore {project, id}` restores one back to active memory
+(`Conflict` if the same kind and normalized title already exists, `Capacity` if
+at 300), and `memories.forgotten.delete {project, id}` removes one permanently.
+Both use the current OperatorWrite grant. Operator
+`memories.import {project, entries:[{kind, title, body,
 pinned?}]}` (at most 300) keeps each note as `remember` would, author `import`,
 pins kept. Agent calls are in the activity log as `memory`.
 Restore without an index clears a dispute while keeping the current body.
@@ -852,9 +914,13 @@ reads the harness's hook input (`source`, or Antigravity `workspacePaths` /
 with the client label `<vendor> hook` (`<NAME> hook` with `--client`, for a
 harness that reads Claude Code's hook shape), and prints a bounded (12 KiB)
 Markdown briefing of the effective contracts and confirmed preferences (in
-`hookSpecificOutput.additionalContext`, or Antigravity `injectSteps`). With
-`--root`, a session whose working directory (the input's `cwd`/`workspacePaths`,
-else the hook's) is outside that root gets nothing at all. Any refusal or a 4 s
+`hookSpecificOutput.additionalContext`, or Antigravity `injectSteps`). With `--root`, the hook asks the daemon (`project.worktree`) whether any
+session working directory (the input's `cwd`/`workspacePaths`, else the hook's)
+lies inside the project's main checkout or a verified linked Git worktree; a
+session outside both gets nothing at all. Inside a linked worktree, briefings,
+gate checks, stale-document checks, pre-compaction reminders and correction
+prompt hooks all operate on that worktree's checkout while sharing the
+project's memory, sessions and grants. Any refusal or a 4 s
 timeout prints nothing on stdout, exits 0 and writes one sanitized line to
 stderr (fail-open).
 
@@ -862,12 +928,12 @@ stderr (fail-open).
 `tool_input` with `Bash` `command`, `Write`/`Edit`/`MultiEdit` `file_path`,
 `NotebookEdit` `notebook_path`, Codex `apply_patch` file headers, or
 Antigravity `toolCall.name` / `args`), makes written paths relative to the
-project root (dropping paths outside it) and asks `gate.check`. A denial prints
+verified checkout root (dropping paths outside it) and asks `gate.check`. A denial prints
 `hookSpecificOutput.permissionDecision: "deny"` (or Antigravity
 `decision: "deny"`) with the reason; anything else prints nothing (fail-open).
 
 `precept-hook --event post-read` reads a PostToolUse input for `Read`
-(`tool_input.file_path`), makes the path relative to the project root (dropping
+(`tool_input.file_path`), makes the path relative to the verified checkout root (dropping
 paths outside it) and asks agent `doc.check {paths}` (1–32 repository-relative
 paths, no `..`, not absolute; not recorded in the evidence chain): the checks of
 committed, unchanged rule files on those files that fail now, each `{rule, key,
@@ -886,8 +952,8 @@ after compaction. It writes nothing itself: a Handoff stays the operator's
 write. On any error it prints nothing (fail-open); other vendors print nothing.
 
 `precept-hook --event prompt` reads the `prompt` field of `UserPromptSubmit`
-only for a supported harness and an input `cwd` inside the configured project
-root. A local phrase check recognizes possible corrections in English and
+only for a supported harness in a served checkout.
+A local phrase check recognizes possible corrections in English and
 Chinese. Other prompts produce no output or daemon request. For a possible
 correction, the hook reads the project's `memory.index`, matches prompt words
 against note titles locally, and emits `hookSpecificOutput.additionalContext`
@@ -903,8 +969,8 @@ persists them.
 | `explain_rule` | string `key`; optional `selector` | every rule of the key with outcome and reason | Read-only |
 | `get_handoff` | exact string `task_id` | saved task/revision and historical checks, current Git state and drift warnings | Read-only |
 | `suggest_rule` | `scope`, `key`, `value`, optional `tags`, `applies_to`, `enforcement`, `replaces` | the suggestion's id; never active until confirmed | A `suggested` record, where allowed and writes are on |
-| `start_session`, `update_work_state`, `close_session`, `get_work_session` | goal, structured `items` (with `continues`) and `constraints`; ordered single-item `operations` including `claim`, `decide`, `constrain` and `unconstrain`; required `expected_rev` for update/close/explicit resume; close `outcome` (`done`/`handover`), `summary` and final `claims`; session id | full session state including `rev`, claims with `level` and `currency`, `attached`, takeovers; a start includes `relevant_notes` and a new start may add session `candidates` | Daemon-private session record, where allowed; a stale `expected_rev` is `Conflict` |
-| `remember`, `recall`, `reaffirm`, `dispute`, `forget` | kind, title, body and optional ids of the note replaced or attempt resolved; query or note id (optional index flag); note id and optional basis or reason as appropriate | the note(s), index lines or status | Daemon-private project memory, where allowed (`recall` counts recalls; a fetch by id does not) |
+| `start_session`, `update_work_state`, `close_session`, `get_work_session` | goal (optional with `continues_session`), structured `items` (with `continues`) and `constraints`; `resume_session_id` or `continues_session` with `expected_rev`; ordered single-item `operations` including `claim` (latest per check with `runs`), `decide` (with optional `supersedes`), `constrain` and `unconstrain`; required `expected_rev` for update/close/resume/continue; close `outcome` (`done`/`handover`), `summary` and final `claims`; session id | `start_session`, `close_session` and `get_work_session` return full session state including `rev`, claims with `level`, `runs` and `currency`, active/superseded decisions, `continues_session`/`continued_by`, `attached`, takeovers; `update_work_state` replies compactly with only `rev`, one line per change and warnings | Daemon-private session record, where allowed; a stale `expected_rev` is `Conflict` |
+| `remember`, `recall`, `reaffirm`, `dispute`, `forget` | kind, title, body and optional ids of the note replaced or attempt resolved; query/kind/`mine`/`since_ms`/`upkeep` or note id alone; note id and optional basis or reason as appropriate | the note(s), index lines, upkeep index (id + reason) or status | Daemon-private project memory, where allowed (`recall` counts recalls; fetch by id and `upkeep` do not; agent `forget` is recoverable for 14 days) |
 
 The optional `selector` contains only `agent_id`, `path`, `language`, `task_tags`.
 These are caller-supplied applicability labels, never authentication or permission
@@ -1012,10 +1078,18 @@ the daemon started. `precept activity` prints it.
 calls before initialization, daemon errors by code), which MCP clients show in
 their own server logs. Stdout stays protocol-only.
 
-Implemented protocol subsets include initialize/initialized, ping, tools/list and
-tools/call for 2025-11-25, plus the 2026-07-28 stateless per-request metadata mode.
-This is not universal MCP certification. There are no operator or administration
-tools, resources, prompts, HTTP API, subscriptions, batching or task augmentation.
+Implemented protocol subsets include initialize/initialized, ping, tools/list,
+tools/call, prompts/list and prompts/get for 2025-11-25, plus the 2026-07-28
+stateless per-request metadata mode. Every tool carries MCP `annotations`.
+`get_effective_context`, `explain_rule`, `get_handoff`, `recall` and
+`get_work_session` advertise `readOnlyHint: true`. Recall searches may count
+usage, so `recall` advertises `idempotentHint: false`. Additive and read tools
+advertise `destructiveHint: false`, and all tools advertise `openWorldHint: false`. The
+`prompts` capability exposes `tidy-memory`, which guides an agent through
+tidying project memory via the `recall` upkeep index without forgetting
+developer-confirmed or unverifiable notes. This is not universal MCP
+certification. There are no operator or administration tools, resources, HTTP
+API, subscriptions, batching or task augmentation.
 The suggestion, work-session and project-memory mutations above remain bound to the
 project and its granted agent capability. Independent Rust
 process tests cover both supported versions, malformed calls, notifications and

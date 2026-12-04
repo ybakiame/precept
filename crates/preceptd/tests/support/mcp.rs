@@ -29,11 +29,9 @@ impl Mcp {
         let location = daemon.location.clone();
         let project = project.to_owned();
         let root = thread::spawn(move || {
-            let credential = precept_ipc::load_credential(
-                &location,
-                &location.runtime_dir.join(format!("agent-{project}.cap")),
-            )
-            .ok()?;
+            let credential =
+                precept_ipc::load_credential(&location, &location.runtime_dir.join("operator.cap"))
+                    .ok()?;
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
@@ -42,11 +40,19 @@ impl Mcp {
                 .block_on(async {
                     precept_ipc::Client::connect(&location, &credential)
                         .await?
-                        .request("project.root", json!({}))
+                        .request("project.list", json!({}))
                         .await
                 })
                 .ok()?;
-            answer["root"].as_str().map(std::path::PathBuf::from)
+            answer
+                .as_array()?
+                .iter()
+                .find(|entry| {
+                    entry["name"] == project && entry["state"] == "ready" && entry["agents"] == true
+                })?
+                .get("root")?
+                .as_str()
+                .map(std::path::PathBuf::from)
         })
         .join()
         .unwrap()

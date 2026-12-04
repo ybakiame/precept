@@ -1,15 +1,16 @@
 use super::model::{
     self, Attached, Claim, ClaimStatus, Decision, IN_CONTEXT, Item, ItemState, LegacySession,
     MAX_CANDIDATES, MAX_CHECK, MAX_CLAIMS, MAX_CONSTRAINTS, MAX_DECISION_FILES, MAX_DECISIONS,
-    MAX_GOAL, MAX_ITEM, MAX_ITEMS, MAX_SESSIONS, MAX_SUMMARY, MAX_TAKEOVERS, NewClaim, NewDecision,
-    Operation, Session, Takeover, Update, invalid, required_text, valid_item_id,
+    MAX_GOAL, MAX_ITEM, MAX_ITEMS, MAX_SESSIONS, MAX_SUMMARY, MAX_SUPERSEDED_DECISIONS,
+    MAX_TAKEOVERS, NewClaim, NewDecision, Operation, Session, Takeover, Update, invalid,
+    required_text, valid_item_id,
 };
 use crate::stamp::Stamp;
 use crate::state::StateDir;
 use precept_ipc::Error;
 use serde::{Deserialize, Serialize};
-use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
+use std::{collections::HashMap, sync::Mutex};
 
 #[derive(Deserialize)]
 struct Version {
@@ -29,6 +30,50 @@ struct FileV1 {
     #[serde(rename = "format")]
     _format: u32,
     sessions: Vec<LegacySession>,
+}
+
+const MAX_SESSION_FILE: u64 = 768 * 1024;
+
+fn continuation_texts(sessions: &[Session]) -> HashMap<String, String> {
+    sessions
+        .iter()
+        .flat_map(|session| {
+            session
+                .items
+                .iter()
+                .filter(|item| !item.text.is_empty())
+                .map(|item| (format!("{}/{}", session.id, item.id), item.text.clone()))
+        })
+        .collect()
+}
+
+fn resolve_continuation_text(sessions: &mut [Session]) -> Result<(), Error> {
+    let mut texts = continuation_texts(sessions);
+    while sessions
+        .iter()
+        .any(|session| session.items.iter().any(|item| item.text.is_empty()))
+    {
+        let mut progress = false;
+        for session in &mut *sessions {
+            for item in session.items.iter_mut().filter(|item| item.text.is_empty()) {
+                let Some(text) = item
+                    .continues
+                    .as_ref()
+                    .and_then(|link| texts.get(link))
+                    .cloned()
+                else {
+                    continue;
+                };
+                item.text = text;
+                texts.insert(format!("{}/{}", session.id, item.id), item.text.clone());
+                progress = true;
+            }
+        }
+        if !progress {
+            return Err(Error::Unavailable);
+        }
+    }
+    Ok(())
 }
 
 fn now_ms() -> u64 {
@@ -70,7 +115,7 @@ impl Sessions {
     }
 
     fn load(state: &StateDir, project: &str) -> Result<Vec<Session>, Error> {
-        let Some(text) = state.read(&file_name(project))? else {
+        let Some(text) = state.read_bounded(&file_name(project), MAX_SESSION_FILE)? else {
             return Ok(Vec::new());
         };
         let version: Version = serde_json::from_str(&text).map_err(|_| Error::Unavailable)?;
@@ -91,6 +136,7 @@ impl Sessions {
         if sessions.len() > MAX_SESSIONS {
             return Err(Error::Unavailable);
         }
+        resolve_continuation_text(&mut sessions)?;
         for session in &mut sessions {
             for (index, item) in session.items.iter_mut().enumerate() {
                 if let Some(owner) = &item.owner {
@@ -109,20 +155,46 @@ impl Sessions {
         keep: Option<&str>,
     ) -> Result<(), Error> {
         sessions.sort_by_key(|s| std::cmp::Reverse(s.updated_ms));
+        let predecessor = sessions
+            .iter()
+            .find(|s| Some(s.id.as_str()) == keep)
+            .and_then(|s| s.continues_session.clone());
+        let removable = |s: &Session| {
+            Some(s.id.as_str()) != keep && Some(s.id.as_str()) != predecessor.as_deref()
+        };
         while sessions.len() > MAX_SESSIONS {
             let at = sessions
                 .iter()
-                .rposition(|s| s.status == "closed" && Some(s.id.as_str()) != keep)
-                .or_else(|| sessions.iter().rposition(|s| Some(s.id.as_str()) != keep))
+                .rposition(|s| removable(s) && (s.status == "closed" || s.continued_by.is_some()))
+                .or_else(|| sessions.iter().rposition(removable))
                 .ok_or(Error::Unavailable)?;
             sessions.remove(at);
         }
-        let body = serde_json::to_vec_pretty(&FileV2 {
+        // Keep the inherited text at its source while that session exists.
+        // Persist local edits and materialize the text if retention or deletion
+        // removed the source.
+        let texts = continuation_texts(&sessions);
+        for session in &mut sessions {
+            let Some(parent) = session.continues_session.as_deref() else {
+                continue;
+            };
+            for item in &mut session.items {
+                if let Some(link) = &item.continues
+                    && link
+                        .split_once('/')
+                        .is_some_and(|(source, _)| source == parent)
+                    && texts.get(link) == Some(&item.text)
+                {
+                    item.text.clear();
+                }
+            }
+        }
+        let body = serde_json::to_vec(&FileV2 {
             format: 2,
             sessions,
         })
         .map_err(|_| Error::Unavailable)?;
-        state.write(&file_name(project), &body)
+        state.write_bounded(&file_name(project), &body, MAX_SESSION_FILE)
     }
 
     pub fn list(&self, state: &StateDir, project: &str) -> Result<Vec<Session>, Error> {
@@ -143,7 +215,7 @@ impl Sessions {
     pub fn for_context(&self, state: &StateDir, project: &str) -> Vec<Session> {
         let mut sessions = self.list(state, project).unwrap_or_default();
         // Waiting for pickup first, then open ones, then the latest closed.
-        sessions.sort_by_key(|s| (rank(&s.status), std::cmp::Reverse(s.updated_ms)));
+        sessions.sort_by_key(|s| (rank(s), std::cmp::Reverse(s.updated_ms)));
         sessions.truncate(IN_CONTEXT);
         sessions
     }
@@ -155,19 +227,31 @@ impl Sessions {
             .list(state, project)
             .unwrap_or_default()
             .into_iter()
-            .filter(|s| s.id != except && s.status != "closed")
+            .filter(|s| s.id != except && s.status != "closed" && s.continued_by.is_none())
             .collect();
-        sessions.sort_by_key(|s| (rank(&s.status), std::cmp::Reverse(s.updated_ms)));
+        sessions.sort_by_key(|s| (rank(s), std::cmp::Reverse(s.updated_ms)));
         sessions.truncate(MAX_CANDIDATES);
         sessions
     }
 
+    #[cfg(test)]
     pub fn start(
         &self,
         state: &StateDir,
         project: &str,
         update: Update,
         stamp: Stamp,
+    ) -> Result<Session, Error> {
+        self.start_with_attached(state, project, update, stamp, None)
+    }
+
+    pub fn start_with_attached(
+        &self,
+        state: &StateDir,
+        project: &str,
+        update: Update,
+        stamp: Stamp,
+        attached: Option<Attached>,
     ) -> Result<Session, Error> {
         if update.operations.is_some() {
             return Err(invalid("operations", "not allowed when starting a session"));
@@ -185,8 +269,13 @@ impl Sessions {
                 "only allowed when closing a session",
             ));
         }
+        if update.id.is_some() && update.continues_session.is_some() {
+            return Err(invalid(
+                "continues_session",
+                "cannot be combined with resume_session_id",
+            ));
+        }
         let constraints = constraints(update.constraints.as_deref().unwrap_or_default())?;
-        let goal = required_text(update.goal.as_deref().unwrap_or(""), MAX_GOAL, "goal")?;
         let conversation = update
             .conversation
             .as_deref()
@@ -202,6 +291,200 @@ impl Sessions {
         let _held = self.lock.lock().unwrap();
         let mut all = Self::load(state, project)?;
         let now = now_ms();
+
+        // Explicit continuation: atomically hand over the old session and start
+        // a new one carrying open items (as `continues` links), constraints and
+        // active decisions, with mutual pointers between the two sessions.
+        if let Some(old_id) = update.continues_session.as_deref() {
+            let expected = update
+                .expected_rev
+                .ok_or_else(|| invalid("expected_rev", "required when continuing a session"))?;
+            let old_index = all
+                .iter()
+                .position(|s| s.id == old_id)
+                .ok_or(Error::NotFound)?;
+            if expected != all[old_index].rev {
+                return Err(Error::Conflict);
+            }
+            if !matches!(all[old_index].status.as_str(), "open" | "handover")
+                || all[old_index].continued_by.is_some()
+            {
+                return Err(Error::InvalidTransition);
+            }
+            if conversation.is_some()
+                && all
+                    .iter()
+                    .any(|s| s.id != old_id && s.status == "open" && s.conversation == conversation)
+            {
+                return Err(invalid(
+                    "conversation_id",
+                    "this conversation already records an open session; close or hand it over first",
+                ));
+            }
+            let goal = match update.goal.as_deref() {
+                Some(raw) => required_text(raw, MAX_GOAL, "goal")?,
+                None => all[old_index].goal.clone(),
+            };
+            let old_items = &all[old_index].items;
+            let mut pending: Vec<&Item> = old_items
+                .iter()
+                .filter(|item| {
+                    matches!(
+                        item.state,
+                        ItemState::Todo | ItemState::Doing | ItemState::Blocked
+                    )
+                })
+                .collect();
+            let mut carried_ids = std::collections::HashSet::new();
+            // A deferred dependency still blocks an open item. Carry it and
+            // its unfinished prerequisites with the rest of the linked work.
+            while let Some(item) = pending.pop() {
+                if item.state != ItemState::Done && carried_ids.insert(item.id.as_str()) {
+                    pending.extend(
+                        old_items
+                            .iter()
+                            .filter(|dep| item.depends_on.contains(&dep.id)),
+                    );
+                }
+            }
+            let mut items: Vec<Item> = old_items
+                .iter()
+                .filter(|item| carried_ids.contains(item.id.as_str()))
+                .map(|item| Item {
+                    id: item.id.clone(),
+                    text: item.text.clone(),
+                    kind: item.kind,
+                    state: item.state,
+                    depends_on: item
+                        .depends_on
+                        .iter()
+                        .filter(|dep| carried_ids.contains(dep.as_str()))
+                        .cloned()
+                        .collect(),
+                    owner: item.owner.clone(),
+                    blocked_reason: item.blocked_reason.clone(),
+                    changed_on: Some(stamp.clone()),
+                    continues: Some(format!("{old_id}/{}", item.id)),
+                })
+                .collect();
+            let known = continuable(&all, None);
+            if items.len() + initial.len() > MAX_ITEMS {
+                return Err(invalid(
+                    "items",
+                    format!(
+                        "at most {MAX_ITEMS} items; continue into a new session with start_session continues_session"
+                    ),
+                ));
+            }
+            for (index, new) in initial.into_iter().enumerate() {
+                check_continues(new.continues.as_deref(), &known, &format!("items[{index}]"))?;
+                let id = match new.id.as_deref() {
+                    Some(id) if valid_item_id(id) => id.to_owned(),
+                    Some(_) => {
+                        return Err(invalid(
+                            "items.id",
+                            "use at most 24 lowercase letters, digits or hyphens",
+                        ));
+                    }
+                    None => unique_id(&items)?,
+                };
+                let mut item = new.into_item(id, agent.clone());
+                item.changed_on = Some(stamp.clone());
+                items.push(item);
+            }
+            model::validate_items(&items)?;
+
+            let mut merged_constraints = all[old_index].constraints.clone();
+            for text in constraints {
+                if !merged_constraints.contains(&text) {
+                    merged_constraints.push(text);
+                }
+            }
+            if merged_constraints.len() > MAX_CONSTRAINTS {
+                return Err(invalid(
+                    "constraints",
+                    format!(
+                        "at most {MAX_CONSTRAINTS} constraints; remove one with unconstrain or continue into a new session with start_session continues_session"
+                    ),
+                ));
+            }
+
+            let new_item_ids: std::collections::HashSet<&str> =
+                items.iter().map(|i| i.id.as_str()).collect();
+            let decisions: Vec<Decision> = all[old_index]
+                .decisions
+                .iter()
+                .filter(|d| d.superseded_by.is_none())
+                .map(|d| Decision {
+                    id: d.id.clone(),
+                    text: d.text.clone(),
+                    reason: d.reason.clone(),
+                    files: d.files.clone(),
+                    item: d
+                        .item
+                        .as_ref()
+                        .filter(|id| new_item_ids.contains(id.as_str()))
+                        .cloned(),
+                    supersedes: None,
+                    superseded_by: None,
+                    by: d.by.clone(),
+                    at_ms: d.at_ms,
+                    on: d.on.clone(),
+                })
+                .collect();
+
+            let mut nonce = [0_u8; 8];
+            getrandom::fill(&mut nonce).map_err(|_| Error::Unavailable)?;
+            let new_id: String = nonce.iter().map(|b| format!("{b:02x}")).collect();
+
+            // Mutate old session: close as handover and point to the new one.
+            let old = &mut all[old_index];
+            let was_open = old.status == "open";
+            old.status = "handover".into();
+            old.continued_by = Some(new_id.clone());
+            old.updated_ms = now;
+            old.updated_on = Some(stamp.clone());
+            old.rev += 1;
+            if was_open && let Some(attached) = attached {
+                old.attached = Some(attached);
+            }
+            for item in &mut old.items {
+                if item.state == ItemState::Doing {
+                    item.state = ItemState::Todo;
+                    item.blocked_reason = None;
+                    item.changed_on = Some(stamp.clone());
+                }
+            }
+
+            let session = Session {
+                id: new_id,
+                agent,
+                conversation,
+                status: "open".into(),
+                started_ms: now,
+                updated_ms: now,
+                closed_ms: None,
+                goal,
+                items,
+                summary: None,
+                rev: 1,
+                constraints: merged_constraints,
+                claims: vec![],
+                takeovers: vec![],
+                attached: None,
+                decisions,
+                started_on: Some(stamp.clone()),
+                updated_on: Some(stamp),
+                closed_on: None,
+                continues_session: Some(old_id.to_owned()),
+                continued_by: None,
+            };
+            all.push(session.clone());
+            Self::save(state, project, all, Some(&session.id))?;
+            return Ok(session);
+        }
+
+        let goal = required_text(update.goal.as_deref().unwrap_or(""), MAX_GOAL, "goal")?;
         if let Some(id) = update.id.as_deref() {
             if has_items {
                 return Err(invalid(
@@ -227,7 +510,9 @@ impl Sessions {
                 .iter_mut()
                 .find(|session| session.id == id)
                 .ok_or(Error::NotFound)?;
-            if session.status != "open" && session.status != "handover" {
+            if !matches!(session.status.as_str(), "open" | "handover")
+                || session.continued_by.is_some()
+            {
                 return Err(Error::InvalidTransition);
             }
             if expected != session.rev {
@@ -259,7 +544,9 @@ impl Sessions {
             if session.constraints.len() > MAX_CONSTRAINTS {
                 return Err(invalid(
                     "constraints",
-                    format!("at most {MAX_CONSTRAINTS} constraints"),
+                    format!(
+                        "at most {MAX_CONSTRAINTS} constraints; remove one with unconstrain or continue into a new session with start_session continues_session"
+                    ),
                 ));
             }
             session.updated_ms = now;
@@ -302,11 +589,16 @@ impl Sessions {
         if update.expected_rev.is_some() {
             return Err(invalid(
                 "expected_rev",
-                "only allowed when resuming an existing session",
+                "only allowed when resuming or continuing an existing session",
             ));
         }
         if initial.len() > MAX_ITEMS {
-            return Err(invalid("items", format!("at most {MAX_ITEMS} items")));
+            return Err(invalid(
+                "items",
+                format!(
+                    "at most {MAX_ITEMS} items; continue into a new session with start_session continues_session"
+                ),
+            ));
         }
         let known = continuable(&all, None);
         let mut items = Vec::with_capacity(initial.len());
@@ -349,12 +641,15 @@ impl Sessions {
             started_on: Some(stamp.clone()),
             updated_on: Some(stamp),
             closed_on: None,
+            continues_session: None,
+            continued_by: None,
         };
         all.push(session.clone());
         Self::save(state, project, all, Some(&session.id))?;
         Ok(session)
     }
 
+    #[cfg(test)]
     pub fn update(
         &self,
         state: &StateDir,
@@ -364,6 +659,20 @@ impl Sessions {
         stamp: Stamp,
         attached: Option<Attached>,
     ) -> Result<Session, Error> {
+        Ok(self
+            .update_detailed(state, project, update, close, stamp, attached)?
+            .0)
+    }
+
+    pub fn update_detailed(
+        &self,
+        state: &StateDir,
+        project: &str,
+        update: Update,
+        close: bool,
+        stamp: Stamp,
+        attached: Option<Attached>,
+    ) -> Result<(Session, Vec<String>), Error> {
         let id = update
             .id
             .as_deref()
@@ -371,6 +680,12 @@ impl Sessions {
         let expected = update
             .expected_rev
             .ok_or_else(|| invalid("expected_rev", "required"))?;
+        if update.continues_session.is_some() {
+            return Err(invalid(
+                "continues_session",
+                "only allowed when starting a session",
+            ));
+        }
         if update.items.is_some() {
             return Err(invalid(
                 "items",
@@ -424,8 +739,10 @@ impl Sessions {
         if expected != session.rev {
             return Err(Error::Conflict);
         }
+        let mut changes = Vec::new();
         if let Some(goal) = &update.goal {
             session.goal = required_text(goal, MAX_GOAL, "goal")?;
+            changes.push("updated goal".to_owned());
         }
         let agent = update
             .client
@@ -440,7 +757,7 @@ impl Sessions {
         if let Some(operations) = &update.operations {
             for (index, operation) in operations.iter().enumerate() {
                 let field = format!("operations[{index}]");
-                match operation {
+                let summary = match operation {
                     Operation::Claim { claim } => add_claim(
                         session,
                         claim,
@@ -469,10 +786,15 @@ impl Sessions {
                             if session.constraints.len() >= MAX_CONSTRAINTS {
                                 return Err(invalid(
                                     field,
-                                    format!("at most {MAX_CONSTRAINTS} constraints"),
+                                    format!(
+                                        "at most {MAX_CONSTRAINTS} constraints; remove one with unconstrain or continue into a new session with start_session continues_session"
+                                    ),
                                 ));
                             }
-                            session.constraints.push(text);
+                            session.constraints.push(text.clone());
+                            format!("added constraint: {text}")
+                        } else {
+                            format!("kept constraint: {text}")
                         }
                     }
                     Operation::Unconstrain { text } => {
@@ -483,21 +805,24 @@ impl Sessions {
                             .ok_or_else(|| {
                                 invalid(format!("{field}.text"), "constraint not found")
                             })?;
-                        session.constraints.remove(at);
+                        let removed = session.constraints.remove(at);
+                        format!("removed constraint: {removed}")
                     }
                     _ => apply_operation(&mut session.items, operation, agent.as_deref(), index)?,
-                }
+                };
+                changes.push(summary);
             }
         }
         if close && let Some(claims) = &update.claims {
             for (index, claim) in claims.iter().enumerate() {
-                add_claim(
+                let summary = add_claim(
                     session,
                     claim,
                     agent.clone(),
                     &stamp,
                     &format!("claims[{index}]"),
                 )?;
+                changes.push(summary);
             }
         }
         if update.goal.is_none()
@@ -561,7 +886,7 @@ impl Sessions {
         session.updated_on = Some(stamp);
         let out = session.clone();
         Self::save(state, project, all, Some(&out.id))?;
-        Ok(out)
+        Ok((out, changes))
     }
 
     pub fn delete(&self, state: &StateDir, project: &str, id: &str) -> Result<(), Error> {
@@ -577,9 +902,9 @@ impl Sessions {
 }
 
 /// Waiting for pickup first, then open, then closed.
-fn rank(status: &str) -> u8 {
-    match status {
-        "handover" => 0,
+fn rank(session: &Session) -> u8 {
+    match session.status.as_str() {
+        "handover" if session.continued_by.is_none() => 0,
         "open" => 1,
         _ => 2,
     }
@@ -597,24 +922,32 @@ fn constraints(raw: &[String]) -> Result<Vec<String>, Error> {
     if out.len() > MAX_CONSTRAINTS {
         return Err(invalid(
             "constraints",
-            format!("at most {MAX_CONSTRAINTS} constraints"),
+            format!(
+                "at most {MAX_CONSTRAINTS} constraints; remove one with unconstrain or continue into a new session with start_session continues_session"
+            ),
         ));
     }
     Ok(out)
 }
 
-/// Records one reported claim, stamped now. It can name an item of this
-/// session and an earlier claim (`<session id>/<claim id>`) it checks again.
+fn claim_status_str(status: ClaimStatus) -> &'static str {
+    match status {
+        ClaimStatus::Pass => "PASS",
+        ClaimStatus::Fail => "FAIL",
+        ClaimStatus::Skipped => "SKIPPED",
+        ClaimStatus::NotRun => "NOT_RUN",
+    }
+}
+
+/// Records one reported claim, stamped now. A claim whose `check` text equals
+/// an existing claim's replaces it in place and increments `runs`.
 fn add_claim(
     session: &mut Session,
     new: &NewClaim,
     by: Option<String>,
     stamp: &Stamp,
     field: &str,
-) -> Result<(), Error> {
-    if session.claims.len() >= MAX_CLAIMS {
-        return Err(invalid(field, format!("at most {MAX_CLAIMS} claims")));
-    }
+) -> Result<String, Error> {
     let check = required_text(&new.check, MAX_CHECK, &format!("{field}.check"))?;
     let reason = new
         .reason
@@ -655,6 +988,62 @@ fn add_claim(
             "use the commit's lowercase hash (at least 7 characters)",
         ));
     }
+
+    if let Some(existing_idx) = session.claims.iter().position(|c| c.check == check) {
+        match new.id.as_deref() {
+            Some(id) if !valid_item_id(id) => {
+                return Err(invalid(
+                    format!("{field}.id"),
+                    "use at most 24 lowercase letters, digits or hyphens",
+                ));
+            }
+            Some(id)
+                if session
+                    .claims
+                    .iter()
+                    .enumerate()
+                    .any(|(i, c)| i != existing_idx && c.id == id) =>
+            {
+                return Err(invalid(
+                    format!("{field}.id"),
+                    "already used in this session",
+                ));
+            }
+            _ => {}
+        }
+        let id = session.claims[existing_idx].id.clone();
+        let runs = session.claims[existing_idx].runs.saturating_add(1);
+        session.claims[existing_idx] = Claim {
+            id: id.clone(),
+            check: check.clone(),
+            status: new.status,
+            reason,
+            item: new.item.clone(),
+            scope,
+            reverifies: new
+                .reverifies
+                .clone()
+                .or_else(|| session.claims[existing_idx].reverifies.clone()),
+            ran_on: new.ran_on.clone(),
+            runs,
+            by,
+            at_ms: now_ms(),
+            on: stamp.clone(),
+        };
+        return Ok(format!(
+            "updated claim `{id}` ({check}): {} (runs: {runs})",
+            claim_status_str(new.status)
+        ));
+    }
+
+    if session.claims.len() >= MAX_CLAIMS {
+        return Err(invalid(
+            field,
+            format!(
+                "at most {MAX_CLAIMS} distinct claims; re-recording an existing check replaces it, or continue into a new session with start_session continues_session"
+            ),
+        ));
+    }
     let id = match new.id.as_deref() {
         Some(id) if !valid_item_id(id) => {
             return Err(invalid(
@@ -677,19 +1066,23 @@ fn add_claim(
         },
     };
     session.claims.push(Claim {
-        id,
-        check,
+        id: id.clone(),
+        check: check.clone(),
         status: new.status,
         reason,
         item: new.item.clone(),
         scope,
         reverifies: new.reverifies.clone(),
         ran_on: new.ran_on.clone(),
+        runs: 1,
         by,
         at_ms: now_ms(),
         on: stamp.clone(),
     });
-    Ok(())
+    Ok(format!(
+        "claimed `{id}` ({check}): {}",
+        claim_status_str(new.status)
+    ))
 }
 
 /// `<session id>/<item id>` of every item in other sessions of the project:
@@ -725,15 +1118,55 @@ fn check_continues(
 }
 
 /// Records one decision the developer made, as the agent reports it.
+/// Optional `supersedes` marks an earlier active decision as superseded so it
+/// no longer counts toward [`MAX_DECISIONS`].
 fn add_decision(
     session: &mut Session,
     new: &NewDecision,
     by: Option<String>,
     stamp: &Stamp,
     field: &str,
-) -> Result<(), Error> {
-    if session.decisions.len() >= MAX_DECISIONS {
-        return Err(invalid(field, format!("at most {MAX_DECISIONS} decisions")));
+) -> Result<String, Error> {
+    let supersedes_idx = if let Some(target_id) = new.supersedes.as_deref() {
+        if !valid_item_id(target_id) {
+            return Err(invalid(
+                format!("{field}.supersedes"),
+                "use at most 24 lowercase letters, digits or hyphens",
+            ));
+        }
+        let idx = session
+            .decisions
+            .iter()
+            .position(|d| d.id == target_id)
+            .ok_or_else(|| {
+                invalid(
+                    format!("{field}.supersedes"),
+                    "decision not found in this session",
+                )
+            })?;
+        if session.decisions[idx].superseded_by.is_some() {
+            return Err(invalid(
+                format!("{field}.supersedes"),
+                "decision is already superseded",
+            ));
+        }
+        Some(idx)
+    } else {
+        None
+    };
+
+    let active_count = session
+        .decisions
+        .iter()
+        .filter(|d| d.superseded_by.is_none())
+        .count();
+    if supersedes_idx.is_none() && active_count >= MAX_DECISIONS {
+        return Err(invalid(
+            field,
+            format!(
+                "at most {MAX_DECISIONS} active decisions; supersede an earlier decision with supersedes or continue into a new session with start_session continues_session"
+            ),
+        ));
     }
     let text = required_text(&new.text, MAX_ITEM, &format!("{field}.text"))?;
     let reason = new
@@ -787,17 +1220,44 @@ fn add_decision(
             }
         },
     };
+    if let Some(idx) = supersedes_idx {
+        session.decisions[idx].superseded_by = Some(id.clone());
+    }
+    let superseded_label = new.supersedes.clone();
     session.decisions.push(Decision {
-        id,
-        text,
+        id: id.clone(),
+        text: text.clone(),
         reason,
         files,
         item: new.item.clone(),
+        supersedes: superseded_label.clone(),
+        superseded_by: None,
         by,
         at_ms: now_ms(),
         on: stamp.clone(),
     });
-    Ok(())
+    // Bound retained superseded decisions (drop the oldest beyond the cap).
+    let mut superseded_count = session
+        .decisions
+        .iter()
+        .filter(|d| d.superseded_by.is_some())
+        .count();
+    while superseded_count > MAX_SUPERSEDED_DECISIONS {
+        if let Some(oldest) = session
+            .decisions
+            .iter()
+            .position(|d| d.superseded_by.is_some())
+        {
+            session.decisions.remove(oldest);
+            superseded_count -= 1;
+        } else {
+            break;
+        }
+    }
+    Ok(match superseded_label {
+        Some(old) => format!("decided `{id}` (supersedes `{old}`): {text}"),
+        None => format!("decided `{id}`: {text}"),
+    })
 }
 
 fn require_transition(item: &Item, next: ItemState, field: &str) -> Result<(), Error> {
@@ -867,9 +1327,9 @@ fn apply_operation(
     operation: &Operation,
     default_owner: Option<&str>,
     index: usize,
-) -> Result<(), Error> {
+) -> Result<String, Error> {
     let field = format!("operations[{index}]");
-    match operation {
+    let summary = match operation {
         // Session-level operations are applied by the caller.
         Operation::Claim { .. }
         | Operation::Decide { .. }
@@ -879,7 +1339,12 @@ fn apply_operation(
         }
         Operation::Add { item } => {
             if items.len() >= MAX_ITEMS {
-                return Err(invalid(field, format!("at most {MAX_ITEMS} items")));
+                return Err(invalid(
+                    field,
+                    format!(
+                        "at most {MAX_ITEMS} items; continue into a new session with start_session continues_session"
+                    ),
+                ));
             }
             let id = match item.id.as_deref() {
                 Some(id) if valid_item_id(id) => id.to_owned(),
@@ -891,7 +1356,15 @@ fn apply_operation(
                 }
                 None => unique_id(items)?,
             };
-            items.push(item.clone().into_item(id, default_owner.map(str::to_owned)));
+            let built = item.clone().into_item(id, default_owner.map(str::to_owned));
+            let line = format!(
+                "added {} `{}`: {}",
+                built.kind.as_str(),
+                built.id,
+                built.text
+            );
+            items.push(built);
+            line
         }
         Operation::Update {
             id,
@@ -924,6 +1397,7 @@ fn apply_operation(
                     &format!("{field}.blocked_reason"),
                 )?);
             }
+            format!("updated `{id}`")
         }
         Operation::Start { id } => {
             let index = items
@@ -938,6 +1412,7 @@ fn apply_operation(
             if item.owner.is_none() {
                 item.owner = default_owner.map(str::to_owned);
             }
+            format!("started `{id}`")
         }
         Operation::Complete { id } => {
             let index = items
@@ -949,6 +1424,7 @@ fn apply_operation(
             let item = &mut items[index];
             item.state = ItemState::Done;
             item.blocked_reason = None;
+            format!("completed `{id}`")
         }
         Operation::Defer { id } => {
             let item = items
@@ -958,6 +1434,7 @@ fn apply_operation(
             require_transition(item, ItemState::Deferred, &field)?;
             item.state = ItemState::Deferred;
             item.blocked_reason = None;
+            format!("deferred `{id}`")
         }
         Operation::Block { id, reason } => {
             let reason = required_text(reason, MAX_ITEM, &format!("{field}.reason"))?;
@@ -967,7 +1444,8 @@ fn apply_operation(
                 .ok_or_else(|| invalid(format!("{field}.id"), "item not found"))?;
             require_transition(item, ItemState::Blocked, &field)?;
             item.state = ItemState::Blocked;
-            item.blocked_reason = Some(reason);
+            item.blocked_reason = Some(reason.clone());
+            format!("blocked `{id}`: {reason}")
         }
         Operation::Reopen { id } => {
             let item = items
@@ -977,6 +1455,7 @@ fn apply_operation(
             require_transition(item, ItemState::Todo, &field)?;
             item.state = ItemState::Todo;
             item.blocked_reason = None;
+            format!("reopened `{id}`")
         }
         Operation::Remove { id } => {
             let before = items.len();
@@ -984,7 +1463,8 @@ fn apply_operation(
             if items.len() == before {
                 return Err(invalid(format!("{field}.id"), "item not found"));
             }
+            format!("removed `{id}`")
         }
-    }
-    Ok(())
+    };
+    Ok(summary)
 }

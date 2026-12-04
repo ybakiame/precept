@@ -104,8 +104,8 @@ or move existing data automatically.
 | Built-in rule activation | Daemon-private `projects.json` | Operator-write `builtins.defaults` and `project.builtins` set personal defaults and project overrides |
 | Personal sync identity, trust, clocks, tombstones and apply recovery | Daemon-private per-Profile sidecar (`personal-sync-<profile_id>.json`, format 1) | Explicit OperatorWrite pairing/trust/export; preference changes use the current OperatorWrite grant and daemon-owned writer |
 | Project contracts | Repository-owned AGENTS/docs and reviewed engineering configuration | Bounded live reads; no automatic prose interpretation or file creation |
-| Work sessions | Daemon-private state (`sessions-<project>.json`, format 2) | Agent `session.*` with flat structured items, single-item operations and required CAS; open, handover (waiting for pickup) and closed, with explicit takeover; a resume with a conversation id rebinds the session; done refuses open items; items may continue another session's item; agents' claims (with an optional stated `ran_on` commit) and reported developer decisions stay reported and daemon-stamped, while observed, enforced and verified levels are attached by the daemon at close; operator `sessions.delete` and `assess.get`; format 1 coordination lists normalize on read |
-| Project memory (environment, cautions, lessons, attempts) | Daemon-private state (`memory-<project>.json`); agents' notes, unreviewed, below rules and code | Agent `memory.*` where the operator allows agent writes, with a read-only `memory.index` for correction hooks; operator `memories.*` edits, restores, pins, deletes and clears; confirmed environment notes move in by one operator-write |
+| Work sessions | Daemon-private state (`sessions-<project>.json`, format 2) | Agent `session.*` with flat structured items, single-item operations and required CAS; open, handover (waiting for pickup) and closed, with explicit takeover and session continuation (`continues_session` carrying open items as `continues` links, constraints and active decisions with mutual links); compact update replies (`rev`, changes, warnings); superseded decisions stay readable without counting toward the active cap; claims keep the latest per check with `runs`; agents' claims and reported developer decisions stay reported and daemon-stamped, while observed, enforced and verified levels are attached by the daemon at close; operator `sessions.delete` and `assess.get`; format 1 coordination lists normalize on read |
+| Project memory (environment, cautions, lessons, attempts) | Daemon-private state (`memory-<project>.json`); agents' notes, unreviewed, below rules and code | Agent `memory.*` where the operator allows agent writes, with `mine`/`since_ms`/`upkeep` recall filters, a 14-day recoverable agent `forget`, and a read-only `memory.index` for correction hooks; operator `memories.*` edits, restores, pins, deletes, clears and manages recently forgotten notes (`memories.forgotten.*`); confirmed environment notes move in by one operator-write |
 | Project registration | User-local Profile plus daemon-private project state | Operator-write `project.add` / `project.remove` after checking one chosen path; `project.register` records a listed project in a newly selected Profile at its pinned root, or moves a record that Profile kept at a project's old root (listed `moved`); `project.relocate` moves a listed project to another checked root, keeping its name and everything scoped to it; the operator's display name (`project.label`) is daemon-private presentation, never an identity |
 | Suggestions and reviews | User-local SQLite proposal/review records | Approval binds exact content, revision and scope; repository changes still need repository review |
 | Effective context | Derived from current sources and review state | Any cache requires source versions and invalidation; never outranks sources |
@@ -208,11 +208,21 @@ verification or a complete provenance engine.
 
 ## Trust
 
-MCP is project-bound: one server binds to the registered project of the session's
-folder and serves nothing elsewhere. Local IPC separates operator, operator-write
-and project-bound agent capabilities; OS user identity alone does not grant an
-operator role. Unix sockets and Windows named pipes remain local, without a browser
-gateway.
+MCP is project-bound: one server binds to the registered project whose root—or
+a daemon-verified linked Git worktree of that repository—holds the session's
+folder, and serves nothing elsewhere. Linked worktrees are verified strictly
+from the registered repository's own `.git/worktrees/<name>/gitdir` registry.
+The worktree's `.git` file must point back to that exact entry and the entry's
+`commondir` must point to the registered Git directory. Registry enumeration
+is bounded to 64 entries. Links, reparse points, bare and submodule layouts
+are refused. In a linked worktree, briefings, `get_effective_context`,
+repository rules and contracts, HEAD/branch/worktree-clean facts and claim
+stamps come from the worktree's checkout (exposing only the worktree's folder
+name and branch, never a private absolute path), while memory, work sessions,
+handoffs, suggestions and grants remain shared across the project. Local IPC
+separates operator, operator-write and project-bound agent capabilities; OS
+user identity alone does not grant an operator role. Unix sockets and Windows
+named pipes remain local, without a browser gateway.
 
 Agent-reported actions, daemon observations and independent verification are
 separate claims. Checksums detect specified content differences, not reporter

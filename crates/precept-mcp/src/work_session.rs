@@ -37,7 +37,8 @@ fn decision_schema() -> Value {
         "text":{"type":"string","minLength":1,"maxLength":200,"description":"What the developer decided, e.g. remove the Dashboard daemon card"},
         "reason":{"type":"string","maxLength":200,"description":"Why, as the developer gave it"},
         "files":{"type":"array","maxItems":8,"items":{"type":"string","minLength":1,"maxLength":200},"description":"Repository-relative contract files the decision changed or settles"},
-        "item":{"type":"string","maxLength":24,"description":"The work item it concerns"}
+        "item":{"type":"string","maxLength":24,"description":"The work item it concerns"},
+        "supersedes":{"type":"string","maxLength":24,"description":"Id of an earlier active decision in this session that this decision replaces; the earlier one stays readable as superseded and no longer counts toward the active cap"}
     },"required":["text"],"additionalProperties":false})
 }
 
@@ -69,29 +70,32 @@ fn operation_list_schema() -> Value {
 }
 
 pub(super) fn tools() -> [Value; 4] {
+    let write_annotations = crate::protocol::annotations(false, true, false);
+    let read_annotations = crate::protocol::annotations(true, false, true);
     [
-        json!({"name":"start_session","description":"Call this before multi-step work in this project (anything beyond a quick answer), and to take over work another agent or conversation handed over. It records one goal, flat structured items and constraints (what the work must not do or must keep) so the next agent, or you after compaction, can continue. Pass your conversation_id to find your own session again. When this conversation already has an open session (the reply says so), continue it instead of starting another. To take over a session waiting for pickup (or continue another conversation's), pass resume_session_id with its expected_rev, and your conversation_id so the session becomes yours. If the reply lists candidates, resume the one that is this work instead of keeping a duplicate; to carry on an item of a closed session, give the new item continues. Recall any note under relevant_notes before relying on it. A conversation works in one session at a time. Items have kind milestone/task, state todo/doing/blocked/deferred/done, optional dependencies (acyclic, same session), owner and blocked reason.","inputSchema":{"type":"object","properties":{
-            "goal":{"type":"string","minLength":1,"maxLength":500},
+        json!({"name":"start_session","description":"Call this before multi-step work in this project (anything beyond a quick answer), to take over work another agent or conversation handed over, or to continue a full or compacted session into a fresh one. It returns the full session state. Pass your conversation_id to find your own session again. When this conversation already has an open session (the reply says so), continue it instead of starting another. To take over a session waiting for pickup, pass resume_session_id with its expected_rev and your conversation_id. When a session reaches a cap or after compaction, pass continues_session with its expected_rev (goal is optional and defaults to the old session's goal): Precept atomically hands over the old session and starts a new one carrying its open items (as continues links), constraints and active decisions, with mutual pointers between the two sessions. Recall any note under relevant_notes before relying on it.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
+            "goal":{"type":"string","minLength":1,"maxLength":500,"description":"Required unless continues_session is supplied (defaults to the continued session's goal)"},
             "conversation_id":{"type":"string","maxLength":128},
             "resume_session_id":{"type":"string","maxLength":32},
-            "expected_rev":{"type":"integer","minimum":0,"description":"Required when resume_session_id is supplied"},
+            "continues_session":{"type":"string","maxLength":32,"description":"Id of an open or handed-over session to continue into a new session (requires expected_rev)"},
+            "expected_rev":{"type":"integer","minimum":0,"description":"Required when resume_session_id or continues_session is supplied"},
             "items":item_list_schema(),
             "constraints":{"type":"array","maxItems":8,"items":{"type":"string","minLength":1,"maxLength":200},"description":"What the work must not do or must keep, e.g. do not push; no schema change. Descriptive only."}
-        },"required":["goal"],"additionalProperties":false}}),
-        json!({"name":"update_work_state","description":"Keep an open session current with single-item operations, without replacing unrelated work: add, update, start, complete, defer, block, reopen, remove; constrain/unconstrain a constraint; claim a check you ran (tests, builds, reviews) or could not run, as it happens; and decide: record a decision the developer made (not your own choice), with the contract files it changed. A claim is stamped with the commit and worktree when it is recorded; if HEAD has moved since it ran, give ran_on. Claims and decisions stay 'reported': Precept never treats them as verified. Use expected_rev from the latest session answer; on Conflict, call get_work_session and retry against its revision.","inputSchema":{"type":"object","properties":{
+        },"additionalProperties":false}}),
+        json!({"name":"update_work_state","description":"Keep an open session current with single-item operations, without replacing unrelated work: add, update, start, complete, defer, block, reopen, remove; constrain/unconstrain a constraint; claim a check you ran (re-recording the same check text replaces it and increments runs); and decide (record a developer decision, optionally superseding an earlier active decision id with supersedes). Replies with only the new revision, one line per change, and warnings (stale claims or caps near)—call get_work_session when you need the full session state. Use expected_rev from the latest session answer; on Conflict, call get_work_session and retry against its revision.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
             "session_id":{"type":"string","maxLength":32},
             "goal":{"type":"string","minLength":1,"maxLength":500},
             "expected_rev":{"type":"integer","minimum":0},
             "operations":operation_list_schema()
         },"required":["session_id","expected_rev"],"additionalProperties":false}}),
-        json!({"name":"close_session","description":"Call this when the goal is finished (done) or another agent or conversation should continue (handover); at the end of a turn that leaves the goal open, record progress with update_work_state and keep the session open. outcome done: the goal is finished (final); every item must be done, deferred or removed first. outcome handover: another agent or conversation should continue; the session waits for pickup until someone resumes it. Add the checks you ran, or could not run, as claims (reported, stamped now). Precept itself attaches what it observed of the session, gate denials during it and the committed rule checks at this commit; the reply shows them. Doing items return to todo so unfinished work stays visible. Pass expected_rev from the latest session answer.","inputSchema":{"type":"object","properties":{
+        json!({"name":"close_session","description":"Call this when the goal is finished (done) or another agent or conversation should continue (handover); at the end of a turn that leaves the goal open, record progress with update_work_state and keep the session open. outcome done: the goal is finished (final); every item must be done, deferred or removed first. outcome handover: another agent or conversation should continue; the session waits for pickup until someone resumes it. Add the checks you ran, or could not run, as claims (reported, stamped now). Precept itself attaches what it observed of the session, gate denials during it and the committed rule checks at this commit; the reply shows them. Doing items return to todo so unfinished work stays visible. Pass expected_rev from the latest session answer.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
             "session_id":{"type":"string","maxLength":32},
             "outcome":{"type":"string","enum":["done","handover"],"default":"done"},
             "summary":{"type":"string","maxLength":1000},
             "claims":{"type":"array","maxItems":24,"items":claim_schema()},
             "expected_rev":{"type":"integer","minimum":0}
         },"required":["session_id","expected_rev"],"additionalProperties":false}}),
-        json!({"name":"get_work_session","description":"Read the full current state of one work session in this project: items, constraints, claims (each with its level and whether it is still current for this commit and worktree), what Precept attached at close, takeovers and revision. Use it after Conflict and before taking over a session; re-run a claim that is no longer current and record it with reverifies.","inputSchema":{"type":"object","properties":{
+        json!({"name":"get_work_session","description":"Read the full current state of one work session in this project: items, constraints, active and superseded decisions, claims (each with its level, runs count and currency for this commit and worktree), continuation links, what Precept attached at close, takeovers and revision. Use it after Conflict, whenever you need full state beyond update_work_state's compact reply, and before taking over or continuing a session.","annotations":read_annotations,"inputSchema":{"type":"object","properties":{
             "session_id":{"type":"string","maxLength":32}
         },"required":["session_id"],"additionalProperties":false}}),
     ]
@@ -224,7 +228,7 @@ fn decision(value: &Value, field: &str) -> Result<(), String> {
     };
     if object
         .keys()
-        .any(|key| !["id", "text", "reason", "files", "item"].contains(&key.as_str()))
+        .any(|key| !["id", "text", "reason", "files", "item", "supersedes"].contains(&key.as_str()))
     {
         return Err(format!("{field} contains an unknown field"));
     }
@@ -233,7 +237,12 @@ fn decision(value: &Value, field: &str) -> Result<(), String> {
         200,
         &format!("{field}.text"),
     )?;
-    for (key, max) in [("id", 24), ("reason", 200), ("item", 24)] {
+    for (key, max) in [
+        ("id", 24),
+        ("reason", 200),
+        ("item", 24),
+        ("supersedes", 24),
+    ] {
         if let Some(value) = object.get(key) {
             string(value, max, &format!("{field}.{key}"))?;
         }
@@ -379,6 +388,7 @@ pub(super) fn request(
             "goal",
             "conversation_id",
             "resume_session_id",
+            "continues_session",
             "expected_rev",
             "items",
             "constraints",
@@ -395,6 +405,7 @@ pub(super) fn request(
         ("goal", 500),
         ("conversation_id", 128),
         ("resume_session_id", 32),
+        ("continues_session", 32),
         ("session_id", 32),
         ("summary", 1000),
     ] {
@@ -436,11 +447,17 @@ pub(super) fn request(
     }
     match tool {
         "start_session" => {
-            if !args.contains_key("goal") {
-                return Err("goal is required".into());
+            if args.contains_key("resume_session_id") && args.contains_key("continues_session") {
+                return Err("cannot specify both resume_session_id and continues_session".into());
+            }
+            if !args.contains_key("goal") && !args.contains_key("continues_session") {
+                return Err("goal is required unless continues_session is supplied".into());
             }
             if args.contains_key("resume_session_id") && !args.contains_key("expected_rev") {
                 return Err("expected_rev is required with resume_session_id".into());
+            }
+            if args.contains_key("continues_session") && !args.contains_key("expected_rev") {
+                return Err("expected_rev is required with continues_session".into());
             }
         }
         "update_work_state" => {
@@ -482,15 +499,43 @@ pub(super) fn request(
 }
 
 /// What a session tool tells the agent.
-pub(super) fn session_reply(result: Result<Value, Error>) -> Value {
+/// `update_work_state` (`session.update`) replies compactly with only the new
+/// revision, one line per change, and warnings; `start_session`, `close_session`
+/// and `get_work_session` keep the full state.
+pub(super) fn session_reply(method: &str, result: Result<Value, Error>) -> Value {
     let text = match result {
         Ok(value) => {
             let id = value.get("id").and_then(Value::as_str).unwrap_or("?");
             let status = value.get("status").and_then(Value::as_str).unwrap_or("?");
             let rev = value.get("rev").and_then(Value::as_u64).unwrap_or(0);
-            let next = match status {
-                "handover" => "It now waits for pickup: another agent takes it over with start_session resume_session_id and expected_rev.".to_owned(),
-                "closed" => "It is closed.".to_owned(),
+            if method == "session.update" {
+                let mut out = format!("Session `{id}` ({status}, rev {rev}).");
+                if let Some(changes) = value.get("changes").and_then(Value::as_array)
+                    && !changes.is_empty()
+                {
+                    out.push_str("\nChanges:");
+                    for change in changes {
+                        if let Some(line) = change.as_str() {
+                            out.push_str(&format!("\n- {line}"));
+                        }
+                    }
+                }
+                if let Some(warnings) = value.get("warnings").and_then(Value::as_array)
+                    && !warnings.is_empty()
+                {
+                    out.push_str("\nWarnings:");
+                    for warning in warnings {
+                        if let Some(line) = warning.as_str() {
+                            out.push_str(&format!("\n- {line}"));
+                        }
+                    }
+                }
+                return json!({"content":[{"type":"text","text":out}],"isError":false});
+            }
+            let next = match (status, value["continued_by"].as_str()) {
+                ("handover", Some(next)) => format!("Work continued in session `{next}`."),
+                ("handover", None) => "It now waits for pickup: another agent takes it over with start_session resume_session_id and expected_rev.".to_owned(),
+                ("closed", _) => "It is closed.".to_owned(),
                 _ => format!("Use expected_rev={rev} for the next update; call get_work_session after Conflict."),
             };
             let candidates = value
@@ -593,15 +638,28 @@ mod tests {
         let start =
             serde_json::from_value(json!({"goal":"Ship","constraints":["do not push"]})).unwrap();
         assert!(request("start_session", &start).is_ok());
-        let reply = session_reply(Ok(json!({"id":"ab","status":"handover","rev":4})));
+        let cont = serde_json::from_value(json!({
+            "continues_session":"0123456789abcdef","expected_rev":4
+        }))
+        .unwrap();
+        let (method, params) = request("start_session", &cont).unwrap();
+        assert_eq!(method, "session.start");
+        assert_eq!(params["continues_session"], "0123456789abcdef");
+        let reply = session_reply(
+            "session.close",
+            Ok(json!({"id":"ab","status":"handover","rev":4})),
+        );
         assert!(
             reply["content"][0]["text"]
                 .as_str()
                 .unwrap()
                 .contains("waits for pickup")
         );
-        let fresh = session_reply(Ok(json!({"id":"cd","status":"open","rev":1,
-            "candidates":[{"id":"ab","status":"handover"}]})));
+        let fresh = session_reply(
+            "session.start",
+            Ok(json!({"id":"cd","status":"open","rev":1,
+            "candidates":[{"id":"ab","status":"handover"}]})),
+        );
         assert!(
             fresh["content"][0]["text"]
                 .as_str()
@@ -623,16 +681,38 @@ mod tests {
     }
 
     #[test]
-    fn replies_return_full_state_and_precise_daemon_validation() {
-        let ok = session_reply(Ok(json!({
-            "id":"ab","status":"open","rev":4,"goal":"Ship","items":[{"id":"api","text":"API"}]
-        })));
-        let text = ok["content"][0]["text"].as_str().unwrap();
+    fn replies_return_compact_updates_full_reads_and_precise_daemon_validation() {
+        let full = session_reply(
+            "session.get",
+            Ok(json!({
+                "id":"ab","status":"open","rev":4,"goal":"Ship","items":[{"id":"api","text":"API"}]
+            })),
+        );
+        let text = full["content"][0]["text"].as_str().unwrap();
+        assert!(text.starts_with("Session `ab` (open, rev 4)."));
         assert!(text.contains("expected_rev=4") && text.contains("\"items\""));
-        let bad = session_reply(Err(Error::InvalidWorkState {
-            field: "operations[0].id".into(),
-            reason: "item not found".into(),
-        }));
+
+        let compact = session_reply(
+            "session.update",
+            Ok(json!({
+                "id":"ab","status":"open","rev":5,
+                "changes":["started `api`","claimed `c1` (cargo test): PASS"],
+                "warnings":["active decisions at 10/12 (near cap)"]
+            })),
+        );
+        let text = compact["content"][0]["text"].as_str().unwrap();
+        assert_eq!(
+            text,
+            "Session `ab` (open, rev 5).\nChanges:\n- started `api`\n- claimed `c1` (cargo test): PASS\nWarnings:\n- active decisions at 10/12 (near cap)"
+        );
+
+        let bad = session_reply(
+            "session.update",
+            Err(Error::InvalidWorkState {
+                field: "operations[0].id".into(),
+                reason: "item not found".into(),
+            }),
+        );
         assert_eq!(bad["isError"], true);
         assert_eq!(
             bad["content"][0]["text"],

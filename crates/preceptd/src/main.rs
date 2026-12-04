@@ -284,22 +284,59 @@ async fn peer(mut stream: Stream, service: Service, permit: Arc<OwnedSemaphorePe
             .and_then(Value::as_str)
             .and_then(activity::client_label);
         // The work session the request belongs to (precept-mcp remembers it):
-        // evidence only, removed before the method sees its parameters.
+        // evidence and memory attribution, removed before method decoding.
         let session = request
             .params
             .as_object_mut()
             .and_then(|o| o.remove("session"))
             .and_then(|v| v.as_str().map(str::to_owned))
             .filter(|s| s.len() <= 32 && s.bytes().all(|b| b.is_ascii_hexdigit()));
-        let result = {
+        // Optional linked worktree path for agent requests: daemon-verified
+        // on every request against the project's `.git/worktrees` registry.
+        let worktree_raw =
+            if matches!(&access, Access::Agent { .. }) && method != "project.worktree" {
+                request
+                    .params
+                    .as_object_mut()
+                    .and_then(|o| o.remove("worktree"))
+            } else {
+                None
+            };
+        let (result, checkout) = {
             let service = service.clone();
             let held = permit.clone();
             let auth = authority.clone();
+            let session_for_query = session.clone();
             // A timed-out blocking job retains its admission slot.
             let job = tokio::task::spawn_blocking(move || {
                 let _held = held;
-                auth.check()?;
-                service.query(&auth, request)
+                if let Err(e) = auth.check() {
+                    return (Err(e), None);
+                }
+                let checkout = match worktree_raw {
+                    None => None,
+                    Some(Value::String(path)) => match auth.access() {
+                        Access::Agent { project } => {
+                            match service
+                                .profiles
+                                .resolve_worktree(&project, std::path::Path::new(&path))
+                            {
+                                Ok(Some(wt)) => Some(wt),
+                                Ok(None) => return (Err(Error::ScopeMismatch), None),
+                                Err(e) => return (Err(e), None),
+                            }
+                        }
+                        _ => return (Err(Error::InvalidRequest), None),
+                    },
+                    Some(_) => return (Err(Error::InvalidRequest), None),
+                };
+                let res = service.query(
+                    &auth,
+                    request,
+                    session_for_query.as_deref(),
+                    checkout.as_ref(),
+                );
+                (res, checkout)
             });
             let limit = if matches!(
                 method.as_str(),
@@ -310,13 +347,16 @@ async fn peer(mut stream: Stream, service: Service, permit: Arc<OwnedSemaphorePe
                 Duration::from_secs(5)
             };
             match tokio::time::timeout(limit, job).await {
-                Ok(Ok(r)) => r,
-                Ok(Err(_)) => Err(Error::Unavailable),
-                Err(_) => Err(if uncertain_mutation(&method) {
-                    Error::OutcomeUnknown
-                } else {
-                    Error::Timeout
-                }),
+                Ok(Ok(pair)) => pair,
+                Ok(Err(_)) => (Err(Error::Unavailable), None),
+                Err(_) => (
+                    Err(if uncertain_mutation(&method) {
+                        Error::OutcomeUnknown
+                    } else {
+                        Error::Timeout
+                    }),
+                    None,
+                ),
             }
         };
         // Mutation dispatch itself establishes admission. A later revocation
@@ -387,7 +427,11 @@ async fn peer(mut stream: Stream, service: Service, permit: Arc<OwnedSemaphorePe
                                     .map(str::to_owned),
                                 _ => None,
                             },
-                            stamp: stamp::Stamp::now(&service.profiles, project),
+                            stamp: stamp::Stamp::now_in(
+                                &service.profiles,
+                                project,
+                                checkout.as_ref(),
+                            ),
                         },
                     );
                 }
@@ -516,7 +560,11 @@ fn main() {
 fn uncertain_mutation(method: &str) -> bool {
     matches!(
         method,
-        "profile.mutate" | "sessions.handoff" | "profile.sync.apply"
+        "profile.mutate"
+            | "sessions.handoff"
+            | "profile.sync.apply"
+            | "memories.forgotten.restore"
+            | "memories.forgotten.delete"
     )
 }
 

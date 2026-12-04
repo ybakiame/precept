@@ -22,6 +22,13 @@ pub(super) const DAY_MS: u64 = 86_400_000;
 pub const FADE_AFTER_DAYS: u64 = 60;
 /// Confirmation window for notes that have never been recalled or reaffirmed.
 pub const UNUSED_FADE_AFTER_DAYS: u64 = 30;
+/// Age in days after which an un-recalled, un-reaffirmed note appears in upkeep.
+pub const UNUSED_UPKEEP_DAYS: u64 = 14;
+/// Days an agent-forgotten note stays recoverable by the operator.
+pub const FORGOTTEN_RETENTION_DAYS: u64 = 14;
+pub const FORGOTTEN_RETENTION_MS: u64 = FORGOTTEN_RETENTION_DAYS * DAY_MS;
+/// Maximum recently forgotten notes retained per project.
+pub const MAX_FORGOTTEN: usize = 64;
 /// Days without confirmation after which reads carry a verify-first notice.
 pub const NOTICE_AFTER_DAYS: u64 = 7;
 /// Confirmations after which a caution, lesson or attempt is filed once as a
@@ -102,6 +109,8 @@ pub struct Entry {
     /// Who wrote the current body: the agent's client label, `operator`, or
     /// none when unknown.
     pub by: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_by: Option<String>,
     /// The work session it was written in, if any.
     #[serde(default)]
     pub session: Option<String>,
@@ -211,6 +220,28 @@ impl Entry {
             kind: self.kind,
             title: &self.title,
         }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Forgotten {
+    pub entry: Entry,
+    pub forgotten_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forgotten_by: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resolved_attempts: Vec<String>,
+}
+
+impl Forgotten {
+    pub fn view(&self, now: u64) -> serde_json::Value {
+        let mut v = self.entry.view(now);
+        v["forgotten_ms"] = serde_json::json!(self.forgotten_ms);
+        v["forgotten_by"] = serde_json::json!(self.forgotten_by);
+        v["expires_ms"] =
+            serde_json::json!(self.forgotten_ms.saturating_add(FORGOTTEN_RETENTION_MS));
+        v
     }
 }
 

@@ -151,6 +151,7 @@ fn work(context: &Value) -> String {
     for s in &sessions {
         let status = match s.get("status").and_then(Value::as_str) {
             Some("open") => "open",
+            Some("handover") if s["continued_by"].is_string() => "continued",
             Some("handover") => "waiting for pickup",
             _ => "closed",
         };
@@ -490,7 +491,27 @@ fn rule_index_entry(rule: &Value, state: Option<&str>, max_bytes: usize) -> Stri
 /// Renders `context` (the `context.get` projection) for `project`.
 pub fn render(project: &str, context: &Value, moment: Moment) -> String {
     let mut out = String::new();
-    out.push_str(&format!("# Precept: context for {project}\n\n"));
+    let wt_suffix = context
+        .get("worktree")
+        .and_then(Value::as_object)
+        .and_then(|wt| {
+            let folder = wt
+                .get("folder")
+                .and_then(Value::as_str)
+                .map(|s| one_line(s, 128))
+                .filter(|s| !s.is_empty())?;
+            let branch = wt
+                .get("branch")
+                .and_then(Value::as_str)
+                .map(|s| one_line(s, 128))
+                .filter(|s| !s.is_empty());
+            Some(match branch {
+                Some(b) => format!(" (worktree `{folder}`, branch `{b}`)"),
+                None => format!(" (worktree `{folder}`)"),
+            })
+        })
+        .unwrap_or_default();
+    out.push_str(&format!("# Precept: context for {project}{wt_suffix}\n\n"));
     if moment == Moment::Compact {
         out.push_str(
             "Your conversation was compacted. These rules still apply; call \

@@ -8,17 +8,28 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::model::{
-    BRIEF_BYTES, BRIEF_ENVIRONMENT, BRIEF_RELEVANT, Dispute, Entry, Kind, MAX_BASIS, MAX_BODY,
-    MAX_DISPUTE_REASON, MAX_ENTRIES, MAX_TITLE, PROPOSE_AFTER, Remembered,
+    BRIEF_BYTES, BRIEF_ENVIRONMENT, BRIEF_RELEVANT, DAY_MS, Dispute, Entry, FORGOTTEN_RETENTION_MS,
+    Forgotten, Kind, MAX_BASIS, MAX_BODY, MAX_DISPUTE_REASON, MAX_ENTRIES, MAX_FORGOTTEN,
+    MAX_TITLE, PROPOSE_AFTER, Remembered, UNUSED_UPKEEP_DAYS,
 };
 use super::ranking::terms;
 use super::validation::{new_id, normal, text, valid_id};
+
+const MAX_MEMORY_FILE: u64 = 768 * 1024;
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
     format: u32,
     entries: Vec<Entry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    forgotten: Vec<Forgotten>,
+}
+
+fn prune_forgotten(forgotten: &mut Vec<Forgotten>, now: u64) {
+    forgotten.retain(|f| now.saturating_sub(f.forgotten_ms) < FORGOTTEN_RETENTION_MS);
+    forgotten.sort_by_key(|f| std::cmp::Reverse(f.forgotten_ms));
+    forgotten.truncate(MAX_FORGOTTEN);
 }
 
 /// An attempt whose resolving lesson is gone is open again.
@@ -69,28 +80,107 @@ impl Memory {
             lock: Mutex::new(()),
         }
     }
-    fn load(state: &StateDir, project: &str) -> Result<Vec<Entry>, Error> {
-        let Some(text) = state.read(&file_name(project))? else {
-            return Ok(Vec::new());
+    fn load_file(state: &StateDir, project: &str) -> Result<File, Error> {
+        let Some(text) = state.read_bounded(&file_name(project), MAX_MEMORY_FILE)? else {
+            return Ok(File {
+                format: 1,
+                entries: Vec::new(),
+                forgotten: Vec::new(),
+            });
         };
-        let file: File = serde_json::from_str(&text).map_err(|_| Error::InvalidRequest)?;
-        if file.format != 1 || file.entries.len() > MAX_ENTRIES {
+        let mut file: File = serde_json::from_str(&text).map_err(|_| Error::InvalidRequest)?;
+        if file.format != 1
+            || file.entries.len() > MAX_ENTRIES
+            || file.forgotten.len() > MAX_FORGOTTEN
+        {
             return Err(Error::InvalidRequest);
         }
-        Ok(file.entries)
+        let before = file.forgotten.len();
+        prune_forgotten(&mut file.forgotten, now_ms());
+        if file.forgotten.len() != before {
+            Self::write_file(state, project, &file)?;
+        }
+        Ok(file)
     }
-    fn save(state: &StateDir, project: &str, entries: Vec<Entry>) -> Result<(), Error> {
-        let body = serde_json::to_vec_pretty(&File { format: 1, entries })
-            .map_err(|_| Error::Unavailable)?;
-        state.write(&file_name(project), &body)
+    fn write_file(state: &StateDir, project: &str, file: &File) -> Result<(), Error> {
+        let body = serde_json::to_vec(file).map_err(|_| Error::Unavailable)?;
+        state.write_bounded(&file_name(project), &body, MAX_MEMORY_FILE)
+    }
+    fn save_file(state: &StateDir, project: &str, mut file: File) -> Result<(), Error> {
+        prune_forgotten(&mut file.forgotten, now_ms());
+        Self::write_file(state, project, &file)
     }
     /// Every entry, heaviest first (the operator's read).
     pub fn list(&self, state: &StateDir, project: &str) -> Result<Vec<Entry>, Error> {
         let _held = self.lock.lock().unwrap();
-        let mut all = Self::load(state, project)?;
+        let mut all = Self::load_file(state, project)?.entries;
         let now = now_ms();
         all.sort_by(|a, b| b.weight(now).total_cmp(&a.weight(now)));
         Ok(all)
+    }
+    /// Every non-expired agent-forgotten entry, newest first (operator only).
+    pub fn list_forgotten(&self, state: &StateDir, project: &str) -> Result<Vec<Forgotten>, Error> {
+        let _held = self.lock.lock().unwrap();
+        let file = Self::load_file(state, project)?;
+        Ok(file.forgotten)
+    }
+    /// Restores a recently forgotten entry back to active memory (operator only).
+    pub fn restore_forgotten(
+        &self,
+        state: &StateDir,
+        project: &str,
+        id: &str,
+    ) -> Result<Entry, Error> {
+        if !valid_id(id) {
+            return Err(Error::InvalidRequest);
+        }
+        let _held = self.lock.lock().unwrap();
+        let mut file = Self::load_file(state, project)?;
+        let pos = file
+            .forgotten
+            .iter()
+            .position(|f| f.entry.id == id)
+            .ok_or(Error::NotFound)?;
+        let candidate = &file.forgotten[pos].entry;
+        let key = normal(&candidate.title);
+        if file
+            .entries
+            .iter()
+            .any(|e| e.kind == candidate.kind && normal(&e.title) == key)
+        {
+            return Err(Error::Conflict);
+        }
+        if file.entries.len() >= MAX_ENTRIES {
+            return Err(Error::Capacity);
+        }
+        let forgotten = file.forgotten.remove(pos);
+        let mut restored = forgotten.entry;
+        restored.updated_ms = now_ms();
+        for attempt in &mut file.entries {
+            if attempt.resolved_by.is_none() && forgotten.resolved_attempts.contains(&attempt.id) {
+                attempt.resolved_by = Some(restored.id.clone());
+            }
+        }
+        file.entries.push(restored);
+        unlink_missing(&mut file.entries);
+        let out = file.entries.last().ok_or(Error::Unavailable)?.clone();
+        Self::save_file(state, project, file)?;
+        Ok(out)
+    }
+    /// Permanently removes a recently forgotten entry (operator only).
+    pub fn delete_forgotten(&self, state: &StateDir, project: &str, id: &str) -> Result<(), Error> {
+        if !valid_id(id) {
+            return Err(Error::InvalidRequest);
+        }
+        let _held = self.lock.lock().unwrap();
+        let mut file = Self::load_file(state, project)?;
+        let pos = file
+            .forgotten
+            .iter()
+            .position(|f| f.entry.id == id)
+            .ok_or(Error::NotFound)?;
+        file.forgotten.remove(pos);
+        Self::save_file(state, project, file)
     }
     /// Adds an entry, or updates the one of the same kind and title: the same
     /// body reaffirms it, another body corrects it. Past the bound, the
@@ -135,7 +225,8 @@ impl Memory {
             return Err(Error::InvalidRequest);
         }
         let _held = self.lock.lock().unwrap();
-        let mut all = Self::load(state, project)?;
+        let mut file = Self::load_file(state, project)?;
+        let all = &mut file.entries;
         let replaced_index = if let Some(id) = replaces {
             let index = all.iter().position(|e| e.id == id).ok_or(Error::NotFound)?;
             check_current(&all[index])?;
@@ -189,6 +280,7 @@ impl Memory {
                     updated_ms: now,
                     confirmed_ms: now,
                     edited_by_operator: false,
+                    created_by: by.clone(),
                     by,
                     session,
                     history: vec![],
@@ -227,8 +319,8 @@ impl Memory {
         if let Some(attempt) = resolves.and_then(|id| all.iter_mut().find(|e| e.id == id)) {
             attempt.resolved_by = Some(entry.id.clone());
         }
-        unlink_missing(&mut all);
-        Self::save(state, project, all)?;
+        unlink_missing(all);
+        Self::save_file(state, project, file)?;
         Ok((entry, what))
     }
     /// An entry is still true: one more confirmation, with the basis that
@@ -280,8 +372,11 @@ impl Memory {
             return Err(Error::InvalidRequest);
         }
         let _held = self.lock.lock().unwrap();
-        let all = Self::load(state, project)?;
-        all.into_iter().find(|e| e.id == id).ok_or(Error::NotFound)
+        let file = Self::load_file(state, project)?;
+        file.entries
+            .into_iter()
+            .find(|e| e.id == id)
+            .ok_or(Error::NotFound)
     }
     /// Whether `e` should now be filed as a suggested rule: a caution, lesson
     /// or attempt confirmed [`PROPOSE_AFTER`] times, not filed before.
@@ -305,7 +400,10 @@ impl Memory {
             Ok(())
         })
     }
-    /// Removes an entry (an agent's `forget`, the operator's delete).
+    /// Removes an entry. An agent's `forget` moves the entry to the bounded
+    /// 14-day recently-forgotten list so the operator can recover or purge it;
+    /// the operator's delete removes it immediately.
+    #[cfg(test)]
     pub fn forget(
         &self,
         state: &StateDir,
@@ -313,18 +411,52 @@ impl Memory {
         id: &str,
         agent: bool,
     ) -> Result<(), Error> {
+        self.forget_by(state, project, id, agent, None)
+    }
+    pub fn forget_by(
+        &self,
+        state: &StateDir,
+        project: &str,
+        id: &str,
+        agent: bool,
+        by: Option<String>,
+    ) -> Result<(), Error> {
         if !valid_id(id) {
             return Err(Error::InvalidRequest);
         }
         let _held = self.lock.lock().unwrap();
-        let mut all = Self::load(state, project)?;
-        let index = all.iter().position(|e| e.id == id).ok_or(Error::NotFound)?;
+        let mut file = Self::load_file(state, project)?;
+        let index = file
+            .entries
+            .iter()
+            .position(|e| e.id == id)
+            .ok_or(Error::NotFound)?;
         if agent {
-            check_current(&all[index])?;
+            check_current(&file.entries[index])?;
+            if file.entries[index].pinned || file.entries[index].edited_by_operator {
+                return Err(Error::MemoryProtected);
+            }
+            let removed = file.entries.remove(index);
+            let resolved_attempts = file
+                .entries
+                .iter()
+                .filter(|e| e.resolved_by.as_deref() == Some(removed.id.as_str()))
+                .map(|e| e.id.clone())
+                .collect();
+            file.forgotten.insert(
+                0,
+                Forgotten {
+                    entry: removed,
+                    forgotten_ms: now_ms(),
+                    forgotten_by: by,
+                    resolved_attempts,
+                },
+            );
+        } else {
+            file.entries.remove(index);
         }
-        all.remove(index);
-        unlink_missing(&mut all);
-        Self::save(state, project, all)
+        unlink_missing(&mut file.entries);
+        Self::save_file(state, project, file)
     }
     /// Removes multiple entries atomically (the operator's batch delete).
     pub fn forget_batch(
@@ -338,21 +470,23 @@ impl Memory {
         }
         let targets: std::collections::BTreeSet<&str> = ids.iter().map(String::as_str).collect();
         let _held = self.lock.lock().unwrap();
-        let mut all = Self::load(state, project)?;
-        let before = all.len();
-        all.retain(|e| !targets.contains(e.id.as_str()));
-        let removed = before - all.len();
+        let mut file = Self::load_file(state, project)?;
+        let before = file.entries.len();
+        file.entries.retain(|e| !targets.contains(e.id.as_str()));
+        let removed = before - file.entries.len();
         if removed > 0 {
-            unlink_missing(&mut all);
-            Self::save(state, project, all)?;
+            unlink_missing(&mut file.entries);
+            Self::save_file(state, project, file)?;
         }
         Ok(removed)
     }
-    /// Removes every entry (the operator's clear).
+    /// Removes every active entry (the operator's clear).
     pub fn clear(&self, state: &StateDir, project: &str) -> Result<usize, Error> {
         let _held = self.lock.lock().unwrap();
-        let n = Self::load(state, project)?.len();
-        Self::save(state, project, vec![])?;
+        let mut file = Self::load_file(state, project)?;
+        let n = file.entries.len();
+        file.entries.clear();
+        Self::save_file(state, project, file)?;
         Ok(n)
     }
     /// The operator's edit: a new title or body (a correction by the
@@ -371,7 +505,8 @@ impl Memory {
         let title = title.map(|t| text(t, MAX_TITLE)).transpose()?;
         let body = body.map(|b| text(b, MAX_BODY)).transpose()?;
         let _held = self.lock.lock().unwrap();
-        let mut all = Self::load(state, project)?;
+        let mut file = Self::load_file(state, project)?;
+        let all = &mut file.entries;
         if let Some(t) = &title {
             let (kind, key) = match all.iter().find(|e| e.id == id) {
                 Some(e) => (e.kind, normal(t)),
@@ -400,7 +535,7 @@ impl Memory {
         }
         e.updated_ms = now;
         let out = e.clone();
-        Self::save(state, project, all)?;
+        Self::save_file(state, project, file)?;
         Ok(out)
     }
     /// Clears the dispute, optionally putting back an earlier body.
@@ -436,23 +571,44 @@ impl Memory {
             return Err(Error::InvalidRequest);
         }
         let _held = self.lock.lock().unwrap();
-        let mut all = Self::load(state, project)?;
+        let mut file = Self::load_file(state, project)?;
         let now = now_ms();
-        let e = all.iter_mut().find(|e| e.id == id).ok_or(Error::NotFound)?;
+        let e = file
+            .entries
+            .iter_mut()
+            .find(|e| e.id == id)
+            .ok_or(Error::NotFound)?;
         f(e, now)?;
         let out = e.clone();
-        Self::save(state, project, all)?;
+        Self::save_file(state, project, file)?;
         Ok(out)
     }
     /// Entries matching `query` (case-insensitive, in title or body) and
     /// `kind`, heaviest first, at most `limit`; each returned counts a
     /// recall.
+    #[cfg(test)]
     pub fn recall(
         &self,
         state: &StateDir,
         project: &str,
         query: Option<&str>,
         kind: Option<Kind>,
+        limit: usize,
+    ) -> Result<Vec<Entry>, Error> {
+        self.recall_filtered(state, project, query, kind, None, None, limit)
+    }
+    /// Filtered [`Self::recall`]: optional `mine` (Some(caller_label) filters
+    /// to notes written or last updated by that label) and `since_ms`
+    /// (`updated_ms >= since_ms`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn recall_filtered(
+        &self,
+        state: &StateDir,
+        project: &str,
+        query: Option<&str>,
+        kind: Option<Kind>,
+        mine: Option<Option<&str>>,
+        since_ms: Option<u64>,
         limit: usize,
     ) -> Result<Vec<Entry>, Error> {
         let query = query
@@ -462,7 +618,8 @@ impl Memory {
             return Err(Error::InvalidRequest);
         }
         let _held = self.lock.lock().unwrap();
-        let mut all = Self::load(state, project)?;
+        let mut file = Self::load_file(state, project)?;
+        let all = &mut file.entries;
         let now = now_ms();
         let terms = query.as_deref().map(terms).unwrap_or_default();
         // Each entry's score: matched terms, a title match counting double;
@@ -470,7 +627,12 @@ impl Memory {
         let mut hits: Vec<(usize, usize)> = all
             .iter()
             .enumerate()
-            .filter(|(_, e)| e.current() && kind.is_none_or(|k| e.kind == k))
+            .filter(|(_, e)| {
+                e.current()
+                    && kind.is_none_or(|k| e.kind == k)
+                    && matches_mine(e, mine)
+                    && since_ms.is_none_or(|ts| e.updated_ms >= ts)
+            })
             .filter_map(|(i, e)| {
                 if terms.is_empty() {
                     return Some((i, 0));
@@ -499,8 +661,41 @@ impl Memory {
             all[*i].recalls = all[*i].recalls.saturating_add(1);
         }
         let out = hits.iter().map(|i| all[*i].clone()).collect();
-        Self::save(state, project, all)?;
+        Self::save_file(state, project, file)?;
         Ok(out)
+    }
+
+    /// Upkeep index for tidying project memory, without counting recalls.
+    /// Lists candidates strictly in this order:
+    /// 1. notes this session wrote,
+    /// 2. duplicates (same kind and near-identical title),
+    /// 3. notes never recalled or reaffirmed and older than [`UNUSED_UPKEEP_DAYS`],
+    /// 4. fading notes,
+    /// 5. unresolved attempts,
+    /// 6. disputed notes.
+    #[allow(clippy::too_many_arguments)]
+    pub fn upkeep(
+        &self,
+        state: &StateDir,
+        project: &str,
+        session: Option<&str>,
+        kind: Option<Kind>,
+        mine: Option<Option<&str>>,
+        since_ms: Option<u64>,
+        limit: usize,
+    ) -> Result<Vec<Value>, Error> {
+        let _held = self.lock.lock().unwrap();
+        let file = Self::load_file(state, project)?;
+        let now = now_ms();
+        Ok(build_upkeep(
+            &file.entries,
+            now,
+            session,
+            kind,
+            mine,
+            since_ms,
+            limit,
+        ))
     }
 
     /// The notes eligible for suggestions, without bodies or recall side effects.
@@ -585,4 +780,209 @@ impl Memory {
             .collect();
         serde_json::json!({"counts": counts, "environment": environment, "relevant": relevant})
     }
+}
+
+fn matches_mine(entry: &Entry, mine: Option<Option<&str>>) -> bool {
+    match mine {
+        None => true,
+        Some(Some(label)) => {
+            entry.by.as_deref() == Some(label)
+                || entry
+                    .created_by
+                    .as_deref()
+                    .or_else(|| entry.history.last().and_then(|old| old.by.as_deref()))
+                    == Some(label)
+        }
+        Some(None) => false,
+    }
+}
+
+fn canonical_title_words(title: &str) -> Vec<char> {
+    title
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() {
+                c.to_lowercase().next().unwrap_or(c)
+            } else {
+                ' '
+            }
+        })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .collect()
+}
+
+fn near_duplicate_title(a: &[char], b: &[char]) -> bool {
+    if a == b {
+        return !a.is_empty();
+    }
+    if a.len().min(b.len()) < 6 {
+        return false;
+    }
+    if a.len().abs_diff(b.len()) > 2 {
+        return false;
+    }
+    // Only cells within two edits of the diagonal can affect the result.
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    let mut curr = vec![3; b.len() + 1];
+    for (i, ca) in a.iter().enumerate() {
+        let row = i + 1;
+        let first = row.saturating_sub(2).max(1);
+        let last = (row + 2).min(b.len());
+        curr[first - 1] = if first == 1 { row } else { 3 };
+        if last < b.len() {
+            curr[last + 1] = 3;
+        }
+        let mut row_min = curr[first - 1];
+        for col in first..=last {
+            let cost = usize::from(*ca != b[col - 1]);
+            curr[col] = (prev[col] + 1)
+                .min(curr[col - 1] + 1)
+                .min(prev[col - 1] + cost);
+            row_min = row_min.min(curr[col]);
+        }
+        if row_min > 2 {
+            return false;
+        }
+        std::mem::swap(&mut prev, &mut curr);
+    }
+    prev[b.len()] <= 2
+}
+
+pub(super) fn build_upkeep(
+    entries: &[Entry],
+    now: u64,
+    session: Option<&str>,
+    kind: Option<Kind>,
+    mine: Option<Option<&str>>,
+    since_ms: Option<u64>,
+    limit: usize,
+) -> Vec<Value> {
+    // Only non-replaced notes matching optional filters enter upkeep.
+    let candidates: Vec<&Entry> = entries
+        .iter()
+        .filter(|e| {
+            e.replaced_by.is_none()
+                && kind.is_none_or(|k| e.kind == k)
+                && matches_mine(e, mine)
+                && since_ms.is_none_or(|ts| e.updated_ms >= ts)
+        })
+        .collect();
+
+    // Detect near-duplicate siblings among current notes of the same kind
+    // (comparing against all current notes of the project so filtered views
+    // still surface duplicates accurately).
+    let mut duplicate_of: std::collections::HashMap<&str, (&str, &str)> =
+        std::collections::HashMap::new();
+    let current_all: Vec<_> = entries
+        .iter()
+        .filter(|e| e.current())
+        .map(|e| (e, canonical_title_words(&e.title)))
+        .collect();
+    for (i, (a, title_a)) in current_all.iter().enumerate() {
+        for (b, title_b) in current_all.iter().skip(i + 1) {
+            if a.kind == b.kind && near_duplicate_title(title_a, title_b) {
+                duplicate_of
+                    .entry(a.id.as_str())
+                    .or_insert((b.id.as_str(), b.title.as_str()));
+                duplicate_of
+                    .entry(b.id.as_str())
+                    .or_insert((a.id.as_str(), a.title.as_str()));
+            }
+        }
+    }
+
+    let reasons_for = |e: &Entry| -> Vec<(&'static str, String)> {
+        let mut r = Vec::new();
+        let unverified_days = now.saturating_sub(e.confirmed_ms) / DAY_MS;
+        if session.is_some() && e.session.as_deref() == session && e.current() {
+            r.push(("this_session", "written in this session".to_owned()));
+        }
+        if e.current()
+            && let Some((other_id, other_title)) = duplicate_of.get(e.id.as_str())
+        {
+            r.push((
+                "duplicate",
+                format!("possible duplicate of {other_id} ({other_title})"),
+            ));
+        }
+        if e.current()
+            && !e.pinned
+            && !e.edited_by_operator
+            && e.recalls == 0
+            && !e.ever_reaffirmed
+            && e.confirmations == 0
+            && unverified_days >= UNUSED_UPKEEP_DAYS
+        {
+            r.push((
+                "unused",
+                format!("never recalled or reaffirmed ({unverified_days}d old)"),
+            ));
+        }
+        if e.current() && e.fading(now) {
+            r.push((
+                "fading",
+                format!("fading ({unverified_days}d since last confirmation)"),
+            ));
+        }
+        if e.current() && e.kind == Kind::Attempt && e.resolved_by.is_none() {
+            r.push(("unresolved_attempt", "unresolved attempt".to_owned()));
+        }
+        if let Some(d) = &e.disputed {
+            r.push(("disputed", format!("disputed: {}", d.reason)));
+        }
+        r
+    };
+
+    // Bucket strictly in priority order, deduplicating each note at its first bucket.
+    let mut ranked: Vec<(u8, u64, &Entry, &'static str, Vec<String>)> = Vec::new();
+    for e in candidates {
+        let r = reasons_for(e);
+        let Some(primary_cat) = r.first().map(|(c, _)| *c) else {
+            continue;
+        };
+        let bucket = match primary_cat {
+            "this_session" => 0,
+            "duplicate" => 1,
+            "unused" => 2,
+            "fading" => 3,
+            "unresolved_attempt" => 4,
+            _ => 5,
+        };
+        let sort_key = match bucket {
+            0 | 5 => u64::MAX.saturating_sub(e.updated_ms),
+            _ => e.confirmed_ms,
+        };
+        let reasons: Vec<String> = r.into_iter().map(|(_, text)| text).collect();
+        ranked.push((bucket, sort_key, e, primary_cat, reasons));
+    }
+    ranked.sort_by(|a, b| {
+        a.0.cmp(&b.0)
+            .then_with(|| a.1.cmp(&b.1))
+            .then_with(|| a.2.id.cmp(&b.2.id))
+    });
+    ranked.truncate(limit.clamp(1, 50));
+    ranked
+        .into_iter()
+        .map(|(_, _, e, category, reasons)| {
+            let reason = reasons.join("; ");
+            let unverified_days = now.saturating_sub(e.confirmed_ms) / DAY_MS;
+            json!({
+                "id": e.id,
+                "kind": e.kind,
+                "title": e.title,
+                "category": category,
+                "reason": reason,
+                "reasons": reasons,
+                "pinned": e.pinned,
+                "edited_by_operator": e.edited_by_operator,
+                "confirmations": e.confirmations,
+                "recalls": e.recalls,
+                "unverified_days": unverified_days,
+            })
+        })
+        .collect()
 }

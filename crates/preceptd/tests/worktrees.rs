@@ -1,0 +1,403 @@
+//! End-to-end regressions for automatic serving of linked Git worktrees:
+//! daemon verification, worktree-local context/rules/stamps, shared project
+//! memory/sessions, hooks (session-start, pre-tool, prompt), forged `.git`,
+//! mismatched registry entries, symlinked worktrees, unregistered repos,
+//! cross-project isolation, and removal.
+#[allow(dead_code)]
+#[path = "support/mcp.rs"]
+mod mcp;
+#[allow(dead_code)]
+mod support;
+use mcp::Mcp;
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::Write,
+    path::Path,
+    process::{Command, Stdio},
+};
+use support::*;
+
+fn git(root: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+fn init_repo(root: &Path) {
+    git(root, &["init", "-q", "-b", "main"]);
+    git(root, &["config", "user.name", "Synthetic"]);
+    git(root, &["config", "user.email", "synthetic@example.invalid"]);
+    git(root, &["config", "core.autocrlf", "false"]);
+    fs::write(root.join("README.md"), "main repo\n").unwrap();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-qm", "initial"]);
+}
+
+fn run_hook(
+    f: &Fixture,
+    project: &str,
+    root: &Path,
+    event: &str,
+    stdin: &str,
+) -> (bool, String, String) {
+    let cap = f.daemon.location.credential_path(Some(project)).unwrap();
+    let mut child = Command::new(exe("precept-hook"))
+        .arg("--runtime-dir")
+        .arg(&f.daemon.location.runtime_dir)
+        .arg("--endpoint")
+        .arg(&f.daemon.location.endpoint)
+        .args(["--project", project, "--vendor", "claude", "--event", event])
+        .arg("--capability-file")
+        .arg(&cap)
+        .arg("--root")
+        .arg(root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(stdin.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    (
+        out.status.success(),
+        String::from_utf8(out.stdout).unwrap(),
+        String::from_utf8(out.stderr).unwrap(),
+    )
+}
+
+#[test]
+fn linked_worktree_serves_checkout_state_shares_project_state_and_hooks_work() {
+    let f = Fixture::created();
+    let b = f.daemon.enable();
+    let alpha_root = f.temp.path().join("alpha").canonicalize().unwrap();
+    init_repo(&alpha_root);
+    let main_head = git(&alpha_root, &["rev-parse", "HEAD"]);
+    f.register(&b, "alpha");
+    f.register(&b, "beta");
+    f.daemon
+        .control("project.propose", json!({"name":"alpha","enabled":true}))
+        .unwrap();
+    f.daemon
+        .control("project.gate", json!({"name":"alpha","enabled":true}))
+        .unwrap();
+
+    // Add a real linked worktree on a new branch with its own rule and commit.
+    let wt_root = f.temp.path().canonicalize().unwrap().join("alpha-wt-feat");
+    git(
+        &alpha_root,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "feat/wt-test",
+            wt_root.to_str().unwrap(),
+        ],
+    );
+    fs::create_dir_all(wt_root.join(".precept/rules")).unwrap();
+    fs::write(
+        wt_root.join(".precept/rules/wt-rule.md"),
+        "+++\nkey = \"wt-only\"\ntitle = \"Worktree rule\"\nenforcement = \"hard\"\n[[guard]]\ntool = \"shell\"\ndeny = \"danger-wt-cmd\"\n+++\nOnly in the linked worktree.\n",
+    )
+    .unwrap();
+    git(&wt_root, &["add", ".precept/rules/wt-rule.md"]);
+    git(&wt_root, &["commit", "-qm", "add worktree rule"]);
+    let wt_head = git(&wt_root, &["rev-parse", "HEAD"]);
+    assert_ne!(wt_head, main_head);
+
+    // Record a memory note from the main checkout; it must be shared with the worktree.
+    let mut main_mcp = Mcp::start_in(&f.daemon, &alpha_root);
+    let remembered = main_mcp.request(
+        "tools/call",
+        json!({"name":"remember","arguments":{"kind":"caution","title":"Shared cache note","body":"Shared across worktrees."}}),
+    );
+    assert_eq!(remembered["result"]["isError"], false);
+
+    // Open MCP inside the linked worktree (and a subdirectory of it).
+    fs::create_dir_all(wt_root.join("sub")).unwrap();
+    let mut wt_mcp = Mcp::start_in(&f.daemon, &wt_root.join("sub"));
+    let ctx = wt_mcp.context(json!({}));
+    assert_eq!(ctx["project"], "alpha");
+    assert_eq!(ctx["repository"]["head"], wt_head);
+    assert_eq!(ctx["repository"]["branch"], "feat/wt-test");
+    assert_eq!(ctx["repository"]["dirty"], false);
+    assert_eq!(ctx["worktree"]["folder"], "alpha-wt-feat");
+    assert_eq!(ctx["worktree"]["branch"], "feat/wt-test");
+    // No private absolute path is exposed in `worktree`.
+    assert!(
+        !ctx["worktree"]
+            .to_string()
+            .contains(&f.temp.path().to_string_lossy().to_string())
+    );
+    // Repository rules come from the worktree checkout.
+    assert!(
+        ctx["repository_rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["key"] == "wt-only")
+    );
+    // Memory is shared with the project.
+    assert_eq!(ctx["memory"]["counts"]["caution"], 1);
+
+    // Main checkout still sees main's HEAD and does not have `wt-only`.
+    let main_ctx = main_mcp.context(json!({}));
+    assert_eq!(main_ctx["repository"]["head"], main_head);
+    assert!(main_ctx.get("worktree").is_none());
+    assert!(
+        main_ctx["repository_rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["key"] != "wt-only")
+    );
+
+    // Claim stamps in the worktree record the worktree's HEAD and clean state,
+    // while the work session itself stays shared under project `alpha`.
+    let started = wt_mcp.request(
+        "tools/call",
+        json!({"name":"start_session","arguments":{"goal":"Worktree task"}}),
+    );
+    assert_eq!(started["result"]["isError"], false);
+    let started_text = started["result"]["content"][0]["text"].as_str().unwrap();
+    let json_part = started_text.split_once('\n').unwrap().1;
+    let session: Value = serde_json::from_str(json_part).unwrap();
+    let sid = session["id"].as_str().unwrap().to_owned();
+    assert_eq!(session["started_on"]["head"], wt_head);
+    let updated = wt_mcp.request(
+        "tools/call",
+        json!({"name":"update_work_state","arguments":{
+            "session_id": sid,
+            "expected_rev": 1,
+            "operations":[{"op":"claim","claim":{"check":"cargo test","status":"PASS"}}]
+        }}),
+    );
+    assert_eq!(updated["result"]["isError"], false);
+    let fetched = wt_mcp.request(
+        "tools/call",
+        json!({"name":"get_work_session","arguments":{"session_id": sid}}),
+    );
+    let fetched_text = fetched["result"]["content"][0]["text"].as_str().unwrap();
+    let fetched_json: Value =
+        serde_json::from_str(fetched_text.split_once('\n').unwrap().1).unwrap();
+    assert_eq!(fetched_json["claims"][0]["on"]["head"], wt_head);
+    assert_eq!(fetched_json["claims"][0]["on"]["worktree"], "clean");
+    assert_eq!(fetched_json["claims"][0]["currency"], "current");
+
+    // Hooks behave the same way in the worktree:
+    // 1) SessionStart briefing includes worktree folder/branch and worktree rule.
+    let (ok, out, err) = run_hook(
+        &f,
+        "alpha",
+        &alpha_root,
+        "session-start",
+        &json!({"source":"startup","cwd": wt_root}).to_string(),
+    );
+    assert!(ok && err.is_empty(), "stderr: {err}");
+    let v: Value = serde_json::from_str(&out).unwrap();
+    let briefing = v["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert!(briefing.contains("worktree `alpha-wt-feat`"), "{briefing}");
+    assert!(briefing.contains("branch `feat/wt-test`"), "{briefing}");
+    assert!(briefing.contains("`wt-only`"), "{briefing}");
+
+    // 2) PreTool gate denies the worktree-committed hard shell guard.
+    let (ok, out, err) = run_hook(
+        &f,
+        "alpha",
+        &alpha_root,
+        "pre-tool",
+        &json!({"cwd": wt_root, "tool_name":"Bash","tool_input":{"command":"danger-wt-cmd now"}})
+            .to_string(),
+    );
+    assert!(ok && err.is_empty(), "stderr: {err}");
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "deny");
+
+    // 3) Prompt hook matches shared project memory from inside the worktree.
+    let (ok, out, err) = run_hook(
+        &f,
+        "alpha",
+        &alpha_root,
+        "prompt",
+        &json!({"cwd": wt_root, "prompt": "Actually, the shared cache note is wrong."}).to_string(),
+    );
+    assert!(ok && err.is_empty(), "stderr: {err}");
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert!(
+        v["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .contains("Shared cache note")
+    );
+
+    // Removal: once removed from `.git/worktrees`, the running MCP stops serving
+    // it on the very next request.
+    git(
+        &alpha_root,
+        &["worktree", "remove", "--force", wt_root.to_str().unwrap()],
+    );
+    let after_remove = wt_mcp.request(
+        "tools/call",
+        json!({"name":"get_effective_context","arguments":{}}),
+    );
+    assert_eq!(after_remove["result"]["isError"], true);
+    assert!(
+        after_remove["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("not part of a project registered in Precept")
+    );
+}
+
+#[test]
+fn worktree_security_refuses_forged_mismatched_symlinked_foreign_and_unregistered() {
+    let f = Fixture::created();
+    let b = f.daemon.enable();
+    let base = f.temp.path().canonicalize().unwrap();
+    let alpha_root = base.join("alpha");
+    let beta_root = base.join("beta");
+    init_repo(&alpha_root);
+    init_repo(&beta_root);
+    f.register(&b, "alpha");
+    f.register(&b, "beta");
+
+    let wt_alpha = base.join("wt-alpha");
+    git(
+        &alpha_root,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "feat/a",
+            wt_alpha.to_str().unwrap(),
+        ],
+    );
+
+    let agent_alpha = f.daemon.credential("agent-alpha.cap");
+    let agent_beta = f.daemon.credential("agent-beta.cap");
+
+    // Cross-project isolation: project B never serves project A's worktree.
+    let ans = f
+        .daemon
+        .call(&agent_beta, "project.worktree", json!({"path": wt_alpha}))
+        .unwrap();
+    assert_eq!(ans["served"], false);
+    let cross = f.daemon.call(
+        &agent_beta,
+        "context.get",
+        json!({"include_documents": false, "worktree": wt_alpha}),
+    );
+    assert_eq!(cross, Err(precept_ipc::Error::ScopeMismatch));
+
+    // 1. Forged `.git` file pointing into alpha's git dir without a registry entry.
+    let forged = base.join("forged-wt");
+    fs::create_dir_all(&forged).unwrap();
+    fs::write(
+        forged.join(".git"),
+        format!(
+            "gitdir: {}\n",
+            alpha_root.join(".git/worktrees/wt-alpha").display()
+        ),
+    )
+    .unwrap();
+    let ans = f
+        .daemon
+        .call(&agent_alpha, "project.worktree", json!({"path": forged}))
+        .unwrap();
+    assert_eq!(ans["served"], false);
+    let mut forged_mcp = Mcp::start_in(&f.daemon, &forged);
+    let r = forged_mcp.request(
+        "tools/call",
+        json!({"name":"get_effective_context","arguments":{}}),
+    );
+    assert_eq!(r["result"]["isError"], true);
+
+    // 2. Registry entry whose `gitdir` points elsewhere (mismatch).
+    let target = base.join("mismatched-wt");
+    fs::create_dir_all(&target).unwrap();
+    fs::write(
+        target.join(".git"),
+        format!(
+            "gitdir: {}\n",
+            alpha_root.join(".git/worktrees/wrong-name").display()
+        ),
+    )
+    .unwrap();
+    let bad_entry = alpha_root.join(".git/worktrees/mismatched");
+    fs::create_dir_all(&bad_entry).unwrap();
+    fs::write(
+        bad_entry.join("gitdir"),
+        format!("{}\n", target.join(".git").display()),
+    )
+    .unwrap();
+    fs::write(bad_entry.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    let ans = f
+        .daemon
+        .call(&agent_alpha, "project.worktree", json!({"path": target}))
+        .unwrap();
+    assert_eq!(ans["served"], false);
+
+    // 3. Symlinked worktree path is refused.
+    #[cfg(unix)]
+    {
+        let link = base.join("wt-alpha-link");
+        std::os::unix::fs::symlink(&wt_alpha, &link).unwrap();
+        let ans = f
+            .daemon
+            .call(&agent_alpha, "project.worktree", json!({"path": link}))
+            .unwrap();
+        assert_eq!(ans["served"], false);
+        let direct = f.daemon.call(
+            &agent_alpha,
+            "context.get",
+            json!({"include_documents": false, "worktree": link}),
+        );
+        assert_eq!(direct, Err(precept_ipc::Error::ScopeMismatch));
+    }
+
+    // 4. Worktree of an unregistered repo is never served.
+    let unreg_repo = base.join("unregistered");
+    fs::create_dir_all(&unreg_repo).unwrap();
+    init_repo(&unreg_repo);
+    let unreg_wt = base.join("unregistered-wt");
+    git(
+        &unreg_repo,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "feat/u",
+            unreg_wt.to_str().unwrap(),
+        ],
+    );
+    let ans = f
+        .daemon
+        .call(&agent_alpha, "project.worktree", json!({"path": unreg_wt}))
+        .unwrap();
+    assert_eq!(ans["served"], false);
+    let mut unreg_mcp = Mcp::start_in(&f.daemon, &unreg_wt);
+    let r = unreg_mcp.request(
+        "tools/call",
+        json!({"name":"get_effective_context","arguments":{}}),
+    );
+    assert_eq!(r["result"]["isError"], true);
+}

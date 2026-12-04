@@ -58,9 +58,10 @@ pub const CONTROL_METHODS: &[&str] = &[
     "memories.delete_batch",
     "memories.clear",
     "memories.import",
+    "memories.forgotten.list",
     "sessions.delete",
 ];
-/// The project-set writes, sent with the OperatorWrite credential.
+/// The local writes sent with the OperatorWrite credential.
 pub const PROJECT_WRITES: &[&str] = &[
     "project.add",
     "project.register",
@@ -69,6 +70,8 @@ pub const PROJECT_WRITES: &[&str] = &[
     "project.builtins",
     "builtins.defaults",
     "sessions.handoff",
+    "memories.forgotten.restore",
+    "memories.forgotten.delete",
     "profile.sync.init",
     "profile.sync.pair",
     "profile.sync.trust",

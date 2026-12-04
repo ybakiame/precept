@@ -347,6 +347,39 @@ impl Profiles {
             self.repository(name)?,
         ))
     }
+    /// Resolves whether `path` lies in a verified linked Git worktree of the
+    /// served project `name`.
+    pub fn resolve_worktree(
+        &self,
+        name: &str,
+        path: &std::path::Path,
+    ) -> Result<Option<precept_core::git_head::LinkedWorktree>> {
+        let main = self.repository(name)?;
+        let Some(worktree) = precept_core::git_head::resolve_worktree(&main, path) else {
+            return Ok(None);
+        };
+        let state = self.state.lock().unwrap();
+        if state.projects.iter().any(|(other, root)| {
+            other != name && (root.starts_with(&worktree.root) || worktree.root.starts_with(root))
+        }) {
+            return Ok(None);
+        }
+        Ok(Some(worktree))
+    }
+    /// Opens a contract snapshot for `worktree` when given, else `name`'s main
+    /// checkout.
+    pub fn snapshot_for(
+        &self,
+        name: &str,
+        worktree: Option<&precept_core::git_head::LinkedWorktree>,
+    ) -> Result<precept_core::contracts::Snapshot> {
+        let repo = match worktree {
+            Some(wt) => Repository::open_expected(&wt.root, &wt.identity)
+                .map_err(|_| Error::UnsafeRuntime)?,
+            None => self.repository(name)?,
+        };
+        Ok(precept_core::contracts::Snapshot::from_repository(repo))
+    }
     /// Projects whose agent credential is published (shared with agents).
     pub fn shared_names(&self) -> Vec<String> {
         let s = self.state.lock().unwrap();
@@ -370,6 +403,25 @@ impl Profiles {
     pub fn listed(&self, project: &str) -> bool {
         let s = self.state.lock().unwrap();
         s.projects.contains_key(project) || s.unavailable.contains_key(project)
+    }
+    /// Admit a project sidecar write under the current Profile's operator grant.
+    /// Keep admission held until the sidecar operation settles.
+    pub fn write_project_sidecar<T>(
+        &self,
+        authority: &precept_ipc::peer::Peer,
+        project: &str,
+        write: impl FnOnce(&StateDir) -> Result<T>,
+    ) -> Result<T> {
+        let state = self.state.lock().unwrap();
+        authority.check()?;
+        let grant = state.grant.as_ref().ok_or(Error::Unauthorized)?;
+        if grant.access() != authority.access() {
+            return Err(Error::Unauthorized);
+        }
+        if !state.projects.contains_key(project) && !state.unavailable.contains_key(project) {
+            return Err(Error::NotFound);
+        }
+        write(&self.state_dir)
     }
     pub fn location(&self) -> &Location {
         &self.location

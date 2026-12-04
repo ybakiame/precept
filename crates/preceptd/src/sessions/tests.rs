@@ -494,6 +494,8 @@ fn persisted_blank_owners_normalize_to_none() {
         started_on: None,
         updated_on: None,
         closed_on: None,
+        continues_session: None,
+        continued_by: None,
     };
     state
         .write(
@@ -671,7 +673,9 @@ fn claims_are_reported_stamped_and_bounded() {
     let mut bad_item = claim("x", ClaimStatus::Pass);
     bad_item.item = Some("missing".into());
     cases.push(bad_item);
-    cases.push(pass.clone());
+    let mut dup_id = claim("another check", ClaimStatus::Pass);
+    dup_id.id = Some("unit".into());
+    cases.push(dup_id);
     let mut bad_ref = claim("x", ClaimStatus::Pass);
     bad_ref.reverifies = Some("not-a-ref".into());
     cases.push(bad_ref);
@@ -931,6 +935,7 @@ fn a_handoff_carries_each_level_within_the_profile_bounds() {
             scope: Some("z".repeat(120)),
             reverifies: None,
             ran_on: None,
+            runs: 1,
             by: Some("w".repeat(64)),
             at_ms: 1,
             on: stamp(),
@@ -1203,6 +1208,7 @@ fn a_decision_is_reported_stamped_and_bounded() {
             reason: Some("it repeated the sidebar status".into()),
             files: files.into_iter().map(str::to_owned).collect(),
             item: Some("tests".into()),
+            supersedes: None,
         },
     };
     for bad in ["../outside.md", "/abs.md", "docs//x.md", "a\\b.md"] {
@@ -1230,6 +1236,378 @@ fn a_decision_is_reported_stamped_and_bounded() {
     assert_eq!(field, "operations[0].decision.id");
     let view = super::api::view_at(&s, Some(&stamp()), &[]);
     assert_eq!(view["decisions"][0]["level"], "reported");
+    assert_eq!(view["decisions"][0]["status"], "active");
+}
+
+#[test]
+fn decisions_can_be_superseded_and_superseded_history_is_bounded() {
+    let (_dir, state) = state();
+    let sessions = Sessions::new();
+    let mut s = started(&sessions, &state, "c1");
+    let make_decision = |id: &str, text: &str, supersedes: Option<&str>| Operation::Decide {
+        decision: NewDecision {
+            id: Some(id.into()),
+            text: text.into(),
+            reason: None,
+            files: vec![],
+            item: None,
+            supersedes: supersedes.map(str::to_owned),
+        },
+    };
+    // Fill all 12 active decision slots.
+    for i in 0..MAX_DECISIONS {
+        let mut change = update(&s.id, s.rev);
+        change.operations = Some(vec![make_decision(
+            &format!("d{i}"),
+            &format!("Decision {i}"),
+            None,
+        )]);
+        s = sessions
+            .update(&state, "alpha", change, false, stamp(), None)
+            .unwrap();
+    }
+    // A 13th non-superseding decision hits the cap and names continues_session.
+    let mut over = update(&s.id, s.rev);
+    over.operations = Some(vec![make_decision("d-extra", "Too many", None)]);
+    let (_, reason) = refused(sessions.update(&state, "alpha", over, false, stamp(), None));
+    assert!(reason.contains("continues_session"), "{reason}");
+
+    // Superseding an active decision succeeds even at the active cap.
+    let mut sup = update(&s.id, s.rev);
+    sup.operations = Some(vec![make_decision("d0-v2", "Revised 0", Some("d0"))]);
+    s = sessions
+        .update(&state, "alpha", sup, false, stamp(), None)
+        .unwrap();
+    let old = s.decisions.iter().find(|d| d.id == "d0").unwrap();
+    let newer = s.decisions.iter().find(|d| d.id == "d0-v2").unwrap();
+    assert_eq!(old.superseded_by.as_deref(), Some("d0-v2"));
+    assert_eq!(newer.supersedes.as_deref(), Some("d0"));
+    let view = super::api::view_at(&s, None, &[]);
+    let old_view = view["decisions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["id"] == "d0")
+        .unwrap();
+    assert_eq!(old_view["status"], "superseded");
+
+    // Cannot supersede an already-superseded or unknown decision.
+    for target in ["d0", "missing"] {
+        let mut bad = update(&s.id, s.rev);
+        bad.operations = Some(vec![make_decision("d-bad", "Bad", Some(target))]);
+        let (field, _) = refused(sessions.update(&state, "alpha", bad, false, stamp(), None));
+        assert_eq!(field, "operations[0].decision.supersedes", "{target}");
+    }
+
+    // Chain 30 more supersessions on d0-v2 -> oldest superseded beyond 24 are dropped.
+    let mut prev = "d0-v2".to_owned();
+    for i in 3..=32 {
+        let next = format!("d0-v{i}");
+        let mut change = update(&s.id, s.rev);
+        change.operations = Some(vec![make_decision(&next, &format!("Rev {i}"), Some(&prev))]);
+        s = sessions
+            .update(&state, "alpha", change, false, stamp(), None)
+            .unwrap();
+        prev = next;
+    }
+    let active = s
+        .decisions
+        .iter()
+        .filter(|d| d.superseded_by.is_none())
+        .count();
+    let superseded = s
+        .decisions
+        .iter()
+        .filter(|d| d.superseded_by.is_some())
+        .count();
+    assert_eq!(active, MAX_DECISIONS);
+    assert_eq!(superseded, MAX_SUPERSEDED_DECISIONS);
+    assert!(
+        !s.decisions.iter().any(|d| d.id == "d0"),
+        "oldest superseded decision should have been evicted"
+    );
+}
+
+#[test]
+fn claims_replace_same_check_and_increment_runs() {
+    let (_dir, state) = state();
+    let sessions = Sessions::new();
+    let mut s = started(&sessions, &state, "c1");
+    // Fill all 24 distinct claim slots.
+    for i in 0..MAX_CLAIMS {
+        let mut c = claim(&format!("check-{i}"), ClaimStatus::Fail);
+        c.id = Some(format!("c{i}"));
+        let mut change = update(&s.id, s.rev);
+        change.operations = Some(vec![Operation::Claim { claim: c }]);
+        s = sessions
+            .update(&state, "alpha", change, false, stamp(), None)
+            .unwrap();
+    }
+    assert_eq!(s.claims.len(), MAX_CLAIMS);
+    // Distinct 25th check hits cap and names continues_session.
+    let mut over = update(&s.id, s.rev);
+    over.operations = Some(vec![Operation::Claim {
+        claim: claim("check-25", ClaimStatus::Pass),
+    }]);
+    let (_, reason) = refused(sessions.update(&state, "alpha", over, false, stamp(), None));
+    assert!(reason.contains("continues_session"), "{reason}");
+
+    // Re-recording an existing check replaces it in place, increments runs,
+    // keeps its id when omitted, and preserves `reverifies`.
+    let mut rerun = claim("check-0", ClaimStatus::Pass);
+    rerun.reverifies = Some(format!("{}/c0", s.id));
+    let mut change = update(&s.id, s.rev);
+    change.operations = Some(vec![Operation::Claim { claim: rerun }]);
+    let (s, changes) = sessions
+        .update_detailed(&state, "alpha", change, false, stamp(), None)
+        .unwrap();
+    assert_eq!(s.claims.len(), MAX_CLAIMS);
+    assert_eq!(s.claims[0].id, "c0");
+    assert_eq!(s.claims[0].status, ClaimStatus::Pass);
+    assert_eq!(s.claims[0].runs, 2);
+    assert_eq!(
+        s.claims[0].reverifies.as_deref(),
+        Some(format!("{}/c0", s.id).as_str())
+    );
+    assert!(changes[0].contains("runs: 2"), "{changes:?}");
+}
+
+#[test]
+fn continuation_hands_over_old_carries_state_and_guards_cas_and_concurrency() {
+    let (_dir, state) = state();
+    let sessions = Sessions::new();
+    let mut init = Update {
+        goal: Some("Long project".into()),
+        conversation: Some("conv-1".into()),
+        constraints: Some(vec!["no push".into(), "keep API".into()]),
+        items: Some(vec![
+            NewItem {
+                id: Some("done-1".into()),
+                text: "Finished step".into(),
+                kind: ItemKind::Task,
+                state: ItemState::Done,
+                depends_on: vec![],
+                owner: None,
+                blocked_reason: None,
+                continues: None,
+            },
+            NewItem {
+                id: Some("doing-1".into()),
+                text: "Active step".into(),
+                kind: ItemKind::Task,
+                state: ItemState::Doing,
+                depends_on: vec!["done-1".into()],
+                owner: Some("claude".into()),
+                blocked_reason: None,
+                continues: None,
+            },
+            NewItem {
+                id: Some("todo-1".into()),
+                text: "Next step".into(),
+                kind: ItemKind::Milestone,
+                state: ItemState::Todo,
+                depends_on: vec!["doing-1".into(), "deferred-dep".into()],
+                owner: None,
+                blocked_reason: None,
+                continues: None,
+            },
+            NewItem {
+                id: Some("deferred-dep".into()),
+                text: "Paused prerequisite".into(),
+                kind: ItemKind::Task,
+                state: ItemState::Deferred,
+                depends_on: vec![],
+                owner: None,
+                blocked_reason: None,
+                continues: None,
+            },
+        ]),
+        ..Default::default()
+    };
+    let old = sessions.start(&state, "alpha", init, stamp()).unwrap();
+    // Record two decisions: one superseded, one active.
+    let mut dec = update(&old.id, old.rev);
+    dec.operations = Some(vec![
+        Operation::Decide {
+            decision: NewDecision {
+                id: Some("d1".into()),
+                text: "Old choice".into(),
+                reason: None,
+                files: vec![],
+                item: None,
+                supersedes: None,
+            },
+        },
+        Operation::Decide {
+            decision: NewDecision {
+                id: Some("d2".into()),
+                text: "Final choice".into(),
+                reason: Some("better".into()),
+                files: vec!["docs/interfaces.md".into()],
+                item: Some("doing-1".into()),
+                supersedes: Some("d1".into()),
+            },
+        },
+    ]);
+    let old = sessions
+        .update(&state, "alpha", dec, false, stamp(), None)
+        .unwrap();
+
+    // Concurrent update racing continuation: bump rev to 3 while continuator holds rev 2.
+    let stale_rev = old.rev;
+    let mut racer = update(&old.id, old.rev);
+    racer.goal = Some("Long project updated".into());
+    let old = sessions
+        .update(&state, "alpha", racer, false, stamp(), None)
+        .unwrap();
+    assert_eq!(old.rev, 3);
+
+    let cont_stale = Update {
+        continues_session: Some(old.id.clone()),
+        expected_rev: Some(stale_rev),
+        conversation: Some("conv-1".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        sessions.start(&state, "alpha", cont_stale, stamp()),
+        Err(Error::Conflict)
+    );
+
+    // Continue with current rev 3 (goal omitted -> inherits old goal).
+    let cont_ok = Update {
+        continues_session: Some(old.id.clone()),
+        expected_rev: Some(old.rev),
+        conversation: Some("conv-1".into()),
+        ..Default::default()
+    };
+    let next = sessions.start(&state, "alpha", cont_ok, stamp()).unwrap();
+    assert_eq!(next.status, "open");
+    assert_eq!(next.goal, "Long project updated");
+    assert_eq!(next.continues_session.as_deref(), Some(old.id.as_str()));
+    assert_eq!(next.constraints, ["no push", "keep API"]);
+    let disk: serde_json::Value =
+        serde_json::from_str(&state.read("sessions-alpha.json").unwrap().unwrap()).unwrap();
+    let stored = disk["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == next.id)
+        .unwrap();
+    assert!(
+        stored["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|i| i.get("text").is_none())
+    );
+    // Carry open items and their deferred dependency, linked via `continues`.
+    assert_eq!(next.items.len(), 3);
+    assert_eq!(next.items[0].id, "doing-1");
+    assert_eq!(
+        next.items[0].continues.as_deref(),
+        Some(format!("{}/doing-1", old.id).as_str())
+    );
+    assert!(next.items[0].depends_on.is_empty());
+    assert_eq!(next.items[1].id, "todo-1");
+    assert_eq!(next.items[1].depends_on, ["doing-1", "deferred-dep"]);
+    assert_eq!(next.items[2].state, ItemState::Deferred);
+    // Only active decisions carried (d1 was superseded).
+    assert_eq!(next.decisions.len(), 1);
+    assert_eq!(next.decisions[0].id, "d2");
+    assert_eq!(next.decisions[0].item.as_deref(), Some("doing-1"));
+
+    // Old session is handed over, points to next, and doing-1 returned to todo.
+    let old_after = sessions.get(&state, "alpha", &old.id).unwrap();
+    assert_eq!(old_after.status, "handover");
+    assert_eq!(old_after.rev, 4);
+    assert_eq!(old_after.continued_by.as_deref(), Some(next.id.as_str()));
+    assert_eq!(
+        old_after
+            .items
+            .iter()
+            .find(|i| i.id == "doing-1")
+            .unwrap()
+            .state,
+        ItemState::Todo
+    );
+
+    // Replay with old expected_rev=3 fails Conflict; re-continuing with rev=4 fails InvalidTransition.
+    init = Update {
+        continues_session: Some(old.id.clone()),
+        expected_rev: Some(3),
+        ..Default::default()
+    };
+    assert_eq!(
+        sessions.start(&state, "alpha", init, stamp()),
+        Err(Error::Conflict)
+    );
+    let twice = Update {
+        continues_session: Some(old.id.clone()),
+        expected_rev: Some(4),
+        ..Default::default()
+    };
+    assert_eq!(
+        sessions.start(&state, "alpha", twice, stamp()),
+        Err(Error::InvalidTransition)
+    );
+    let resume = Update {
+        id: Some(old.id.clone()),
+        goal: Some(old.goal),
+        expected_rev: Some(4),
+        ..Default::default()
+    };
+    assert_eq!(
+        sessions.start(&state, "alpha", resume, stamp()),
+        Err(Error::InvalidTransition)
+    );
+    assert!(sessions.candidates(&state, "alpha", &next.id).is_empty());
+    sessions.delete(&state, "alpha", &old.id).unwrap();
+    assert_eq!(
+        sessions.get(&state, "alpha", &next.id).unwrap().items,
+        next.items
+    );
+}
+
+#[test]
+fn continuation_and_update_cannot_both_commit_at_the_same_revision() {
+    let (_dir, state) = state();
+    let sessions = Sessions::new();
+    let old = started(&sessions, &state, "conversation");
+    let barrier = std::sync::Barrier::new(2);
+    let (continuation, changed) = std::thread::scope(|scope| {
+        let start = scope.spawn(|| {
+            barrier.wait();
+            sessions.start(
+                &state,
+                "alpha",
+                Update {
+                    continues_session: Some(old.id.clone()),
+                    expected_rev: Some(old.rev),
+                    conversation: Some("conversation".into()),
+                    ..Default::default()
+                },
+                stamp(),
+            )
+        });
+        barrier.wait();
+        let mut edit = update(&old.id, old.rev);
+        edit.goal = Some("Concurrent goal".into());
+        let changed = sessions.update(&state, "alpha", edit, false, stamp(), None);
+        (start.join().unwrap(), changed)
+    });
+    let after = sessions.get(&state, "alpha", &old.id).unwrap();
+    assert_eq!(after.rev, old.rev + 1);
+    match continuation {
+        Ok(next) => {
+            assert_eq!(changed, Err(Error::InvalidTransition));
+            assert_eq!(after.continued_by.as_deref(), Some(next.id.as_str()));
+        }
+        Err(Error::Conflict) => {
+            assert_eq!(changed.unwrap().goal, "Concurrent goal");
+            assert!(after.continued_by.is_none());
+        }
+        unexpected => panic!("unexpected continuation result: {unexpected:?}"),
+    }
 }
 
 #[test]

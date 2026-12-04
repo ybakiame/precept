@@ -1,13 +1,13 @@
 use crate::{
-    binding::{UNBOUND, client_label, format_client_label, resolve, root_dirs},
+    binding::{Binding, UNBOUND, client_label, format_client_label, resolve, root_dirs},
     protocol::{
-        INSTRUCTIONS, LEGACY, STATELESS, error, info, memory_reply, suggestion_reply, tool_error,
-        tools,
+        INSTRUCTIONS, LEGACY, STATELESS, error, info, memory_reply, prompt_get, prompts,
+        suggestion_reply, tool_error, tools,
     },
     work_session,
 };
 use precept_core::agents::Agent;
-use precept_ipc::{Access, Client, Credential, Error, Location, load_credential};
+use precept_ipc::{Access, Client, Error, Location, load_credential};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
@@ -33,9 +33,9 @@ pub(super) struct Bridge {
     agent: Option<&'static Agent>,
     /// Per-process conversation key used when a tool call omits `conversation_id`.
     conversation: String,
-    /// The served project and the capability that resolved it; `None` serves
-    /// nothing. Tool calls reload the project's current capability.
-    bound: Option<(String, Credential)>,
+    /// The served project, credential and optional linked worktree; `None`
+    /// serves nothing. Tool calls reload the project's current capability.
+    bound: Option<Binding>,
     /// The client offered MCP roots in `initialize`.
     roots: bool,
     /// The current binding's "started" evidence was recorded.
@@ -174,18 +174,30 @@ impl Bridge {
                         &["kind", "title", "body", "resolves", "replaces"],
                         &["kind", "title", "body"],
                     ),
-                    "recall" => (&["query", "kind", "limit", "index", "id"], &[]),
+                    "recall" => (
+                        &[
+                            "query", "kind", "limit", "index", "mine", "since_ms", "upkeep", "id",
+                        ],
+                        &[],
+                    ),
                     "reaffirm" => (&["id", "basis"], &["id"]),
                     "dispute" => (&["id", "reason"], &["id", "reason"]),
                     _ => (&["id"], &["id"]),
                 };
+                let upkeep = args.get("upkeep").and_then(Value::as_bool).unwrap_or(false);
+                let max_limit = if upkeep { 50 } else { 20 };
                 let typed = args.iter().all(|(k, v)| match k.as_str() {
-                    "limit" => v.as_u64().is_some_and(|n| (1..=20).contains(&n)),
-                    "index" => v.is_boolean(),
+                    "limit" => v.as_u64().is_some_and(|n| (1..=max_limit).contains(&n)),
+                    "index" | "mine" | "upkeep" => v.is_boolean(),
+                    "since_ms" => v.as_u64().is_some(),
                     _ => v.is_string(),
                 });
-                // Fetching by id takes no search arguments.
-                let exclusive = tool != "recall" || !args.contains_key("id") || args.len() == 1;
+                // Fetching by id takes no search arguments; upkeep cannot combine
+                // with query or index.
+                let exclusive = (tool != "recall" || !args.contains_key("id") || args.len() == 1)
+                    && (!upkeep
+                        || (!args.contains_key("query")
+                            && !args.get("index").and_then(Value::as_bool).unwrap_or(false)));
                 if args.keys().any(|k| !allowed.contains(&k.as_str()))
                     || required.iter().any(|k| !args.contains_key(*k))
                     || !typed
@@ -253,7 +265,7 @@ impl Bridge {
     }
 
     async fn tool(&mut self, name: &Value, args: &Value) -> Result<Value, Value> {
-        let (method, params) = match self.build_request(name, args) {
+        let (method, mut params) = match self.build_request(name, args) {
             Ok(request) => request,
             Err(response) => return response,
         };
@@ -261,12 +273,17 @@ impl Bridge {
             let dirs = self.dirs.clone();
             self.bind(&dirs).await;
         }
-        let Some((project, _)) = &self.bound else {
+        let Some(bound) = &self.bound else {
             return Ok(tool_error(UNBOUND));
         };
+        let project = bound.project.clone();
+        let has_worktree = bound.worktree.is_some();
+        if let Some(worktree) = &bound.worktree {
+            params["worktree"] = json!(worktree);
+        }
         let credential = self
             .location
-            .credential_path(Some(project))
+            .credential_path(Some(&project))
             .and_then(|path| load_credential(&self.location, &path));
         let result = match credential {
             Ok(credential)
@@ -283,6 +300,11 @@ impl Bridge {
             Ok(_) => Err(Error::Unauthorized),
             Err(e) => Err(e),
         };
+        if has_worktree && matches!(result, Err(Error::ScopeMismatch)) {
+            self.session = None;
+            diagnose("linked worktree is no longer registered; serving nothing");
+            return Ok(tool_error(UNBOUND));
+        }
         if let Err(e) = &result {
             let code = match e {
                 Error::InvalidWorkState { .. } => "InvalidWorkState".to_owned(),
@@ -304,7 +326,7 @@ impl Bridge {
                 (Ok(_), "session.close") => self.session = None,
                 _ => {}
             }
-            return Ok(work_session::session_reply(result));
+            return Ok(work_session::session_reply(method, result));
         }
         Ok(match result {
             Ok(data) => {
@@ -315,12 +337,17 @@ impl Bridge {
         })
     }
 
-    /// Binds to the project of `dirs`; a change of project is logged.
+    /// Binds to the project of `dirs`; a change of project or worktree is logged.
     pub(super) async fn bind(&mut self, dirs: &[PathBuf]) {
         self.dirs = dirs.to_vec();
         let next = resolve(&self.location, dirs).await;
-        let before = self.bound.as_ref().map(|(n, _)| n.clone());
-        let after = next.as_ref().map(|(n, _)| n.clone());
+        let before = self
+            .bound
+            .as_ref()
+            .map(|b| (b.project.clone(), b.worktree.clone()));
+        let after = next
+            .as_ref()
+            .map(|b| (b.project.clone(), b.worktree.clone()));
         self.bound = next;
         if before != after {
             self.session = None;
@@ -343,7 +370,7 @@ impl Bridge {
     /// The project's "started" evidence, with the client's own name, once
     /// per binding.
     async fn record_started(&mut self) {
-        let Some((_, credential)) = &self.bound else {
+        let Some(bound) = &self.bound else {
             return;
         };
         if self.started {
@@ -354,7 +381,10 @@ impl Bridge {
         if let Some(client) = &self.client {
             params["client"] = json!(client);
         }
-        if let Ok(mut c) = Client::connect(&self.location, credential).await {
+        if let Some(worktree) = &bound.worktree {
+            params["worktree"] = json!(worktree);
+        }
+        if let Ok(mut c) = Client::connect(&self.location, &bound.credential).await {
             let _ = c.request("daemon.health", params).await;
         }
     }
@@ -421,7 +451,7 @@ impl Bridge {
                 self.roots = params
                     .pointer("/capabilities/roots")
                     .is_some_and(Value::is_object);
-                json!({"protocolVersion":LEGACY,"serverInfo":info(),"capabilities":{"tools":{}},"instructions":INSTRUCTIONS})
+                json!({"protocolVersion":LEGACY,"serverInfo":info(),"capabilities":{"tools":{},"prompts":{}},"instructions":INSTRUCTIONS})
             }
             Some("ping") => json!({}),
             _ if !(stateless || self.ready) => {
@@ -429,6 +459,23 @@ impl Bridge {
                 return Some(error(id, -32000, "MCP initialization required"));
             }
             Some("tools/list") => json!({"tools":tools()}),
+            Some("prompts/list") => json!({"prompts":prompts()}),
+            Some("prompts/get") => {
+                let Some(name) = params.get("name").and_then(Value::as_str) else {
+                    return Some(error(id, -32602, "prompt name required"));
+                };
+                if let Some(args) = params.get("arguments")
+                    && !args.as_object().is_some_and(|o| o.is_empty())
+                {
+                    return Some(error(id, -32602, "unexpected prompt arguments"));
+                }
+                match prompt_get(name) {
+                    Some(prompt) => prompt,
+                    None => {
+                        return Some(error(id, -32602, &format!("Unknown prompt: {name}")));
+                    }
+                }
+            }
             Some("tools/call") => match self
                 .tool(
                     params.get("name").unwrap_or(&Value::Null),

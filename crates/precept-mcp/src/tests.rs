@@ -296,3 +296,73 @@ fn process_conversation_key_reuses_one_key_and_preserves_explicit_id() {
         .unwrap();
     assert_ne!(po["conversation"].as_str(), Some(key1));
 }
+
+#[test]
+fn tools_expose_spec_annotations_and_prompts_expose_tidy_memory() {
+    let read_tools = [
+        "get_effective_context",
+        "explain_rule",
+        "get_handoff",
+        "recall",
+        "get_work_session",
+    ];
+    let write_tools = [
+        "suggest_rule",
+        "start_session",
+        "update_work_state",
+        "close_session",
+        "remember",
+        "reaffirm",
+        "dispute",
+        "forget",
+    ];
+    let list = tools();
+    let list = list.as_array().unwrap();
+    assert_eq!(list.len(), read_tools.len() + write_tools.len());
+    for tool in list {
+        let name = tool["name"].as_str().unwrap();
+        let ann = tool["annotations"].as_object().expect("annotations object");
+        assert_eq!(ann["openWorldHint"], json!(false), "{name}");
+        let destructive =
+            !read_tools.contains(&name) && !matches!(name, "suggest_rule" | "reaffirm");
+        assert_eq!(ann["destructiveHint"], json!(destructive), "{name}");
+        if read_tools.contains(&name) {
+            assert_eq!(ann["readOnlyHint"], json!(true), "{name}");
+            assert_eq!(ann["idempotentHint"], json!(name != "recall"), "{name}");
+        } else {
+            assert!(write_tools.contains(&name), "unexpected tool {name}");
+            assert_eq!(ann["readOnlyHint"], json!(false), "{name}");
+            assert_eq!(ann["idempotentHint"], json!(false), "{name}");
+        }
+    }
+    let prompts = crate::protocol::prompts();
+    assert_eq!(prompts[0]["name"], "tidy-memory");
+    let got = crate::protocol::prompt_get("tidy-memory").unwrap();
+    let text = got["messages"][0]["content"]["text"].as_str().unwrap();
+    assert!(text.contains("upkeep") && text.contains("dispute"));
+    assert!(crate::protocol::prompt_get("unknown").is_none());
+
+    let upkeep_reply = memory_reply(
+        "memory.recall",
+        Ok(json!({
+            "upkeep": true,
+            "entries": [{
+                "id": "ab12", "kind": "caution", "title": "Pinned note",
+                "reason": "fading (70d since last confirmation)",
+                "pinned": true, "edited_by_operator": false
+            }]
+        })),
+    );
+    let text = upkeep_reply["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("ab12") && text.contains("[pinned]") && text.contains("fading"));
+    let forgot = memory_reply(
+        "memory.forget",
+        Ok(json!({"forgotten": "ab12", "recoverable_days": 14})),
+    );
+    assert!(
+        forgot["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("14 days")
+    );
+}

@@ -1,6 +1,8 @@
-use super::model::{Item, ItemState, Session, present};
+use super::model::{
+    Item, ItemState, MAX_CLAIMS, MAX_CONSTRAINTS, MAX_DECISIONS, MAX_ITEMS, Session, present,
+};
 use crate::{Error, Value, decode, json, worktree};
-use precept_core::WorktreeInspector;
+use precept_core::{WorktreeInspector, git_head::LinkedWorktree};
 use precept_ipc::Access;
 use serde::Deserialize;
 
@@ -18,6 +20,7 @@ pub fn handle(
     authority: &precept_ipc::peer::Peer,
     method: &str,
     params: Value,
+    checkout: Option<&LinkedWorktree>,
 ) -> precept_ipc::Result<Value> {
     let Access::Agent { project } = authority.access() else {
         return Err(Error::Unauthorized);
@@ -31,25 +34,32 @@ pub fn handle(
         "session.get" => {
             let get: Get = decode(params)?;
             let session = service.sessions.get(state, &project, &get.id)?;
-            Ok(view(service, &project, &session))
+            Ok(view_in(service, &project, &session, checkout))
         }
         "session.start" => {
-            let session = service.sessions.start(
-                state,
-                &project,
-                decode(params)?,
-                Stamp::now(&service.profiles, &project),
-            )?;
-            let mut out = view(service, &project, &session);
+            let update: super::model::Update = decode(params)?;
+            let stamp = Stamp::now_in(&service.profiles, &project, checkout);
+            let attached = update.continues_session.as_deref().and_then(|old_id| {
+                let old = service.sessions.get(state, &project, old_id).ok()?;
+                (old.status == "open")
+                    .then(|| attach(service, &project, old_id, old.started_ms, &stamp, checkout))
+            });
+            let session = service
+                .sessions
+                .start_with_attached(state, &project, update, stamp, attached)?;
+            let mut out = view_in(service, &project, &session, checkout);
             let mut work = session.goal.clone();
             for item in &session.items {
                 work.push('\n');
                 work.push_str(&item.text);
             }
             out["relevant_notes"] = service.memory.relevant(state, &project, &work);
-            // A new session: what it might continue instead, so the agent
-            // chooses rather than duplicating work.
-            if session.rev == 1 && session.takeovers.is_empty() {
+            // A new session (not an explicit continuation): what it might
+            // continue instead, so the agent chooses rather than duplicating work.
+            if session.rev == 1
+                && session.takeovers.is_empty()
+                && session.continues_session.is_none()
+            {
                 let candidates: Vec<Value> = service
                     .sessions
                     .candidates(state, &project, &session.id)
@@ -75,9 +85,9 @@ pub fn handle(
                 });
             // A claimed check records the worktree it ran on.
             let stamp = if claims {
-                Stamp::with_worktree(&service.profiles, &project)
+                Stamp::with_worktree_in(&service.profiles, &project, checkout)
             } else {
-                Stamp::now(&service.profiles, &project)
+                Stamp::now_in(&service.profiles, &project, checkout)
             };
             let attached = if close {
                 let started = update
@@ -91,14 +101,27 @@ pub fn handle(
                     update.id.as_deref().unwrap_or(""),
                     started,
                     &stamp,
+                    checkout,
                 ))
             } else {
                 None
             };
-            let session = service
+            let (session, changes) = service
                 .sessions
-                .update(state, &project, update, close, stamp, attached)?;
-            Ok(view(service, &project, &session))
+                .update_detailed(state, &project, update, close, stamp, attached)?;
+            if close {
+                Ok(view_in(service, &project, &session, checkout))
+            } else {
+                let warnings = update_warnings(service, &project, &session, checkout);
+                let one_line = |line: String| line.split_whitespace().collect::<Vec<_>>().join(" ");
+                Ok(json!({
+                    "id": session.id,
+                    "status": session.status,
+                    "rev": session.rev,
+                    "changes": changes.into_iter().map(one_line).collect::<Vec<_>>(),
+                    "warnings": warnings.into_iter().map(one_line).collect::<Vec<_>>(),
+                }))
+            }
         }
         _ => Err(Error::Unsupported),
     }
@@ -113,6 +136,7 @@ fn attach(
     session: &str,
     started_ms: u64,
     stamp: &crate::stamp::Stamp,
+    checkout: Option<&LinkedWorktree>,
 ) -> super::model::Attached {
     // A read that fails leaves its levels unknown, never empty.
     let mut unread = Vec::new();
@@ -128,7 +152,7 @@ fn attach(
             Default::default()
         }
     };
-    let verified = match service.rule_checks(project) {
+    let verified = match service.rule_checks_in(project, checkout) {
         Some(checks) => checks
             .into_iter()
             .map(|(rule, status, passed, total)| super::model::RuleCheck {
@@ -308,7 +332,12 @@ fn claim_currency(claim: &super::model::Claim, now: &crate::stamp::Stamp) -> &'s
 /// A session as agents and the operator read it: every claim marked
 /// `reported`, with its currency against the checkout now (Git is read only
 /// when there are claims), and each item another session carried on.
-pub(crate) fn view(service: &crate::Service, project: &str, session: &Session) -> Value {
+pub(crate) fn view_in(
+    service: &crate::Service,
+    project: &str,
+    session: &Session,
+    checkout: Option<&LinkedWorktree>,
+) -> Value {
     let others = service
         .sessions
         .list(service.profiles.state_dir(), project)
@@ -316,7 +345,7 @@ pub(crate) fn view(service: &crate::Service, project: &str, session: &Session) -
     if session.claims.is_empty() {
         return view_at(session, None, &others);
     }
-    let now = crate::stamp::Stamp::with_worktree(&service.profiles, project);
+    let now = crate::stamp::Stamp::with_worktree_in(&service.profiles, project, checkout);
     view_at(session, Some(&now), &others)
 }
 
@@ -348,8 +377,13 @@ pub(super) fn view_at(
         }
     }
     if let Some(decisions) = out.get_mut("decisions").and_then(Value::as_array_mut) {
-        for value in decisions {
+        for (decision, value) in session.decisions.iter().zip(decisions.iter_mut()) {
             value["level"] = json!("reported");
+            value["status"] = json!(if decision.superseded_by.is_some() {
+                "superseded"
+            } else {
+                "active"
+            });
         }
     }
     let Some(now) = now else {
@@ -362,6 +396,58 @@ pub(super) fn view_at(
         }
     }
     out
+}
+
+/// Warnings attached to a compact `session.update` answer: claims that are
+/// stale for the current checkout, and caps that are close to full.
+fn update_warnings(
+    service: &crate::Service,
+    project: &str,
+    session: &Session,
+    checkout: Option<&LinkedWorktree>,
+) -> Vec<String> {
+    let mut warnings = Vec::new();
+    if !session.claims.is_empty() {
+        let now = crate::stamp::Stamp::with_worktree_in(&service.profiles, project, checkout);
+        for claim in &session.claims {
+            let currency = claim_currency(claim, &now);
+            if matches!(currency, "moved" | "worktree_changed") {
+                warnings.push(format!(
+                    "claim `{}` ({}) is {currency} for the current checkout",
+                    claim.id, claim.check
+                ));
+            }
+        }
+    }
+    if session.items.len() >= MAX_ITEMS.saturating_sub(4) {
+        warnings.push(format!(
+            "items at {}/{MAX_ITEMS} (near cap; continue into a new session with start_session continues_session)",
+            session.items.len()
+        ));
+    }
+    let active_decisions = session
+        .decisions
+        .iter()
+        .filter(|d| d.superseded_by.is_none())
+        .count();
+    if active_decisions >= MAX_DECISIONS.saturating_sub(2) {
+        warnings.push(format!(
+            "active decisions at {active_decisions}/{MAX_DECISIONS} (near cap; supersede an earlier decision or continue with start_session continues_session)"
+        ));
+    }
+    if session.claims.len() >= MAX_CLAIMS.saturating_sub(4) {
+        warnings.push(format!(
+            "claims at {}/{MAX_CLAIMS} (near cap; re-recording the same check replaces it, or continue with start_session continues_session)",
+            session.claims.len()
+        ));
+    }
+    if session.constraints.len() >= MAX_CONSTRAINTS.saturating_sub(1) {
+        warnings.push(format!(
+            "constraints at {}/{MAX_CONSTRAINTS} (near cap; remove with unconstrain or continue with start_session continues_session)",
+            session.constraints.len()
+        ));
+    }
+    warnings
 }
 
 pub fn handle_operator(
@@ -471,12 +557,17 @@ pub fn handoff(
         }
         completed.push_str(summary);
     }
-    if !session.decisions.is_empty() {
+    let active_decisions: Vec<_> = session
+        .decisions
+        .iter()
+        .filter(|d| d.superseded_by.is_none())
+        .collect();
+    if !active_decisions.is_empty() {
         if !completed.is_empty() {
             completed.push_str("\n\n");
         }
         completed.push_str("Decisions the developer made (as the agent reported them):\n");
-        for d in &session.decisions {
+        for d in active_decisions {
             completed.push_str(&format!("- {}", d.text));
             if let Some(reason) = &d.reason {
                 completed.push_str(&format!(" (why: {reason})"));

@@ -40,6 +40,7 @@ pub enum Error {
     MemoryReplaced,
     MemoryDisputed,
     MemorySelfReplacement,
+    MemoryProtected,
     IdempotencyConflict,
     ScopeMismatch,
     OwnerMismatch,

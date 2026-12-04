@@ -16,9 +16,10 @@ mod validation;
 // Preserve the original module's public surface at its existing path.
 #[allow(unused_imports)]
 pub use model::{
-    BRIEF_BYTES, BRIEF_ENVIRONMENT, BRIEF_RELEVANT, Earlier, Entry, FADE_AFTER_DAYS, Kind,
-    MAX_BASIS, MAX_BODY, MAX_ENTRIES, MAX_HISTORY, MAX_TITLE, NOTICE_AFTER_DAYS, PROPOSE_AFTER,
-    Remembered,
+    BRIEF_BYTES, BRIEF_ENVIRONMENT, BRIEF_RELEVANT, Earlier, Entry, FADE_AFTER_DAYS,
+    FORGOTTEN_RETENTION_DAYS, FORGOTTEN_RETENTION_MS, Forgotten, Kind, MAX_BASIS, MAX_BODY,
+    MAX_ENTRIES, MAX_FORGOTTEN, MAX_HISTORY, MAX_TITLE, NOTICE_AFTER_DAYS, PROPOSE_AFTER,
+    Remembered, UNUSED_UPKEEP_DAYS,
 };
 pub use store::{Memory, now_ms};
 
