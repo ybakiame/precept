@@ -36,6 +36,7 @@ mod menu;
 mod nav;
 mod properties;
 mod radio;
+mod rule_document;
 mod section;
 mod sheet;
 mod slider;
@@ -71,6 +72,9 @@ pub use menu::menu;
 pub use nav::{NavIdentity, Slide, nav_item, nav_item_counted, step_item};
 pub use properties::properties;
 pub use radio::radio_group;
+pub(crate) use rule_document::{
+    RuleDocumentMode, RuleReading, rule_document, rule_document_action, rule_document_errors,
+};
 pub use section::{section, section_fn};
 pub use sheet::sheet;
 pub use slider::slider;

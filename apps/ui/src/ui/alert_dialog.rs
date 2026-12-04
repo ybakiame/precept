@@ -21,6 +21,8 @@ pub enum DialogSize {
     Medium,
     /// 640: a form with a rich value.
     Large,
+    /// A document with a property grid and an editing surface.
+    Document,
 }
 impl DialogSize {
     fn width(self) -> f32 {
@@ -28,6 +30,7 @@ impl DialogSize {
             Self::Small => scale::layout::DIALOG_SM,
             Self::Medium => scale::layout::DIALOG_MD,
             Self::Large => scale::layout::DIALOG_LG,
+            Self::Document => scale::layout::DIALOG_DOCUMENT,
         }
     }
 }
@@ -43,6 +46,7 @@ pub enum DialogTone {
 pub struct AlertDialog {
     model: Signal<Model>,
     title: LabelFn,
+    title_in_content: bool,
     description: Option<LabelFn>,
     content: Option<ContentFn>,
     cancel: LabelFn,
@@ -56,6 +60,7 @@ pub struct AlertDialog {
     open: StateFn,
     initial_focus: Option<ElementRef>,
     on_cancel: Option<PressFn>,
+    close_on_escape: bool,
     on_confirm: Option<PressFn>,
 }
 
@@ -73,6 +78,7 @@ pub fn alert_dialog(model: Signal<Model>, title: impl Into<SharedString>) -> Ale
     AlertDialog {
         model,
         title: Rc::new(move || title.clone()),
+        title_in_content: false,
         description: None,
         content: None,
         cancel: Rc::new(|| "Cancel".into()),
@@ -86,6 +92,7 @@ pub fn alert_dialog(model: Signal<Model>, title: impl Into<SharedString>) -> Ale
         open: Rc::new(|| false),
         initial_focus: None,
         on_cancel: None,
+        close_on_escape: true,
         on_confirm: None,
     }
 }
@@ -100,6 +107,11 @@ impl AlertDialog {
     /// A header icon in a tinted disc beside the title.
     pub fn icon(mut self, path: &'static str, tone: DialogTone) -> Self {
         self.icon = Some((path, tone));
+        self
+    }
+    /// Keeps the dialog's accessible name when the document supplies the heading.
+    pub fn title_in_content(mut self) -> Self {
+        self.title_in_content = true;
         self
     }
     /// Only new scope, consequence or recovery information; never a restatement
@@ -127,6 +139,10 @@ impl AlertDialog {
     /// A non-destructive commitment (a `Dialog`'s Apply): the primary button.
     pub fn primary(mut self) -> Self {
         self.confirm_variant = super::button::ButtonVariant::Primary;
+        self
+    }
+    pub fn confirm_id(mut self, id: &'static str) -> Self {
+        self.confirm_id = Some(id);
         self
     }
     pub fn confirm_disabled(mut self, disabled: impl Fn() -> bool + 'static) -> Self {
@@ -179,6 +195,11 @@ impl AlertDialog {
     /// Called when the user dismisses without committing (Escape, back, Cancel).
     pub fn on_cancel(mut self, on_cancel: impl Fn() + 'static) -> Self {
         self.on_cancel = Some(Rc::new(on_cancel));
+        self
+    }
+    /// Whether Escape closes the native modal, or the document handles it.
+    pub fn close_on_escape(mut self, close: bool) -> Self {
+        self.close_on_escape = close;
         self
     }
     /// Called when the user commits the destructive action.
@@ -248,12 +269,16 @@ impl IntoElement for AlertDialog {
                     });
                 // Header: an optional tone disc, then the title over its
                 // description. The disc keeps a fixed lane so text aligns.
-                let mut heading = view().flex_1().min_w_0().gap_1().child(
-                    text(move || title_text())
-                        .role(AccessibilityRole::Header)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(px(scale::text::SUBTITLE)),
-                );
+                let mut heading = view().flex_1().min_w_0().gap_1();
+                let label = title_text.clone();
+                if !self.title_in_content {
+                    heading = heading.child(
+                        text(move || title_text())
+                            .role(AccessibilityRole::Header)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(scale::text::SUBTITLE)),
+                    );
+                }
                 if let Some(description) = description.clone() {
                     heading = heading.child(
                         text(move || description())
@@ -282,7 +307,9 @@ impl IntoElement for AlertDialog {
                             .child(icon::glyph(path, scale::icon::MD)),
                     );
                 }
-                panel = panel.child(header.child(heading));
+                if !self.title_in_content || description.is_some() || header_icon.is_some() {
+                    panel = panel.child(header.child(heading));
+                }
                 if let Some(content) = content.clone() {
                     // Content always fills the panel's content width.
                     panel = panel.child(
@@ -328,8 +355,9 @@ impl IntoElement for AlertDialog {
                         .child(confirm_button),
                 );
                 base_dialog()
+                    .label(move || label())
                     .flex_1()
-                    .close_on_escape(true)
+                    .close_on_escape(self.close_on_escape)
                     .animation(ModalAnimation::None)
                     .on_open(move || {
                         if std::env::var_os("PRECEPT_UI_PROBE").is_some() {
@@ -405,9 +433,11 @@ mod tests {
                                     .placeholder(
                                         model.get().word(precept_ui_core::i18n::Msg::OperatorKey),
                                     )
-                                    .value(move || model.get().operator.key)
+                                    .value(move || model.get().rule_document.draft.key)
                                     .on_change(move |value| {
-                                        model.update(|m| m.operator.key = value.to_owned())
+                                        model.update(|m| {
+                                            m.rule_document.draft.key = value.to_owned()
+                                        })
                                     }),
                             )
                             .into_element()

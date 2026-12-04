@@ -77,31 +77,10 @@ pub struct Operator {
     pub path: String,
     /// Create/select also remembers the Profile for every daemon start.
     pub remember: bool,
-    /// The add dialog is open (a new draft; an edit opens with `revising`).
-    pub adding: bool,
-    pub key: String,
-    pub value: String,
-    /// The draft's tags (canonical, one to ten) and the tag being typed.
-    pub tags: Vec<String>,
-    pub tag_draft: String,
-    /// Who the draft comes from: the operator, or an agent's suggestion.
-    pub origin: Origin,
-    /// Where the draft applies (comma-separated, empty = everywhere).
-    pub applies_agents: String,
-    pub applies_languages: String,
-    pub applies_paths: String,
-    pub applies_tags: String,
-    /// The draft's priority as typed (empty = 0).
-    pub priority: String,
-    pub enforcement: precept_core::operator::Enforcement,
     /// The note for the next decision (confirm, reject, retire or edit).
     pub note: String,
     /// Client-side filter text for the Review queue and scoped record lists.
     pub filter: String,
-    /// The record whose edited version the draft holds.
-    pub revising: Option<i64>,
-    /// That record is a confirmed rule: saving the edit takes effect at once.
-    pub revising_confirmed: bool,
     /// Suggestions picked for one batch decision (ids, ascending).
     pub batch: Vec<i64>,
     /// What an import scan found in the selected project's files.

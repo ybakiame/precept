@@ -76,6 +76,7 @@ pub mod layout {
     pub const DIALOG_SM: f32 = 400.0;
     pub const DIALOG_MD: f32 = 520.0;
     pub const DIALOG_LG: f32 = 640.0;
+    pub const DIALOG_DOCUMENT: f32 = 760.0;
     /// A toast's width; the stack floats 16 from the window's edges.
     pub const TOAST: f32 = 360.0;
     /// The title bar's height.

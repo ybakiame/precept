@@ -68,7 +68,7 @@ impl Model {
             builtin_busy: false,
             builtin_error: None,
             builtin_recommend_preview: Vec::new(),
-            rule_author: Default::default(),
+            rule_document: Default::default(),
             rule_lint: Default::default(),
             detail_page: 0,
             copied: false,
@@ -242,7 +242,7 @@ impl Model {
         self.memory.selected.clear();
         self.memory.delete_batch_open = false;
         self.palette_open = false;
-        self.rule_author.close();
+        self.rule_document.close();
         self.copied = false;
         self.last_read_ms = None;
         self.last_duration_ms = None;
@@ -261,7 +261,7 @@ impl Model {
         self.memory.selected.clear();
         self.memory.delete_batch_open = false;
         self.palette_open = false;
-        self.rule_author.close();
+        self.rule_document.close();
         self.copied = false;
         self.permission_denied = false;
         self.read_failure = None;
@@ -391,7 +391,7 @@ impl Model {
             self.rule_lint.invalidate();
             self.memory.selected.clear();
             self.memory.delete_batch_open = false;
-            self.rule_author.close();
+            self.rule_document.close();
             self.detail_page = 0;
         }
     }

@@ -16,7 +16,7 @@ native = ["ipc", "dep:nsh-platform-linux", "dep:nsh-platform-macos", "dep:nsh-pl
 serde_json = "1"
 precept-ui-core = { path = "../core" }
 precept-ui-client = { path = "../client" }
-# NSH v0.7.1, immutable release revision. SVG rendering is gated behind the
+# NSH v0.8.0, immutable release revision. SVG rendering is gated behind the
 # native platform crates' `svg` feature; without it every icon draws nothing.
 nsh-core = { git = "https://github.com/longbridge/nsh", rev = "9a8afffa70042b74600217e0862ae7e364635e61" }
 nsh-base = { git = "https://github.com/longbridge/nsh", rev = "9a8afffa70042b74600217e0862ae7e364635e61", default-features = false, features = ["editor", "highlight", "rich-editor"] }

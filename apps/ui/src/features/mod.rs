@@ -15,7 +15,7 @@ pub(crate) mod preferences;
 pub(crate) mod profile;
 pub(crate) mod projects;
 pub(crate) mod review;
-pub(crate) mod rule_author;
+pub(crate) mod rule_documents;
 pub(crate) mod rule_lint;
 pub(crate) mod sessions;
 pub(crate) mod settings;

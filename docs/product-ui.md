@@ -51,7 +51,7 @@ Use the shared button, icon button, navigation item, menu, radio group, field,
 properties, input, tabs, chip, badge, status dot, progress bar, choice card, empty
 state, surface, section, list and list row, fact strip, attention row, time label
 (relative time with absolute UTC tooltip), dialog, sheet, notification, information
-popup, tooltip, Markdown input, icon and motion components. Add a variant or size to
+popup, tooltip, rule document, Markdown input, icon and motion components. Add a variant or size to
 the shared layer when a feature needs a new reusable treatment.
 
 Every interactive control defines rest, hover, pressed, visible focus, selected,
@@ -486,14 +486,29 @@ A missing current path is described as a warning that future files may still mat
 not proof that a rule can never apply. **Templates…** opens Rust, Git, security and
 testing starting points in a keyboard-navigable tab group: the operator selects
 one, reads the exact target path and text, and copies it for repository review.
-Precept never writes a template, and the dialog says so. **New repository rule…**
-opens a two-step wizard (Edit → Preview) with starter presets, live
-`.precept/rules/<id>.md` path preview, enforcement/priority/tags/path selectors,
-hard-guard command/path inputs, digest-checked diff preview (`rules.author.preview`
-/ `rules.author.apply`), and explicit working-tree write without committing to Git.
-Both actions use the existing button, badge, tabs, dialog, scroll and toast motion;
-all status is carried by text as well as color, and the whole flow is keyboard
-operable.
+Precept never writes a template. **New repository rule…** opens the rule document
+with **Repository** selected. Review's **New preference…** and the scoped lists'
+**Add preference** and **Add convention** open the same document with their Profile destination selected.
+The title derives a rule key until the operator edits the key. Enforcement,
+selectors, tags and priority are property rows. Repository hard rules also expose
+command and path patterns.
+
+The body is Markdown. At the start of a paragraph, type `/` to choose a heading,
+bulleted or numbered list, checklist, quote, code block or divider. Markdown
+prefixes also transform a block while typing. Select text to format it with bold,
+italic, inline code or a link; Tab enters the formatting toolbar and Left/Right
+move between its actions. Block handles expose conversion, movement and deletion.
+The keyboard shortcuts panel lists the shortcut for the current block menu.
+Escape dismisses the active menu before closing the document.
+
+**Suggest** prepares the existing Profile review and Apply step. Edits keep their
+original destination. Confirmed-rule edits retain their explicit Apply step and
+take effect when applied. Profile record headings use the leading Markdown heading
+when available, or the key. **Preview file…** shows the exact file or diff before
+the digest-checked working-tree write. Precept never commits the file. **Write to
+repository…** opens the read-only source document before previewing a confirmed
+convention or built-in rule. Review sheets and Rules details share the read-only
+document layout.
 
 The Dashboard leads with **"N things need you"** (20/600) and one muted
 sentence above a hairline list of attention rows built strictly from observed

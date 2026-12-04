@@ -3,10 +3,10 @@ use super::*;
 #[test]
 fn a_saved_preference_opens_as_the_exact_record_to_confirm() {
     let mut m = model();
-    m.operator.key = "editor".into();
-    m.operator.value = "synthetic".into();
-    m.operator.tags = vec!["style".into()];
-    m.operator.origin = Origin::Agent;
+    m.rule_document.draft.key = "editor".into();
+    m.rule_document.draft.body = "synthetic".into();
+    m.rule_document.draft.tags = vec!["style".into()];
+    m.rule_document.draft.origin = Origin::Agent;
     assert!(m.operator_review("suggest", "s-op"));
     // The suggestion carries its tags and origin; a new tag keeps an oklch() color.
     assert!(matches!(

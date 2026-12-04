@@ -23,6 +23,7 @@ pub struct Input {
     invalid: StateFn,
     reference: Option<ElementRef>,
     large: bool,
+    document_title: bool,
     password: StateFn,
     max_length: Option<u32>,
     lines: Option<u8>,
@@ -44,6 +45,7 @@ pub fn input(model: Signal<Model>, label: impl Into<SharedString>) -> Input {
         invalid: Rc::new(|| false),
         reference: None,
         large: false,
+        document_title: false,
         password: Rc::new(|| false),
         max_length: None,
         lines: None,
@@ -52,6 +54,13 @@ pub fn input(model: Signal<Model>, label: impl Into<SharedString>) -> Input {
 }
 
 impl Input {
+    /// One-line editable heading within a document.
+    pub fn document_title(mut self) -> Self {
+        self.large = true;
+        self.document_title = true;
+        self
+    }
+
     /// A label that stays current (a localized word).
     pub fn label_fn(mut self, label: impl Fn() -> SharedString + 'static) -> Self {
         self.label = Rc::new(label);
@@ -165,10 +174,25 @@ impl IntoElement for Input {
             .rounded(px(scale::radius::CONTROL))
             .bg(move || palette(model).panel)
             .text_color(move || palette(model).text)
-            .text_size(px(scale::text::BODY))
+            .text_size(px(if self.document_title {
+                scale::text::TITLE
+            } else {
+                scale::text::BODY
+            }))
+            .font_weight(if self.document_title {
+                FontWeight::SEMIBOLD
+            } else {
+                FontWeight::NORMAL
+            })
             .border_color(move || {
                 let p = palette(model);
-                if invalid() { p.danger } else { p.border }
+                if invalid() {
+                    p.danger
+                } else if self.document_title {
+                    p.hairline
+                } else {
+                    p.border
+                }
             })
             .focus(move |s| {
                 let invalid_ring = invalid_focus.clone();

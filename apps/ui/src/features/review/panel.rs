@@ -2,7 +2,7 @@ use super::actions::{
     available, commit_delete, delete_armed, error_msg, open_delete, refresh, review, send, submit,
 };
 use super::delete::delete_dialog;
-use super::dialogs::{add_dialog, apply_dialog, unknown_banner};
+use super::dialogs::{apply_dialog, unknown_banner};
 use super::formatting::{field, literal};
 use super::queue::{batch_bar, queue_tab};
 use super::records::{page_toolbar, record_scope_tabs, record_sheet, records_list, writes_notice};
@@ -500,7 +500,6 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
         .child(record_sheet(model, delete_open))
         .child(apply_dialog(model, false))
         .child(apply_dialog(model, true))
-        .child(add_dialog(model))
         .child(import::import_dialog(model))
         .child(delete_dialog(model, delete_open, retype_ref))
 }

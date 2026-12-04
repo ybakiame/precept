@@ -259,7 +259,7 @@ where
     C::Props: Default,
 {
     let mut cfg = EngineConfig::new(Root::of::<C>());
-    cfg.viewport = Size::new(px(1080.0), px(760.0));
+    cfg.viewport = Size::new(px(1180.0), px(780.0));
     nsh_testing::Headless::start(cfg).unwrap()
 }
 
@@ -310,8 +310,8 @@ fn duplicate_queue_rows_are_marked_without_implicit_selection() {
 #[test]
 fn detail_shows_scope_related_records_and_retained_gate_evidence() {
     let mut app = start::<EvidenceConsole>();
-    app.wait_for("Affected files").unwrap();
-    app.wait_for("src/, Cargo.toml").unwrap();
+    app.wait_for("id:rule-document.read-only").unwrap();
+    app.wait_for("Applies to paths src/, Cargo.toml").unwrap();
     app.wait_for("Duplicate content · #8 · synthetic-key-7 · r1")
         .unwrap();
     app.wait_until("gate evidence", Duration::from_secs(5), |s| {
@@ -655,6 +655,8 @@ fn review_page_groups_by_scope_filters_opens_decision_sheet_and_localizes() {
             .iter()
             .any(|t| t.contains("2026-01-01 00:00 UTC"))
     );
+    // The inbox has no deprecated-record filter; scoped record lists do.
+    assert_eq!(app.screen().count("Show deprecated").unwrap(), 0);
     // Stable test_ids for scope switcher and filter input.
     assert_eq!(app.screen().count("id:review.scope.personal").unwrap(), 1);
     assert_eq!(app.screen().count("id:review.filter").unwrap(), 1);
@@ -677,7 +679,16 @@ fn review_page_groups_by_scope_filters_opens_decision_sheet_and_localizes() {
 fn review_decision_sheet_shows_one_decision_pair_and_localizes() {
     let mut app = start::<QueueConsole>();
     app.wait_for("Rule text").unwrap();
-    assert!(app.screen().shows("Where it applies"));
+    assert!(app.screen().shows("Applies to (optional)"));
+    assert!(
+        app.screen()
+            .count("id:rule-document.block.actions")
+            .unwrap()
+            == 0
+    );
+    assert!(app.screen().count("id:rule-document.format").unwrap() == 0);
+    assert!(app.screen().count("id:rule-document.slash").unwrap() == 0);
+    assert!(app.screen().count("id:rule-document.body").unwrap() == 0);
     assert!(app.screen().shows("Checks"));
     assert!(app.screen().shows("Provenance and digest"));
     assert_eq!(app.screen().count("id:review.confirm").unwrap(), 1);
@@ -687,8 +698,102 @@ fn review_decision_sheet_shows_one_decision_pair_and_localizes() {
     assert_eq!(app.screen().count("id:review.digest-toggle").unwrap(), 1);
     app.press_key("mod+l").unwrap();
     app.wait_for("规则正文").unwrap();
-    assert!(app.screen().shows("适用范围"));
+    assert!(app.screen().shows("适用范围（可选）"));
     assert!(app.screen().shows("核查"));
     assert_eq!(app.screen().count("id:review.confirm").unwrap(), 1);
     assert_eq!(app.screen().count("id:review.reject").unwrap(), 1);
+}
+
+#[component]
+fn RuleDocumentReview() -> impl IntoElement {
+    let mut initial = queue_model();
+    initial.selected_project = Some("alpha".into());
+    initial.operator.selected_id = None;
+    let model = signal(initial);
+    view()
+        .flex_1()
+        .child(crate::console(model))
+        .child(text(move || {
+            use precept_ui_core::operator::Command;
+            let m = model.get();
+            match m
+                .operator
+                .review
+                .as_ref()
+                .and_then(|r| r.mutation.as_ref())
+                .map(|m| &m.command)
+            {
+                Some(Command::SuggestPreference {
+                    scope: Scope::Global,
+                    ..
+                }) => "Prepared personal suggestion",
+                Some(Command::SuggestPreference {
+                    scope: Scope::Project { name },
+                    ..
+                }) if name == "alpha" => "Prepared project suggestion",
+                Some(Command::RevisePreference { id: 7, .. }) => "Prepared exact revision",
+                _ => "",
+            }
+        }))
+}
+
+#[test]
+fn review_new_rule_prepares_the_selected_profile_destination() {
+    for (destination, expected) in [
+        (
+            "id:rule-document.destination.personal",
+            "Prepared personal suggestion",
+        ),
+        (
+            "id:rule-document.destination.project",
+            "Prepared project suggestion",
+        ),
+    ] {
+        let mut app = start::<RuleDocumentReview>();
+        app.wait_for("id:review.add").unwrap();
+        app.press("id:review.add").unwrap();
+        app.wait_for("id:rule-document.editable").unwrap();
+        assert!(
+            app.screen()
+                .accessibility_state("id:rule-document.destination.personal")
+                .unwrap()
+                .selected
+        );
+        app.press(destination).unwrap();
+        app.type_text("id:rule-document.title", "Synthetic rule")
+            .unwrap();
+        app.type_text("id:rule-document.tags", "synthetic,")
+            .unwrap();
+        app.type_text("id:rule-document.body", "Keep one change per commit.")
+            .unwrap();
+        app.press("id:rule-document.primary").unwrap();
+        app.wait_for(expected).unwrap();
+        app.wait_for("Nothing is written until you apply it")
+            .unwrap();
+    }
+}
+
+#[test]
+fn review_edit_locks_destination_and_keeps_exact_record() {
+    let mut app = start::<QueueConsole>();
+    app.wait_for("id:review.edit").unwrap();
+    app.press("id:review.edit").unwrap();
+    app.wait_for("id:rule-document.destination.locked").unwrap();
+    assert_eq!(
+        app.screen()
+            .count("id:rule-document.destination.repository")
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        app.screen().input_text("id:rule-document.key").unwrap(),
+        Some("synthetic-key-7")
+    );
+    app.press("id:rule-document.primary").unwrap();
+    app.wait_for(
+        "Your edit is saved as a new suggestion and #7 is closed as replaced by it, with the note above. You confirm the new one next.",
+    )
+    .unwrap();
+    app.wait_for("Nothing is written until you apply it")
+        .unwrap();
 }

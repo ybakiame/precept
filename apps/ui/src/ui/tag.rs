@@ -101,6 +101,7 @@ type TagsFn = Rc<dyn Fn() -> Vec<String>>;
 pub struct TagEditor {
     model: Signal<Model>,
     reference: Option<ElementRef>,
+    test_id: Option<&'static str>,
     tags: TagsFn,
     draft: Rc<dyn Fn() -> String>,
     suggestions: TagsFn,
@@ -119,6 +120,7 @@ pub fn tag_editor(
     TagEditor {
         model,
         reference: None,
+        test_id: None,
         tags: Rc::new(tags),
         draft: Rc::new(draft),
         suggestions: Rc::new(Vec::new),
@@ -150,6 +152,11 @@ impl TagEditor {
         self.disabled = Rc::new(disabled);
         self
     }
+    pub(super) fn test_id(mut self, id: &'static str) -> Self {
+        self.test_id = Some(id);
+        self
+    }
+
     /// The input's reference, for a shortcut that focuses it.
     pub fn element_ref(mut self, reference: &ElementRef) -> Self {
         self.reference = Some(*reference);
@@ -308,17 +315,23 @@ impl IntoElement for TagEditor {
         if let Some(reference) = &reference {
             input = input.element_ref(reference);
         }
-        super::field(
-            model,
-            move || model.get().word(Msg::OperatorTags).into(),
-            view()
-                .w_full()
-                .gap_2()
-                .child(chips)
-                .child(input)
-                .child(offered),
-        )
-        .help(move || state.get().0)
-        .into_element()
+        if let Some(id) = self.test_id {
+            input = input.test_id(id);
+        }
+        view()
+            .w_full()
+            .gap_1()
+            .child(chips)
+            .child(input)
+            .child(offered)
+            .child(
+                text(move || state.get().0)
+                    .text_size(px(scale::text::CAPTION))
+                    .text_color(move || {
+                        let p = palette(model);
+                        if state.get().1 { p.danger } else { p.muted }
+                    }),
+            )
+            .into_element()
     }
 }

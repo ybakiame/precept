@@ -122,79 +122,93 @@ fn tag_filters(model: Signal<Model>, current: &Model) -> AnyElement {
 }
 
 /// The open details: a preference, a repository rule, or a built-in rule.
-fn open_detail(m: &Model) -> Option<(String, String, String)> {
+fn open_detail(m: &Model) -> Option<(ui::RuleReading, Option<String>)> {
+    use precept_ui_core::operator::Enforcement;
+    use precept_ui_core::rule_document::Destination;
     if let Some(r) = m.preference_detail() {
         return Some((
-            sanitize(&r.key, 120),
-            format!(
-                "{} · {}",
-                scope_word(m, &r.scope),
-                precept_ui_core::presentation::hashtags(&r.tags)
-            ),
-            r.value.clone(),
+            ui::RuleReading {
+                key: r.key.clone(),
+                destination: Some(if r.scope == "global" {
+                    Destination::Personal
+                } else {
+                    Destination::Project
+                }),
+                applies: r.applies_to.clone().unwrap_or_default(),
+                tags: r.tags.clone(),
+                priority: r.priority.unwrap_or_default(),
+                enforcement: r
+                    .enforcement
+                    .as_deref()
+                    .and_then(Enforcement::parse)
+                    .unwrap_or_default(),
+                body: r.value.clone(),
+                ..Default::default()
+            },
+            None,
         ));
     }
     if let Some(r) = m.rule_detail() {
-        let mut text = r.text.clone();
+        let mut body = r.text.clone();
         if !r.allowed_values.is_empty() {
-            text = format!("{text}\n\n`{}`", r.allowed_values.join("` | `"));
+            body = format!("{body}\n\n`{}`", r.allowed_values.join("` | `"));
         }
         return Some((
-            sanitize(r.title.as_deref().unwrap_or(&r.key), 120),
-            format!(
-                "{} · {}",
-                sanitize(&r.file, 120),
-                precept_ui_core::presentation::hashtags(&r.tags)
-            ),
-            text,
+            ui::RuleReading {
+                title: r.title.clone(),
+                key: r.key.clone(),
+                destination: Some(Destination::Repository),
+                applies: r
+                    .applies_to
+                    .as_ref()
+                    .and_then(|value| serde_json::from_value(value.clone()).ok())
+                    .unwrap_or_default(),
+                tags: r.tags.clone(),
+                priority: r.priority,
+                guards: (r.guards > 0)
+                    .then(|| {
+                        m.word(Msg::RuleGuards)
+                            .replace("{count}", &r.guards.to_string())
+                    })
+                    .into_iter()
+                    .collect(),
+                enforcement: r
+                    .enforcement
+                    .as_deref()
+                    .and_then(Enforcement::parse)
+                    .unwrap_or_default(),
+                body,
+                ..Default::default()
+            },
+            Some(sanitize(&r.file, 120)),
         ));
     }
-    let b = m.builtin_detail()?;
-    let title = precept_ui_core::i18n::builtin_words(b.id)
-        .map_or(b.title, |(t, _)| m.word(t))
-        .to_owned();
-    let tags: Vec<String> = b.tags.iter().map(|t| (*t).to_owned()).collect();
-    let mut text = b.body.to_owned();
-    if !b.guards.is_empty() {
-        let mut guard_lines = Vec::new();
-        for g in b.guards {
-            match g {
-                precept_ui_core::builtins::BuiltinGuard::Shell(deny) => {
-                    guard_lines.push(format!("- shell deny: `{deny}`"));
-                }
-                precept_ui_core::builtins::BuiltinGuard::Write(paths) => {
-                    guard_lines.push(format!("- write protect: `{}`", paths.join("`, `")));
-                }
-            }
-        }
-        text = format!("{text}\n\n**Guards**\n{}", guard_lines.join("\n"));
-    }
+    let builtin = m.builtin_detail()?;
     Some((
-        title,
-        format!(
-            "{} · {}",
-            m.word(Msg::RuleSourceBuiltIn),
-            precept_ui_core::presentation::hashtags(&tags)
-        ),
-        text,
+        super::builtins::reading(m, builtin),
+        Some(m.word(Msg::RuleSourceBuiltIn).into()),
     ))
 }
 
-/// The selected rule in a dialog: its Markdown rendered, where it lives and
-/// its tags; Copy puts the text on the clipboard. Mounted by the shell.
+/// The selected rule in a shared read-only document with its Copy action.
 pub(crate) fn detail_dialog(model: Signal<Model>) -> impl IntoElement {
     let selected = move || open_detail(&model.get());
     ui::dialog(model, "")
-        .size(ui::DialogSize::Large)
-        .title_fn(move || selected().map(|d| d.0).unwrap_or_default().into())
-        .description_fn(move || selected().map(|d| d.1).unwrap_or_default().into())
+        .size(ui::DialogSize::Document)
+        .title_in_content()
+        .title_fn(move || model.get().word(Msg::RuleDocumentTitle).into())
+        .description_fn(move || {
+            selected()
+                .and_then(|(_, source)| source)
+                .unwrap_or_default()
+                .into()
+        })
         .content_fn(move || {
-            let value = selected().map(|d| d.2).unwrap_or_default();
-            scroll()
-                .max_h(px(440.0))
-                .w_full()
-                .child(ui::markdown_view(model, value))
-                .into_element()
+            selected()
+                .map(|(rule, _)| {
+                    ui::rule_document(model, ui::RuleDocumentMode::Read(Box::new(rule)))
+                })
+                .unwrap_or_else(|| view().into_element())
         })
         .cancel_fn(move || model.get().word(Msg::CloseDialog).into())
         .confirm_fn(move || model.get().word(Msg::CopyRule).into())
@@ -207,8 +221,8 @@ pub(crate) fn detail_dialog(model: Signal<Model>) -> impl IntoElement {
             })
         })
         .on_confirm(move || {
-            if let Some(d) = selected() {
-                drop(set_clipboard(d.2));
+            if let Some((rule, _)) = selected() {
+                drop(set_clipboard(rule.body));
                 ui::notify(ui::Tone::Success, model.get().word(Msg::CopiedShort));
             }
         })

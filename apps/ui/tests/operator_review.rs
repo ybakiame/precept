@@ -218,7 +218,7 @@ fn real_components_review_queue_detail_history_deprecate_and_delete() {
         .ok()
         .unwrap();
     let mut cfg = EngineConfig::new(Root::of::<precept_ui::App>());
-    cfg.viewport = Size::new(px(1080.0), px(760.0));
+    cfg.viewport = Size::new(px(1180.0), px(780.0));
     let mut app = nsh_testing::Headless::start(cfg).unwrap();
     app.sees("No Profile selected").unwrap();
     // Profile setup lives in Runtime checks -> Profile: the daemon suggests a
@@ -386,10 +386,10 @@ fn manage_project(app: &mut nsh_testing::Headless) {
 /// Add convention: saved as a suggestion (prepared; Apply commits it).
 fn add(app: &mut nsh_testing::Headless, key: &str, value: &str) {
     app.presses("Add convention").unwrap();
-    app.type_text("Preference key", key).unwrap();
-    app.type_text("id:preference-value", value).unwrap();
-    app.type_text("Tags", "review\n").unwrap();
-    app.presses("Save as suggestion").unwrap();
+    app.type_text("id:rule-document.key", key).unwrap();
+    app.type_text("id:rule-document.body", value).unwrap();
+    app.type_text("id:rule-document.tags", "review\n").unwrap();
+    app.presses("id:rule-document.primary").unwrap();
     app.sees("Nothing is written until you apply it").unwrap();
 }
 /// A record row in the scope's list opens its sheet with the exact record.
@@ -408,7 +408,7 @@ fn open_row(app: &mut nsh_testing::Headless, row: &str) {
 fn keyboard_review_and_revoked_delete(f: &Fixture) {
     // The review shortcuts end to end, through the desktop channel.
     let mut cfg = EngineConfig::new(Root::of::<precept_ui::App>());
-    cfg.viewport = Size::new(px(1080.0), px(760.0));
+    cfg.viewport = Size::new(px(1180.0), px(780.0));
     let mut app = nsh_testing::Headless::start(cfg).unwrap();
     writes_on(&mut app);
     manage_project(&mut app);
@@ -503,7 +503,7 @@ fn keyboard_review_and_revoked_delete(f: &Fixture) {
 
 fn changed_root_refuses_reviewed_apply(f: &Fixture) {
     let mut cfg = EngineConfig::new(Root::of::<precept_ui::App>());
-    cfg.viewport = Size::new(px(1080.0), px(760.0));
+    cfg.viewport = Size::new(px(1180.0), px(780.0));
     let mut app = nsh_testing::Headless::start(cfg).unwrap();
     writes_on(&mut app);
     manage_project(&mut app);

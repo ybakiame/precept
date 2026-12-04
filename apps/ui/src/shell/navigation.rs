@@ -89,7 +89,7 @@ fn leave_workspaces(m: &mut Model) {
     m.onboarding_open = false;
     m.rules_builtin_open = false;
     m.palette_open = false;
-    m.rule_author.close();
+    m.rule_document.close();
     m.operator.open = false;
     m.operator.review = None;
     m.settings = false;

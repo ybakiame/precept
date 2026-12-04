@@ -4,7 +4,7 @@
 use crate::*;
 use precept_ui_core::builtins::{self, BuiltinRule, Category};
 use precept_ui_core::i18n::{Msg, builtin_words};
-use precept_ui_core::operator::{Enforcement, ExportTarget, RuleExport};
+use precept_ui_core::operator::{Enforcement, ExportTarget};
 use precept_ui_core::presentation::sanitize;
 use precept_ui_core::projects::active_entry;
 use precept_ui_core::{BuiltinOverride, ProjectEntry};
@@ -20,6 +20,26 @@ fn localized_title(m: &Model, rule: &BuiltinRule) -> String {
     builtin_words(rule.id)
         .map_or(rule.title, |(title, _)| m.word(title))
         .to_owned()
+}
+
+pub(super) fn reading(m: &Model, rule: &BuiltinRule) -> ui::RuleReading {
+    let guards = rule
+        .guards
+        .iter()
+        .map(|guard| match guard {
+            builtins::BuiltinGuard::Shell(pattern) => (*pattern).to_owned(),
+            builtins::BuiltinGuard::Write(paths) => paths.join(", "),
+        })
+        .collect();
+    ui::RuleReading {
+        title: Some(localized_title(m, rule)),
+        key: rule.key.into(),
+        tags: rule.tags.iter().map(|tag| (*tag).to_owned()).collect(),
+        enforcement: rule.enforcement,
+        guards,
+        body: rule.body.into(),
+        ..Default::default()
+    }
 }
 
 fn localized_summary(m: &Model, rule: &BuiltinRule) -> String {
@@ -112,30 +132,6 @@ fn enable_recommended(model: Signal<Model>) {
             toast,
         );
     }
-}
-
-fn open_export(model: Signal<Model>, id: String) {
-    let m = model.get();
-    let Some(project) = m.project().map(|p| p.name.clone()) else {
-        return;
-    };
-    model.update(|m| m.operator.export_busy = true);
-    let target_id = id.clone();
-    features::profile::call(
-        model,
-        "rules.builtin.export",
-        serde_json::json!({"project": project, "id": id}),
-        move |_, m, r| {
-            m.operator.export_busy = false;
-            match r.and_then(|v| serde_json::from_value::<RuleExport>(v).map_err(|_| "Unavailable"))
-            {
-                Ok(preview) => {
-                    m.operator.export = Some((ExportTarget::Builtin(target_id), preview));
-                }
-                Err(code) => ui::notify(ui::Tone::Error, code),
-            }
-        },
-    );
 }
 
 fn rule_row(
@@ -284,13 +280,19 @@ fn rule_row(
                 )
                 .child(
                     button(model, "")
+                        .test_id("rules.builtin.export")
                         .label_fn(word(model, Msg::ExportRule))
                         .size(ButtonSize::Small)
                         .variant(ButtonVariant::Ghost)
                         .disabled(move || {
                             !has_project || !model.get().live || model.get().operator.export_busy
                         })
-                        .on_press(move || open_export(model, export_id.clone())),
+                        .on_press(move || {
+                            features::rule_documents::open_export(
+                                model,
+                                ExportTarget::Builtin(export_id.clone()),
+                            )
+                        }),
                 ),
         )
         .child(

@@ -35,27 +35,36 @@ impl IntoElement for Properties {
             .children(self.rows.into_iter().map(move |(label, value)| {
                 // One element for assistive technology: "Label: value".
                 let spoken = format!("{label}: {value}");
-                view()
-                    .accessible(true)
-                    .label(spoken)
-                    .flex_row()
-                    .gap_3()
-                    .style_when(compact, |s| s.flex_col().gap_0p5())
-                    .child(
-                        text(label)
-                            .w(px(scale::layout::LABEL_LANE))
-                            .flex_shrink_0()
-                            .text_size(px(scale::text::BODY))
-                            .text_color(move || palette(model).muted),
-                    )
-                    .child(
-                        text(value)
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(px(scale::text::BODY))
-                            .text_color(move || palette(model).text),
-                    )
+                view().accessible(true).label(spoken).child(property_row(
+                    model,
+                    label,
+                    text(value)
+                        .text_size(px(scale::text::BODY))
+                        .text_color(move || palette(model).text),
+                ))
             }))
             .into_element()
     }
+}
+
+/// A property row whose value is an interactive control or a display value.
+pub(super) fn property_row(
+    model: Signal<Model>,
+    label: impl Into<SharedString>,
+    value: impl IntoElement,
+) -> AnyElement {
+    view()
+        .flex_row()
+        .items_start()
+        .gap_3()
+        .style_when(compact, |s| s.flex_col().gap_0p5())
+        .child(
+            text(label.into())
+                .w(px(scale::layout::LABEL_LANE))
+                .flex_shrink_0()
+                .text_size(px(scale::text::BODY))
+                .text_color(move || palette(model).muted),
+        )
+        .child(view().flex_1().min_w_0().child(value))
+        .into_element()
 }

@@ -197,7 +197,7 @@ fn agents_notes_are_shown_restored_pinned_and_deleted() {
         .ok()
         .unwrap();
     let mut cfg = EngineConfig::new(Root::of::<precept_ui::App>());
-    cfg.viewport = Size::new(px(1180.0), px(1000.0));
+    cfg.viewport = Size::new(px(1180.0), px(780.0));
     let mut app = nsh_testing::Headless::start(cfg).unwrap();
     app.sees("Daemon status").unwrap();
     app.presses("Memory").unwrap();
@@ -246,8 +246,9 @@ fn agents_notes_are_shown_restored_pinned_and_deleted() {
     });
     // A note becomes a project convention to confirm; the note stays.
     app.presses("Propose as a rule…").unwrap();
-    app.sees("Add a project convention").unwrap();
-    app.presses("Save as suggestion").unwrap();
+    app.sees("id:rule-document.editable").unwrap();
+    app.sees("id:rule-document.destination.project").unwrap();
+    app.presses("id:rule-document.primary").unwrap();
     app.sees("Check before writing").unwrap();
     app.presses("Apply").unwrap();
     let start = Instant::now();

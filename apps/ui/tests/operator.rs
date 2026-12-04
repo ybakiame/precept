@@ -200,7 +200,7 @@ fn real_components_profile_grant_suggestion_confirm_reject_and_disconnect() {
         .ok()
         .unwrap();
     let mut cfg = EngineConfig::new(Root::of::<precept_ui::App>());
-    cfg.viewport = Size::new(px(1080.0), px(760.0));
+    cfg.viewport = Size::new(px(1180.0), px(780.0));
     let mut app = nsh_testing::Headless::start(cfg).unwrap();
     app.sees("No Profile selected").unwrap();
     // Profile setup lives in Runtime checks -> Profile: the daemon suggests a
@@ -250,14 +250,14 @@ fn real_components_profile_grant_suggestion_confirm_reject_and_disconnect() {
     writes_on(&mut app);
     let add = |app: &mut nsh_testing::Headless| {
         app.presses("Add convention").unwrap();
-        app.type_text("Preference key", "editor").unwrap();
-        app.type_text("id:preference-value", "synthetic-value")
+        app.type_text("id:rule-document.key", "editor").unwrap();
+        app.type_text("id:rule-document.body", "synthetic-value")
             .unwrap();
         // Tags are required: one suggestion button, one typed with a comma.
         app.presses("Add tag style").unwrap();
-        app.type_text("Tags", "Tooling,").unwrap();
+        app.type_text("id:rule-document.tags", "Tooling,").unwrap();
         app.sees("One to ten short labels, such as style or git. Press Enter or a comma to add one. · 2 of 10").unwrap();
-        app.presses("Save as suggestion").unwrap();
+        app.presses("id:rule-document.primary").unwrap();
         app.sees("Nothing is written until you apply it").unwrap();
     };
     add(&mut app);

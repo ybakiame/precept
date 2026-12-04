@@ -5,8 +5,6 @@ use precept_ui_core::appearance::opacity::Layer;
 pub struct Palette {
     /// The page floor.
     pub background: AdaptiveColor,
-    /// The sidebar.
-    pub sidebar: AdaptiveColor,
     /// The base panel color. Use `canvas_panel` for content surfaces.
     pub panel: AdaptiveColor,
     /// Floating layers: dialogs, sheets, toasts, menus, popovers.
@@ -99,7 +97,6 @@ pub fn palette(model: Signal<Model>) -> Palette {
     let c = |v| AdaptiveColor::rgb(v, v);
     Palette {
         background: c(p.background),
-        sidebar: c(p.sidebar),
         panel: c(p.panel),
         raised: c(p.raised),
         inset: c(p.inset),

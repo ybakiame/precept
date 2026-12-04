@@ -87,6 +87,7 @@ shortcuts! {
     "review.field.key", Review, KeyFieldKey, ["alt+k"];
     "review.field.value", Review, KeyFieldValue, ["alt+w"];
     "review.field.tags", Review, KeyFieldTags, ["alt+f"];
+    "rule.document.block-menu", Review, KeyRuleBlockMenu, ["shift+f10"];
     "review.field.task", Review, KeyFieldTask, ["alt+t"];
 }
 

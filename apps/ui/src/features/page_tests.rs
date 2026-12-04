@@ -285,6 +285,7 @@ fn BuiltinRulesView() -> impl IntoElement {
                 )
                 .child(features::builtins::recommend_dialog(model))
                 .child(features::preferences::detail_dialog(model))
+                .child(features::rule_documents::dialog(model))
                 .into_element()
         })
         .into_element()
@@ -339,6 +340,32 @@ fn builtin_rules_tab_renders_catalog_gate_warning_and_recommend_preview() {
     )
     .unwrap();
     assert!(app.screen().shows("2/12 enabled"));
+}
+
+#[test]
+fn builtins_export_opens_a_read_only_repository_document() {
+    let mut config = EngineConfig::new(Root::of::<BuiltinRulesView>());
+    config.viewport = Size::new(px(1180.0), px(780.0));
+    let mut app = nsh_testing::Headless::start(config).unwrap();
+    app.wait_for("id:rules.builtin").unwrap();
+    app.press("id:rules.builtin").unwrap();
+    app.wait_for("id:rules.builtin.export").unwrap();
+    app.press("id:rules.builtin.export >> nth=0").unwrap();
+    app.wait_for("id:rule-document.read-only").unwrap();
+    app.wait_for("Preview file…").unwrap();
+    assert!(app.screen().count("id:rule-document.body").unwrap() == 0);
+    assert!(
+        app.screen()
+            .count("id:rule-document.destination.personal")
+            .unwrap()
+            == 0
+    );
+    app.press("Cancel").unwrap();
+    app.wait_for_gone(
+        "id:rule-document.read-only",
+        std::time::Duration::from_secs(5),
+    )
+    .unwrap();
 }
 
 #[test]
@@ -493,7 +520,7 @@ fn memory_filter_and_batch_selection_preview_dialog() {
 }
 
 #[component]
-fn AuthorRulesView() -> impl IntoElement {
+fn RuleDocumentRulesView() -> impl IntoElement {
     let mut initial = Model::fixture();
     initial.live = true;
     initial.connection.target = precept_ui_core::connection::Target::Local;
@@ -508,31 +535,88 @@ fn AuthorRulesView() -> impl IntoElement {
             view()
                 .flex_1()
                 .child(scroll().child(section_page(model)))
-                .child(features::rule_author::dialog(model))
+                .child(features::rule_documents::dialog(model))
                 .into_element()
         })
         .into_element()
 }
 
 #[test]
-fn rule_author_wizard_composes_preset_and_validates() {
-    let mut app =
-        nsh_testing::Headless::start(EngineConfig::new(Root::of::<AuthorRulesView>())).unwrap();
+fn rules_opens_the_repository_document_and_validates_inline() {
+    let mut config = EngineConfig::new(Root::of::<RuleDocumentRulesView>());
+    config.viewport = Size::new(px(1180.0), px(780.0));
+    let mut app = nsh_testing::Headless::start(config).unwrap();
     app.wait_for("id:rules.author.open").unwrap();
     app.press("id:rules.author.open").unwrap();
-    app.wait_for("Author repository rule").unwrap();
-
-    app.press("id:rules.author.preset.safety").unwrap();
-    app.wait_for(".precept/rules/protect-sensitive-paths.md")
-        .unwrap();
-
-    app.press("id:rules.author.preset.blank").unwrap();
-    app.press("Preview file…").unwrap();
+    app.wait_for("id:rule-document.editable").unwrap();
+    assert!(
+        app.screen()
+            .accessibility_state("id:rule-document.destination.repository")
+            .unwrap()
+            .selected
+    );
+    app.press("id:rule-document.primary").unwrap();
     app.wait_for("Rule key cannot be empty.").unwrap();
-
-    app.press("Cancel").unwrap();
-    app.wait_for_gone("Author repository rule", std::time::Duration::from_secs(5))
+    app.type_text("id:rule-document.title", "Keep commits small")
         .unwrap();
+    assert_eq!(
+        app.screen().input_text("id:rule-document.key").unwrap(),
+        Some("keep-commits-small")
+    );
+    app.clear("id:rule-document.key").unwrap();
+    app.type_text("id:rule-document.key", "atomic-commits")
+        .unwrap();
+    app.type_text("id:rule-document.title", " and focused")
+        .unwrap();
+    assert_eq!(
+        app.screen().input_text("id:rule-document.key").unwrap(),
+        Some("atomic-commits")
+    );
+
+    assert!(app.screen().count("id:rule-document.shell-deny").unwrap() == 0);
+    app.press("id:rule-document.enforcement.hard").unwrap();
+    app.wait_for("id:rule-document.shell-deny").unwrap();
+    app.press("id:rule-document.enforcement.verify").unwrap();
+    assert!(app.screen().count("id:rule-document.shell-deny").unwrap() == 0);
+
+    app.press("id:rule-document.destination.personal").unwrap();
+    app.wait_for("Suggest").unwrap();
+    app.press("id:rule-document.destination.project").unwrap();
+    app.wait_for("Suggest").unwrap();
+    app.press("id:rule-document.destination.repository")
+        .unwrap();
+    app.wait_for("Preview file…").unwrap();
+    app.press_key("escape").unwrap();
+    app.wait_for_gone(
+        "id:rule-document.editable",
+        std::time::Duration::from_secs(5),
+    )
+    .unwrap();
+}
+
+#[test]
+fn rule_document_escape_dismisses_the_slash_menu_before_the_dialog() {
+    let mut config = EngineConfig::new(Root::of::<RuleDocumentRulesView>());
+    config.viewport = Size::new(px(1180.0), px(780.0));
+    let mut app = nsh_testing::Headless::start(config).unwrap();
+    app.wait_for("id:rules.author.open").unwrap();
+    app.press("id:rules.author.open").unwrap();
+    app.type_text("id:rule-document.body", "/").unwrap();
+    app.wait_for("id:rule-document.slash").unwrap();
+    app.press_key("escape").unwrap();
+    app.wait_for_gone("id:rule-document.slash", std::time::Duration::from_secs(5))
+        .unwrap();
+    assert!(
+        app.screen().count("id:rule-document.primary").unwrap() > 0,
+        "{:?}",
+        app.screen().texts()
+    );
+    app.press_key("escape").unwrap();
+    app.wait_for_gone(
+        "id:rule-document.primary",
+        std::time::Duration::from_secs(5),
+    )
+    .unwrap();
 }
 
 #[component]

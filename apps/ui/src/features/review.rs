@@ -99,3 +99,44 @@ pub(crate) fn open_mode(model: Signal<Model>, mode: ReviewMode) {
         refresh(model, method);
     }
 }
+
+/// Prepares the established Profile mutation review from the shared document.
+pub(crate) fn prepare_document(model: Signal<Model>) -> bool {
+    use precept_ui_core::rule_document::Destination;
+    let m = model.get();
+    let document = &m.rule_document;
+    let global = document.draft.destination == Destination::Personal;
+    if document.revision.is_none() {
+        let info = m
+            .profile_info
+            .as_ref()
+            .cloned()
+            .or_else(|| m.operator.info.clone());
+        model.update(|m| {
+            if !m.operator.open || m.operator.global != global {
+                m.operator.invalidate();
+                m.operator.global = global;
+                m.operator.after_id = 0;
+                if m.operator.mode != ReviewMode::Inbox || !m.operator.open {
+                    m.operator.mode = if global {
+                        ReviewMode::Personal
+                    } else {
+                        ReviewMode::Project
+                    };
+                }
+            }
+            m.operator.info = info;
+            m.operator.pane = Pane::Preferences;
+            m.operator.open = true;
+        });
+    }
+    review(
+        model,
+        if document.revision.is_some() {
+            "revise"
+        } else {
+            "suggest"
+        },
+    );
+    model.get().operator.review.is_some()
+}

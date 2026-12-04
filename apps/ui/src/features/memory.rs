@@ -246,11 +246,15 @@ fn propose_rule(model: Signal<Model>, e: &Entry) {
     );
     model.update(|m| {
         m.memory.open = None;
-        m.operator.start_draft();
-        m.operator.key = key;
-        m.operator.value = value;
-        m.operator.tags = vec![tag];
-        m.operator.adding = true;
+        m.rule_document.open(precept_ui_core::rule_document::Draft {
+            destination: precept_ui_core::rule_document::Destination::Project,
+            title: e.title.clone(),
+            key,
+            manual_key: true,
+            body: value,
+            tags: vec![tag],
+            ..Default::default()
+        });
     });
 }
 

@@ -332,12 +332,17 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
         .child(
             ui::button(model, "")
                 .test_id("rules.author.open")
-                .label_fn(word(model, Msg::RuleAuthorOpen))
+                .label_fn(word(model, Msg::RuleDocumentNewRepository))
                 .icon(ui::icons::PLUS)
                 .size(ButtonSize::Small)
                 .variant(ButtonVariant::Primary)
                 .disabled(move || !model.get().rule_lint_ready())
-                .on_press(move || features::rule_author::open(model)),
+                .on_press(move || {
+                    features::rule_documents::open(
+                        model,
+                        precept_ui_core::rule_document::Destination::Repository,
+                    )
+                }),
         )
         .child(
             ui::button(model, "")

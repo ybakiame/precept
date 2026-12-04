@@ -296,7 +296,7 @@ fn console(model: Signal<Model>) -> impl IntoElement {
     // open (the panel's sheet hears it) or a keystroke is being recorded.
     let escape_free = computed(move || {
         let m = model.get();
-        !m.shortcuts_open && m.shortcut_recording.is_none()
+        !m.shortcuts_open && m.shortcut_recording.is_none() && !m.rule_document.open
     });
     effect(move || {
         if !escape_free.get() {
@@ -309,10 +309,6 @@ fn console(model: Signal<Model>) -> impl IntoElement {
             }
             if model.with(|m| m.palette_open) {
                 model.update(|m| m.palette_open = false);
-                return;
-            }
-            if model.with(|m| m.rule_author.open) {
-                model.update(|m| m.rule_author.close());
                 return;
             }
             if model.with(|m| m.memory.delete_batch_open) {

@@ -13,11 +13,13 @@ use std::rc::Rc;
 type LabelFn = Rc<dyn Fn() -> SharedString>;
 type StateFn = Rc<dyn Fn() -> bool>;
 type PressFn = Rc<dyn Fn()>;
+type StateChangeFn = Rc<dyn Fn(bool)>;
 
 struct Item {
     label: LabelFn,
     checked: Option<StateFn>,
     destructive: bool,
+    disabled: bool,
     test_id: Option<&'static str>,
     on_select: PressFn,
 }
@@ -31,7 +33,9 @@ pub struct Menu {
     leading: Option<AnyElement>,
     quiet: bool,
     test_id: Option<&'static str>,
+    trigger_icon: Option<&'static str>,
     items: Vec<Item>,
+    open: Option<(StateFn, StateChangeFn)>,
 }
 
 /// A menu whose full-width trigger shows `label` (the current choice).
@@ -44,7 +48,9 @@ pub fn menu(model: Signal<Model>, label: impl Fn() -> SharedString + 'static) ->
         leading: None,
         quiet: false,
         test_id: None,
+        trigger_icon: None,
         items: Vec::new(),
+        open: None,
     }
 }
 
@@ -87,7 +93,46 @@ impl Menu {
             label: Rc::new(move || label.clone()),
             checked: Some(Rc::new(checked)),
             destructive: false,
+            disabled: false,
             test_id: None,
+            on_select: Rc::new(on_select),
+        });
+        self
+    }
+
+    /// Tracks the open popup so a surrounding modal can dismiss it first.
+    pub(super) fn open_state(
+        mut self,
+        open: impl Fn() -> bool + 'static,
+        change: impl Fn(bool) + 'static,
+    ) -> Self {
+        self.open = Some((Rc::new(open), Rc::new(change)));
+        self
+    }
+
+    /// A compact icon-only trigger using the menu's label as its accessible name.
+    pub(super) fn icon_trigger(mut self, path: &'static str) -> Self {
+        self.trigger_icon = Some(path);
+        self
+    }
+
+    /// A command in a menu.
+    pub(super) fn action(
+        mut self,
+        test_id: &'static str,
+        label: impl Into<SharedString>,
+        disabled: bool,
+        on_select: impl Fn() + 'static,
+    ) -> Self {
+        self.items.push(Item {
+            label: {
+                let label = label.into();
+                Rc::new(move || label.clone())
+            },
+            checked: None,
+            destructive: false,
+            disabled,
+            test_id: Some(test_id),
             on_select: Rc::new(on_select),
         });
         self
@@ -125,6 +170,7 @@ impl Menu {
             label: Rc::new(label),
             checked: None,
             destructive,
+            disabled: false,
             test_id: id,
             on_select: Rc::new(on_select),
         });
@@ -151,6 +197,22 @@ pub(super) fn popup(model: Signal<Model>) -> impl Fn(StyleRefinement) -> StyleRe
 
 const CHEVRON: &str = "M7 10L12 15L17 10";
 const CHECK: &str = "M5 12.5L10 17L19 7";
+
+fn popup_start(style: StyleRefinement) -> StyleRefinement {
+    if reduce_motion() {
+        style
+    } else {
+        style.opacity(0.0).scale(motion::ENTER)
+    }
+}
+
+fn popup_end(style: StyleRefinement) -> StyleRefinement {
+    if reduce_motion() {
+        style
+    } else {
+        style.opacity(0.0).duration(motion::BASE).ease_in()
+    }
+}
 
 impl IntoElement for Menu {
     fn into_element(self) -> AnyElement {
@@ -263,6 +325,7 @@ impl IntoElement for Menu {
                     } else {
                         AccessibilityRole::Menuitem
                     }))
+                    .disabled(item.disabled)
                     .on_select(move || on_select())
                     .flex_row()
                     .items_center()
@@ -302,23 +365,38 @@ impl IntoElement for Menu {
                 row.child(text(move || label())).into_element()
             })
             .collect();
+        if let (Some(glyph), Some((open, change))) = (self.trigger_icon, self.open) {
+            let label = self.label;
+            let self_open = open.clone();
+            let showing = open.clone();
+            let mut button = super::icon_button(model, glyph, move || label())
+                .size(super::ButtonSize::Small)
+                .selected(move || showing());
+            if let Some(id) = test_id {
+                button = button.test_id(id);
+            }
+            // App-opened anchored menu: the editor's block shortcut opens it
+            // with its first enabled item focused, just like the trigger keys.
+            return base_menu()
+                .offset(px(4.0))
+                .open(move || Some(self_open()))
+                .popup_style(popup(model))
+                .popup_starting_style(popup_start)
+                .popup_ending_style(popup_end)
+                .on_open_change(move |event: &nsh_base::MenuEvent| {
+                    if let nsh_base::MenuEvent::OpenChange(next, _) = event {
+                        change(*next);
+                    }
+                })
+                .trigger(button)
+                .children(items)
+                .into_element();
+        }
         base_menu()
             .offset(px(4.0))
             .popup_style(popup(model))
-            .popup_starting_style(move |s| {
-                if reduce_motion() {
-                    s
-                } else {
-                    s.opacity(0.0).scale(motion::ENTER)
-                }
-            })
-            .popup_ending_style(move |s| {
-                if reduce_motion() {
-                    s
-                } else {
-                    s.opacity(0.0).duration(motion::BASE).ease_in()
-                }
-            })
+            .popup_starting_style(popup_start)
+            .popup_ending_style(popup_end)
             .trigger(motion::feedback(trigger))
             .children(items)
             .into_element()

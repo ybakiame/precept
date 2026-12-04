@@ -213,7 +213,7 @@ fn rules_settings_and_repository_export_apply_after_operator_actions() {
         .ok()
         .unwrap();
     let mut cfg = EngineConfig::new(Root::of::<precept_ui::App>());
-    cfg.viewport = Size::new(px(1080.0), px(1000.0));
+    cfg.viewport = Size::new(px(1180.0), px(780.0));
     let mut app = nsh_testing::Headless::start(cfg).unwrap();
     app.sees("Daemon status").unwrap();
     app.presses("Rules").unwrap();
@@ -228,6 +228,8 @@ fn rules_settings_and_repository_export_apply_after_operator_actions() {
     app.presses("#1 · commit-style · confirmed · r2").unwrap();
     app.sees("Write to repository…").unwrap();
     app.presses("Write to repository…").unwrap();
+    app.sees("id:rule-document.read-only").unwrap();
+    app.press("id:rule-document.primary").unwrap();
     app.sees(".precept/rules/commit-style.md").unwrap();
     app.presses("Write file").unwrap();
     let file = f.root.path().join("alpha/.precept/rules/commit-style.md");
@@ -248,12 +250,16 @@ fn rules_settings_and_repository_export_apply_after_operator_actions() {
     app.presses("#1 · commit-style · confirmed · r2").unwrap();
     app.sees("Write to repository…").unwrap();
     app.presses("Write to repository…").unwrap();
+    app.sees("id:rule-document.read-only").unwrap();
+    app.press("id:rule-document.primary").unwrap();
     app.sees("This file is already in the repository with this text.")
         .unwrap();
     app.presses("Close").unwrap();
     // The file drifted from the record: the preview offers an update.
     std::fs::write(&file, text.replace("Small commits.", "Big commits.")).unwrap();
     app.presses("Write to repository…").unwrap();
+    app.sees("id:rule-document.read-only").unwrap();
+    app.press("id:rule-document.primary").unwrap();
     app.sees("Update file").unwrap();
     contains_text(
         &mut app,
@@ -263,6 +269,33 @@ fn rules_settings_and_repository_export_apply_after_operator_actions() {
     app.wait_until("updated", patience::PATIENCE, |s| !s.shows("Update file"))
         .unwrap();
     assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+
+    // A new contract uses the same document and still requires an exact file preview.
+    app.press_key("alt+3").unwrap();
+    app.wait_for("id:rules.author.open").unwrap();
+    app.press("id:rules.author.open").unwrap();
+    app.sees("id:rule-document.editable").unwrap();
+    app.type_text("id:rule-document.title", "Document changes")
+        .unwrap();
+    app.type_text("id:rule-document.body", "Describe the changed behavior.")
+        .unwrap();
+    app.press("id:rule-document.primary").unwrap();
+    app.sees(".precept/rules/document-changes.md").unwrap();
+    let authored = f
+        .root
+        .path()
+        .join("alpha/.precept/rules/document-changes.md");
+    assert!(!authored.exists());
+    app.press("id:rule-document.primary").unwrap();
+    app.wait_until("authored file written", patience::PATIENCE, |_| {
+        authored.exists()
+    })
+    .unwrap();
+    assert!(
+        std::fs::read_to_string(authored)
+            .unwrap()
+            .ends_with("Describe the changed behavior.\n")
+    );
 }
 fn exercise_builtin_controls(f: &Fixture, app: &mut nsh_testing::Headless) {
     const RULE: &str = "retry-memory-discipline";

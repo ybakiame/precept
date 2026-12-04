@@ -180,7 +180,7 @@ pub(super) fn page_toolbar(model: Signal<Model>) -> impl IntoElement {
                     view()
                         .style_when(
                             move || model.get().operator.mode == ReviewMode::Inbox,
-                            |s| s.hidden(),
+                            |s| s.hidden().invisible(),
                         )
                         .child(ui::labeled_switch(
                             model,
@@ -227,39 +227,35 @@ pub(super) fn page_toolbar(model: Signal<Model>) -> impl IntoElement {
                         .on_press(move || import::open_import(model)),
                 )
                 .child(
-                    view()
-                        .style_when(
-                            move || model.get().operator.mode == ReviewMode::Inbox,
-                            |s| s.hidden(),
-                        )
-                        .child(
-                            ui::button(model, "")
-                                .test_id("review.add")
-                                .label_fn(move || {
-                                    let m = model.get();
-                                    m.word(match m.operator.mode {
-                                        ReviewMode::Project => Msg::AddConvention,
-                                        _ => Msg::AddPreference,
-                                    })
-                                    .into()
-                                })
-                                .icon(icons::PLUS)
-                                .size(ui::ButtonSize::Small)
-                                .variant(ui::ButtonVariant::Primary)
-                                .disabled(move || {
-                                    let m = model.get();
-                                    !available(model)
-                                        || !write_grant(model)
-                                        || (m.operator.mode == ReviewMode::Project
-                                            && m.selected_project.is_none())
-                                })
-                                .on_press(move || {
-                                    model.update(|m| {
-                                        m.operator.start_draft();
-                                        m.operator.adding = true;
-                                    });
-                                }),
-                        ),
+                    ui::button(model, "")
+                        .test_id("review.add")
+                        .label_fn(move || {
+                            let m = model.get();
+                            m.word(match m.operator.mode {
+                                ReviewMode::Project => Msg::AddConvention,
+                                ReviewMode::Personal => Msg::AddPreference,
+                                ReviewMode::Inbox => Msg::ReviewNewPreference,
+                            })
+                            .into()
+                        })
+                        .icon(icons::PLUS)
+                        .size(ui::ButtonSize::Small)
+                        .variant(ui::ButtonVariant::Primary)
+                        .disabled(move || {
+                            let m = model.get();
+                            !available(model)
+                                || !write_grant(model)
+                                || (m.operator.mode == ReviewMode::Project
+                                    && m.selected_project.is_none())
+                        })
+                        .on_press(move || {
+                            let destination = if model.get().operator.global {
+                                precept_ui_core::rule_document::Destination::Personal
+                            } else {
+                                precept_ui_core::rule_document::Destination::Project
+                            };
+                            features::rule_documents::open(model, destination);
+                        }),
                 )
                 .child(
                     ui::button(model, "")

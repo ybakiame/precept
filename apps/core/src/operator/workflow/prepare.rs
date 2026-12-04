@@ -53,6 +53,7 @@ impl Model {
         let Some(info) = self.operator.info.as_ref() else {
             return false;
         };
+        let draft = &self.rule_document.draft;
         let (method, params, mutation) = match action {
             "create" | "select" if !info.selected => (
                 if action == "create" {
@@ -135,25 +136,26 @@ impl Model {
                     return false;
                 };
                 let command = if action == "suggest" {
-                    let Some(tags) = canonical_tags(&self.operator.tags) else {
+                    let Some(tags) = canonical_tags(&draft.tags) else {
                         return false;
                     };
-                    if self.operator.key.trim().is_empty() || self.operator.value.trim().is_empty()
-                    {
+                    if draft.key.trim().is_empty() || draft.body.trim().is_empty() {
                         return false;
                     }
-                    let Some(rule) = self.operator.draft_rule() else {
+                    let Some(rule) = draft.options() else {
                         self.operator.error = Some("InvalidRule".into());
                         return false;
                     };
-                    // A suggestion's new tags keep a generated oklch() color.
+                    let key = draft.key.trim().to_owned();
+                    let value = draft.body.clone();
+                    let origin = draft.origin;
                     self.pin_tag_colors(&tags);
                     Command::SuggestPreference {
                         scope,
-                        key: self.operator.key.clone(),
-                        value: self.operator.value.clone(),
+                        key,
+                        value,
                         tags,
-                        origin: self.operator.origin,
+                        origin,
                         rule,
                         expected: Expected::Absent,
                     }
@@ -183,7 +185,9 @@ impl Model {
                     // only decide a suggested one. Delete is armed separately.
                     match action {
                         "confirm" | "reject" if r.status != "suggested" => return false,
-                        "revise" if !editable(r) || self.operator.revising != Some(r.id) => {
+                        "revise"
+                            if !editable(r) || self.rule_document.revision.as_ref() != Some(r) =>
+                        {
                             return false;
                         }
                         "deprecate" if r.status != "confirmed" => return false,
@@ -210,15 +214,13 @@ impl Model {
                         None
                     };
                     let revision = if action == "revise" {
-                        let Some(tags) = canonical_tags(&self.operator.tags) else {
+                        let Some(tags) = canonical_tags(&draft.tags) else {
                             return false;
                         };
-                        if self.operator.key.trim().is_empty()
-                            || self.operator.value.trim().is_empty()
-                        {
+                        if draft.key.trim().is_empty() || draft.body.trim().is_empty() {
                             return false;
                         }
-                        let Some(rule) = self.operator.draft_rule() else {
+                        let Some(rule) = draft.options() else {
                             self.operator.error = Some("InvalidRule".into());
                             return false;
                         };
@@ -229,13 +231,15 @@ impl Model {
                     match action {
                         "revise" => {
                             let (tags, rule) = revision.expect("built above");
+                            let key = draft.key.trim().to_owned();
+                            let value = draft.body.clone();
                             self.pin_tag_colors(&tags);
                             Command::RevisePreference {
                                 id,
                                 scope,
                                 proposal_digest,
-                                key: self.operator.key.clone(),
-                                value: self.operator.value.clone(),
+                                key,
+                                value,
                                 tags,
                                 rule,
                                 channel,

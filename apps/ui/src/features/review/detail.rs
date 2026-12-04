@@ -2,7 +2,6 @@ use super::actions::{available, open_delete, refresh, review, status_is, write_g
 use super::formatting::{disguising, literal, origin_label, scope_label};
 use super::records::status_word;
 use super::*;
-use precept_ui_core::operator::Enforcement;
 use precept_ui_core::presentation::relative_ms;
 
 fn sheet_label(model: Signal<Model>, title: impl Into<SharedString>) -> AnyElement {
@@ -117,100 +116,31 @@ pub(super) fn detail_tab(model: Signal<Model>) -> AnyElement {
             ))),
     );
 
-    // 1. What changes (diff against replaced rule) or Rule text
-    let updating_old = if r.status == "suggested"
+    if r.status == "suggested"
         && let Some(peer) = inspect.peer_demotions.first()
+        && let Some(old) = m
+            .operator
+            .update_of
+            .as_ref()
+            .filter(|old| old.id == peer.id)
     {
-        m.operator.update_of.as_ref().filter(|o| o.id == peer.id)
-    } else {
-        None
-    };
-    if let Some(old) = updating_old {
         body = body.child(update_section(model, &m, old, r));
-    } else {
-        let is_new_suggestion = r.status == "suggested";
-        let value_box = view()
-            .w_full()
-            .p_3()
-            .rounded(px(ui::scale::radius::CONTROL))
-            .border_1()
-            .border_color(move || palette(model).hairline)
-            .bg(move || {
-                if is_new_suggestion {
-                    palette(model).success.opacity(0.08)
-                } else {
-                    palette(model).panel
-                }
-            })
-            .child(if disguising(&r.value) || disguising(&r.key) {
-                let mut lines = view().gap_0p5();
-                for line in literal(&r.key).into_iter().chain(literal(&r.value)) {
-                    lines = lines.child(text(line).font_family(crate::ui::fonts::UI_MONO));
-                }
-                lines.into_element()
-            } else {
-                scroll()
-                    .max_h(px(280.0))
-                    .w_full()
-                    .child(ui::markdown_view(model, r.value.clone()))
-                    .into_element()
-            });
-        body = body.child(
-            view()
-                .gap_1p5()
-                .child(sheet_label(model, m.word(Msg::ReviewSheetRuleText)))
-                .child(value_box),
-        );
     }
 
-    // 2. Where it applies (clean property rows, no nested box)
-    let paths_value = if r.rule.applies_to.paths.is_empty() {
-        m.word(Msg::ReviewEverywhere).to_owned()
-    } else {
-        r.rule
-            .applies_to
-            .paths
-            .iter()
-            .map(|p| sanitize(p, 256))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    let enforcement_desc = m.word(match r.rule.enforcement {
-        Enforcement::Advisory => Msg::ReviewEnforcementAdvisoryDesc,
-        Enforcement::Verify => Msg::ReviewEnforcementVerifyDesc,
-        Enforcement::Hard => Msg::ReviewEnforcementHardDesc,
-    });
-    let mut props = ui::properties(model)
-        .row(m.word(Msg::ReviewAffectedFiles), paths_value)
-        .row(m.word(Msg::RuleAuthorEnforcement), enforcement_desc);
-    if r.rule.priority != 0 {
-        props = props.row(m.word(Msg::RuleAuthorPriority), r.rule.priority.to_string());
-    }
-    if let Some(what) = precept_ui_core::presentation::applies_words(&m, &r.rule.applies_to) {
-        props = props.row(m.word(Msg::ReviewSheetWhereApplies), what);
-    }
-    let mut applies = view()
-        .gap_2()
-        .child(sheet_label(model, m.word(Msg::ReviewSheetWhereApplies)))
-        .child(props);
-    if !r.tags.is_empty() {
-        applies = applies.child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .gap_3()
-                .child(
-                    text(m.word(Msg::OperatorTags))
-                        .w(px(ui::scale::layout::LABEL_LANE))
-                        .flex_shrink_0()
-                        .text_size(px(ui::scale::text::BODY))
-                        .text_color(move || palette(model).muted),
-                )
-                .child(ui::tag_list(model, &r.tags)),
+    let mut document = ui::RuleReading::from(r);
+    if disguising(&r.value) || disguising(&r.key) {
+        document.title = Some(literal(&r.key).join(" "));
+        document.literal = Some(
+            literal(&r.key)
+                .into_iter()
+                .chain(literal(&r.value))
+                .collect(),
         );
     }
-    body = body.child(applies);
+    body = body.child(ui::rule_document(
+        model,
+        ui::RuleDocumentMode::Read(Box::new(document)),
+    ));
 
     // 3. Checks (peer demotions, related records, retained gate evidence)
     let mut checks = view()
@@ -389,11 +319,7 @@ pub(super) fn detail_footer(model: Signal<Model>, delete_open: Signal<bool>) -> 
                                 .record()
                                 .is_some_and(precept_ui_core::operator::editable))
                     })
-                    .on_press(move || {
-                        model.update(|m| {
-                            m.operator.start_revision();
-                        })
-                    }),
+                    .on_press(move || features::rule_documents::edit(model)),
             );
         }
         if status == "confirmed" && mode == ReviewMode::Project {
@@ -408,7 +334,14 @@ pub(super) fn detail_footer(model: Signal<Model>, delete_open: Signal<bool>) -> 
                             && status_is(model, "confirmed")
                             && !model.get().operator.export_busy)
                     })
-                    .on_press(move || open_export(model)),
+                    .on_press(move || {
+                        if let Some(id) = model.get().operator.selected_id {
+                            features::rule_documents::open_export(
+                                model,
+                                precept_ui_core::operator::ExportTarget::Convention(id),
+                            );
+                        }
+                    }),
             );
         }
         left = left.child(
@@ -541,37 +474,6 @@ pub(super) fn update_section(
         section = section.child(caption(m.word(Msg::UpdatesOptions).into()));
     }
     section.into_element()
-}
-
-/// Reads what writing the inspected confirmed convention as a rule file
-/// would do, and opens the preview.
-pub(super) fn open_export(model: Signal<Model>) {
-    let m = model.get();
-    let (Some(project), Some(id)) = (m.project().map(|p| p.name.clone()), m.operator.selected_id)
-    else {
-        return;
-    };
-    model.update(|m| m.operator.export_busy = true);
-    crate::features::profile::call(
-        model,
-        "rules.export",
-        serde_json::json!({"project": project, "id": id}),
-        move |_, m, r| {
-            m.operator.export_busy = false;
-            match r.and_then(|v| {
-                serde_json::from_value::<precept_ui_core::operator::RuleExport>(v)
-                    .map_err(|_| "Unavailable")
-            }) {
-                Ok(preview) => {
-                    m.operator.export = Some((
-                        precept_ui_core::operator::ExportTarget::Convention(id),
-                        preview,
-                    ));
-                }
-                Err(code) => ui::notify(ui::Tone::Error, code),
-            }
-        },
-    );
 }
 
 /// Writes the previewed rule file, guarded by the digest the preview saw.

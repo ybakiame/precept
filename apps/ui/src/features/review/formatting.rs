@@ -37,12 +37,7 @@ pub(super) fn channel_word(locale: Locale, channel: Channel) -> &'static str {
 }
 /// Binds `shortcut` to focus `reference` in `pane` of the open workspace, and
 /// lets the field go when the workspace closes.
-pub(super) fn focus_shortcut(
-    model: Signal<Model>,
-    shortcut: &'static str,
-    pane: Pane,
-    reference: ElementRef,
-) {
+fn focus_shortcut(model: Signal<Model>, shortcut: &'static str, pane: Pane, reference: ElementRef) {
     let target = reference;
     crate::shortcuts::bind(
         model,
@@ -87,15 +82,8 @@ pub(super) fn field(
     max: usize,
 ) -> impl IntoElement {
     let reference = element_ref();
-    let shortcut = match key {
-        Msg::OperatorKey => "review.field.key",
-        Msg::OperatorValue => "review.field.value",
-        _ => "review.field.task",
-    };
-    let pane = match key {
-        Msg::OperatorTask => Pane::Handoff,
-        _ => Pane::Preferences,
-    };
+    let shortcut = "review.field.task";
+    let pane = Pane::Handoff;
     focus_shortcut(model, shortcut, pane, reference);
     ui::field(
         model,

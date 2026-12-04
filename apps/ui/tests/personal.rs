@@ -202,7 +202,7 @@ fn a_personal_preference_is_saved_then_confirmed_as_the_exact_record() {
         .ok()
         .unwrap();
     let mut cfg = EngineConfig::new(Root::of::<precept_ui::App>());
-    cfg.viewport = Size::new(px(1080.0), px(1000.0));
+    cfg.viewport = Size::new(px(1180.0), px(780.0));
     let mut app = nsh_testing::Headless::start(cfg).unwrap();
     app.sees("Daemon status").unwrap();
     app.presses("Rules").unwrap();
@@ -219,23 +219,24 @@ fn a_personal_preference_is_saved_then_confirmed_as_the_exact_record() {
     assert!(!app.screen().shows("Inspect Profile"));
     // Step one: Add preference saves a suggestion (prepared, then applied).
     app.presses("Add preference").unwrap();
-    app.sees("Add a personal preference").unwrap();
-    app.type_text("Preference key", "personal-editor").unwrap();
-    app.type_text("id:preference-value", "Prefer **small** commits.")
+    app.sees("id:rule-document.editable").unwrap();
+    app.type_text("id:rule-document.key", "personal-editor")
+        .unwrap();
+    app.type_text("id:rule-document.body", "Prefer **small** commits.")
         .unwrap();
     // Saving needs a tag; an invalid one is refused in the help line first.
-    assert!(app.screen().shows("Save as suggestion"));
-    app.type_text("Tags", "a/b").unwrap();
+    assert!(app.screen().count("id:rule-document.primary").unwrap() > 0);
+    app.type_text("id:rule-document.tags", "a/b").unwrap();
     app.sees("Letters, digits and hyphens only, up to 32 characters.")
         .unwrap();
-    app.clear("Tags").unwrap();
-    app.type_text("Tags", "git\n").unwrap();
+    app.clear("id:rule-document.tags").unwrap();
+    app.type_text("id:rule-document.tags", "git\n").unwrap();
     app.presses("An agent suggested it").unwrap();
     // Rule options: only for Rust, priority 5, declared hard.
-    app.type_text("Languages", "Rust").unwrap();
-    app.type_text("Priority (-100 to 100)", "5").unwrap();
+    app.type_text("id:rule-document.languages", "Rust").unwrap();
+    app.type_text("id:rule-document.priority", "5").unwrap();
     app.presses("Hard").unwrap();
-    app.presses("Save as suggestion").unwrap();
+    app.presses("id:rule-document.primary").unwrap();
     app.sees("Nothing is written until you apply it").unwrap();
     app.press_key("alt+shift+v").unwrap();
     let start = Instant::now();
@@ -331,14 +332,15 @@ fn a_personal_preference_is_saved_then_confirmed_as_the_exact_record() {
     app.type_text("Note (optional)", "Key should say what it governs.")
         .unwrap();
     app.presses("Edit…").unwrap();
-    app.sees("Edit suggestion #2").unwrap();
+    app.sees("id:rule-document.destination.locked").unwrap();
     assert_eq!(
-        app.screen().input_text("Preference key").unwrap(),
+        app.screen().input_text("id:rule-document.key").unwrap(),
         Some("tone")
     );
-    app.clear("Preference key").unwrap();
-    app.type_text("Preference key", "answer-length").unwrap();
-    app.presses("Save as a new suggestion").unwrap();
+    app.clear("id:rule-document.key").unwrap();
+    app.type_text("id:rule-document.key", "answer-length")
+        .unwrap();
+    app.presses("id:rule-document.primary").unwrap();
     app.sees("Nothing is written until you apply it").unwrap();
     app.press_key("alt+shift+v").unwrap();
     let record = |f: &Fixture, id: i64| {
@@ -440,10 +442,11 @@ fn a_personal_preference_is_saved_then_confirmed_as_the_exact_record() {
     app.sees("Edit…").unwrap();
     app.type_text("Note (optional)", "Smaller still.").unwrap();
     app.presses("Edit…").unwrap();
-    app.sees("Edit rule #4").unwrap();
-    app.clear("Preference key").unwrap();
-    app.type_text("Preference key", "review-pace").unwrap();
-    app.presses("Save the new version").unwrap();
+    app.sees("id:rule-document.destination.locked").unwrap();
+    app.clear("id:rule-document.key").unwrap();
+    app.type_text("id:rule-document.key", "review-pace")
+        .unwrap();
+    app.presses("id:rule-document.primary").unwrap();
     app.sees("Nothing is written until you apply it").unwrap();
     app.press_key("alt+shift+v").unwrap();
     let start = Instant::now();

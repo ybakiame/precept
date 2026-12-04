@@ -626,48 +626,33 @@ pub fn Gallery() -> impl IntoElement {
         }
         _ => {}
     }
-    let form_key = signal(String::from("commit-style"));
+    let title_ref = element_ref();
+    let escape = signal_with(None::<std::rc::Rc<dyn Fn() -> bool>>, SignalEquals::Never);
     let form_overlay = super::dialog(model, "")
-        .size(super::DialogSize::Large)
-        .icon(super::icons::PLUS, super::DialogTone::Accent)
-        .title_fn(|| "Add a personal preference".into())
-        .description(
-            "Saved as a suggestion. You confirm the exact record before agents receive it.",
-        )
-        .content_fn(move || {
-            view()
-                .w_full()
-                .gap_4()
-                .child(super::field(
-                    model,
-                    || "Key".into(),
-                    super::input(model, "Key")
-                        .value(move || form_key.get())
-                        .on_change(move |v| form_key.set(v.to_owned())),
-                ))
-                .child(super::field(
-                    model,
-                    || "Value".into(),
-                    super::markdown_input(
-                        model,
-                        "gallery-dialog-value",
-                        || "Value".into(),
-                        || {
-                            "## Commits\n\nUse **conventional commits**; an *imperative* subject.\n\n- Keep each commit `small`\n- Run the tests first\n\n> Agents read this Markdown as written."
-                                .into()
-                        },
-                        |_| {},
-                    ),
-                ))
-                .child(super::field(
-                    model,
-                    || "Source".into(),
-                    super::input(model, "Source").value(|| "operator".into()),
-                ))
-                .into_element()
+        .size(super::DialogSize::Document)
+        .title_in_content()
+        .title_fn(move || {
+            model
+                .get()
+                .word(precept_ui_core::i18n::Msg::RuleDocumentTitle)
+                .into()
         })
-        .cancel("Cancel")
-        .confirm("Save as suggestion")
+        .content_fn(move || {
+            super::rule_document(
+                model,
+                super::RuleDocumentMode::Edit {
+                    title: title_ref,
+                    escape,
+                },
+            )
+        })
+        .cancel_fn(move || model.get().word(precept_ui_core::i18n::Msg::Cancel).into())
+        .confirm_fn(move || {
+            model
+                .get()
+                .word(precept_ui_core::i18n::Msg::RuleDocumentSuggest)
+                .into()
+        })
         .open(move || form_open.get())
         .on_cancel(move || form_open.set(false))
         .on_confirm(move || form_open.set(false))
@@ -833,10 +818,10 @@ mod tests {
         .unwrap();
         // A form dialog commits with a primary Save; Cancel closes it.
         app.press("Add preference…").unwrap();
-        app.wait_for("Add a personal preference").unwrap();
+        app.wait_for("id:rule-document.editable").unwrap();
         app.press("Cancel").unwrap();
         app.wait_for_gone(
-            "Add a personal preference",
+            "id:rule-document.editable",
             std::time::Duration::from_secs(5),
         )
         .unwrap();

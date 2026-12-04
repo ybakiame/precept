@@ -342,7 +342,7 @@ name and, when its meaning is not universal, a tooltip.
 | `SETTINGS` (sliders) | Settings | Foot |
 | `REFRESH` | Re-read | Reconnect |
 | `COPY` | Copy text | Every copy button (it swaps to `CHECK` once copied) |
-| `PLUS` | Add something | Add preference dialog header |
+| `PLUS` | Add something | New preference action |
 | `CHECK` | Done, confirmed | Step done, theme chosen, success toasts, Apply dialog |
 | `ALERT` (triangle) | Consequential decision | Destructive Apply dialog |
 | `ERROR` (circle-x) | Failed or refused | Error toasts |
@@ -355,9 +355,7 @@ name and, when its meaning is not universal, a tooltip.
 | `TRASH` | Destructive removal | Delete preference, Remove project dialogs |
 | `LOCK` / `UNLOCK` / `SEARCH` | Writes off / on, filter | Reserved for Profile writes and filters |
 
-The Markdown editor's toolbar has its own glyphs (`UNDO`, `REDO`, `BOLD`, `ITALIC`,
-`STRIKE`, `CODE`, `HEADING`, `LIST`, `LIST_ORDERED`, `QUOTE`, `CODE_BLOCK`). Section icons (dashboard, preferences, handoff, diagnostics, workspaces) come from
-`icons::section_path`; the rest are named constants in `icons.rs`.
+The rule document uses the shared icon family for block actions and selection formatting.
 
 ## 8. Components
 
@@ -394,7 +392,7 @@ Compact layouts tighten padding, never height.
 | `keycaps` | — | A keystroke as caps (`Ctrl` `Shift` `L`), as NSH labels it for the platform; mono `CAPTION` on `inset` with a hairline |
 | `Slide` | — | One selection indicator for rows across groups: measures the current row (again whenever a row or group moves) and slides to it; the rows draw no fill of their own (`quiet_selection`) except in the compact wrapped layout |
 | `input` | Medium, Large, multiline; invalid, disabled | `panel` fill, `border` edge, 12 inner padding; focus: `primary` (or `danger` when invalid) edge and a soft 3 pt ring |
-| `markdown_input` | — | A framed document: a toolbar (undo, redo, bold, italic, strikethrough, inline code, heading, bulleted and numbered lists, quote, code block; each pressed while it applies at the caret), the document styled node by node (classes for type and spacing, palette colors for markers, quotes, code and links), and a status bar with word and character counts and an Edit / Markdown switch showing the stored form. Its height yields between 96 and 280 so its dialog fits the window |
+| `rule_document` | Editable, preview, read-only | A document heading and key, destination switch, shared property rows, and Markdown body. Editing uses RichEditor with slash commands, block handles and a selection format bar (one Tab stop; arrows move between actions). The footer follows the destination. |
 | `field` | Label, control, help or error | Label 12 / 500; help directly under the control |
 | `tabs`, `radio_group` | Segmented tabs; radio rows can use the hairline-list variant; selected; disabled as a whole | One silhouette for tabs; listed radios share row padding and dividers. Disabled tabs dim to 45 % and keep showing the selection |
 | `menu`, `info` (popover), `tooltip` | Default bordered trigger or quiet ghost trigger with leading avatar tile and caption subtitle; menu choices are radio items or ordinary/destructive commands | `raised`, hairline, `CONTAINER`, `shadow_lg`; grow or fade from the trigger; tooltips also open on keyboard focus |
@@ -419,10 +417,10 @@ Compact layouts tighten padding, never height.
 ![Dialog anatomy](design/dialog.svg)
 
 - Width is chosen by the decision: **S 400** to confirm (alert dialogs), **M 520**
-  for a short form or an Apply decision, **L 640** for a form with a rich value
-  (Add preference). The panel is `w-full` with `max-w = size`, inside a 16 pt window
-  margin, so it also fits a narrow window. On a short window the rich-value editor
-  yields height (down to 96), and the panel is never taller than the window less
+  for a short form or an Apply decision, **L 640** for a wide form and **760** for
+  a rule document. The panel is `w-full` with `max-w = size`, inside a 16 pt window
+  margin, so it also fits a narrow window. The block editor yields height on a
+  short window, and the panel is never taller than the window less
   48: its content scrolls between the fixed header and the actions, which always
   stay reachable.
 - Content always fills the panel's content width (`w-full`). A fixed-width child
@@ -520,12 +518,13 @@ work is called done. "RM" is what reduced motion does.
 | List nears its end | The next batch is read and appended (no pages); the footer reads Load more, then "Everything is loaded" | — |
 | Tag filter toggled | The list narrows at once; the toggle's dot turns into a check that pops in, `BASE` | Check appears |
 | Tag added or removed in the editor | A new chip pops in, `BASE`; a removed one leaves at once | Appears |
-| Add preference… opens | Scrim fades in `FAST`; the panel grows from 0.97 and rises 8, `SLOW`, ease-out | Appears |
+| Rule document opens | Scrim fades in `FAST`; the panel grows from 0.97 and rises 8, `SLOW`, ease-out | Appears |
 | Field focus | Edge to `primary` and the ring in, `INSTANT`, ease-out | Instant |
-| Editor toolbar toggle | The toggle's fill follows the caret, `FAST` | Instant |
-| Edit ↔ Markdown | One selection fill slides in the switch; the document and the source swap | Instant |
+| Slash menu or selection format bar appears | Grows and fades from the RichEditor anchor, `FAST` on `SETTLE` | Appears |
+| Block menu opens | Shared anchored menu presentation from the handle | Appears |
+| Block moves | Moved block content settles in its new position, `FAST` on `SETTLE` | Jumps |
 | Record sheet opens / closes | The NSH sheet's own presentation from the trailing edge, over a fading scrim | Appears |
-| Decision prepared | The Apply dialog, as Add preference | Appears |
+| Decision prepared | The shared Apply dialog | Appears |
 | Empty or loading list | The state appears in place; profile and list reads do not replay an entrance | — |
 | Check rules starts | The button keeps its label; a separate loading row fades in rising 4, `BASE` | Appears |
 | Rule state arrives | The result, waiting, connection or error region fades in rising 4, `BASE`, once per state change | Appears |

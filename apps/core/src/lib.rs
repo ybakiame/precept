@@ -33,7 +33,7 @@ pub mod profile;
 pub mod projects;
 pub mod recommendation;
 pub mod resolution;
-pub mod rule_author;
+pub mod rule_document;
 pub mod rule_lint;
 pub mod rule_templates;
 pub mod settings;
@@ -136,6 +136,8 @@ pub struct RepositoryRule {
     pub tags: Vec<String>,
     #[serde(default)]
     pub enforcement: Option<String>,
+    #[serde(default)]
+    pub priority: i64,
     #[serde(default)]
     pub allowed_values: Vec<String>,
     #[serde(default)]
@@ -440,8 +442,8 @@ pub struct Model {
     pub builtin_error: Option<String>,
     /// The recommended built-in IDs shown in the open preview.
     pub builtin_recommend_preview: Vec<&'static str>,
-    /// Visual `.precept/rules/<id>.md` authoring wizard state.
-    pub rule_author: rule_author::RuleAuthorState,
+    /// The shared Desktop rule document and its file preview.
+    pub rule_document: rule_document::RuleDocument,
     /// Operator-only repository diagnostics and the copy-only template dialog.
     pub rule_lint: rule_lint::RuleLintState,
     pub detail_page: usize,

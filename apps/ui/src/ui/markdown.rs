@@ -1,58 +1,69 @@
-//! The app's Markdown editor for a long value (a preference): a framed
-//! document with a formatting toolbar, the document itself and a status bar
-//! (word and character counts, and an Edit / Markdown switch that shows the
-//! stored form agents read). NSH's `RichEditor` draws nothing of its own:
-//! every node and mark is styled here, typography and spacing by classes,
-//! colors from the app's palette. The caller owns the text.
+//! Rich Markdown for rule text. The caller owns the stored Markdown.
+mod blocks;
+mod format;
+
 use super::prelude::*;
-use super::{ButtonSize, icon_button, icons};
+use blocks::{SLASH, block_handle, blocks, slash_menu};
+use format::format_bar;
 use nsh_base::rich_editor::{
-    commands::{BoxCommand, CommandRegistry},
-    extensions::starter,
+    extensions::{starter, suggestion::exit_suggestion},
     formats::{DocFormat, MarkdownFormat},
-    model::Schema,
-    state::{EditorState, EditorStateConfig},
+    model::Node,
+    state::{EditorState, EditorStateConfig, TextSelection},
     view::{
         EditorSession, NodeViews, PartStyles, RichEditorClasses, RichEditorStyles, rich_editor,
     },
 };
 use nsh_base::text_view::PartStyle;
 use nsh_core::element::{Style, StyleRefinement};
-use serde_json::{Value, json};
-use std::{collections::BTreeMap, rc::Rc};
+use precept_ui_core::i18n::Msg;
+use std::{
+    collections::BTreeMap,
+    future::poll_fn,
+    rc::Rc,
+    sync::{Arc, Mutex},
+    task::{Poll, Waker},
+};
 
-/// The editor's height range, and the window height its dialog's other parts
-/// (header, the other fields, toolbar, status bar, actions, margins) need
-/// around it.
-const EDITOR_MIN: f32 = 96.0;
-const EDITOR_MAX: f32 = 280.0;
-const EDITOR_CHROME: f32 = 520.0;
+const EDITOR_MIN: f32 = 166.0;
+const EDITOR_MAX: f32 = 360.0;
 
-/// Markdown → the editor's session (an empty document if it does not parse).
-fn session(markdown: &str) -> Option<EditorSession> {
+fn session(markdown: &str) -> EditorSession {
     let schema = starter::schema();
-    let plugins = starter::plugins(&schema);
+    let mut plugins = starter::plugins(&schema);
+    plugins.insert(0, blocks::slash_plugin());
     let format = MarkdownFormat::default();
     let doc = format
         .parse(&schema, markdown)
-        .ok()
-        .or_else(|| format.parse(&schema, "").ok())?;
-    let state =
-        EditorState::create(EditorStateConfig::new(schema).doc(doc).plugins(plugins)).ok()?;
-    Some(EditorSession::new(state, NodeViews::new()))
-}
-/// The session's document as Markdown.
-fn markdown(session: &EditorSession) -> Option<String> {
-    // Without the writer's trailing newline: agents read the value as written.
-    MarkdownFormat::default()
-        .serialize(session.state().doc())
-        .ok()
-        .map(|text| text.trim_end().to_owned())
+        .or_else(|_| format.parse(&schema, ""))
+        .expect("starter accepts an empty Markdown document");
+    let state = EditorState::create(EditorStateConfig::new(schema).doc(doc).plugins(plugins))
+        .expect("valid starter editor state");
+    EditorSession::new(state, NodeViews::new())
 }
 
-/// Words and characters of a Markdown text, for the status bar.
-fn counts(text: &str) -> (usize, usize) {
-    (text.split_whitespace().count(), text.chars().count())
+/// Preserve the original spelling, whitespace and line endings while the
+/// document is structurally or Markdown-equivalently unchanged, including undo.
+fn markdown(state: &EditorState, original: &Node, source: &str) -> Option<String> {
+    let format = MarkdownFormat::default();
+    if state.doc() == original {
+        return Some(source.to_owned());
+    }
+    let value = format
+        .serialize(state.doc())
+        .ok()
+        .map(|value| value.trim_end_matches('\n').to_owned())?;
+    let original_value = format
+        .parse(state.schema(), source)
+        .ok()
+        .filter(|doc| doc == original)
+        .and_then(|_| format.serialize(original).ok())
+        .map(|value| value.trim_end_matches('\n').to_owned());
+    Some(if original_value.as_deref() == Some(value.as_str()) {
+        source.to_owned()
+    } else {
+        value
+    })
 }
 
 /// Typography and spacing of the document's parts (no colors: those come
@@ -65,7 +76,7 @@ fn classes() -> RichEditorClasses {
             .collect()
     };
     let mut c = RichEditorClasses::default();
-    c.content = Some("gap-2 px-3 py-3".into());
+    c.content = Some("gap-2 pl-10 pr-3 py-3".into());
     c.nodes = Some(map(&[
         ("paragraph", "leading-relaxed"),
         ("heading[level=1]", "text-xl font-semibold"),
@@ -122,155 +133,6 @@ fn styles(model: Signal<Model>) -> RichEditorStyles {
     s
 }
 
-/// A toolbar command by the built-in registry's name and arguments.
-fn make(schema: &Schema, name: &str, args: Value) -> Option<BoxCommand> {
-    CommandRegistry::builtin().make(name, &args, schema).ok()
-}
-
-/// One toggle of the toolbar: what it runs and what makes it pressed.
-struct Tool {
-    icon: &'static str,
-    label: &'static str,
-    command: Option<BoxCommand>,
-    active: Option<(&'static str, Option<Value>)>,
-}
-
-fn tools(schema: &Schema) -> Vec<Vec<Tool>> {
-    let mark = |icon, label, name: &'static str| Tool {
-        icon,
-        label,
-        command: make(schema, "toggleMark", json!({ "name": name })),
-        active: Some((name, None)),
-    };
-    let list = |icon, label, name: &'static str| Tool {
-        icon,
-        label,
-        command: make(
-            schema,
-            "toggleList",
-            json!({ "listName": name, "itemName": "listItem" }),
-        ),
-        active: Some((name, None)),
-    };
-    vec![
-        vec![
-            Tool {
-                icon: icons::UNDO,
-                label: "Undo",
-                command: make(schema, "undo", Value::Null),
-                active: None,
-            },
-            Tool {
-                icon: icons::REDO,
-                label: "Redo",
-                command: make(schema, "redo", Value::Null),
-                active: None,
-            },
-        ],
-        vec![
-            mark(icons::BOLD, "Bold", "bold"),
-            mark(icons::ITALIC, "Italic", "italic"),
-            mark(icons::STRIKE, "Strikethrough", "strike"),
-            mark(icons::CODE, "Inline code", "code"),
-        ],
-        vec![
-            Tool {
-                icon: icons::HEADING,
-                label: "Heading",
-                command: make(
-                    schema,
-                    "toggleNode",
-                    json!({ "name": "heading", "toggleName": "paragraph", "attrs": { "level": 2 } }),
-                ),
-                active: Some(("heading", Some(json!({ "level": 2 })))),
-            },
-            list(icons::LIST, "Bulleted list", "bulletList"),
-            list(icons::LIST_ORDERED, "Numbered list", "orderedList"),
-            Tool {
-                icon: icons::QUOTE,
-                label: "Quote",
-                command: make(schema, "toggleWrap", json!({ "name": "blockquote" })),
-                active: Some(("blockquote", None)),
-            },
-            Tool {
-                icon: icons::CODE_BLOCK,
-                label: "Code block",
-                command: make(
-                    schema,
-                    "toggleNode",
-                    json!({ "name": "codeBlock", "toggleName": "paragraph" }),
-                ),
-                active: Some(("codeBlock", None)),
-            },
-        ],
-    ]
-}
-
-fn attrs_of(value: &Option<Value>) -> Option<nsh_base::rich_editor::model::Attrs> {
-    let Value::Object(map) = value.as_ref()? else {
-        return None;
-    };
-    Some(map.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
-}
-
-/// The toolbar: undo and redo, the marks, then the blocks; each a square
-/// icon button named for screen readers, pressed while it applies at the
-/// selection. `revision` changes with the document and the selection.
-fn toolbar(model: Signal<Model>, editor: &EditorSession, revision: Signal<u64>) -> AnyElement {
-    let schema = editor.state().schema().clone();
-    let mut bar = view()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .gap_0p5()
-        .px_1()
-        .py_1()
-        .border_b_1()
-        .border_color(move || palette(model).hairline)
-        .bg(move || palette(model).sidebar);
-    for (index, group) in tools(&schema).into_iter().enumerate() {
-        if index > 0 {
-            bar = bar.child(
-                view()
-                    .w(px(1.0))
-                    .h(px(scale::icon::MD))
-                    .mx_1()
-                    .bg(move || palette(model).hairline),
-            );
-        }
-        for tool in group {
-            let Some(command) = tool.command else {
-                continue;
-            };
-            let (run_editor, can_editor, on_editor) =
-                (editor.clone(), editor.clone(), editor.clone());
-            let run = command.clone();
-            let active = tool.active.clone();
-            let label = tool.label;
-            bar = bar.child(
-                icon_button(model, tool.icon, move || label.into())
-                    .size(ButtonSize::Small)
-                    .selected(move || {
-                        let _ = revision.get();
-                        active.as_ref().is_some_and(|(name, attrs)| {
-                            on_editor.is_active(Some(name), attrs_of(attrs))
-                        })
-                    })
-                    .disabled(move || {
-                        let _ = revision.get();
-                        !can_editor.can(&command)
-                    })
-                    .on_press(move || {
-                        run_editor.run(&run);
-                        run_editor.focus();
-                        revision.update(|r| *r += 1);
-                    }),
-            );
-        }
-    }
-    bar.into_element()
-}
-
 /// Read-only Markdown (a rule's text): rendered with the theme's text color,
 /// selectable for copying.
 pub fn markdown_view(model: Signal<Model>, markdown: String) -> impl IntoElement {
@@ -280,8 +142,271 @@ pub fn markdown_view(model: Signal<Model>, markdown: String) -> impl IntoElement
         .child(nsh_base::text_view().markdown(markdown).selectable(true))
 }
 
-/// A labelled Markdown editor (`id`: its stable test id): `initial` is read
-/// once when it is made; `on_change` receives the Markdown after every edit.
+fn popup_entrance() -> Motion {
+    let (x1, y1, x2, y2) = motion::SETTLE;
+    motion().entering(
+        MotionSpec::new(KeyframeTiming::new(motion::FAST).easing(Easing::Bezier(x1, y1, x2, y2)))
+            .values(MotionChannel::Scale, [motion::ENTER, 1.0])
+            .values(MotionChannel::Opacity, [0.0, 1.0]),
+    )
+}
+
+/// Observe plugin-only transactions as well as document/selection changes.
+fn session_revision(editor: &EditorSession) -> Signal<u64> {
+    let state: Arc<Mutex<(bool, Option<Waker>)>> = Arc::default();
+    let changed = state.clone();
+    let id = editor.subscribe(Arc::new(move |_| {
+        let wake = {
+            let mut flag = changed.lock().expect("editor notification lock");
+            flag.0 = true;
+            flag.1.take()
+        };
+        if let Some(wake) = wake {
+            wake.wake();
+        }
+    }));
+    let session = editor.clone();
+    cleanup(move || session.unsubscribe(id));
+    let revision = signal(0_u64);
+    spawn(async move {
+        loop {
+            poll_fn(|cx| {
+                let mut flag = state.lock().expect("editor notification lock");
+                if std::mem::take(&mut flag.0) {
+                    Poll::Ready(())
+                } else {
+                    flag.1 = Some(cx.waker().clone());
+                    Poll::Pending
+                }
+            })
+            .await;
+            revision.update(|r| *r += 1);
+        }
+    });
+    revision
+}
+
+pub(super) type EscapeHandler = Signal<Option<Rc<dyn Fn() -> bool>>>;
+
+/// Labelled rule editor. The initial source belongs to this mounted draft.
+pub(super) fn edit_markdown(
+    model: Signal<Model>,
+    id: &'static str,
+    label: impl Fn() -> SharedString + 'static,
+    source: String,
+    editable: impl Fn() -> bool + Clone + 'static,
+    on_change: impl Fn(String) + 'static,
+    controls: Option<(EscapeHandler, ElementRef)>,
+) -> AnyElement {
+    let editor = session(&source);
+    let original = editor.state().doc().clone();
+    let revision = session_revision(&editor);
+    let focused = signal(false);
+    let menu_open = signal(None::<usize>);
+    let format_ref = element_ref();
+    let current_block = {
+        let editor = editor.clone();
+        computed(move || {
+            revision.get();
+            let state = editor.state();
+            let head = state.selection().head();
+            blocks(state.doc())
+                .position(|(start, node)| head < start + node.node_size())
+                .unwrap_or_default()
+        })
+    };
+    let layout = signal(0_u64);
+    let link = signal(false);
+    let look = computed(move || {
+        let m = model.get();
+        (m.theme, m.color_mode, m.high_contrast, m.dark)
+    });
+    let has_selection = {
+        let editor = editor.clone();
+        let editable = editable.clone();
+        computed(move || {
+            revision.get();
+            let state = editor.state();
+            let selection = state.selection();
+            editable() && selection.as_node().is_none() && !selection.empty()
+        })
+    };
+    effect(move || {
+        if !focused.get() {
+            return;
+        }
+        let options = KeyOptions {
+            when: nsh_core::keymap::When::Always,
+            over_focused: nsh_core::keymap::OverFocused::Always,
+            ..Default::default()
+        };
+        // The editor's hidden input is outside the selection bar's focus order.
+        if has_selection.get() {
+            on_key_with("Tab", options, move |_| format_ref.focus());
+        } else {
+            on_key_with(
+                "Tab",
+                KeyOptions {
+                    pass_through: true,
+                    ..options
+                },
+                |_| {},
+            );
+        }
+        on_key_with(
+            "Shift+Tab",
+            KeyOptions {
+                pass_through: true,
+                ..options
+            },
+            |_| {},
+        );
+        crate::shortcuts::bind(model, "rule.document.block-menu", options, move || {
+            menu_open.set(Some(current_block.get_untracked()));
+        });
+    });
+    let bubble = {
+        let editor = editor.clone();
+        when(has_selection, move || {
+            format_bar(model, editor.clone(), revision, link, format_ref)
+        })
+    };
+    if let Some((handler, _)) = controls {
+        let editor = editor.clone();
+        handler.set(Some(Rc::new(move || {
+            if menu_open.get_untracked().is_some() {
+                menu_open.set(None);
+                editor.focus();
+                return true;
+            }
+            if editor.run(&exit_suggestion(SLASH)) {
+                return true;
+            }
+            if link.get_untracked() {
+                link.set(false);
+                editor.focus();
+                return true;
+            }
+            let state = editor.state();
+            if !state.selection().empty() {
+                let mut tr = state.tr();
+                tr.set_selection(TextSelection::create(
+                    state.doc(),
+                    state.selection().head(),
+                    None,
+                ));
+                let _ = editor.dispatch(tr);
+                editor.focus();
+                return true;
+            }
+            false
+        })));
+        cleanup(move || handler.set(None));
+    }
+    let handles = {
+        let editor = editor.clone();
+        let draw = editor.clone();
+        let editable = editable.clone();
+        let rows = computed(move || {
+            revision.get();
+            layout.get();
+            if !editable() {
+                return Vec::new();
+            }
+            let state = editor.state();
+            blocks(state.doc())
+                .filter_map(|(pos, node)| {
+                    editor
+                        .node_rect(pos)
+                        .map(|bounds| (pos, node.ty().name().to_owned(), bounds.origin.y))
+                })
+                .collect::<Vec<_>>()
+        });
+        dynamic(move || {
+            let state = draw.state();
+            view()
+                .absolute()
+                .inset(px(0.0))
+                .pointer_events(PointerEvents::BoxNone)
+                .children(rows.get().into_iter().filter_map(|(pos, kind, top)| {
+                    let index = blocks(state.doc()).position(|(start, _)| start == pos)?;
+                    Some(
+                        view()
+                            .absolute()
+                            .left(px(scale::radius::SMALL))
+                            .top(top)
+                            .child(block_handle(
+                                model,
+                                &draw,
+                                index,
+                                state.doc().child_count(),
+                                &kind,
+                                menu_open,
+                            )),
+                    )
+                }))
+        })
+    };
+    let layer = view()
+        .absolute()
+        .inset(px(0.0))
+        .pointer_events(PointerEvents::BoxNone)
+        .child(handles)
+        .child(slash_menu(
+            model,
+            editor.clone(),
+            revision,
+            layout,
+            editable.clone(),
+        ));
+    let changed = editor.clone();
+    let mut editor_view = rich_editor()
+        .editor(editor)
+        .test_id(id)
+        .accessibility_label(move || Some(label()))
+        .placeholder(move || Some(model.get().word(Msg::RuleDocumentBodyHint).into()))
+        .editable(editable)
+        .on_focus(move || focused.set(true))
+        .on_blur(move || focused.set(false))
+        .classes(classes())
+        .styles(move || {
+            look.get();
+            untracked(|| styles(model))
+        })
+        .w_full()
+        .h(move || px((window().height.0 * 0.30).clamp(EDITOR_MIN, EDITOR_MAX)))
+        .text_size(px(scale::text::BODY))
+        .text_color(move || palette(model).text)
+        .bubble_menu(bubble)
+        .content_layer(layer)
+        .on_content_size_change(move |_: &nsh_base::rich_editor::view::RichEditorEvent| {
+            layout.update(|value| *value += 1)
+        })
+        .on_selection_change(move |_: &_| link.set(false))
+        .on_change(move |_: &_| {
+            if let Some(value) = markdown(&changed.state(), &original, &source) {
+                on_change(value);
+            }
+        });
+    if let Some((_, reference)) = controls {
+        editor_view = editor_view.element_ref(&reference);
+    }
+    view()
+        .w_full()
+        .rounded(px(scale::radius::CONTROL))
+        .border_1()
+        .border_color(move || palette(model).border)
+        .bg(move || palette(model).panel)
+        .focus_within(move |s| {
+            s.border_color(palette(model).primary)
+                .ring(px(3.0))
+                .ring_color(palette(model).primary.opacity(0.25))
+        })
+        .child(editor_view)
+        .into_element()
+}
+
+/// A Markdown editor with the same block and selection controls as a rule.
 pub fn markdown_input(
     model: Signal<Model>,
     id: &'static str,
@@ -289,136 +414,244 @@ pub fn markdown_input(
     initial: impl Fn() -> String + 'static,
     on_change: impl Fn(String) + 'static,
 ) -> impl IntoElement {
-    let on_change = Rc::new(on_change);
-    let label = Rc::new(label);
-    let start = untracked(initial);
-    let Some(editor) = session(&start) else {
-        // A schema that cannot be built never loses the value: plain text.
-        let change = on_change.clone();
-        return super::input::input(model, "")
-            .label_fn(move || label())
-            .multiline(6)
-            .test_id(id)
-            .value(move || start.clone())
-            .on_change(move |v: &str| change(v.to_owned()))
-            .into_element();
-    };
-    let source_text = signal(start);
-    let revision = signal(0_u64);
-    let source = signal(false);
-    // The document's colors change with the theme only, not with each edit.
-    let look = computed(move || {
-        let m = model.get();
-        (m.theme, m.color_mode, m.high_contrast, m.dark)
-    });
-    let height = move || px((window().height.0 - EDITOR_CHROME).clamp(EDITOR_MIN, EDITOR_MAX));
-    let changed = editor.clone();
-    let document = rich_editor()
-        .editor(editor.clone())
-        .test_id(id)
-        .accessibility_label(move || Some(label()))
-        .classes(classes())
-        .styles(move || {
-            let _ = look.get();
-            untracked(|| styles(model))
-        })
-        .w_full()
-        .min_h(px(EDITOR_MIN))
-        .h(height)
-        .text_size(px(scale::text::BODY))
-        .text_color(move || palette(model).text)
-        .style_when(move || source.get(), |s| s.hidden())
-        .on_selection_change(move |_: &_| revision.update(|r| *r += 1))
-        .on_change(move |_: &_| {
-            revision.update(|r| *r += 1);
-            if let Some(markdown) = markdown(&changed) {
-                source_text.set(markdown.clone());
-                on_change(markdown);
-            }
-        });
-    // The stored form, as agents read it.
-    let markdown_view = scroll()
-        .w_full()
-        .min_h(px(EDITOR_MIN))
-        .h(height)
-        .style_when(move || !source.get(), |s| s.hidden())
-        .child(
-            view().px_3().py_3().flex_shrink_0().child(
-                text(move || source_text.get())
-                    .font_family(super::fonts::UI_MONO)
-                    .text_size(px(scale::text::CAPTION))
-                    .text_color(move || palette(model).text),
-            ),
-        );
-    let status = view()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .gap_3()
-        .px_2()
-        .py_1()
-        .border_t_1()
-        .border_color(move || palette(model).hairline)
-        .child(
-            text(move || {
-                let (words, chars) = counts(&source_text.get());
-                format!("{words}\u{a0}words · {chars}\u{a0}characters")
-            })
-            .text_size(px(scale::text::CAPTION))
-            .text_color(move || palette(model).muted),
-        )
-        .child(
-            super::tabs(model)
-                .add("Edit", move || !source.get(), move || source.set(false))
-                .add("Markdown", move || source.get(), move || source.set(true)),
-        );
-    view()
-        .w_full()
-        .rounded(px(scale::radius::CONTROL))
-        .border_1()
-        .border_color(move || palette(model).border)
-        .bg(move || palette(model).panel)
-        .overflow_hidden()
-        .focus_within(move |s| {
-            s.border_color(palette(model).primary)
-                .ring(px(3.0))
-                .ring_color(palette(model).primary.opacity(0.25))
-        })
-        .child(toolbar(model, &editor, revision))
-        .child(document)
-        .child(markdown_view)
-        .child(status)
-        .into_element()
+    edit_markdown(
+        model,
+        id,
+        label,
+        untracked(initial),
+        || true,
+        on_change,
+        None,
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nsh_engine::{EngineConfig, Root};
+
+    const BODY: &str = "id:rule-document.body";
+
+    #[component]
+    fn MarkdownFixture() -> impl IntoElement {
+        let model = signal(Model::fixture());
+        let value = signal(String::new());
+        view()
+            .gap_2()
+            .child(edit_markdown(
+                model,
+                "rule-document.body",
+                || "Rule text".into(),
+                String::new(),
+                || true,
+                move |edited| value.set(edited),
+                None,
+            ))
+            .child(text(move || format!("Stored: {:?}", value.get())))
+    }
+
+    fn app() -> nsh_testing::Headless {
+        let mut cfg = EngineConfig::new(Root::of::<MarkdownFixture>());
+        cfg.viewport = Size::new(px(1180.0), px(780.0));
+        let mut app = nsh_testing::Headless::start(cfg).unwrap();
+        app.wait_for(BODY).unwrap();
+        app
+    }
+
     #[test]
-    fn markdown_round_trips_through_the_editor_schema() {
-        for text in [
-            "Prefer **small** commits.",
-            "- run tests\n- then lint",
-            "plain",
+    fn round_trip_preserves_original_markdown_byte_for_byte() {
+        for source in [
+            "",
+            "# Title\r\n\r\n* Square  \r\n* Circle\r\n",
+            "1. First\n2. Second\n\n> Quoted\n\n```rs\nlet x = 1;\n```\n",
+            "- [ ] Open\n- [x] Done\n\n***\n\n[Link](/local) and __bold__  \n下一行",
+            "\nLeading and trailing blank lines\n\n\n",
         ] {
-            let s = session(text).unwrap();
-            assert_eq!(markdown(&s).unwrap(), text);
+            let editor = session(source);
+            let initial = editor.state().doc().clone();
+            assert_eq!(
+                markdown(&editor.state(), &initial, source).as_deref(),
+                Some(source)
+            );
         }
     }
 
     #[test]
-    fn every_toolbar_command_exists_in_the_starter_schema() {
-        let schema = starter::schema();
-        for group in tools(&schema) {
-            for tool in group {
-                assert!(tool.command.is_some(), "{} has no command", tool.label);
+    fn undo_restores_the_original_markdown_byte_for_byte() {
+        use nsh_base::rich_editor::extensions::history;
+
+        let source = "# Title\r\n\r\n* Square  \r\n* Circle\r\n";
+        let editor = session(source);
+        let original = editor.state().doc().clone();
+        let mut tr = editor.state().tr();
+        tr.insert_text("X", Some(1), None);
+        let changed = editor.state().apply(tr).unwrap();
+        assert_ne!(changed.doc(), &original);
+        assert_ne!(
+            markdown(&changed, &original, source).as_deref(),
+            Some(source)
+        );
+
+        let mut transaction = None;
+        assert!(history::undo(
+            &changed,
+            Some(&mut |tr| transaction = Some(tr))
+        ));
+        let undone = changed.apply(transaction.unwrap()).unwrap();
+        assert_eq!(
+            markdown(&undone, &original, source).as_deref(),
+            Some(source)
+        );
+    }
+
+    #[test]
+    fn slash_menu_inserts_each_block_using_the_keyboard() {
+        for (index, suffix) in [
+            "# Example",
+            "- Example",
+            "1. Example",
+            "- [ ] Example",
+            "> Example",
+            "```\nExample\n```",
+            "---\n\nExample",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut app = app();
+            app.type_text(BODY, "/").unwrap();
+            app.wait_for("id:rule-document.slash").unwrap();
+            for _ in 0..index {
+                app.press_key("down").unwrap();
             }
+            app.press_key("enter").unwrap();
+            app.type_text(BODY, "Example").unwrap();
+            app.wait_for(&format!("Stored: {suffix:?}")).unwrap();
         }
     }
 
     #[test]
-    fn the_status_bar_counts_words_and_characters() {
-        assert_eq!(counts("Prefer **small** commits."), (3, 25));
-        assert_eq!(counts(""), (0, 0));
+    fn markdown_input_rules_convert_the_prefixes() {
+        for (prefix, expected) in [
+            ("# ", "# Example"),
+            ("- ", "- Example"),
+            ("1. ", "1. Example"),
+            ("> ", "> Example"),
+            ("``` ", "```\nExample\n```"),
+        ] {
+            let mut app = app();
+            app.type_text(BODY, prefix).unwrap();
+            app.type_text(BODY, "Example").unwrap();
+            app.wait_for(&format!("Stored: {expected:?}")).unwrap();
+        }
+    }
+
+    #[test]
+    fn every_selection_format_action_is_keyboard_reachable() {
+        for (tabs, expected) in [(0, "**First**"), (1, "*First*"), (2, "`First`")] {
+            let mut app = app();
+            app.type_text(BODY, "First").unwrap();
+            app.press_key("shift+home").unwrap();
+            app.wait_for("id:rule-document.format").unwrap();
+            app.press_key("tab").unwrap();
+            for _ in 0..tabs {
+                app.press_key("right").unwrap();
+            }
+            app.press_key("enter").unwrap();
+            app.wait_for(&format!("Stored: {expected:?}")).unwrap();
+        }
+    }
+
+    #[test]
+    fn selection_shows_format_bar_and_block_actions_edit_markdown() {
+        let mut app = app();
+        app.type_text(BODY, "First").unwrap();
+        assert!(app.screen().count("id:rule-document.format").unwrap() == 0);
+        app.press_key("shift+home").unwrap();
+        app.wait_for("id:rule-document.format").unwrap();
+        app.press_key("tab").unwrap();
+        app.press_key("enter").unwrap();
+        app.wait_for("Stored: \"**First**\"").unwrap();
+
+        app.press_key("right").unwrap();
+        app.press_key("enter").unwrap();
+        app.type_text(BODY, "Second").unwrap();
+        app.wait_for("id:rule-document.block.actions").unwrap();
+        app.press("id:rule-document.block.actions >> nth=0")
+            .unwrap();
+        app.press("id:rule-document.block.move-down").unwrap();
+        app.wait_for("Stored: \"**Second**\\n\\n**First**\"")
+            .unwrap();
+        app.press("id:rule-document.block.actions >> nth=0")
+            .unwrap();
+        app.press("id:rule-document.block.delete").unwrap();
+        app.wait_for("Stored: \"**First**\"").unwrap();
+    }
+    #[test]
+    fn block_conversion_and_both_move_directions_work_from_the_keyboard() {
+        let mut app = app();
+        app.type_text(BODY, "First").unwrap();
+        app.press_key("right").unwrap();
+        app.press_key("enter").unwrap();
+        app.type_text(BODY, "Second").unwrap();
+
+        app.press_key("shift+f10").unwrap();
+        app.wait_for("id:rule-document.block.turn-into.heading")
+            .unwrap();
+        app.wait(std::time::Duration::from_millis(300)).unwrap();
+        app.press_key("home").unwrap();
+        app.press_key("enter").unwrap();
+        app.wait_for("Stored: \"First\\n\\n# Second\"").unwrap();
+
+        app.press_key("shift+f10").unwrap();
+        app.wait_for("id:rule-document.block.move-up").unwrap();
+        app.wait(std::time::Duration::from_millis(300)).unwrap();
+        app.press_key("home").unwrap();
+        for _ in 0..7 {
+            app.press_key("down").unwrap();
+        }
+        app.press_key("enter").unwrap();
+        app.wait_for("Stored: \"# Second\\n\\nFirst\"").unwrap();
+
+        app.press_key("shift+f10").unwrap();
+        app.wait_for("id:rule-document.block.move-down").unwrap();
+        app.wait(std::time::Duration::from_millis(300)).unwrap();
+        app.press_key("home").unwrap();
+        for _ in 0..7 {
+            app.press_key("down").unwrap();
+        }
+        app.press_key("enter").unwrap();
+        app.wait_for("Stored: \"First\\n\\n# Second\"").unwrap();
+    }
+
+    #[test]
+    fn block_menu_opens_from_the_keyboard_and_deletes_the_current_block() {
+        let mut app = app();
+        app.type_text(BODY, "An editable block").unwrap();
+        app.wait_for("id:rule-document.block.actions").unwrap();
+        app.press_key("shift+f10").unwrap();
+        app.wait_for("Delete block").unwrap();
+        app.press_key("end").unwrap();
+        app.press_key("enter").unwrap();
+        app.wait_for("Stored: \"\"").unwrap();
+    }
+
+    #[test]
+    fn selected_text_can_be_linked() {
+        let mut app = app();
+        app.type_text(BODY, "Reference").unwrap();
+        app.press_key("shift+home").unwrap();
+        app.wait_for("id:rule-document.format").unwrap();
+        app.press_key("tab").unwrap();
+        for _ in 0..3 {
+            app.press_key("right").unwrap();
+        }
+        app.press_key("enter").unwrap();
+        app.wait_for("id:rule-document.format.address").unwrap();
+        app.type_text("id:rule-document.format.address", "https://example.test/")
+            .unwrap();
+        app.press_key("enter").unwrap();
+        app.wait_for("Stored: \"[Reference](https://example.test/)\"")
+            .unwrap();
     }
 }

@@ -305,7 +305,6 @@ impl Model {
                     }
                     self.operator.receipt = Some(receipt);
                     self.operator.note.clear();
-                    self.operator.revising = None;
                     self.operator.batch.clear();
                     if matches!(&mutation.command, Command::SuggestBatch { .. }) {
                         self.operator.clear_import();
