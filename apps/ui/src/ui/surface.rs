@@ -68,6 +68,7 @@ impl IntoElement for Surface {
 pub fn list_surface(model: Signal<Model>) -> View {
     view()
         .flex_shrink_0()
+        .overflow_hidden()
         .rounded(px(scale::radius::CONTAINER))
         .border_1()
         .border_color(move || palette(model).hairline)

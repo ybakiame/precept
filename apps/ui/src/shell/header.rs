@@ -1,7 +1,6 @@
 use super::{
     chrome, control,
     navigation::{Destination, current, title_key},
-    workspace_scoped,
 };
 use crate::*;
 use precept_ui_core::{SetupTab, i18n::Msg};
@@ -40,30 +39,7 @@ fn page_help(m: &Model) -> Option<String> {
     })
 }
 
-/// Calm scope badge shown beside the page title on workspace-scoped pages.
-fn header_scope_badge(model: Signal<Model>) -> impl IntoElement {
-    let state = computed(move || {
-        let m = model.get();
-        if workspace_scoped(current(&m)) {
-            m.selected_project
-                .clone()
-                .or_else(|| m.project().map(|p| p.name.clone()))
-                .map(|name| m.display_name(&name))
-        } else {
-            None
-        }
-    });
-    dynamic(move || {
-        let Some(name) = state.get() else {
-            return view().into_element();
-        };
-        ui::badge(model, precept_ui_core::presentation::sanitize(&name, 48))
-            .variant(ui::BadgeVariant::Neutral)
-            .into_element()
-    })
-}
-
-/// The destination's title, the workspace it is scoped to, and its help.
+/// The destination's title (15/600) and its optional help popover.
 fn title_cluster(model: Signal<Model>) -> impl IntoElement {
     view()
         .flex_row()
@@ -80,12 +56,11 @@ fn title_cluster(model: Signal<Model>) -> impl IntoElement {
                 text(move || model.get().word(title_key(current(&model.get()))))
                     .role(AccessibilityRole::Header)
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(px(ui::scale::text::TITLE))
+                    .text_size(px(ui::scale::text::HEADER))
                     .bind_motion(&arrive)
                     .into_element()
             })
         })
-        .child(header_scope_badge(model))
         // A page's longer explanation, behind an info button.
         .child(
             view()
@@ -99,7 +74,7 @@ fn title_cluster(model: Signal<Model>) -> impl IntoElement {
 }
 
 /// The top bar of the page column: show or hide the sidebar, the page's
-/// title, optional scope pill, info button, Reconnect, then the window's
+/// title (15/600), optional info button, Reconnect, then the window's
 /// buttons. Its empty space moves the window. With the sidebar hidden, the
 /// brand mark leads it.
 pub(super) fn top_bar(model: Signal<Model>) -> impl IntoElement {

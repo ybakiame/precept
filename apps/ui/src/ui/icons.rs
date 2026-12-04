@@ -139,6 +139,8 @@ pub(crate) const RESET: &str =
 
 pub(crate) const CHEVRON_DOWN: &str = "<path d='m6 9 6 6 6-6' />";
 pub(crate) const CHEVRON_RIGHT: &str = "<path d='m9 18 6-6-6-6' />";
+/// Workspace switcher affordance (Lucide `chevrons-up-down`).
+pub(crate) const CHEVRONS_UP_DOWN: &str = "<path d='m7 15 5 5 5-5' /> <path d='m7 9 5-5 5 5' />";
 
 /// Personal sync: two devices exchanging a sealed record (Lucide `arrow-left-right`).
 pub(crate) const SYNC: &str = "<path d='M8 3 4 7l4 4' /> <path d='M4 7h16' /> <path d='m16 21 4-4-4-4' /> <path d='M20 17H4' />";
@@ -189,6 +191,7 @@ mod tests {
             RESET,
             CHEVRON_DOWN,
             CHEVRON_RIGHT,
+            CHEVRONS_UP_DOWN,
             SYNC,
         ];
         for body in icons {

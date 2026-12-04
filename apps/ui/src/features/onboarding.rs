@@ -624,7 +624,7 @@ mod tests {
         app.press("Finish setup").unwrap();
         app.wait_for("Your workspace is ready").unwrap();
         app.press("Open Dashboard").unwrap();
-        app.wait_for("Project: alpha").unwrap();
+        app.wait_for("What agents receive in alpha").unwrap();
     }
 
     #[test]
@@ -703,7 +703,7 @@ mod tests {
         let mut app = nsh_testing::Headless::start(cfg).unwrap();
         app.wait_for("Connect to your daemon").unwrap();
         app.press("Skip setup").unwrap();
-        app.wait_for("Project: alpha").unwrap();
+        app.wait_for("What agents receive in alpha").unwrap();
         app.press("Runtime checks").unwrap();
         app.wait_for("Reopen launch guide…").unwrap();
         app.press("Reopen launch guide…").unwrap();
@@ -717,11 +717,11 @@ mod tests {
         let mut app = nsh_testing::Headless::start(cfg.clone()).unwrap();
         app.wait_for("Connect to your daemon").unwrap();
         app.press("Skip setup").unwrap();
-        app.wait_for("Project: alpha").unwrap();
+        app.wait_for("What agents receive in alpha").unwrap();
 
         let mut app = nsh_testing::Headless::start(cfg).unwrap();
         app.wait_for("Connect to your daemon").unwrap();
         app.press_key("Escape").unwrap();
-        app.wait_for("Project: alpha").unwrap();
+        app.wait_for("What agents receive in alpha").unwrap();
     }
 }

@@ -52,14 +52,16 @@ pub(crate) fn load(model: Signal<Model>, project: String) {
     );
 }
 
-/// Keeps the page aligned with the sidebar's current project while shown,
-/// and reads it afresh each time Diagnostics opens (its disputed-notes check).
+/// Keeps project memory aligned with the active workspace on Memory, Dashboard
+/// (disputed notes & repeated attempts) and Diagnostics (disputed-notes check).
 pub(crate) fn watch(model: Signal<Model>) {
     let ready = computed(move || {
         let m = model.get();
-        let diagnostics = shell::current(&m) == shell::Destination::Diagnostics;
+        let dest = shell::current(&m);
+        let diagnostics = dest == shell::Destination::Diagnostics;
+        let active = m.memory_page || diagnostics || dest == shell::Destination::Dashboard;
         (
-            (m.memory_page || diagnostics) && m.live && m.data.is_some(),
+            active && m.live && m.data.is_some(),
             diagnostics,
             m.epoch,
             m.selected_project.clone(),

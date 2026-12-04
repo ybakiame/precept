@@ -723,7 +723,8 @@ pub(crate) fn watch(model: Signal<Model>) {
                         fetch(model, entry.name);
                     }
                 } else {
-                    fetch_levels(model, entry.name);
+                    fetch_levels(model, entry.name.clone());
+                    ensure_activity(model, entry.name);
                 }
             }
         });

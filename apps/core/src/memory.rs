@@ -292,6 +292,19 @@ pub fn prunable_ids(list: &[Entry]) -> Vec<String> {
         .collect()
 }
 
+/// Unresolved, current, non-disputed attempt notes that failed at least twice
+/// (reaffirmed once or more, or updated with recorded history).
+pub fn repeated_attempts(list: &[Entry]) -> usize {
+    list.iter()
+        .filter(|entry| {
+            entry.kind == Kind::Attempt
+                && !entry.historical()
+                && entry.disputed.is_none()
+                && (entry.confirmations >= 1 || !entry.history.is_empty())
+        })
+        .count()
+}
+
 /// The Memory page's state.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MemoryPage {
@@ -328,6 +341,10 @@ impl MemoryPage {
             .flatten()
             .filter(|entry| entry.disputed.is_some())
             .count()
+    }
+
+    pub fn repeated_attempts_count(&self) -> usize {
+        self.list.as_deref().map_or(0, repeated_attempts)
     }
 }
 

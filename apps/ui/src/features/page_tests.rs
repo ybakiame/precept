@@ -120,7 +120,7 @@ fn unrelated_updates_do_not_rebuild_a_long_rules_page() {
 fn unrelated_updates_do_not_rebuild_dashboard() {
     let mut app =
         nsh_testing::Headless::start(EngineConfig::new(Root::of::<DashboardPage>())).unwrap();
-    app.wait_for("Effective context").unwrap();
+    app.wait_for("What agents receive in alpha").unwrap();
     let built = builds(&DASHBOARD_THREAD);
     for _ in 0..20 {
         app.press("Unrelated update").unwrap();
@@ -131,7 +131,7 @@ fn unrelated_updates_do_not_rebuild_dashboard() {
         "an unrelated update rebuilt Dashboard"
     );
     app.press("Update review").unwrap();
-    app.wait_for("3 waiting").unwrap();
+    app.wait_for("3 suggestions waiting for review").unwrap();
     assert!(builds(&DASHBOARD_THREAD) > built);
 }
 
@@ -341,7 +341,7 @@ fn activity_tabs_switch_sessions_handoff_and_assess_and_setup_group_collapses() 
     let mut config = EngineConfig::new(Root::of::<App>());
     config.viewport = Size::new(px(1180.0), px(780.0));
     let mut app = nsh_testing::Headless::start(config).unwrap();
-    app.wait_for("Project: alpha").unwrap();
+    app.wait_for("What agents receive in alpha").unwrap();
     assert_eq!(app.screen().count("id:nav.sessions").unwrap(), 1);
     assert_eq!(app.screen().count("id:nav.handoff").unwrap(), 0);
     assert_eq!(app.screen().count("id:nav.assess").unwrap(), 0);
@@ -374,7 +374,7 @@ fn activity_tabs_switch_sessions_handoff_and_assess_and_setup_group_collapses() 
 #[test]
 fn command_palette_opens_filters_and_navigates() {
     let mut app = nsh_testing::Headless::start(EngineConfig::new(Root::of::<App>())).unwrap();
-    app.wait_for("Project: alpha").unwrap();
+    app.wait_for("What agents receive in alpha").unwrap();
 
     app.press_key("mod+k").unwrap();
     app.wait_for("id:palette.input").unwrap();
@@ -670,4 +670,341 @@ fn sessions_group_same_conversation_and_format_unknown_agent() {
     )
     .unwrap();
     assert!(app.screen().shows("Same conversation"));
+}
+
+fn ready_live_dashboard_model() -> Model {
+    let mut initial = Model::fixture();
+    initial.live = true;
+    initial.section = Section::Dashboard;
+    initial.connection.target = precept_ui_core::connection::Target::Wsl;
+    initial.connection.distribution = "archlinux".into();
+    *initial.profile_info = Some(precept_ui_core::operator::ProfileInfo {
+        selected: true,
+        ..Default::default()
+    });
+    let snapshot = Arc::make_mut(initial.data.as_mut().unwrap());
+    snapshot.directory = vec![precept_ui_core::ProjectEntry {
+        name: "alpha".into(),
+        label: None,
+        root: "/home/u/alpha".into(),
+        state: "ready".into(),
+        agents: true,
+        propose: true,
+        gate: true,
+        builtins: vec!["destructive-git-guard".into()],
+        overrides: Default::default(),
+        defaults: vec!["destructive-git-guard".into()],
+    }];
+    snapshot.projects[0].handoff = None;
+    initial.select(0);
+    initial.handoff_list = Some(("alpha".into(), Vec::new()));
+    initial.sessions.project = Some("alpha".into());
+    initial.sessions.list = Some(
+        precept_ui_core::work::parse(serde_json::json!({
+            "sessions": [{
+                "id": "1111111111111111",
+                "goal": "Ship Dashboard phase 1 redesign with shared list components",
+                "status": "open",
+                "agent": "claude",
+                "started_ms": 1_763_640_000_000u64,
+                "updated_ms": 1_763_640_180_000u64,
+                "items": [
+                    { "id": "t1", "text": "Core", "kind": "task", "state": "done" },
+                    { "id": "t2", "text": "UI", "kind": "task", "state": "done" },
+                    { "id": "t3", "text": "Shell", "kind": "task", "state": "doing" },
+                    { "id": "t4", "text": "Docs", "kind": "task", "state": "todo" }
+                ]
+            }]
+        }))
+        .unwrap(),
+    );
+    initial.agents.project = Some("alpha".into());
+    initial.agents.hooks = Some(precept_ui_core::mcp::Hooks {
+        available: true,
+        hooks: vec![
+            precept_ui_core::mcp::HookState {
+                vendor: "claude".into(),
+                installed: true,
+                current: true,
+                ..Default::default()
+            },
+            precept_ui_core::mcp::HookState {
+                vendor: "codex".into(),
+                installed: true,
+                current: false,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    });
+    initial.agents.mcp = Some(precept_ui_core::mcp::McpEntries {
+        available: true,
+        clients: vec![
+            precept_ui_core::mcp::McpEntry {
+                client: "claude".into(),
+                installed: true,
+                current: true,
+                ..Default::default()
+            },
+            precept_ui_core::mcp::McpEntry {
+                client: "codex".into(),
+                installed: true,
+                current: true,
+                ..Default::default()
+            },
+        ],
+    });
+    initial.agents.activity.project = Some("alpha".into());
+    initial.agents.activity.page = Some(
+        precept_ui_core::activity::Page::parse(serde_json::json!({
+            "daemon_started_ms": 1_763_640_000_000u64,
+            "events": [{
+                "id": 9,
+                "at_ms": 1_763_640_240_000u64,
+                "kind": "context",
+                "via": "mcp",
+                "project": "alpha",
+                "client": "claude",
+                "outcome": "ok",
+                "duration_ms": 5
+            }]
+        }))
+        .unwrap(),
+    );
+    initial
+}
+
+#[component]
+fn DashboardAttentionWorkbench() -> impl IntoElement {
+    let mut initial = ready_live_dashboard_model();
+    initial.review_count = Some(2);
+    initial.agents.refresh = Some(precept_ui_core::mcp::Refresh {
+        hooks: vec![precept_ui_core::mcp::RefreshHook {
+            vendor: "codex".into(),
+            event: "session_start".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    initial.memory.project = Some("alpha".into());
+    initial.memory.list = Some(
+        precept_ui_core::memory::parse(serde_json::json!({
+            "entries": [
+                {
+                    "id": "aaaaaaaaaaaaaaaa",
+                    "kind": "lesson",
+                    "title": "Contradicted rule",
+                    "body": "Old fact",
+                    "updated_ms": 1,
+                    "weight": 40.0,
+                    "disputed": { "by": "codex", "at_ms": 2, "reason": "No longer true" }
+                },
+                {
+                    "id": "bbbbbbbbbbbbbbbb",
+                    "kind": "attempt",
+                    "title": "Build failed twice",
+                    "body": "Linker issue",
+                    "updated_ms": 2,
+                    "weight": 24.0,
+                    "confirmations": 1
+                }
+            ]
+        }))
+        .unwrap(),
+    );
+    Arc::make_mut(initial.data.as_mut().unwrap()).directory[0].agents = false;
+    let model = signal(initial);
+    nsh_core::element::desktop::window()
+        .id("main")
+        .content(move || {
+            view()
+                .flex_1()
+                .child(text(move || {
+                    let m = model.get();
+                    format!(
+                        "route={:?} mem={:?}",
+                        shell::current(&m),
+                        m.memory.state_filter
+                    )
+                }))
+                .child(
+                    ui::button(model, "Return Dashboard")
+                        .on_press(move || shell::go(model, shell::Destination::Dashboard)),
+                )
+                .child(
+                    view()
+                        .h(px(720.0))
+                        .child(scroll().child(features::overview::dashboard(model))),
+                )
+                .into_element()
+        })
+        .into_element()
+}
+
+#[test]
+fn dashboard_attention_rows_fact_strip_work_and_agents_navigate() {
+    let mut cfg = EngineConfig::new(Root::of::<DashboardAttentionWorkbench>());
+    cfg.viewport = Size::new(px(1200.0), px(820.0));
+    let mut app = nsh_testing::Headless::start(cfg).unwrap();
+    app.wait_for("5 things need you").unwrap();
+    assert!(app.screen().shows("2 suggestions waiting for review"));
+    assert!(app.screen().shows("Codex's Precept entries are outdated"));
+    assert!(app.screen().shows("1 memory note disputed"));
+    assert!(app.screen().shows("1 unresolved attempt failed twice"));
+    assert!(app.screen().shows("alpha is not shared with agents"));
+
+    // Fact strip
+    assert!(app.screen().shows("What agents receive in alpha"));
+    assert!(app.screen().shows("Rules in effect"));
+    assert!(app.screen().shows("Repository rules"));
+    assert!(app.screen().shows("Pre-tool gate"));
+    assert!(app.screen().shows("On"));
+    assert!(app.screen().shows("Worktree"));
+
+    // Work in progress & Agents
+    assert!(app.screen().shows("Work in progress"));
+    assert!(app.screen().shows("2 done · 1 doing · 1 to do"));
+    assert!(app.screen().shows("No handoff saved for this workspace"));
+    assert!(app.screen().shows("Claude Code"));
+    assert!(app.screen().shows("Read context 2025-11-20 12:04 UTC"));
+    assert!(app.screen().shows("Codex"));
+    assert!(app.screen().shows("Entries outdated"));
+    assert!(app.screen().shows("Hooks + MCP"));
+
+    // Attention actions route to the right pages (and disputed opens Disputed filter).
+    app.press("id:attention.disputed-memory").unwrap();
+    app.wait_for("route=Memory mem=Disputed").unwrap();
+    app.press("Return Dashboard").unwrap();
+    app.press("id:attention.refresh-agents").unwrap();
+    app.wait_for("route=Agents mem=Disputed").unwrap();
+    app.press("Return Dashboard").unwrap();
+    app.press("id:attention.repeated-attempts").unwrap();
+    app.wait_for("route=Memory mem=Current").unwrap();
+    app.press("Return Dashboard").unwrap();
+
+    // Fact strip buttons open their pages.
+    app.press("id:dashboard.fact.rules").unwrap();
+    app.wait_for("route=Rules mem=Current").unwrap();
+    app.press("Return Dashboard").unwrap();
+    app.press("id:dashboard.fact.gate").unwrap();
+    app.wait_for("route=Agents mem=Current").unwrap();
+    app.press("Return Dashboard").unwrap();
+    app.press("id:dashboard.fact.worktree").unwrap();
+    app.wait_for("route=Diagnostics mem=Current").unwrap();
+}
+
+#[component]
+fn DashboardEmptyAttentionWorkbench() -> impl IntoElement {
+    let model = signal(ready_live_dashboard_model());
+    nsh_core::element::desktop::window()
+        .id("main")
+        .content(move || {
+            view()
+                .flex_1()
+                .child(scroll().child(features::overview::dashboard(model)))
+                .into_element()
+        })
+        .into_element()
+}
+
+#[test]
+fn dashboard_empty_attention_shows_nothing_needs_you_without_empty_card() {
+    let mut cfg = EngineConfig::new(Root::of::<DashboardEmptyAttentionWorkbench>());
+    cfg.viewport = Size::new(px(1200.0), px(800.0));
+    let mut app = nsh_testing::Headless::start(cfg).unwrap();
+    app.wait_for("Nothing needs you").unwrap();
+    assert!(
+        app.screen()
+            .shows("Agents are reading Precept's context and no decisions are waiting.")
+    );
+    for id in [
+        "id:attention.setup",
+        "id:attention.review",
+        "id:attention.refresh-agents",
+        "id:attention.disputed-memory",
+        "id:attention.repeated-attempts",
+        "id:attention.share-workspace",
+    ] {
+        assert_eq!(app.screen().count(id).unwrap(), 0, "unexpected {id}");
+    }
+}
+
+#[component]
+fn ShellLiveWorkbench() -> impl IntoElement {
+    let model = signal(ready_live_dashboard_model());
+    console(model)
+}
+
+#[test]
+fn sidebar_selection_status_row_and_title_bar_match_shell_contract() {
+    let mut cfg = EngineConfig::new(Root::of::<ShellLiveWorkbench>());
+    cfg.viewport = Size::new(px(1200.0), px(800.0));
+    let mut app = nsh_testing::Headless::start(cfg).unwrap();
+    app.wait_for("What agents receive in alpha").unwrap();
+
+    // Status row shows the target name alone on one line; full state is in its spoken name.
+    assert!(app.screen().shows("archlinux"));
+    assert!(
+        !app.screen().shows("Connected · archlinux"),
+        "status row must not print the status word beside the target name"
+    );
+    let expected = ready_live_dashboard_model();
+    let spoken = format!(
+        "role:button[{} {} · {} · {} · {}]",
+        expected.word(Msg::StatusOpensConnection),
+        expected.word(Msg::StatusConnected),
+        shell::target_words(&expected),
+        expected.read_label(),
+        expected.read_time()
+    );
+    assert_eq!(
+        app.screen().count(&spoken).unwrap(),
+        1,
+        "status row spoken name must carry full status and target: {spoken}"
+    );
+
+    // Workspace switcher carries the initial avatar, name and branch/worktree caption.
+    assert!(app.screen().shows("A"));
+    assert!(app.screen().shows("alpha"));
+    assert!(app.screen().shows("master · changes"));
+
+    // Selection follows navigation.
+    assert!(
+        app.screen()
+            .accessibility_state("id:nav.dashboard")
+            .unwrap()
+            .selected
+    );
+    app.press("id:nav.rules").unwrap();
+    app.wait_until("rules selected", std::time::Duration::from_secs(5), |s| {
+        s.accessibility_state("id:nav.rules")
+            .ok()
+            .is_some_and(|a| a.selected)
+    })
+    .unwrap();
+    assert!(
+        !app.screen()
+            .accessibility_state("id:nav.dashboard")
+            .unwrap()
+            .selected
+    );
+
+    // Set up group collapses to one row when toggled.
+    assert_eq!(
+        app.screen()
+            .accessibility_state("id:sidebar.setup-toggle")
+            .unwrap()
+            .expanded,
+        Some(true)
+    );
+    app.press("id:sidebar.setup-toggle").unwrap();
+    app.wait_for_gone("id:nav.runtime-checks", std::time::Duration::from_secs(5))
+        .unwrap();
+    assert_eq!(
+        app.screen()
+            .accessibility_state("id:sidebar.setup-toggle")
+            .unwrap()
+            .expanded,
+        Some(false)
+    );
 }

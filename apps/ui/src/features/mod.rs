@@ -25,7 +25,7 @@ pub(crate) mod updates;
 
 use crate::*;
 use handoff::handoff;
-use overview::{daemon, dashboard, next_step};
+use overview::{attention_section, daemon, dashboard};
 use precept_ui_core::Section;
 use precept_ui_core::i18n::Msg;
 use preferences::preferences;
@@ -41,6 +41,10 @@ struct AgentLevelsKey {
     mcp: Option<precept_ui_core::mcp::McpEntries>,
     hooks_error: Option<String>,
     mcp_error: Option<String>,
+    refresh: Option<precept_ui_core::mcp::Refresh>,
+    activity_project: Option<String>,
+    activity_events: usize,
+    activity_last_id: Option<u64>,
 }
 
 type StatusKey = (
@@ -88,11 +92,20 @@ enum PageKey {
         project: Option<String>,
         locale: precept_ui_core::i18n::Locale,
         live: bool,
+        profile_selected: bool,
         target: precept_ui_core::connection::Target,
         queried: String,
         review_count: Option<i64>,
+        review_top: Option<(i64, String)>,
+        memory_attention: (Option<String>, usize, usize),
+        sessions_key: (
+            Option<String>,
+            Option<Vec<precept_ui_core::work::WorkSession>>,
+            Option<String>,
+        ),
+        handoffs: Option<(String, Vec<precept_ui_core::operator::HandoffSummary>)>,
         onboarding: (bool, precept_ui_core::OnboardingStep),
-        agents_levels: AgentLevelsKey,
+        agents_levels: Box<AgentLevelsKey>,
         status: StatusKey,
     },
     Diagnostics {
@@ -175,17 +188,48 @@ pub(crate) fn section_page(model: Signal<Model>) -> impl IntoElement {
                 project: m.selected_project.clone(),
                 locale: m.locale,
                 live: m.live,
+                profile_selected: m.profile_info.as_ref().is_some_and(|i| i.selected),
                 target: m.connection.target,
                 queried: m.queried_task.clone(),
                 review_count: m.review_count,
+                review_top: m
+                    .operator
+                    .queue
+                    .as_ref()
+                    .and_then(|q| q.records.first().map(|r| (r.id, r.key.clone()))),
+                memory_attention: (
+                    m.memory.project.clone(),
+                    m.memory.disputed_count(),
+                    m.memory.repeated_attempts_count(),
+                ),
+                sessions_key: (
+                    m.sessions.project.clone(),
+                    m.sessions.list.clone(),
+                    m.sessions.error.clone(),
+                ),
+                handoffs: m.handoff_list.clone(),
                 onboarding: (m.onboarding_open, m.onboarding_step),
-                agents_levels: AgentLevelsKey {
+                agents_levels: Box::new(AgentLevelsKey {
                     project: m.agents.project.clone(),
                     hooks: m.agents.hooks.clone(),
                     mcp: m.agents.mcp.clone(),
                     hooks_error: m.agents.hooks_error.clone(),
                     mcp_error: m.agents.mcp_error.clone(),
-                },
+                    refresh: m.agents.refresh.clone(),
+                    activity_project: m.agents.activity.project.clone(),
+                    activity_events: m
+                        .agents
+                        .activity
+                        .page
+                        .as_ref()
+                        .map_or(0, |page| page.events.len()),
+                    activity_last_id: m
+                        .agents
+                        .activity
+                        .page
+                        .as_ref()
+                        .and_then(|page| page.events.first().map(|e| e.id)),
+                }),
                 status,
             }
         } else if m.section == Section::Diagnostics {
@@ -238,7 +282,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
         if current.section == Section::Dashboard
             && matches!(current.phase, Phase::Empty | Phase::Unavailable)
         {
-            return body.child(next_step(model)).child(daemon(model));
+            return body.child(attention_section(model)).child(daemon(model));
         }
         return body.child(daemon(model)).child(card(
             model,

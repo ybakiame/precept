@@ -5,18 +5,24 @@ use precept_ui_core::presentation::sanitize;
 
 use tokens::palette;
 
-/// Reads the selected project's saved handoffs while the Handoff page shows.
+/// Reads the selected project's saved handoffs while Handoff or Dashboard shows.
 pub(crate) fn watch(model: Signal<Model>) {
     let ready = computed(move || {
         let m = model.get();
+        let dest = shell::current(&m);
         (
-            shell::current(&m) == shell::Destination::Handoff && m.live && m.data.is_some(),
+            matches!(
+                dest,
+                shell::Destination::Handoff | shell::Destination::Dashboard
+            ) && m.live
+                && m.data.is_some(),
+            dest == shell::Destination::Handoff,
             m.epoch,
             m.selected_project.clone(),
         )
     });
     effect(move || {
-        let (shown, epoch, project) = ready.get();
+        let (shown, on_handoff, epoch, project) = ready.get();
         if !shown {
             untracked(|| model.update(|m| m.handoff_list_epoch = None));
             return;
@@ -24,7 +30,10 @@ pub(crate) fn watch(model: Signal<Model>) {
         if let Some(project) = project {
             untracked(|| {
                 let m = model.get_untracked();
-                let cached = m.handoff_list_epoch == Some(epoch)
+                // Opening the Handoff page always reads again: a handoff saved
+                // while the Dashboard held the list does not change the epoch.
+                let cached = !on_handoff
+                    && m.handoff_list_epoch == Some(epoch)
                     && m.handoff_list.as_ref().is_some_and(|(p, _)| p == &project);
                 if !cached {
                     load(model, project, epoch);

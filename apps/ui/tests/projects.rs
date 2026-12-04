@@ -447,14 +447,18 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     assert_eq!(app.screen().count("role:button[delta]").unwrap(), 0);
     let settled = |app: &mut nsh_testing::Headless| {
         app.wait_until("read settled", patience::PATIENCE, |s| {
-            s.texts().iter().any(|t| t.starts_with("Connected · "))
+            s.accessibility(Some("id:daemon.status"))
+                .ok()
+                .flatten()
+                .and_then(|node| node.label)
+                .is_some_and(|label| label.contains("Connected · "))
         })
         .unwrap();
     };
     settled(&mut app);
     // The single sidebar switcher updates Dashboard and Agents cleanly.
     app.presses("Dashboard").unwrap();
-    app.sees("Project: gamma").unwrap();
+    app.sees("What agents receive in gamma").unwrap();
     for (from, to) in [("gamma", "delta"), ("delta", "gamma")] {
         app.presses(from).unwrap();
         app.presses(to).unwrap();
@@ -467,7 +471,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
                 .count(),
             0
         );
-        app.sees(&format!("Project: {to}")).unwrap();
+        app.sees(&format!("What agents receive in {to}")).unwrap();
     }
     // The Agents page follows the same sidebar workspace switcher.
     app.presses("Agents").unwrap();
@@ -541,8 +545,9 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     assert_ne!(outdated, current);
     std::fs::write(&settings, outdated).unwrap();
     app.presses("Dashboard").unwrap();
-    app.sees("Agent entries need updating").unwrap();
-    app.presses("id:next-step.primary").unwrap();
+    app.sees("Claude Code's Precept entries are outdated")
+        .unwrap();
+    app.presses("id:attention.refresh-agents").unwrap();
     contains(&mut app, "1 agent entries need updating");
     app.presses("id:agents-refresh-apply").unwrap();
     contains(
@@ -558,7 +563,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     app.wait_until(
         "entry repair no longer recommended",
         patience::PATIENCE,
-        |s| !s.shows("Agent entries need updating"),
+        |s| !s.shows("Claude Code's Precept entries are outdated"),
     )
     .unwrap();
     app.presses("Agents").unwrap();

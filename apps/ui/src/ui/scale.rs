@@ -28,8 +28,12 @@ pub mod radius {
 pub mod text {
     /// Secondary metadata, help, captions.
     pub const CAPTION: f32 = 12.0;
+    /// Section headings above lists and strips.
+    pub const SECTION: f32 = 13.0;
     /// Body text and control labels.
     pub const BODY: f32 = 14.0;
+    /// Title bar page heading.
+    pub const HEADER: f32 = 15.0;
     /// Subtitles, large control labels.
     pub const SUBTITLE: f32 = 16.0;
     /// Section and page titles.
@@ -91,8 +95,10 @@ pub mod icon {
 
 /// Disc diameters behind icons (a tinted circle that names a tone).
 pub mod disc {
-    /// Toasts and dialog headers.
+    /// Toasts, dialog headers and workspace switcher avatar tiles.
     pub const MD: f32 = 28.0;
+    /// Attention rows.
+    pub const ROW: f32 = 32.0;
     /// Empty states.
     pub const LG: f32 = 48.0;
     /// Status dots.

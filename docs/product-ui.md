@@ -49,9 +49,10 @@ with a small, explicit set of writes, not a web dashboard.
 
 Use the shared button, icon button, navigation item, menu, radio group, field,
 properties, input, tabs, badge, status dot, choice card, empty state, surface,
-dialog, sheet, notification, information popup, tooltip,
-Markdown input, icon and motion components. Add a variant or size to the shared
-layer when a feature needs a new reusable treatment.
+section, list and list row, fact strip, attention row, dialog, sheet,
+notification, information popup, tooltip, Markdown input, icon and motion
+components. Add a variant or size to the shared layer when a feature needs a
+new reusable treatment.
 
 Every interactive control defines rest, hover, pressed, visible focus, selected,
 disabled, loading, validation and destructive states as applicable. Hover is weaker
@@ -90,12 +91,14 @@ step.
 
 Organize navigation around two main groups plus utilities:
 
-- **Workspace:** one persistent workspace switcher at the top of the group (or an
-  explicit `Add workspace…` shortcut to Runtime checks when none exist), followed
-  in daily-priority order by **Overview** (`Dashboard`), **Review** (pending queue
-  with personal vs current-project scope toggle and live waiting count pill),
-  **Rules** (four views via segmented bar: **Effective**, **Built-in**,
-  **Personal** preferences, and **Project conventions**), **Activity** (uniting
+- **Workspace:** one persistent workspace switcher at the top of the sidebar
+  (a 28-point rounded avatar tile with the workspace initial, display name,
+  `"branch · clean/changes"` caption and chevron, or an explicit `Add
+  workspace…` button when none exist), followed in daily-priority order by
+  **Dashboard** (`Overview`), **Review** (pending queue with personal vs
+  current-project scope toggle and live waiting count pill), **Rules** (four
+  views via segmented bar: **Effective**, **Built-in**, **Personal**
+  preferences, and **Project conventions**), **Activity** (uniting
   **Sessions**, **Handoff** and **Assess** in a top segmented bar) and **Memory**
   (with text/state filtering, non-pinned fading/resolved quick selection and
   confirmed batch deletion) for that active project. A session's sheet shows its
@@ -106,15 +109,18 @@ Organize navigation around two main groups plus utilities:
   updated for a day as **Stale** and unfinished sessions sharing a goal as **Same
   goal**, each with the sentence that says what to do; it never closes or merges
   them. **Assess** shows the evidence chain's integrity, coverage, what is still
-  unknown and the levels by commit. On **Overview**, the focal hierarchy leads
-  with one prioritized `Next step` card above a unified 4-segment workspace
-  posture hairline bar (`rules`, `built-in guards`, `waiting in Review`, `gate`),
-  then an asymmetric two-column layout (`~62% / 38%` when wide) putting Review and
-  Handoff continuity on the left and Effective context and Agent access on the
-  right. There is one workspace switcher in the app; workspace-scoped headers
-  display a calm read-only scope badge rather than a second switcher.
-- **Set up:** collapsible from its group header toggle when collapsed outside
-  setup routes (re-opening automatically if a setup destination is active).
+  unknown and the levels by commit. On **Dashboard**, the focal hierarchy leads
+  with **"N things need you"** and an ordered list of attention rows (or
+  **"Nothing needs you"** in one line with no empty card), followed by the
+  **"What agents receive in \<workspace\>"** 4-fact strip (`Rules in effect`,
+  `Repository rules`, `Pre-tool gate`, `Worktree`), then a `3fr / 2fr` split
+  showing **Work in progress** (open sessions and latest Handoff) beside
+  connected **Agents**. There is one workspace switcher in the app; selected
+  sidebar destinations use an `inset` fill with the icon in `primary` and no
+  click outline (keeping the visible focus ring for keyboard focus only).
+- **Set up:** collapsible from its group header toggle to one row carrying its
+  `✓` once setup is complete (re-opening automatically if a setup destination
+  is active).
   **Runtime checks** unites **Connection** and **Profile** as two step
   tabs with live completion indicators (`✓` or `n/2`). **Workspaces**
   is a separate management page directly below it, strictly for registration,
@@ -127,9 +133,11 @@ Organize navigation around two main groups plus utilities:
   shares the workspace selected above, followed by active-first MCP and hook
   integrations.
   **Personal sync** manages this Profile's manual encrypted file exchange.
-- **Foot:** **Diagnostics**, **Settings**, the persistent daemon status button
-  (opens Runtime checks → Connection), the **Command Palette** search button
-  (`Ctrl+K`) and the keyboard shortcuts button.
+- **Foot:** **Diagnostics**, **Settings**, then a top hairline above one status
+  row holding the daemon status dot and target name alone (for example
+  `archlinux`; full state stays in its tooltip and accessible name, and pressing
+  it opens Runtime checks → Connection) beside the **Command Palette** search
+  button (`Ctrl+K`) and the keyboard shortcuts button.
 
 Settings includes **Software updates** for a managed Windows portable installation.
 Checking is always an explicit action; startup never checks or installs automatically.
@@ -157,20 +165,22 @@ write.
 Desktop draws its own frame (`nsh.json` `"window"`: no system frame, a least size
 of 960 × 600 so the desktop never falls back to the compact layout). The sidebar
 runs from the window's top edge, its brand level with the window buttons; the page
-column's top bar holds the sidebar toggle, the page title with its workspace scope
-and help on the left, **only** `Reconnect` and the window caption buttons on the
-right, and its empty space moves the window. The persistent top bar omits user
-avatars, `Copy visible page` (plain-text page copy stays available via
-`Ctrl+Shift+C` and Diagnostics **Copy report**) and permanent version pills
-(the product version lives in **Settings → Software updates** and **Diagnostics**).
-`Ctrl+K` (Cmd+K on macOS, or the sidebar footer search button) opens a global
-command palette indexing destinations, registered workspaces, active rules and
-quick actions (while Handoff task focus stays on `Ctrl+Shift+K`). The sidebar
-status button's tooltip holds the target, last read result and successful-read
-time, also shown on keyboard focus; page content does not repeat them. The sidebar
-hides and shows from that toggle or `Ctrl+B`, and the choice is saved; hidden,
-the brand mark leads the top bar. The active workspace owns one primary scroll
-region.
+column's top bar holds the sidebar toggle, the 15/600 page title and optional
+help button on the left (omitting any scope badge, since the active workspace is
+shown in the sidebar), **only** `Reconnect` (as a small ghost button) and the
+window caption buttons on the right, and its empty space moves the window. The
+persistent top bar omits user avatars, `Copy visible page` (plain-text page copy
+stays available via `Ctrl+Shift+C` and Diagnostics **Copy report**) and
+permanent version pills (the product version lives in **Settings → Software
+updates** and **Diagnostics**). `Ctrl+K` (Cmd+K on macOS, or the sidebar footer
+search button) opens a global command palette indexing destinations, registered
+workspaces, active rules and quick actions (while Handoff task focus stays on
+`Ctrl+Shift+K`). The sidebar status button shows only the status dot and target
+name on one line; its tooltip and accessible name carry the full state, target,
+last read result and successful-read time, also shown on keyboard focus, and
+page content does not repeat them. The sidebar hides and shows from that toggle
+or `Ctrl+B`, and the choice is saved; hidden, the brand mark leads the top bar.
+The active workspace owns one primary scroll region.
 Project/target switches clear stale task and record detail and invalidate
 late completions. Draft connection settings remain distinct from the applied
 target.
@@ -481,19 +491,23 @@ Both actions use the existing button, badge, tabs, dialog, scroll and toast moti
 all status is carried by text as well as color, and the whole flow is keyboard
 operable.
 
-The Dashboard leads with one **Recommended next step** card and an actionable
-quick-status strip (**Active rules**, **Built-in rules**, **Pending review**,
-**Pre-tool gate** — each opening its surface), then keeps one line per fact: the
-effective context (including repository and built-in rule counts and what it
-promises behind its info button, in the operator's language) beside each
-agent's connection level, then the task to resume and the suggestions waiting
-(side-by-side when wide). The daemon's state is the sidebar's status row; target,
-transport, versions and timing are in Diagnostics. Above these details, the
-**Recommended next step** card chooses from observed state:
-incomplete setup, waiting suggestions, outdated or broken agent entries,
-unshared agent access, an empty preference set, or the normal Handoff/Review
-route. The outdated or broken entries recommendation opens Agents for review
-and update. The card never infers success from unread data
+The Dashboard leads with **"N things need you"** (20/600) and one muted
+sentence above a hairline list of attention rows built strictly from observed
+state in priority order: incomplete setup steps, suggestions waiting in Review,
+outdated or broken agent entries, disputed memory notes, unresolved attempt
+notes that failed twice, and a workspace not shared with agents. Each row has
+one action opening its page, and only the first row's action is Primary. When
+nothing is waiting, the heading reads **"Nothing needs you"** with one muted
+sentence and no empty card. Below it, **"What agents receive in \<workspace\>"**
+presents a 4-fact strip (**Rules in effect**, **Repository rules**, **Pre-tool
+gate**, **Worktree** — each opening its page, never showing unobserved counts
+as zero), followed by a `3fr / 2fr` split when wide: **Work in progress** (open
+work sessions with two-line clamped goals, a segmented done/doing/to-do bar and
+words, agent and update time, plus the latest Handoff or "No handoff saved")
+beside **Agents** (connected harnesses with status dot, last context read or
+"Entries outdated", neutral level badge and a ghost **Manage** action). The
+daemon's state is the sidebar's status row; target, transport, versions and
+timing are in Diagnostics. The Dashboard never infers success from unread data
 and every action opens the existing guarded workflow. The
 Handoff page shows the task (objective, next action), **Before you continue** (the
 daemon's resume warnings in the operator's language and a short worktree

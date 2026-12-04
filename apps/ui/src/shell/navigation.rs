@@ -281,20 +281,6 @@ pub(super) fn title_key(destination: Destination) -> Msg {
     }
 }
 
-/// Whether a destination displays one workspace's data.
-pub(crate) fn workspace_scoped(d: Destination) -> bool {
-    matches!(
-        d,
-        Destination::Dashboard
-            | Destination::Rules
-            | Destination::Agents
-            | Destination::Sessions
-            | Destination::Memory
-            | Destination::Handoff
-            | Destination::Assess
-    )
-}
-
 /// Whether the current destination has a copyable read-only snapshot page.
 pub(crate) fn copyable_destination(d: Destination) -> bool {
     matches!(

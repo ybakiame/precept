@@ -9,9 +9,13 @@ use super::prelude::*;
 pub enum Status {
     /// Answering now: filled success, a ring pings out.
     Live,
+    /// Healthy / active without ambient ping (connected agent, gate on): filled success, still.
+    Ok,
     /// Working (a read in flight): filled warning, breathing.
     Busy,
-    /// Nothing live (an offline preview): filled muted, still.
+    /// Needs review or outdated without hollow error look: filled warning, still.
+    Warning,
+    /// Nothing live (an offline preview, gate off): filled muted, still.
     Idle,
     /// Unreachable or refused: hollow error, still.
     Down,
@@ -28,8 +32,8 @@ impl Status {
 fn tone(model: Signal<Model>, status: Status) -> AdaptiveColor {
     let p = palette(model);
     match status {
-        Status::Live => p.success,
-        Status::Busy | Status::Attention => p.warning,
+        Status::Live | Status::Ok => p.success,
+        Status::Busy | Status::Warning | Status::Attention => p.warning,
         Status::Idle => p.muted,
         Status::Down => p.error,
     }

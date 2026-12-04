@@ -60,7 +60,7 @@ Tasks, by how often they happen:
 | 3 | See why a rule reaches agents or not; add a preference (saved as a suggestion) | Rules (`Effective`, `Personal`, `Project conventions`) | The sidebar, Dashboard |
 | 4 | Resume a task through Handoff | Handoff | Sidebar, Dashboard |
 | 5 | Share a project with an agent (copy its MCP line) | Agents (under Set up, after Workspaces) | Sidebar, Dashboard |
-| 6 | First-time setup: connection, Profile, one workspace, optional agent access | Independent launch guide; Runtime checks remains the reusable setup surface | First launch, Dashboard next-step card, Runtime checks |
+| 6 | First-time setup: connection, Profile, one workspace, optional agent access | Independent launch guide; Runtime checks remains the reusable setup surface | First launch, Dashboard attention list, Runtime checks |
 
 ### First-launch guide
 
@@ -89,7 +89,7 @@ making them learn the navigation first.
   is disabled until the current required step is observed complete. The Agent
   step says it is optional and may be finished without sharing.
 - **Reopen launch guide…** in Runtime checks starts at the first incomplete step.
-  The Dashboard's next-step card uses the same observed order, so skipping never
+  The Dashboard's attention list uses the same observed order, so skipping never
   leaves the user without a route back.
 - Connection, Profile and workspace actions keep their existing labels, guards,
   previews and error copy. The guide adds context, not a second write path.
@@ -101,7 +101,7 @@ making them learn the navigation first.
 | Region | Size | Surface | Contents |
 | --- | --- | --- | --- |
 | Title bar | 36 high | Chrome, based on `panel` | Drag region, window caption buttons; the close button washes `danger` on hover |
-| Sidebar | 220 wide, the window's full height (a wrapped row below 900) | `sidebar`, trailing hairline | Brand mark and name; **Workspace** (with the app's single workspace switcher above Overview, Review with waiting count pill, Rules, Activity / Sessions, and Memory), **Set up** (`Runtime checks` with `✓` or `n/2` progress, then `Workspaces`, `Agents`, `Personal sync`); foot destinations (`Diagnostics`, `Settings`); the status row, command palette search button, and keyboard shortcuts button |
+| Sidebar | 220 wide, the window's full height (a wrapped row below 900) | `sidebar`, trailing hairline | Brand mark and name; workspace switcher (28 rounded avatar tile, name, `branch · clean/changes` caption, chevron) above Dashboard, Review (with waiting count pill), Rules, Activity and Memory; collapsible **Set up** (`Runtime checks` with `✓` or `n/2`, `Workspaces`, `Agents` with warning dot when outdated, `Personal sync`; collapses to one row with `✓` once setup is complete); foot destinations (`Diagnostics`, `Settings`); a top hairline above the one-line status row (dot + target name), search button and shortcuts button |
 | Page | the rest, inset 24 (8 when compact); content at most 960, wide multi-column layouts at most 1080 | `background` | Header, page toolbar, one scroll region (active page mounted only) |
 | Overlay layer | the window | — | Toasts (bottom-right, 16 from the edges), menus, popovers, dialogs, sheets |
 
@@ -114,19 +114,22 @@ personal scope plus the selected project), read again when the target, project o
 a decision changes. Unknown or refused hides the pill; zero hides it too, and
 nothing ever shows "0" for "not counted". Its spoken name carries the count
 ("Review, 3 waiting"). One `inset` indicator behind the rows marks
-the current destination and slides to it; hover is a lighter wash. No leading
-bars. Group labels are `CAPTION` semibold `muted`, never uppercased.
+the current destination and slides to it, with the active row's icon in `primary`
+and label in medium weight; hover is a lighter wash. Pointer clicks leave no
+focus outline; keyboard focus shows the visible focus ring (`focus-visible`). No
+leading bars. Group toggles are `CAPTION` semibold `muted`, never uppercased,
+and **Set up** collapses to one row carrying its `✓` when setup is complete.
 
 **Resize grip.** A small grip in the window's bottom-right corner, drawn over the
 page; it takes no row, so the sidebar reaches the bottom edge.
 
-**Status row.** Pinned to the sidebar foot, beside the Command Palette search
-button (`Ctrl+K`) and the keyboard shortcuts button (`Ctrl+/`): an 8 pt dot and a
-short state word, then the target (`Connected · WSL archlinux`). It is the persistent
-scope indicator for the daemon target, and it is a button that opens **Runtime
-checks → Connection**. Its tooltip carries the full target, last read result and
-successful-read time; keyboard focus shows the same tooltip, and the page header
-does not repeat them.
+**Status row.** Pinned to the sidebar foot under a hairline, beside the Command
+Palette search button (`Ctrl+K`) and the keyboard shortcuts button (`Ctrl+/`):
+one line with an 8 pt dot and the target name alone (for example `archlinux`),
+truncated if narrow so it never wraps. It is a ghost button that opens **Runtime
+checks → Connection**. Its tooltip and accessible name carry the full state,
+target, last read result and successful-read time; keyboard focus shows the
+same tooltip, and the page header does not repeat them.
 
 ![Status dot states](design/live-pulse.svg)
 
@@ -139,14 +142,15 @@ does not repeat them.
 | Refused | hollow `error` | Access refused / 访问被拒 | none |
 | Task error | hollow `warning` | Needs attention / 需要处理 | none |
 
-**Page header.** Title (20 pt semibold, a header role), a calm read-only scope
-badge naming the active project on workspace-scoped pages (Dashboard, Rules,
-Agents, Handoff), and an information button when the page has a longer
-explanation. Target and read details live only in the sidebar status tooltip. The
-right side of the top bar holds **only** the `Reconnect` ghost button and window
-caption controls—no user avatar, no `Copy visible page` button (still bound to
-`Ctrl+Shift+C`), and no header version pill (version belongs in `Settings -> Software updates`
-and `Diagnostics`). A page's own primary command (Add preference…) lives in its
+**Page header (title bar).** 15 pt semibold (`HEADER`, a header role) beside
+the sidebar toggle, plus an information button when the page has a longer
+explanation. The active workspace lives in the sidebar switcher rather than a
+header scope badge; target and read details live only in the sidebar status
+tooltip and spoken name. The right side of the top bar holds **only** the
+small ghost `Reconnect` button and window caption controls—no user avatar, no
+`Copy visible page` button (still bound to `Ctrl+Shift+C`), and no header
+version pill (version belongs in `Settings -> Software updates` and
+`Diagnostics`). A page's own primary command (Add preference…) lives in its
 toolbar, not in the header.
 
 **Compact (< 900 wide).** The sidebar becomes a wrapped destination row above the
@@ -275,9 +279,11 @@ compact without installing Nerd Fonts or full CJK font bundles.
 | Token | Size | Weight | Use |
 | --- | --- | --- | --- |
 | `CAPTION` | 12 | 400 / 600 | Help, metadata, badges, group labels |
+| `SECTION` | 13 | 600 | Muted section headings above lists and fact strips |
 | `BODY` | 14 | 400 / 500 | Body, control labels, rows |
+| `HEADER` | 15 | 600 | Title bar page title |
 | `SUBTITLE` | 16 | 600 | Dialog and sheet titles, brand name |
-| `TITLE` | 20 | 600 | Page titles |
+| `TITLE` | 20 | 600 | Page focal headings ("N things need you") and fact strip values |
 | `DISPLAY` | 22 | 600 | Reserved for a hero title; not used on current screens |
 
 At most three sizes and two weights per screen. Secondary text uses `muted`, not a
@@ -322,7 +328,7 @@ name and, when its meaning is not universal, a tooltip.
 
 | Icon | Meaning | Used in |
 | --- | --- | --- |
-| `BRAND` (a P and its full stop) | Precept | One-color places (next-step card, Launch guide button); the sidebar, header and setup title use `icon::brand`, the P in `primary` and the stop in `success` |
+| `BRAND` (a P and its full stop) | Precept | One-color places (Launch guide button); the sidebar, header and setup title use `icon::brand`, the P in `primary` and the stop in `success` |
 | `CONNECTION` (link) | Daemon connection | Set up 1 |
 | `PROFILE` (card) | The Profile | Set up 2 |
 | `WORKSPACES` (folder) | Projects (workspaces) | Set up 3 |
@@ -373,19 +379,22 @@ Compact layouts tighten padding, never height.
 
 | Component | Variants and states | Notes |
 | --- | --- | --- |
-| `button` | Default (inset fill, hairline edge), Primary, Danger, Ghost; selected, disabled, loading; `leading` and `trailing` slots | 1 pt edge, label centered in the frame. Focus: the edge takes `primary` and a 2 pt `primary` ring sits outside it. Loading keeps width and shows a spinner beside the label |
+| `button` | Default (`panel` fill, `hairline` edge; `inset` on hover), Primary, Danger, Ghost (`muted` text, hover wash brightening to `text`); selected, disabled, loading; `leading` and `trailing` slots | 1 pt edge, label centered in the frame. Keyboard focus (`focus-visible`): the edge takes `primary` and a 2 pt `primary` ring sits outside it; pointer clicks leave no outline. Loading keeps width and shows a spinner beside the label |
 | `icon_button` | Ghost square of the control height; selected (a pressed toggle) | Accessible name required; press scale 0.95 |
 | `copy_button` | Any button variant | Shows its result in place: the copy glyph swaps to a check that pops in and the label to "Copied" for 1.5 s, so no notification is sent |
-| `nav_item`, `step_item`, `nav_item_counted` | Ghost full-width rows | `step_item` has the trailing done check, `nav_item_counted` the count pill |
+| `nav_item`, `step_item`, `nav_item_counted` | Ghost full-width rows | Selected destination uses `inset` fill, `primary` icon and medium label; `step_item` has the trailing done check, `nav_item_counted` the count pill |
 | `guide_step` | Current, done, disabled; shared sliding selection | One numbered launch-guide row with a short explanation; its number becomes a done check |
-| `next_action` | One primary action, one optional secondary route | The Dashboard's recommendation card; rebuilt only when the observed recommendation changes |
+| `section` | Muted 13/600 heading, optional trailing small ghost action, 8 pt gap | Default section wrapper above lists and fact strips; replaces card titles |
+| `list`, `list_row` | `canvas_panel` container (`CONTAINER` radius, `hairline` edge, `overflow-hidden`), hairline-divided rows (12×16 padding), optional 12/600 muted group header on faint `inset` tint, hover wash, `inset` selection | Default container for collections; stays translucent over a window material |
+| `fact_strip`, `fact` | N equal facts in one `list_surface` separated by vertical hairlines (2-column wrap below 960); caption label, 20/600 value (optional status dot), caption detail (optional mono); clickable facts open their page | Used for "What agents receive" on Dashboard |
+| `attention_row` | List row with 32 tinted icon disc (`Accent`, `Warning`, `Neutral`), title + detail line, and one trailing action button (Primary on first row only, Default on the rest) | Used for Dashboard's "N things need you" list |
 | `keycaps` | — | A keystroke as caps (`Ctrl` `Shift` `L`), as NSH labels it for the platform; mono `CAPTION` on `inset` with a hairline |
 | `Slide` | — | One selection indicator for rows across groups: measures the current row (again whenever a row or group moves) and slides to it; the rows draw no fill of their own (`quiet_selection`) except in the compact wrapped layout |
 | `input` | Medium, Large, multiline; invalid, disabled | `panel` fill, `border` edge, 12 inner padding; focus: `primary` (or `danger` when invalid) edge and a soft 3 pt ring |
 | `markdown_input` | — | A framed document: a toolbar (undo, redo, bold, italic, strikethrough, inline code, heading, bulleted and numbered lists, quote, code block; each pressed while it applies at the caret), the document styled node by node (classes for type and spacing, palette colors for markers, quotes, code and links), and a status bar with word and character counts and an Edit / Markdown switch showing the stored form. Its height yields between 96 and 280 so its dialog fits the window |
 | `field` | Label, control, help or error | Label 12 / 500; help directly under the control |
 | `tabs`, `radio_group` | Segmented; selected; tabs disabled as a whole | One silhouette; one selected fill. Disabled tabs dim to 45 % and keep showing the selection |
-| `menu`, `info` (popover), `tooltip` | — | `raised`, hairline, `CONTAINER`, `shadow_lg`; grow or fade from the trigger; tooltips also open on keyboard focus |
+| `menu`, `info` (popover), `tooltip` | Default bordered trigger or quiet ghost trigger with leading avatar tile and caption subtitle | `raised`, hairline, `CONTAINER`, `shadow_lg`; grow or fade from the trigger; tooltips also open on keyboard focus |
 | `dialog`, `alert_dialog` | Sizes S 400, M 520, L 640; optional header icon | See below |
 | `sheet` | Trailing, 440 (360 compact) | `raised`; header, scrolling body, pinned footer |
 | `toast` | Success, Info, Error | See below |
@@ -395,7 +404,7 @@ Compact layouts tighten padding, never height.
 | `tag_editor` | Disabled; invalid draft, at the limit | Chosen tags as chips with a remove button each (they pop in), an input that adds on Enter or a comma, the rule and `n of 10` in its help line (in `danger` when the draft is invalid or the limit is reached), and suggestion buttons (`#name`, in use here first, then a starter set) |
 | `slider` | Disabled | The base slider: a 4-high `inset` rail with a `border` edge, a `primary` range and a 16 `raised` thumb ringed in `primary` (a 2 pt ring with the keyboard focus); arrows, Page Up/Down, Home and End step it. It previews while dragging and commits once per finished change |
 | `color_picker` | — | The base ColorPicker styled: a 140-high saturation and brightness area, an OKLCH hue slider, a preview swatch beside a field that reads any CSS color and writes `oklch()`, and ten preset swatches; it previews while dragging and commits once per finished change |
-| `status_dot` | Live, Busy, Idle, Down, Attention | Filled or hollow + color + motion, always with its word beside it; hidden from screen readers |
+| `status_dot` | Live (pinging), Ok (still), Busy (breathing), Warning (still), Idle, Down, Attention | Filled or hollow + color + motion, always with its word beside it; hidden from screen readers |
 | `empty` | Optional icon and action | Icon in a 48 tinted disc; title 16 / 600; one action |
 | `surface`, `card` | Optional title | `panel`, hairline, `CONTAINER`, padding 16 |
 | `choice_card` | Selected | One option shown by its own preview (themes: "Aa" on the theme's floor with its accent and status dots), its name, a `primary` edge and a check when chosen |
@@ -473,7 +482,7 @@ work is called done. "RM" is what reduced motion does.
 | Toast stack expands on hover | The NSH stack's critically damped springs | Instant |
 | Window narrows past 900 | None; the layout follows the resize (the indicator hides) | — |
 
-**First-launch guide and Dashboard next step**
+**First-launch guide and Dashboard**
 
 | Change | Motion | RM |
 | --- | --- | --- |
@@ -485,10 +494,10 @@ work is called done. "RM" is what reduced motion does.
 | Profile or workspace write runs | Existing button loading state; the step remains mounted and the input keeps its value | Spinner rests |
 | Agent sharing changes | Existing switch thumb and track transition, `FAST`; the completion copy updates in place | Instant |
 | Guide completes | The completion check pops once, `BASE`; Open Dashboard uses the shared button feedback | Check appears |
-| Dashboard next-step card changes | The card's icon and copy cross-fade with a 4-point reveal, `BASE`; no list or page movement | Appears |
-| Dashboard next-step action opens | Existing page transition (`FAST`); no card exit animation that delays navigation | Appears |
+| Dashboard attention list updates | Observed rows replace in place with the page rebuild; no entrance replay on routine refreshes; each row's action button uses shared button feedback (`FAST` on `SETTLE`, press scale 0.97) and navigates with the shared page transition | Instant, no scale |
+| Dashboard fact strip hover / press | Each clickable fact uses shared feedback (`FAST` on `SETTLE`), hover/press wash and `focus-visible` ring without layout shift; narrow viewports wrap to 2 columns without animation | Instant |
+| Dashboard Work in progress row hover / press | Interactive session and handoff rows use shared `list_row` hover/press wash (`FAST` on `SETTLE`) and `focus-visible` ring without layout shift | Instant |
 | Agents directory `Configure` pressed | Card moves from the collapsed directory into the connected/active grid in place | Appears |
-| Workspace posture segments | Unified hairline bar segments share button hover/press feedback without layout shift | Instant, no scale |
 
 **Rules, Personal preferences, Review**
 

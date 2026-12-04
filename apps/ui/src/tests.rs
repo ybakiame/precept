@@ -8,7 +8,7 @@ fn the_top_bar_stays_clean_and_toggles_the_sidebar() {
     let mut cfg = EngineConfig::new(Root::of::<App>());
     cfg.viewport = Size::new(px(1180.0), px(780.0));
     let mut app = nsh_testing::Headless::start(cfg).unwrap();
-    app.wait_for("Project: alpha").unwrap();
+    app.wait_for("What agents receive in alpha").unwrap();
     assert!(
         !app.screen()
             .shows(&format!("v{}", env!("CARGO_PKG_VERSION"))),
@@ -296,7 +296,7 @@ fn material_is_disabled_with_its_reason_on_an_unsupported_platform() {
 #[test]
 fn repository_rules_show_their_checks_and_open_in_the_dialog() {
     let mut app = nsh_testing::Headless::start(EngineConfig::new(Root::of::<App>())).unwrap();
-    app.wait_for("Project: alpha").unwrap();
+    app.wait_for("What agents receive in alpha").unwrap();
     app.press_key("alt+3").unwrap();
     app.wait_for("Repository rules").unwrap();
     assert!(app.screen().shows(".precept/rules/formatter.md"));
@@ -322,7 +322,7 @@ fn repository_rules_show_their_checks_and_open_in_the_dialog() {
 #[test]
 fn preference_details_open_in_a_dialog_with_copy() {
     let mut app = nsh_testing::Headless::start(EngineConfig::new(Root::of::<App>())).unwrap();
-    app.wait_for("Project: alpha").unwrap();
+    app.wait_for("What agents receive in alpha").unwrap();
     app.press_key("alt+3").unwrap();
     app.wait_for("Preferences agents receive").unwrap();
     app.press("Details · commit.style").unwrap();
@@ -339,7 +339,7 @@ fn preference_details_open_in_a_dialog_with_copy() {
 #[test]
 fn doctor_lists_what_it_saw_and_copies_a_report_without_paths() {
     let mut app = nsh_testing::Headless::start(EngineConfig::new(Root::of::<App>())).unwrap();
-    app.wait_for("Project: alpha").unwrap();
+    app.wait_for("What agents receive in alpha").unwrap();
     app.press("Diagnostics").unwrap();
     app.wait_for("Doctor").unwrap();
     // Demo data: nothing is claimed as working that was not read.
@@ -356,7 +356,7 @@ fn doctor_lists_what_it_saw_and_copies_a_report_without_paths() {
 #[test]
 fn component_inputs_selection_empty_scope_and_explicit_copy() {
     let mut app = nsh_testing::Headless::start(EngineConfig::new(Root::of::<App>())).unwrap();
-    app.wait_for("Project: alpha").unwrap();
+    app.wait_for("What agents receive in alpha").unwrap();
     assert!(app.screen().clipboard().is_none());
     app.press_key("mod+shift+k").unwrap();
     app.type_text("Task ID", "shared").unwrap();
@@ -419,7 +419,7 @@ fn component_inputs_selection_empty_scope_and_explicit_copy() {
 #[test]
 fn real_console_edits_connection_without_implicit_reads_and_localizes() {
     let mut app = nsh_testing::Headless::start(EngineConfig::new(Root::of::<App>())).unwrap();
-    app.wait_for("Project: alpha").unwrap();
+    app.wait_for("What agents receive in alpha").unwrap();
     app.press("Runtime checks").unwrap();
     // Connection has no bottom explanatory clutter text.
     assert!(!app.screen().shows("Checks only read status."));
@@ -453,12 +453,16 @@ fn real_console_edits_connection_without_implicit_reads_and_localizes() {
     app.wait_for("Invalid connection fields; the active target is unchanged.")
         .unwrap();
     // Invalid drafts cannot clear a usable snapshot or replace its source.
-    app.wait_for("Preview · Demo data").unwrap();
+    app.wait_for("Demo data").unwrap();
+    assert!(
+        !app.screen().shows("Preview · Demo data"),
+        "status row shows the target name only, not the status word"
+    );
     assert!(!app.screen().shows("Demo data · Synthetic snapshot ready"));
     app.press("Demo data").unwrap();
     app.press("Use demo data").unwrap();
     app.press_key("Escape").unwrap();
-    app.wait_for("Project: alpha").unwrap();
+    app.wait_for("What agents receive in alpha").unwrap();
     app.press("Settings").unwrap();
     app.wait_for("Software updates").unwrap();
     assert_eq!(app.screen().count("id:updates.action").unwrap(), 1);
@@ -541,7 +545,7 @@ fn ten_thousand_rows_stay_virtual_while_scrolled_filtered_and_tagged() {
     app.press("alpha").unwrap();
     app.press("beta").unwrap();
     app.press_key("alt+1").unwrap();
-    app.wait_for("Project: beta").unwrap();
+    app.wait_for("What agents receive in beta").unwrap();
     println!(
         "RENDERED_WORKLOAD: 10000 rows in one virtual list, <400 text nodes, {:?}",
         started.elapsed()
@@ -582,11 +586,11 @@ fn navigation_separates_workspaces_review_rules_and_diagnostics() {
     let mut config = EngineConfig::new(Root::of::<App>());
     config.viewport = Size::new(px(1180.0), px(780.0));
     let mut app = nsh_testing::Headless::start(config).unwrap();
-    app.wait_for("Project: alpha").unwrap();
+    app.wait_for("What agents receive in alpha").unwrap();
     let texts = app.screen().texts();
     let position = |name: &str| texts.iter().position(|text| *text == name).unwrap();
     assert!(!app.screen().shows("Context"));
-    assert!(position("Workspace") < position("Dashboard"));
+    assert!(position("alpha") < position("Dashboard"));
     assert!(position("Dashboard") < position("Review"));
     assert!(position("Review") < position("Rules"));
     assert!(position("Rules") < position("Activity"));
@@ -659,7 +663,7 @@ fn personal_sync_is_a_separate_setup_destination_with_honest_offline_state() {
     let mut config = EngineConfig::new(Root::of::<App>());
     config.viewport = Size::new(px(1180.0), px(780.0));
     let mut app = nsh_testing::Headless::start(config).unwrap();
-    app.wait_for("Project: alpha").unwrap();
+    app.wait_for("What agents receive in alpha").unwrap();
     assert_eq!(app.screen().count("id:nav.personal-sync").unwrap(), 1);
     app.press("Personal sync").unwrap();
     app.wait_for("Manually exchange .age files to merge personal preferences across devices. Changes are previewed before they are applied.")

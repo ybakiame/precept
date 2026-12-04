@@ -5,9 +5,10 @@
 //! render and the destructive dialog opens and dismisses.
 use super::prelude::*;
 use super::{
-    BadgeVariant, ButtonSize, ButtonVariant, NavIdentity, alert_dialog, badge, button, empty,
-    field, guide_step, input, labeled_switch, menu, nav_item, next_action, properties, quick_tile,
-    radio_group, slider, surface, switch, tabs, tile_spacer,
+    AttentionTone, BadgeVariant, ButtonSize, ButtonVariant, NavIdentity, Status, alert_dialog,
+    attention_row, badge, button, empty, fact, fact_strip, field, guide_step, input,
+    labeled_switch, list, list_row, menu, nav_item, properties, quick_tile, radio_group, section,
+    slider, surface, switch, tabs, tile_spacer,
 };
 use precept_ui_core::appearance::{ColorMode, ThemeId};
 
@@ -273,16 +274,69 @@ pub fn Gallery() -> impl IntoElement {
             .on_press(move || guide_place.set(2)),
         )
         .into_element();
-    let recommendation = next_action(
-        model,
-        INBOX,
-        "Review 3 waiting suggestions",
-        "Inspect each exact record before deciding.",
-        "Open Review",
-        || {},
-    )
-    .secondary("Open Dashboard", || {})
-    .into_element();
+    let selected_row = signal(0usize);
+    let list_and_attention = section(model, "Sections, lists and attention")
+        .action("Open Rules", || {})
+        .child(
+            list(model)
+                .group_header("Needs attention")
+                .row(
+                    attention_row(
+                        model,
+                        INBOX,
+                        AttentionTone::Accent,
+                        "1 suggestion waiting for review",
+                        "Inspect each record before confirming.",
+                        "Review",
+                        || {},
+                    )
+                    .primary(true)
+                    .action_id("gallery.attention.review"),
+                )
+                .row(
+                    attention_row(
+                        model,
+                        super::icons::ALERT,
+                        AttentionTone::Warning,
+                        "Codex's Precept entries are outdated",
+                        "Written by an earlier version.",
+                        "Update entries…",
+                        || {},
+                    )
+                    .action_id("gallery.attention.refresh"),
+                )
+                .row(
+                    list_row(model)
+                        .test_id("gallery.list.row.0")
+                        .selected(move || selected_row.get() == 1)
+                        .on_press(move || selected_row.set(1))
+                        .child(text("Interactive list row")),
+                ),
+        )
+        .into_element();
+    let strip_clicks = signal(0u32);
+    let strip_demo = super::section_fn(model, || "Fact strip".into())
+        .child(
+            fact_strip(model)
+                .fact(
+                    fact("Rules in effect", "10")
+                        .detail("4 built-in · 6 preferences")
+                        .test_id("gallery.fact.rules")
+                        .on_press(move || strip_clicks.update(|c| *c += 1)),
+                )
+                .fact(
+                    fact("Pre-tool gate", "Off")
+                        .status(Status::Idle)
+                        .detail("Every tool call proceeds"),
+                )
+                .fact(
+                    fact("Worktree", "Clean")
+                        .detail("dev · 4fef098")
+                        .detail_mono(),
+                ),
+        )
+        .child(text(move || format!("Fact clicks: {}", strip_clicks.get())))
+        .into_element();
 
     // Sliders: one that previews while dragging and commits on release, a
     // disabled one, and segmented tabs that are disabled as a whole.
@@ -651,7 +705,8 @@ pub fn Gallery() -> impl IntoElement {
                         .child(row(model, "Sliders", vec![sliders]))
                         .child(row(model, "Navigation", vec![navigation]))
                         .child(row(model, "Launch guide step", vec![guide]))
-                        .child(row(model, "Next action", vec![recommendation]))
+                        .child(list_and_attention)
+                        .child(strip_demo)
                         .child(row(model, "Menu", vec![picker]))
                         .child(row(model, "Properties", vec![facts]))
                         .child(row(model, "Empty", vec![empty_state]))
@@ -766,5 +821,26 @@ mod tests {
         assert!(app.screen().count("id:gallery-slider").unwrap() >= 1);
         // The Markdown editor is there, named.
         assert!(app.screen().count("id:gallery-markdown").unwrap() >= 1);
+        // New Phase 1 components: section, list + group header + attention rows, fact strip.
+        assert!(app.screen().shows("Sections, lists and attention"));
+        assert!(app.screen().shows("Needs attention"));
+        assert!(app.screen().shows("1 suggestion waiting for review"));
+        assert_eq!(
+            app.screen().count("id:gallery.attention.review").unwrap(),
+            1
+        );
+        assert_eq!(
+            app.screen().count("id:gallery.attention.refresh").unwrap(),
+            1
+        );
+        app.press("id:gallery.list.row.0").unwrap();
+        assert!(
+            app.screen()
+                .accessibility_state("id:gallery.list.row.0")
+                .unwrap()
+                .selected
+        );
+        app.press("id:gallery.fact.rules").unwrap();
+        app.wait_for("Fact clicks: 1").unwrap();
     }
 }

@@ -1,140 +1,9 @@
-//! Guided next actions: a reusable recommendation card and the launch guide's
-//! numbered step row. Both compose the app's semantic button and surface styles.
+//! Guided launch steps: the launch guide's numbered step row.
 use super::prelude::*;
-use super::{ButtonVariant, button};
 use std::rc::Rc;
 
 type StateFn = Rc<dyn Fn() -> bool>;
 type PressFn = Rc<dyn Fn()>;
-
-/// A calm recommendation with one primary action and an optional secondary
-/// route. The caller owns the decision and rebuilds it when that decision changes.
-pub struct NextAction {
-    model: Signal<Model>,
-    icon: &'static str,
-    title: SharedString,
-    description: SharedString,
-    action_label: SharedString,
-    on_action: PressFn,
-    secondary: Option<(SharedString, PressFn)>,
-}
-
-/// A recommendation card with a named next action.
-pub fn next_action(
-    model: Signal<Model>,
-    icon: &'static str,
-    title: impl Into<SharedString>,
-    description: impl Into<SharedString>,
-    action_label: impl Into<SharedString>,
-    on_action: impl Fn() + 'static,
-) -> NextAction {
-    NextAction {
-        model,
-        icon,
-        title: title.into(),
-        description: description.into(),
-        action_label: action_label.into(),
-        on_action: Rc::new(on_action),
-        secondary: None,
-    }
-}
-
-impl NextAction {
-    /// A quieter alternative, such as reopening the full guide.
-    pub fn secondary(
-        mut self,
-        label: impl Into<SharedString>,
-        on_press: impl Fn() + 'static,
-    ) -> Self {
-        self.secondary = Some((label.into(), Rc::new(on_press)));
-        self
-    }
-}
-
-impl IntoElement for NextAction {
-    fn into_element(self) -> AnyElement {
-        let model = self.model;
-        let title = self.title;
-        let description = self.description;
-        let action_label = self.action_label;
-        let on_action = self.on_action;
-        let secondary = self.secondary;
-        let reveal = motion::reveal();
-        let mut actions = view().flex_row().flex_wrap().items_center().gap_2().child(
-            button(model, "")
-                .test_id("next-step.primary")
-                .label_fn(move || action_label.clone())
-                .variant(ButtonVariant::Primary)
-                .on_press(move || on_action()),
-        );
-        if let Some((label, on_press)) = secondary {
-            actions = actions.child(
-                button(model, "")
-                    .test_id("next-step.secondary")
-                    .label_fn(move || label.clone())
-                    .variant(ButtonVariant::Ghost)
-                    .on_press(move || on_press()),
-            );
-        }
-        view()
-            .test_id("next-step-card")
-            .flex_shrink_0()
-            .p_4()
-            .rounded(px(scale::radius::CONTAINER))
-            .border_1()
-            .border_color(move || palette(model).hairline)
-            .bg(move || super::tokens::canvas_panel(model))
-            .bind_motion(&reveal)
-            .child(
-                view()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_4()
-                    .child(
-                        view()
-                            .flex_1()
-                            .min_w(px(260.0))
-                            .flex_row()
-                            .items_center()
-                            .gap_3p5()
-                            .child(
-                                view()
-                                    .size(px(scale::disc::LG))
-                                    .flex_shrink_0()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded(px(scale::radius::PILL))
-                                    .bg(move || {
-                                        palette(model).primary.opacity(super::tokens::tint::REST)
-                                    })
-                                    .text_color(move || palette(model).primary)
-                                    .child(icon::glyph(self.icon, scale::icon::XL)),
-                            )
-                            .child(
-                                view()
-                                    .flex_1()
-                                    .min_w(px(200.0))
-                                    .gap_0p5()
-                                    .child(
-                                        text(title)
-                                            .role(AccessibilityRole::Header)
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_size(px(scale::text::SUBTITLE)),
-                                    )
-                                    .child(
-                                        text(description)
-                                            .text_size(px(scale::text::BODY))
-                                            .text_color(move || palette(model).muted),
-                                    ),
-                            ),
-                    )
-                    .child(view().flex_shrink_0().child(actions)),
-            )
-            .into_element()
-    }
-}
 
 /// One numbered launch-guide step builder. The shared rail indicator may draw
 /// selection behind it; otherwise the row draws its own selected fill.
@@ -228,26 +97,17 @@ impl IntoElement for GuideStep {
             .items_start()
             .rounded(px(scale::radius::CONTROL))
             .border_1()
-            .border_color(move || palette(model).inset.opacity(0.0))
+            .border_color(move || palette(model).panel.opacity(0.0))
             .bg(move || {
                 if selected.get() && !quiet.get() {
                     palette(model).inset
                 } else {
-                    palette(model).inset.opacity(0.0)
+                    palette(model).panel.opacity(0.0)
                 }
             })
-            .hover(move |s| {
-                s.bg(move || {
-                    super::tokens::mix(
-                        palette(model).inset,
-                        palette(model).text,
-                        super::tokens::wash::HOVER,
-                    )
-                    .opacity(0.7)
-                })
-            })
+            .hover(move |s| s.bg(move || palette(model).text.opacity(super::tokens::wash::HOVER)))
             .active(move |s| s.bg(move || palette(model).inset))
-            .focus(move |s| {
+            .focus_visible(move |s| {
                 s.border_color(move || palette(model).primary)
                     .ring(px(2.0))
                     .ring_color(move || palette(model).primary.opacity(0.55))

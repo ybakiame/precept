@@ -9,7 +9,7 @@ use std::rc::Rc;
 /// What a button means in its decision area.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ButtonVariant {
-    /// An ordinary visible action: an inset fill with a hairline boundary.
+    /// An ordinary visible action: panel fill with a hairline boundary.
     Default,
     /// The one emphasized commitment (the Return-key action), accent fill.
     Primary,
@@ -45,6 +45,10 @@ pub struct Button {
     icon: Option<&'static str>,
     selected: StateFn,
     quiet_selection: StateFn,
+    accent_selected_icon: bool,
+    truncate_label: bool,
+    expanded: Option<Rc<dyn Fn() -> Option<bool>>>,
+    weight: Option<FontWeight>,
     full_width: bool,
     icon_only: bool,
     leading: Option<AnyElement>,
@@ -71,6 +75,10 @@ pub fn button(model: Signal<Model>, label: impl Into<SharedString>) -> Button {
         icon: None,
         selected: Rc::new(|| false),
         quiet_selection: Rc::new(|| false),
+        accent_selected_icon: false,
+        truncate_label: false,
+        expanded: None,
+        weight: None,
         full_width: false,
         icon_only: false,
         leading: None,
@@ -126,6 +134,27 @@ impl Button {
     /// group of rows (the sidebar's sliding selection) draws it instead.
     pub fn quiet_selection(mut self, quiet: impl Fn() -> bool + 'static) -> Self {
         self.quiet_selection = Rc::new(quiet);
+        self
+    }
+    /// Tint the leading icon in `primary` and lift the label to medium weight
+    /// while selected (used by sidebar destinations).
+    pub fn accent_selected_icon(mut self) -> Self {
+        self.accent_selected_icon = true;
+        self
+    }
+    /// Clamp the visible label to one line with a trailing ellipsis.
+    pub fn truncate_label(mut self) -> Self {
+        self.truncate_label = true;
+        self
+    }
+    /// Disclosure state (`aria-expanded`) for collapsible group toggles.
+    pub fn expanded(mut self, expanded: impl Fn() -> Option<bool> + 'static) -> Self {
+        self.expanded = Some(Rc::new(expanded));
+        self
+    }
+    /// Explicit label font weight (e.g. semibold for collapsible group labels).
+    pub fn font_weight(mut self, weight: FontWeight) -> Self {
+        self.weight = Some(weight);
         self
     }
     /// What screen readers say when the visible label alone is ambiguous,
@@ -232,12 +261,12 @@ pub fn icon_button(
 fn rest_bg(model: Signal<Model>, v: ButtonVariant, selected: bool) -> AdaptiveColor {
     let p = palette(model);
     match v {
-        ButtonVariant::Default if selected => mix(p.inset, p.text, wash::PRESS),
-        ButtonVariant::Default => p.inset,
+        ButtonVariant::Default if selected => p.inset,
+        ButtonVariant::Default => p.panel,
         ButtonVariant::Primary => p.primary,
         ButtonVariant::Danger => p.danger,
         ButtonVariant::Ghost if selected => p.inset,
-        ButtonVariant::Ghost => p.inset.opacity(0.0),
+        ButtonVariant::Ghost => p.panel.opacity(0.0),
     }
 }
 fn rest_text(model: Signal<Model>, v: ButtonVariant, selected: bool) -> AdaptiveColor {
@@ -256,16 +285,16 @@ fn rest_border(model: Signal<Model>, v: ButtonVariant) -> AdaptiveColor {
         ButtonVariant::Default => p.hairline,
         ButtonVariant::Primary => p.primary,
         ButtonVariant::Danger => p.danger,
-        ButtonVariant::Ghost => p.inset.opacity(0.0),
+        ButtonVariant::Ghost => p.panel.opacity(0.0),
     }
 }
 fn hover_bg(model: Signal<Model>, v: ButtonVariant) -> AdaptiveColor {
     let p = palette(model);
     match v {
-        ButtonVariant::Default => mix(p.inset, p.text, wash::HOVER),
+        ButtonVariant::Default => p.inset,
         ButtonVariant::Primary => p.primary.opacity(0.88),
         ButtonVariant::Danger => p.danger.opacity(0.88),
-        ButtonVariant::Ghost => mix(p.inset, p.text, wash::HOVER).opacity(0.7),
+        ButtonVariant::Ghost => p.text.opacity(wash::HOVER),
     }
 }
 fn press_bg(model: Signal<Model>, v: ButtonVariant) -> AdaptiveColor {
@@ -274,7 +303,7 @@ fn press_bg(model: Signal<Model>, v: ButtonVariant) -> AdaptiveColor {
         ButtonVariant::Default => mix(p.inset, p.text, wash::PRESS),
         ButtonVariant::Primary => p.primary.opacity(0.78),
         ButtonVariant::Danger => p.danger.opacity(0.78),
-        ButtonVariant::Ghost => mix(p.inset, p.text, wash::PRESS),
+        ButtonVariant::Ghost => p.text.opacity(wash::PRESS),
     }
 }
 fn focus_border(model: Signal<Model>, v: ButtonVariant) -> AdaptiveColor {
@@ -298,9 +327,18 @@ impl IntoElement for Button {
         let press = self.on_press.clone();
         let icon_path = self.icon;
         let selected = self.selected.clone();
-        let (selected_bg, selected_text, selected_a11y) =
-            (selected.clone(), selected.clone(), selected.clone());
+        let (selected_bg, selected_text, selected_a11y, selected_icon, selected_weight) = (
+            selected.clone(),
+            selected.clone(),
+            selected.clone(),
+            selected.clone(),
+            selected.clone(),
+        );
         let quiet = self.quiet_selection.clone();
+        let accent_selected_icon = self.accent_selected_icon;
+        let truncate_label = self.truncate_label;
+        let expanded = self.expanded;
+        let explicit_weight = self.weight;
         let full_width = self.full_width;
         let icon_only = self.icon_only;
         let trailing = self.trailing;
@@ -317,43 +355,22 @@ impl IntoElement for Button {
         };
         #[cfg(target_os = "windows")]
         let keyboard_ref = {
-            // Win32's custom-view focus path does not activate press targets.
-            // Use the same focused-key lifecycle as nsh-base's other controls;
-            // no app-wide binding may take Enter/Space from an input or sibling.
             let reference = self.focus_ref.unwrap_or_else(element_ref);
-            let focused = signal(false);
-            let probe = self.probe;
-            reference.on_focus_in(move || {
-                focused.set(true);
-                if let Some(probe) = &probe {
-                    emit_focus_probe(probe);
-                }
-            });
-            reference.on_focus_out(move || focused.set(false));
+            if let Some(probe) = self.probe {
+                reference.on_focus_in(move || emit_focus_probe(&probe));
+            }
             let disabled = self.disabled.clone();
             let loading = self.loading.clone();
             let press = self.on_press.clone();
-            effect(move || {
-                if !focused.get() || disabled() || loading() {
-                    return;
-                }
-                for key in ["enter", "space"] {
-                    let press = press.clone();
-                    on_key_with(
-                        key,
-                        KeyOptions {
-                            when: nsh_core::keymap::When::NotEditing,
-                            for_focus: true,
-                            ..Default::default()
-                        },
-                        move |_| {
-                            if let Some(cb) = &press {
-                                cb();
-                            }
-                        },
-                    );
-                }
-            });
+            activate_on_keys(
+                reference,
+                move || !disabled() && !loading(),
+                move || {
+                    if let Some(cb) = &press {
+                        cb();
+                    }
+                },
+            );
             reference
         };
         #[cfg(not(target_os = "windows"))]
@@ -368,6 +385,9 @@ impl IntoElement for Button {
         let mut b = base_button();
         if let Some(id) = self.test_id {
             b = b.test_id(id);
+        }
+        if let Some(expanded) = expanded {
+            b = b.expanded(move || expanded());
         }
         let b = b
             .accessibility_label(move || Some(label()))
@@ -386,15 +406,22 @@ impl IntoElement for Button {
             })
             .text_color(move || rest_text(model, variant, selected_text()))
             .border_color(move || rest_border(model, variant))
-            .hover(move |s| s.bg(move || hover_bg(model, variant)))
+            .hover(move |s| {
+                let s = s.bg(move || hover_bg(model, variant));
+                if variant == ButtonVariant::Ghost {
+                    s.text_color(move || palette(model).text)
+                } else {
+                    s
+                }
+            })
             .active(move |s| {
                 let (press, icon_press) = (motion::press(), motion::icon_press());
                 s.scale(move || if icon_only { icon_press() } else { press() })
                     .bg(move || press_bg(model, variant))
             })
-            // The ring sits outside the edge, so fills stay intact; the edge
-            // also takes the focus color where a ring would be clipped.
-            .focus(move |s| {
+            // The focus ring appears for keyboard focus only; clicks leave no
+            // lingering outline on buttons or selected sidebar rows.
+            .focus_visible(move |s| {
                 s.border_color(move || focus_border(model, variant))
                     .ring(px(2.0))
                     .ring_color(move || palette(model).primary.opacity(0.55))
@@ -444,7 +471,19 @@ impl IntoElement for Button {
             _ => content.gap_2(),
         };
         if let Some(path) = icon_path {
-            content = content.child(icon::glyph(path, icon_size));
+            if accent_selected_icon {
+                content = content.child(
+                    view()
+                        .flex_shrink_0()
+                        .style_when(
+                            move || selected_icon(),
+                            move |s| s.text_color(move || palette(model).primary),
+                        )
+                        .child(icon::glyph(path, icon_size)),
+                );
+            } else {
+                content = content.child(icon::glyph(path, icon_size));
+            }
         } else if let Some(leading) = leading {
             content = content.child(
                 view()
@@ -464,7 +503,18 @@ impl IntoElement for Button {
             // The name is spoken.
             return b.child(content).into_element();
         }
-        let label_view = text(move || label_child());
+        let mut label_view = text(move || label_child());
+        if let Some(weight) = explicit_weight {
+            label_view = label_view.font_weight(weight);
+        } else if accent_selected_icon {
+            label_view = label_view.style_when(
+                move || selected_weight(),
+                |s| s.font_weight(FontWeight::MEDIUM),
+            );
+        }
+        if truncate_label {
+            label_view = label_view.truncate();
+        }
         content = content.child(if full_width {
             label_view.flex_1().min_w_0()
         } else {
@@ -517,4 +567,37 @@ pub fn copy_button(
                 set_timeout(COPIED_FOR, move || done.set(false));
             }
         })
+}
+
+/// Win32's custom-view focus path does not activate press targets: bind Enter
+/// and Space to `press` while `reference` holds keyboard focus and `enabled`
+/// is true. The bindings are focus-scoped, so no app-wide binding takes
+/// Enter/Space from an input or a sibling.
+#[cfg(target_os = "windows")]
+pub(super) fn activate_on_keys(
+    reference: ElementRef,
+    enabled: impl Fn() -> bool + 'static,
+    press: impl Fn() + 'static,
+) {
+    let focused = signal(false);
+    reference.on_focus_in(move || focused.set(true));
+    reference.on_focus_out(move || focused.set(false));
+    let press = std::rc::Rc::new(press);
+    effect(move || {
+        if !focused.get() || !enabled() {
+            return;
+        }
+        for key in ["enter", "space"] {
+            let press = press.clone();
+            on_key_with(
+                key,
+                KeyOptions {
+                    when: nsh_core::keymap::When::NotEditing,
+                    for_focus: true,
+                    ..Default::default()
+                },
+                move |_| press(),
+            );
+        }
+    });
 }

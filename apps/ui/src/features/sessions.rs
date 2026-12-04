@@ -213,18 +213,21 @@ fn delete(model: Signal<Model>) {
     );
 }
 
-/// Keeps the page aligned with the sidebar's current project while shown.
+/// Keeps work sessions aligned with the active workspace on Sessions and Dashboard.
 pub(crate) fn watch(model: Signal<Model>) {
     let ready = computed(move || {
         let m = model.get();
+        let dest = shell::current(&m);
+        let active = m.sessions_page || dest == shell::Destination::Dashboard;
         (
-            m.sessions_page && m.live && m.data.is_some(),
+            active && m.live && m.data.is_some(),
+            m.sessions_page,
             m.epoch,
             m.selected_project.clone(),
         )
     });
     effect(move || {
-        let (shown, epoch, project) = ready.get();
+        let (shown, on_sessions_page, epoch, project) = ready.get();
         if !shown {
             untracked(|| model.update(|m| m.sessions.loaded_key = None));
             return;
@@ -236,7 +239,9 @@ pub(crate) fn watch(model: Signal<Model>) {
                 {
                     load(model, project.clone());
                 }
-                super::agents::ensure_activity(model, project);
+                if on_sessions_page {
+                    super::agents::ensure_activity(model, project);
+                }
             });
         }
     });

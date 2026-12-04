@@ -5,6 +5,7 @@
 //! item roles). The popup grows from its trigger and leaves faster; a checked
 //! choice carries its mark in a fixed lane so labels never shift.
 use super::prelude::*;
+use super::tokens::wash;
 use nsh_base::{menu as base_menu, menu_item as base_menu_item};
 use nsh_core::element::StyleRefinement;
 use std::rc::Rc;
@@ -23,6 +24,10 @@ struct Item {
 pub struct Menu {
     model: Signal<Model>,
     label: LabelFn,
+    subtitle: Option<LabelFn>,
+    spoken: Option<LabelFn>,
+    leading: Option<AnyElement>,
+    quiet: bool,
     test_id: Option<&'static str>,
     items: Vec<Item>,
 }
@@ -32,6 +37,10 @@ pub fn menu(model: Signal<Model>, label: impl Fn() -> SharedString + 'static) ->
     Menu {
         model,
         label: Rc::new(label),
+        subtitle: None,
+        spoken: None,
+        leading: None,
+        quiet: false,
         test_id: None,
         items: Vec::new(),
     }
@@ -41,6 +50,26 @@ impl Menu {
     /// A stable automation identifier for the trigger, independent of its label.
     pub fn test_id(mut self, id: &'static str) -> Self {
         self.test_id = Some(id);
+        self
+    }
+    /// A muted caption line below the trigger's label (e.g. branch and worktree).
+    pub fn subtitle(mut self, subtitle: impl Fn() -> SharedString + 'static) -> Self {
+        self.subtitle = Some(Rc::new(subtitle));
+        self
+    }
+    /// Spoken accessible name for the trigger when richer than the visible label.
+    pub fn spoken(mut self, spoken: impl Fn() -> SharedString + 'static) -> Self {
+        self.spoken = Some(Rc::new(spoken));
+        self
+    }
+    /// A leading element before the label (e.g. a 28px rounded avatar tile).
+    pub fn leading(mut self, leading: impl IntoElement) -> Self {
+        self.leading = Some(leading.into_element());
+        self
+    }
+    /// Quiet ghost trigger: transparent at rest with a hover wash and up/down chevron.
+    pub fn quiet(mut self) -> Self {
+        self.quiet = true;
         self
     }
     /// A choice: its label, whether it is the current one, and what choosing
@@ -84,33 +113,95 @@ impl IntoElement for Menu {
     fn into_element(self) -> AnyElement {
         let model = self.model;
         let label = self.label.clone();
+        let subtitle = self.subtitle;
+        let spoken = self.spoken;
+        let leading = self.leading;
+        let quiet = self.quiet;
         let test_id = self.test_id;
-        // The trigger's visible text names it; the base menu gives it the
-        // menu-button role and expanded state.
-        let trigger = view()
+
+        let mut text_col = view().flex_1().min_w_0().child(
+            text(move || label())
+                .font_weight(if quiet || subtitle.is_some() {
+                    FontWeight::MEDIUM
+                } else {
+                    FontWeight::NORMAL
+                })
+                .truncate(),
+        );
+        if let Some(sub) = subtitle {
+            text_col = text_col.child(
+                text(move || sub())
+                    .text_size(px(scale::text::CAPTION))
+                    .text_color(move || palette(model).muted)
+                    .truncate(),
+            );
+        }
+
+        let mut trigger = view()
             .flex_row()
             .items_center()
-            .gap_2()
+            .gap_2p5()
             .w_full()
-            .px_2()
+            .p_2()
             .min_h(px(scale::control::MD))
-            .rounded(px(scale::radius::CONTROL))
+            .rounded(px(if quiet { 8.0 } else { scale::radius::CONTROL }))
             .border_1()
-            .border_color(move || palette(model).hairline)
-            .bg(move || palette(model).panel)
+            .border_color(move || {
+                if quiet {
+                    palette(model).panel.opacity(0.0)
+                } else {
+                    palette(model).hairline
+                }
+            })
+            .bg(move || {
+                if quiet {
+                    palette(model).panel.opacity(0.0)
+                } else {
+                    palette(model).panel
+                }
+            })
             .text_color(move || palette(model).text)
             .text_size(px(scale::text::BODY))
             .transition_colors()
             .duration(motion::ms(motion::INSTANT))
-            .hover(move |s| s.bg(mix(palette(model).panel, palette(model).text, 0.06)))
-            .active(move |s| s.bg(mix(palette(model).panel, palette(model).text, 0.12)))
-            .focus(move |s| {
+            .hover(move |s| {
+                s.bg(if quiet {
+                    palette(model).text.opacity(wash::HOVER)
+                } else {
+                    palette(model).inset
+                })
+            })
+            .active(move |s| {
+                s.bg(if quiet {
+                    palette(model).text.opacity(wash::PRESS)
+                } else {
+                    mix(palette(model).inset, palette(model).text, wash::PRESS)
+                })
+            })
+            .focus_visible(move |s| {
                 s.border_color(palette(model).primary)
                     .ring(px(2.0))
                     .ring_color(palette(model).primary.opacity(0.55))
-            })
-            .child(text(move || label()).flex_1())
-            .child(icon::glyph(CHEVRON, scale::icon::SM));
+            });
+        if let Some(spoken) = spoken {
+            trigger = trigger.label(move || spoken());
+        }
+        if let Some(leading) = leading {
+            trigger = trigger.child(leading);
+        }
+        trigger = trigger.child(text_col).child(
+            view()
+                .flex_shrink_0()
+                .text_color(move || palette(model).muted)
+                .child(icon::glyph(
+                    if quiet {
+                        super::icons::CHEVRONS_UP_DOWN
+                    } else {
+                        CHEVRON
+                    },
+                    scale::icon::SM,
+                )),
+        );
         let trigger = if let Some(id) = test_id {
             trigger.test_id(id)
         } else {
