@@ -64,6 +64,18 @@ impl IntoElement for Surface {
     }
 }
 
+/// An elevated container without outer padding, for flush hairline-divided rows.
+pub fn list_surface(model: Signal<Model>) -> View {
+    view()
+        .flex_shrink_0()
+        .rounded(px(scale::radius::CONTAINER))
+        .border_1()
+        .border_color(move || palette(model).hairline)
+        .bg(move || palette(model).panel)
+        .text_color(move || palette(model).text)
+        .text_size(px(scale::text::BODY))
+}
+
 /// A titled card of sanitized text lines: the app's read-only content panel.
 pub fn card(
     model: Signal<Model>,
