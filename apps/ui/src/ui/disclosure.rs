@@ -18,7 +18,27 @@ pub fn disclosure_state(
     on_toggle: impl Fn(bool) + 'static,
     content: impl IntoElement,
 ) -> impl IntoElement {
-    let open = signal(initial);
+    disclosure(
+        model,
+        None,
+        label,
+        hint,
+        signal(initial),
+        on_toggle,
+        content,
+    )
+}
+
+/// A disclosure whose open state and automation id belong to the caller.
+pub fn disclosure(
+    model: Signal<Model>,
+    id: Option<&'static str>,
+    label: impl Fn() -> SharedString + 'static,
+    hint: impl Fn() -> SharedString + 'static,
+    open: Signal<bool>,
+    on_toggle: impl Fn(bool) + 'static,
+    content: impl IntoElement,
+) -> impl IntoElement {
     let label = std::rc::Rc::new(label);
     let spoken = label.clone();
     let header = view()
@@ -74,6 +94,11 @@ pub fn disclosure_state(
             .text_color(move || palette(model).muted),
         );
     let header = motion::feedback(header);
+    let header = if let Some(id) = id {
+        header.test_id(id)
+    } else {
+        header
+    };
     nsh_base::collapsible()
         .open(open)
         .reveal(true)

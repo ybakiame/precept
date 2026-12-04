@@ -1,4 +1,4 @@
-//! Settings: the window's material and how opaque the floor is over it.
+//! Settings: the window's material and the opacity of its surfaces.
 //! Unavailable (and dimmed, with the reason) where the platform draws no
 //! materials and in high contrast; the choice is kept for later.
 use crate::*;
@@ -75,12 +75,8 @@ pub(super) fn window_material(model: Signal<Model>) -> impl IntoElement {
                 .on_preview(move |v| crate::material::set_preview_opacity(Some(v.round() as u8)))
                 .on_commit(move |v| {
                     let next = opacity::clamp(v.round() as u8);
-                    let current = model.get_untracked();
-                    if current.opacity != next || current.opacity_preview.is_some() {
-                        model.update(|m| {
-                            m.opacity = next;
-                            m.opacity_preview = None;
-                        });
+                    if model.with_untracked(|m| m.opacity != next) {
+                        model.update(|m| m.opacity = next);
                     }
                     crate::material::set_preview_opacity(None);
                 }),
@@ -107,16 +103,7 @@ pub(super) fn window_material(model: Signal<Model>) -> impl IntoElement {
                     setting_row(model, word(model, Msg::WindowMaterial), choices)
                         .help(move || {
                             model
-                                .with(|m| {
-                                    let help = held_solid(m).unwrap_or(
-                                        if crate::material::needs_restart(m) {
-                                            Msg::MaterialRestart
-                                        } else {
-                                            Msg::MaterialHelp
-                                        },
-                                    );
-                                    m.word(help)
-                                })
+                                .with(|m| m.word(held_solid(m).unwrap_or(Msg::MaterialHelp)))
                                 .into()
                         })
                         .divided(false),

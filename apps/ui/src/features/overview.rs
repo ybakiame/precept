@@ -286,7 +286,7 @@ fn quick_status_strip(model: Signal<Model>, p: &precept_ui_core::Project) -> imp
         .rounded(px(scale::radius::CONTAINER))
         .border_1()
         .border_color(move || palette(model).hairline)
-        .bg(move || palette(model).panel)
+        .bg(move || ui::tokens::canvas_panel(model))
         .text_color(move || palette(model).text);
 
     if window().width.0 < PAIR_MIN_WIDTH {

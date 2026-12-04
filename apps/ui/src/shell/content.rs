@@ -94,8 +94,7 @@ fn workspace_shell(
             page_rise.timing(0.0, ui::motion::INSTANT, Easing::EaseOut);
         }
     });
-    // The sidebar and the page column each draw their own floor (`canvas`),
-    // so over a window material neither is layered on another.
+    // The title bar, sidebar and page floor paint separate regions.
     view()
         .flex_1()
         .child(
@@ -111,7 +110,6 @@ fn workspace_shell(
                 .child(
                     view()
                         .flex_shrink_0()
-                        .bg(move || tokens::canvas_sidebar(model))
                         .border_color(move || palette(model).hairline)
                         .style_when(move || !compact(), |s| s.border_r_1())
                         .style_when(compact, |s| s.border_b_1())
@@ -120,18 +118,23 @@ fn workspace_shell(
                             |s| s.hidden(),
                         )
                         .child(brand_bar(model))
-                        .child(sidebar(model)),
+                        .child(
+                            view()
+                                .flex_1()
+                                .bg(move || tokens::canvas_sidebar(model))
+                                .child(sidebar(model)),
+                        ),
                 )
                 .child(
                     view()
                         .flex_1()
                         .min_w_0()
-                        .bg(move || tokens::canvas(model))
                         .child(view().child(top_bar(model)))
                         .child(
                             view()
                                 .flex_1()
                                 .min_w_0()
+                                .bg(move || tokens::canvas(model))
                                 .px_6()
                                 .pt_4()
                                 .gap_4()

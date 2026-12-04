@@ -52,6 +52,7 @@ pub struct Button {
     spoken: Option<LabelFn>,
     tooltip: Option<nsh_base::TooltipElement>,
     test_id: Option<&'static str>,
+    focus_ref: Option<ElementRef>,
     // Explicit native-acceptance observer only; never a control or authority.
     probe: Option<(std::path::PathBuf, String)>,
 }
@@ -77,6 +78,7 @@ pub fn button(model: Signal<Model>, label: impl Into<SharedString>) -> Button {
         spoken: None,
         tooltip: None,
         test_id: None,
+        focus_ref: None,
         probe: None,
     }
 }
@@ -157,6 +159,11 @@ impl Button {
     /// A stable automation identifier, independent of the localized label.
     pub fn test_id(mut self, id: &'static str) -> Self {
         self.test_id = Some(id);
+        self
+    }
+    /// The button to focus when the overlay it opened is dismissed.
+    pub(crate) fn focus_ref(mut self, reference: ElementRef) -> Self {
+        self.focus_ref = Some(reference);
         self
     }
     /// What activation does.
@@ -313,7 +320,7 @@ impl IntoElement for Button {
             // Win32's custom-view focus path does not activate press targets.
             // Use the same focused-key lifecycle as nsh-base's other controls;
             // no app-wide binding may take Enter/Space from an input or sibling.
-            let reference = element_ref();
+            let reference = self.focus_ref.unwrap_or_else(element_ref);
             let focused = signal(false);
             let probe = self.probe;
             reference.on_focus_in(move || {
@@ -350,11 +357,14 @@ impl IntoElement for Button {
             reference
         };
         #[cfg(not(target_os = "windows"))]
-        let probe_ref = self.probe.map(|probe| {
-            let reference = element_ref();
-            reference.on_focus_in(move || emit_focus_probe(&probe));
-            reference
-        });
+        let focus_ref = match self.probe {
+            Some(probe) => {
+                let reference = self.focus_ref.unwrap_or_else(element_ref);
+                reference.on_focus_in(move || emit_focus_probe(&probe));
+                Some(reference)
+            }
+            None => self.focus_ref,
+        };
         let mut b = base_button();
         if let Some(id) = self.test_id {
             b = b.test_id(id);
@@ -397,7 +407,7 @@ impl IntoElement for Button {
         #[cfg(target_os = "windows")]
         let b = b.element_ref(&keyboard_ref);
         #[cfg(not(target_os = "windows"))]
-        let b = if let Some(reference) = probe_ref {
+        let b = if let Some(reference) = focus_ref {
             b.element_ref(&reference)
         } else {
             b

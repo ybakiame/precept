@@ -234,7 +234,7 @@ pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
                         .rounded(px(scale::radius::CONTROL))
                         .border_1()
                         .border_color(move || palette(model).hairline)
-                        .bg(move || palette(model).panel)
+                        .bg(move || ui::tokens::canvas_panel(model))
                         .flex_row()
                         .items_center()
                         .justify_between()

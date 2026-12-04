@@ -100,14 +100,18 @@ pub(crate) fn saved(model: Signal<Model>) -> impl IntoElement {
                 .border_color(move || palette(model).hairline)
                 .bg(move || {
                     if current {
-                        ui::tokens::mix(palette(model).panel, palette(model).primary, 0.10)
+                        ui::tokens::mix(
+                            ui::tokens::canvas_panel(model),
+                            palette(model).primary,
+                            0.10,
+                        )
                     } else {
-                        palette(model).panel
+                        ui::tokens::canvas_panel(model)
                     }
                 })
                 .hover(move |s| {
                     s.bg(ui::tokens::mix(
-                        palette(model).panel,
+                        ui::tokens::canvas_panel(model),
                         palette(model).text,
                         0.06,
                     ))

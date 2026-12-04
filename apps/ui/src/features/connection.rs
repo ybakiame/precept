@@ -503,7 +503,7 @@ fn checks(model: Signal<Model>) -> impl IntoElement {
             .rounded(px(scale::radius::CONTAINER))
             .border_1()
             .border_color(move || palette(model).hairline)
-            .bg(move || palette(model).panel)
+            .bg(move || ui::tokens::canvas_panel(model))
             .child(rows),
     )
 }

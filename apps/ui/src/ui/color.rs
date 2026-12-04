@@ -6,15 +6,16 @@
 //! and its meaning stays in its name.
 //!
 //! [`color_picker`] styles the semantic `nsh/base` ColorPicker: a saturation
-//! and brightness area, an OKLCH hue slider, a preview swatch beside a field
-//! that reads any CSS color and writes `oklch()`, and preset swatches. It
-//! reports while dragging (`on_preview`) and once per finished change
-//! (`on_commit`), so saving happens once, not on every frame.
+//! and brightness area, OKLCH channel sliders, a CSS color field and preset
+//! swatches in an anchored popover.
 use super::prelude::*;
 use nsh_base::{
-    ColorChannel, ColorFormat, ColorPickerEvent, ColorSpace, color_area, color_field,
-    color_picker as base_color_picker, color_slider, color_swatch,
+    ColorChannel, ColorFormat, ColorPickerEvent, ColorSpace, OpenChangeReason, PopoverEvent,
+    color_area, color_field, color_picker as base_color_picker, color_slider, color_swatch,
+    popover,
 };
+use nsh_core::{Color, element::StyleRefinement};
+use precept_ui_core::i18n::Msg;
 use std::rc::Rc;
 use std::str::FromStr;
 
@@ -24,16 +25,21 @@ pub fn data_color(text: &str) -> Option<AdaptiveColor> {
     Some(AdaptiveColor::new(c, c))
 }
 
-/// `text` (any CSS color) as `0xRRGGBB`, opaque.
-pub fn css_rgb(text: &str) -> Option<u32> {
-    let c = Rgba::from_str(text.trim()).ok()?;
-    let channel = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
-    Some((channel(c.r) << 16) | (channel(c.g) << 8) | channel(c.b))
+/// A picker's changes. The CSS text preserves the OKLCH channels NSH reports.
+pub enum ColorEdit<'a> {
+    Preview(Hsla),
+    Commit(Hsla, &'a str),
+    Dismiss,
+}
+
+/// The RGB channels of a picker's color as an opaque theme seed.
+pub fn seed_rgb(color: Hsla) -> u32 {
+    Color::from(color).0 >> 8
 }
 
 /// The color `tag` shows now (its chosen color, else its generated one).
 pub fn tag_color(model: Signal<Model>, tag: &str) -> AdaptiveColor {
-    let chosen = model.get().tag_color(tag);
+    let chosen = model.with(|m| m.tag_color(tag));
     data_color(&chosen)
         .or_else(|| data_color(&precept_ui_core::tag_colors::generated(tag)))
         .unwrap_or_else(|| palette(model).muted)
@@ -48,12 +54,62 @@ pub fn color_dot(color: impl Fn() -> AdaptiveColor + 'static, size: f32) -> impl
         .bg(color)
 }
 
-/// A picker thumb: a round handle ringed in the raised surface.
-fn thumb(
-    s: nsh_core::element::StyleRefinement,
+/// A tile showing a seed's current-mode swatch and both color values.
+pub fn seed_tile(
     model: Signal<Model>,
-) -> nsh_core::element::StyleRefinement {
-    s.size(px(16.0))
+    id: &'static str,
+    open: Signal<bool>,
+    title: impl Fn() -> SharedString + Clone + 'static,
+    seed: impl Fn() -> String + Clone + 'static,
+    shown: impl Fn() -> String + Clone + 'static,
+    swatch: impl Fn() -> AdaptiveColor + 'static,
+) -> nsh_base::ButtonElement {
+    let spoken = title.clone();
+    let hint = {
+        let (seed, shown) = (seed.clone(), shown.clone());
+        move || Some(format!("{}. {}", seed(), shown()).into())
+    };
+    super::choice::choice_button(model, move || open.get())
+        .w_full()
+        .min_w_0()
+        .test_id(id)
+        .accessibility_label(move || Some(spoken()))
+        .accessibility_hint(hint)
+        .child(
+            view()
+                .h(px(scale::control::LG))
+                .w_full()
+                .rounded(px(scale::radius::CONTROL))
+                .border_1()
+                .border_color(move || palette(model).hairline)
+                .bg(swatch),
+        )
+        .child(
+            view()
+                .gap_0p5()
+                .px_1()
+                .child(
+                    text(title)
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(move || palette(model).text),
+                )
+                .child(
+                    text(seed)
+                        .font_family(super::fonts::UI_MONO)
+                        .text_size(px(scale::text::CAPTION))
+                        .text_color(move || palette(model).muted),
+                )
+                .child(
+                    text(shown)
+                        .text_size(px(scale::text::CAPTION))
+                        .text_color(move || palette(model).muted),
+                ),
+        )
+}
+
+/// A picker thumb: a round handle ringed in the raised surface.
+fn thumb(s: StyleRefinement, model: Signal<Model>) -> StyleRefinement {
+    s.size(px(scale::icon::MD))
         .rounded(px(scale::radius::PILL))
         .border_2()
         .border_color(move || palette(model).raised)
@@ -62,123 +118,194 @@ fn thumb(
         .shadow_md()
 }
 
-/// The presets: ten evenly spaced hues at the generated lightness and chroma.
-fn presets() -> Vec<String> {
+fn channel(
+    model: Signal<Model>,
+    id: &'static str,
+    label: Msg,
+    channel: ColorChannel,
+) -> impl IntoElement {
+    view()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .child(
+            text(move || model.with(|m| m.word(label)))
+                .w_20()
+                .flex_shrink_0()
+                .text_size(px(scale::text::CAPTION))
+                .text_color(move || palette(model).muted),
+        )
+        .child(
+            color_slider()
+                .test_id(id)
+                .color_space(ColorSpace::Oklch)
+                .channel(channel)
+                .accessibility_label(move || Some(model.with(|m| m.word(label)).into()))
+                .flex_1()
+                .h(px(scale::control::SM))
+                .px_2()
+                .justify_center()
+                .fill_thumb(true)
+                .track_style(|s| s.h_2p5().rounded(px(scale::radius::PILL)))
+                .thumb_style(move |s| thumb(s, model))
+                .thumb_class("focus-visible:ring-2"),
+        )
+}
+
+/// The quick colors for a tag, at the generated lightness and chroma.
+pub fn tag_swatches() -> Vec<(Hsla, SharedString)> {
     (0..10)
-        .map(|i| format!("oklch(68% 0.13 {})", i * 36))
+        .filter_map(|i| {
+            let css = format!("oklch(68% 0.13 {})", i * 36);
+            data_color(&css).map(|color| (color.light, css.into()))
+        })
         .collect()
 }
 
-/// A picker of `value` (CSS color text); `label` names it for screen readers.
-pub fn color_picker(
+/// An anchored picker, with the trigger's open state available for styling.
+pub fn color_picker<T: IntoElement>(
     model: Signal<Model>,
-    label: impl Fn() -> SharedString + 'static,
+    trigger: impl FnOnce(Signal<bool>, ElementRef) -> T,
+    title: impl Fn() -> SharedString + 'static,
     value: impl Fn() -> String + 'static,
-    on_preview: impl Fn(String) + 'static,
-    on_commit: impl Fn(String) + 'static,
+    swatches: impl Fn() -> Vec<(Hsla, SharedString)> + 'static,
+    on_edit: impl Fn(ColorEdit<'_>) + 'static,
 ) -> impl IntoElement {
-    let label: Rc<dyn Fn() -> SharedString> = Rc::new(label);
-    let current = move || {
-        data_color(&value())
-            .map(|c| c.light)
-            .unwrap_or_else(|| palette(model).muted.light)
-    };
-    let (area_label, hue_label, field_label, preview_label) =
-        (label.clone(), label.clone(), label.clone(), label.clone());
-    let mut swatches = view().flex_row().flex_wrap().gap_1p5();
-    for preset in presets() {
-        let color = data_color(&preset).map(|c| c.light);
-        let spoken = preset.clone();
-        swatches = swatches.child(
-            color_swatch()
-                .color(color)
-                .accessibility_label(Some(SharedString::from(spoken)))
-                .size(px(scale::icon::LG))
-                .rounded(px(scale::radius::PILL))
-                .border_2()
-                .border_color(move || palette(model).panel)
-                .selected_style(move |s| s.border_color(palette(model).text))
-                .focus(move |s| {
-                    s.ring(px(2.0))
-                        .ring_color(palette(model).primary.opacity(0.55))
-                }),
-        );
-    }
-    base_color_picker()
-        .value(move || Some(current()))
-        .format(ColorFormat::Oklch)
-        .on_change(move |e: &ColorPickerEvent| {
-            if let ColorPickerEvent::Change(_, formatted) = e {
-                on_preview(formatted.to_string());
+    let open = signal(false);
+    let changed = stored(false);
+    let field = element_ref();
+    let anchor = element_ref();
+    let on_edit = Rc::new(on_edit);
+    let preview = on_edit.clone();
+    let commit = on_edit.clone();
+    let apply_popup = super::menu::popup(model);
+    popover()
+        .open(move || Some(open.get()))
+        .placement(Placement::Bottom)
+        .align(Align::Start)
+        .offset(px(4.0))
+        .margin(px(8.0))
+        .on_open_change(move |e: &PopoverEvent| {
+            if let PopoverEvent::OpenChange(next, reason) = e {
+                open.set(*next);
+                if !next {
+                    changed.replace(false);
+                    on_edit(ColorEdit::Dismiss);
+                    if *reason == OpenChangeReason::Cancel {
+                        anchor.focus();
+                    }
+                }
             }
         })
-        .on_change_end(move |e: &ColorPickerEvent| {
-            if let ColorPickerEvent::ChangeEnd(_, formatted) = e {
-                on_commit(formatted.to_string());
-            }
-        })
+        .on_open(move || field.focus())
+        .popup_style(move |s| apply_popup(s).p_3())
+        .popup_starting_style(|s| s.opacity(0.0).scale(motion::ENTER))
+        .popup_ending_style(|s| s.opacity(0.0).duration(motion::BASE).ease_in())
+        .trigger(trigger(open, anchor))
         .child(
-            view()
-                .w_full()
-                .gap_3()
+            base_color_picker()
+                .test_id("color-picker")
+                .w(px(scale::layout::COLOR_PICKER))
+                .gap_2()
+                .value(move || data_color(&value()).map(|c| c.light))
+                .format(ColorFormat::Oklch)
+                .on_change(move |e: &ColorPickerEvent| {
+                    if let ColorPickerEvent::Change(color, _) = e
+                        && open.get_untracked()
+                    {
+                        changed.replace(true);
+                        preview(ColorEdit::Preview(*color));
+                    }
+                })
+                .on_change_end(move |e: &ColorPickerEvent| {
+                    if let ColorPickerEvent::ChangeEnd(color, css) = e
+                        && changed.replace(false)
+                    {
+                        commit(ColorEdit::Commit(*color, css));
+                    }
+                })
+                .child(
+                    text(title)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(move || palette(model).text),
+                )
                 .child(
                     color_area()
                         .test_id("color-picker-area")
-                        .accessibility_label(Some(area_label()))
+                        .accessibility_label(move || {
+                            Some(model.with(|m| m.word(Msg::ColorArea)).into())
+                        })
                         .w_full()
-                        .h(px(140.0))
+                        .h_32()
                         .fill_thumb(true)
                         .panel_style(|s| s.rounded(px(scale::radius::CONTROL)))
-                        .thumb_style(move |s| thumb(s, model)),
+                        .thumb_style(move |s| thumb(s, model))
+                        .thumb_class("focus-visible:ring-2"),
                 )
+                .child(channel(
+                    model,
+                    "color-picker-lightness",
+                    Msg::ColorLightness,
+                    ColorChannel::Lightness,
+                ))
+                .child(channel(
+                    model,
+                    "color-picker-chroma",
+                    Msg::ColorChroma,
+                    ColorChannel::Chroma,
+                ))
+                .child(channel(
+                    model,
+                    "color-picker-hue",
+                    Msg::ColorHue,
+                    ColorChannel::Hue,
+                ))
                 .child(
-                    color_slider()
-                        .test_id("color-picker-hue")
-                        .color_space(ColorSpace::Oklch)
-                        .channel(ColorChannel::Hue)
-                        .accessibility_label(Some(hue_label()))
+                    color_field()
+                        .test_id("color-picker-field")
+                        .element_ref(&field)
+                        .format(ColorFormat::Oklch)
+                        .accessibility_label(move || {
+                            Some(model.with(|m| m.word(Msg::ColorValue)).into())
+                        })
                         .w_full()
-                        .h(px(20.0))
-                        .justify_center()
-                        .fill_thumb(true)
-                        .track_style(|s| s.h(px(10.0)).rounded(px(scale::radius::PILL)))
-                        .thumb_style(move |s| thumb(s, model)),
+                        .h(px(scale::control::MD))
+                        .px_3()
+                        .border_1()
+                        .rounded(px(scale::radius::CONTROL))
+                        .bg(move || palette(model).inset)
+                        .text_color(move || palette(model).text)
+                        .text_size(px(scale::text::BODY))
+                        .font_family(super::fonts::UI_MONO)
+                        .border_color(move || palette(model).border)
+                        .focus(move |s| {
+                            s.border_color(palette(model).primary)
+                                .ring(px(3.0))
+                                .ring_color(palette(model).primary.opacity(0.25))
+                        }),
                 )
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            color_swatch()
-                                .accessibility_label(Some(preview_label()))
-                                .size(px(scale::control::MD))
-                                .flex_shrink_0()
-                                .rounded(px(scale::radius::CONTROL))
-                                .border_1()
-                                .border_color(move || palette(model).hairline),
-                        )
-                        .child(
-                            color_field()
-                                .format(ColorFormat::Oklch)
-                                .accessibility_label(Some(field_label()))
-                                .flex_1()
-                                .min_w_0()
-                                .h(px(scale::control::MD))
-                                .px_3()
-                                .border_1()
-                                .rounded(px(scale::radius::CONTROL))
-                                .bg(move || palette(model).panel)
-                                .text_color(move || palette(model).text)
-                                .text_size(px(scale::text::BODY))
-                                .border_color(move || palette(model).border)
-                                .focus(move |s| {
-                                    s.border_color(palette(model).primary)
-                                        .ring(px(3.0))
-                                        .ring_color(palette(model).primary.opacity(0.25))
-                                }),
-                        ),
-                )
-                .child(swatches),
+                .child(dynamic(move || {
+                    view().flex_row().flex_wrap().gap_1p5().children(
+                        swatches()
+                            .into_iter()
+                            .enumerate()
+                            .map(|(index, (color, label))| {
+                                color_swatch()
+                                    .test_id(&format!("color-picker-swatch-{index}"))
+                                    .color(color)
+                                    .accessibility_label(Some(label))
+                                    .size(px(scale::control::SM))
+                                    .rounded(px(scale::radius::PILL))
+                                    .border_2()
+                                    .border_color(move || palette(model).raised)
+                                    .selected_style(move |s| s.border_color(palette(model).text))
+                                    .hover(move |s| s.border_color(palette(model).border))
+                                    .active(move |s| s.scale(motion::press()))
+                                    .focus_visible(move |s| {
+                                        s.ring(px(2.0)).ring_color(palette(model).primary)
+                                    })
+                            }),
+                    )
+                })),
         )
 }

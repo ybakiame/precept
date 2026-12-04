@@ -20,7 +20,7 @@ fn notice(model: Signal<Model>, key: Msg) -> impl IntoElement {
         .rounded(px(scale::radius::CONTAINER))
         .border_1()
         .border_color(move || palette(model).hairline)
-        .bg(move || palette(model).panel)
+        .bg(move || ui::tokens::canvas_panel(model))
         .child(text(move || model.get().word(key)).text_size(px(scale::text::CAPTION)))
 }
 

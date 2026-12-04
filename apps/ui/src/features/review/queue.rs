@@ -122,7 +122,7 @@ pub(super) fn queue_row(
             if selected {
                 mix(palette(model).inset, palette(model).primary, 0.10)
             } else {
-                palette(model).panel
+                ui::tokens::canvas_panel(model)
             }
         })
         .child(record_line(
@@ -202,7 +202,13 @@ pub(super) fn record_line(
         .rounded(px(ui::scale::radius::SMALL))
         .transition_colors()
         .duration(ui::motion::ms(ui::motion::FAST))
-        .hover(move |s| s.bg(mix(palette(model).panel, palette(model).text, 0.06)))
+        .hover(move |s| {
+            s.bg(mix(
+                ui::tokens::canvas_panel(model),
+                palette(model).text,
+                0.06,
+            ))
+        })
         .focus(move |s| {
             s.ring(px(2.0))
                 .ring_color(palette(model).primary.opacity(0.55))
@@ -301,7 +307,13 @@ pub(super) fn batch_bar(model: Signal<Model>) -> impl IntoElement {
         .rounded(px(ui::scale::radius::CONTAINER))
         .border_1()
         .border_color(move || palette(model).primary)
-        .bg(move || mix(palette(model).panel, palette(model).primary, 0.06))
+        .bg(move || {
+            mix(
+                ui::tokens::canvas_panel(model),
+                palette(model).primary,
+                0.06,
+            )
+        })
         .child(
             view()
                 .flex_row()

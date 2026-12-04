@@ -197,10 +197,10 @@ fn row(model: Signal<Model>, r: &Preference, index: usize) -> AnyElement {
         .px_4()
         .py_2p5()
         .gap_0p5()
-        .bg(move || palette(model).panel)
+        .bg(move || ui::tokens::canvas_panel(model))
         .hover(move |s| {
             s.bg(ui::tokens::mix(
-                palette(model).panel,
+                ui::tokens::canvas_panel(model),
                 palette(model).text,
                 0.04,
             ))
@@ -392,7 +392,7 @@ fn rule_row(model: Signal<Model>, r: &precept_ui_core::RepositoryRule, index: us
         .border_color(move || palette(model).hairline)
         .hover(move |s| {
             s.bg(ui::tokens::mix(
-                palette(model).panel,
+                ui::tokens::canvas_panel(model),
                 palette(model).text,
                 0.04,
             ))
@@ -462,7 +462,7 @@ fn contracts(model: Signal<Model>, current: &Model) -> impl IntoElement {
                 .rounded(px(ui::scale::radius::CONTROL))
                 .border_1()
                 .border_color(move || palette(model).hairline)
-                .bg(move || palette(model).panel)
+                .bg(move || ui::tokens::canvas_panel(model))
                 .gap_0p5()
                 .child(note(current.word(Msg::ContractsNone).into()))
                 .child(note(current.word(Msg::ContractsSource).into())),
@@ -761,7 +761,7 @@ fn builtin_row(
         .border_color(move || palette(model).hairline)
         .hover(move |s| {
             s.bg(ui::tokens::mix(
-                palette(model).panel,
+                ui::tokens::canvas_panel(model),
                 palette(model).text,
                 0.04,
             ))

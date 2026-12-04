@@ -207,6 +207,7 @@ fn top_bar(model: Signal<Model>) -> impl IntoElement {
         .h(px(scale::layout::TITLE_BAR))
         .px_3()
         .flex_shrink_0()
+        .bg(move || tokens::canvas_chrome(model))
         .border_b_1()
         .border_color(move || palette(model).hairline)
         .child(ui::icon::brand(model, scale::icon::MD))
@@ -461,50 +462,50 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                         .child(rail(model)),
                 )
                 .child(
-                    view()
-                        .flex_1()
-                        .min_w_0()
-                        .bg(move || tokens::canvas(model))
-                        .child(top_bar(model))
-                        .child(
-                            view()
-                                .px_6()
-                                .py_2()
-                                .flex_shrink_0()
-                                .style_when(compact, |s| s.px_2())
-                                // The rail says it; only the compact layout,
-                                // which hides the rail, repeats it here.
-                                .style_when(move || !compact(), |s| s.hidden())
-                                .accessibility_elements_hidden(move || !compact())
-                                .child(
-                                    text(move || {
-                                        model.get().word(Msg::LaunchGuideProgress).replace(
-                                            "{done}",
-                                            &required_complete(model).to_string(),
-                                        )
-                                    })
-                                    .text_size(px(scale::text::CAPTION))
-                                    .text_color(move || palette(model).muted),
-                                ),
-                        )
-                        .child(
-                            scroll().flex_1().element_ref(&page_scroll).child(
+                    view().flex_1().min_w_0().child(top_bar(model)).child(
+                        view()
+                            .flex_1()
+                            .bg(move || tokens::canvas(model))
+                            .child(
                                 view()
-                                    .bind_translate_y(&page_rise)
-                                    .w_full()
-                                    .max_w(px(scale::layout::CONTENT))
                                     .px_6()
-                                    .pb_8()
-                                    .gap_6()
+                                    .py_2()
                                     .flex_shrink_0()
-                                    .style_when(compact, |s| s.px_2().pb_4())
-                                    .child(dynamic(move || {
-                                        let current = step.get();
-                                        untracked(|| step_content(model, current))
-                                    })),
-                            ),
-                        )
-                        .child(footer(model)),
+                                    .style_when(compact, |s| s.px_2())
+                                    // The rail says it; only the compact layout,
+                                    // which hides the rail, repeats it here.
+                                    .style_when(move || !compact(), |s| s.hidden())
+                                    .accessibility_elements_hidden(move || !compact())
+                                    .child(
+                                        text(move || {
+                                            model.get().word(Msg::LaunchGuideProgress).replace(
+                                                "{done}",
+                                                &required_complete(model).to_string(),
+                                            )
+                                        })
+                                        .text_size(px(scale::text::CAPTION))
+                                        .text_color(move || palette(model).muted),
+                                    ),
+                            )
+                            .child(
+                                scroll().flex_1().element_ref(&page_scroll).child(
+                                    view()
+                                        .bind_translate_y(&page_rise)
+                                        .w_full()
+                                        .max_w(px(scale::layout::CONTENT))
+                                        .px_6()
+                                        .pb_8()
+                                        .gap_6()
+                                        .flex_shrink_0()
+                                        .style_when(compact, |s| s.px_2().pb_4())
+                                        .child(dynamic(move || {
+                                            let current = step.get();
+                                            untracked(|| step_content(model, current))
+                                        })),
+                                ),
+                            )
+                            .child(footer(model)),
+                    ),
                 ),
         )
         .child(

@@ -30,11 +30,18 @@ with a small, explicit set of writes, not a web dashboard.
 - Themes change color only; geometry, typography and data never vary by theme.
   Graphite (default), Harbor, Ledger, Instrument and a custom theme derived from
   three operator-chosen seed colors each have light, dark and high-contrast modes,
-  and every text role meets 4.5:1 on every surface, whatever the seeds.
-- A window material (Mica, Mica Alt, Acrylic; Windows 11) shows only through the
-  floor and sidebar; content surfaces stay opaque. Switching between Solid and a
-  material takes effect at the next start. Elsewhere, and in high contrast, the
-  window stays solid and Settings says why.
+  and every text role meets 4.5:1 on the opaque theme surfaces, whatever the seeds.
+- Switching between Solid, Mica, Mica Alt and Acrylic takes effect immediately on
+  Windows 11, with native rounded corners and shadow. Over a material, the floor
+  uses the chosen opacity (45–100%, default 82%). The sidebar, title bar and panels
+  add 6, 8 and 12 percentage points respectively, each capped at 96%. All four
+  fills follow the drag preview. Floating layers, inputs and controls stay opaque.
+  Text contrast on translucent surfaces depends on the material's own tint layer.
+  High contrast keeps the window solid. On Linux and macOS the window stays solid
+  and Settings disables the control with a reason.
+- Custom theme tiles show the accent, background and text seeds and their resolved
+  colors for the current light or dark mode. A tile opens an anchored color picker.
+  Dragging previews the window. A finished change saves the seed and selects Custom.
 - Status and meaning always include text, never color, shape or motion alone.
 - Spacing, radii, type and control sizes come from the shared scales.
 
@@ -498,7 +505,8 @@ Each tag has one color wherever it appears, kept per tag in the private
 `settings.toml` (never in the Profile, never sent to agents). A tag without a
 chosen color shows a color generated from its name as CSS `oklch()`; a tag first
 used by a suggestion keeps that generated color. The operator changes a color in the
-Tag colors sheet with the color picker. A color is a dot and a light tint behind
+Tag colors sheet with the same anchored color picker used for custom theme seeds.
+A color is a dot and a light tint behind
 theme text; the tag's name carries its meaning. Queue absence means not yet read, not an empty queue. The
 sidebar's count of suggestions waiting is the daemon's exact count for the personal
 scope and the selected project; an unknown or refused count is hidden, never shown

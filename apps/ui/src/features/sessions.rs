@@ -311,10 +311,10 @@ fn row(
         .px_2()
         .py_2()
         .rounded(px(scale::radius::CONTROL))
-        .bg(move || palette(model).panel)
+        .bg(move || ui::tokens::canvas_panel(model))
         .hover(move |s| {
             s.bg(ui::tokens::mix(
-                palette(model).panel,
+                ui::tokens::canvas_panel(model),
                 palette(model).text,
                 0.06,
             ))
@@ -723,10 +723,10 @@ fn same_conversation_section(
                 .rounded(px(scale::radius::CONTROL))
                 .border_1()
                 .border_color(move || palette(model).hairline)
-                .bg(move || palette(model).panel)
+                .bg(move || ui::tokens::canvas_panel(model))
                 .hover(move |s| {
                     s.bg(ui::tokens::mix(
-                        palette(model).panel,
+                        ui::tokens::canvas_panel(model),
                         palette(model).text,
                         0.06,
                     ))

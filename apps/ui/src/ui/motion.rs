@@ -16,8 +16,6 @@ pub const FAST: f32 = 180.0;
 pub const BASE: f32 = 240.0;
 /// Reveals: a dialog or popup opening.
 pub const SLOW: f32 = 360.0;
-/// Unhurried optional entrances, such as an added tag chip.
-pub const SLOWER: f32 = 500.0;
 
 /// The soft settle curve for presses (`cubic-bezier(0.22, 1, 0.36, 1)`), an
 /// ease-out family that also suits a hover wash coming to rest.
@@ -74,21 +72,6 @@ pub fn scrim() -> Motion {
     motion().entering(
         MotionSpec::new(KeyframeTiming::new(FAST).easing(Easing::EaseOut))
             .values(MotionChannel::Opacity, [0.0, 1.0]),
-    )
-}
-
-/// An optional element arriving: rise [`RISE`] points on `slower` ease-out,
-/// delayed by a capped stagger. Movement only: a rebuilt element never keeps an
-/// opacity entrance running. The engine lands it at rest under reduced motion.
-/// Create it once per element in the rendering body and bind it with `bind_motion`.
-pub fn arrive(delay_ms: f32) -> Motion {
-    motion().entering(
-        MotionSpec::new(
-            KeyframeTiming::new(SLOWER)
-                .easing(Easing::EaseOut)
-                .delay(delay_ms),
-        )
-        .values(MotionChannel::TranslateY, [RISE, 0.0]),
     )
 }
 

@@ -66,7 +66,7 @@ pub(super) fn detail_tab(model: Signal<Model>, delete_open: Signal<bool>) -> Any
             .gap_2()
             .p_3()
             .rounded(px(ui::scale::radius::CONTAINER))
-            .bg(move || palette(model).panel)
+            .bg(move || ui::tokens::canvas_panel(model))
             .border_1()
             .border_color(move || palette(model).hairline)
             .child(
@@ -257,7 +257,7 @@ fn review_section(model: Signal<Model>, title: String, lines: Vec<String>) -> An
         .gap_1()
         .p_3()
         .rounded(px(ui::scale::radius::CONTAINER))
-        .bg(move || palette(model).panel)
+        .bg(move || ui::tokens::canvas_panel(model))
         .border_1()
         .border_color(move || palette(model).hairline)
         .child(text(title).font_weight(FontWeight::SEMIBOLD))
@@ -389,7 +389,7 @@ pub(super) fn update_section(
         .gap_2()
         .p_3()
         .rounded(px(ui::scale::radius::CONTAINER))
-        .bg(move || palette(model).panel)
+        .bg(move || ui::tokens::canvas_panel(model))
         .border_1()
         .border_color(move || palette(model).hairline)
         .child(

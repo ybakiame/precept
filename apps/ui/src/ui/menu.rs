@@ -61,7 +61,7 @@ impl Menu {
 }
 
 /// The popup surface shared by every anchored popup of the app.
-fn popup(model: Signal<Model>) -> impl Fn(StyleRefinement) -> StyleRefinement + 'static {
+pub(super) fn popup(model: Signal<Model>) -> impl Fn(StyleRefinement) -> StyleRefinement + 'static {
     move |s| {
         s.min_w(px(scale::layout::POPUP))
             .p_1()

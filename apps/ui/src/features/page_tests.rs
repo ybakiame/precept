@@ -147,6 +147,7 @@ fn MaterialOpacityPreview() -> impl IntoElement {
     initial.material = precept_ui_core::appearance::Material::Mica;
     initial.opacity = 72;
     let model = signal(initial);
+    crate::material::set_test_support(true);
     crate::material::follow(model);
     let palette_reads = computed(move || {
         let _ = crate::tokens::palette(model);
@@ -175,13 +176,7 @@ fn MaterialOpacityPreview() -> impl IntoElement {
                 }))
                 .child(ui::button(model, "Commit 62").on_press(move || {
                     let next = precept_ui_core::appearance::opacity::clamp(62);
-                    let current = model.get_untracked();
-                    if current.opacity != next || current.opacity_preview.is_some() {
-                        model.update(|m| {
-                            m.opacity = next;
-                            m.opacity_preview = None;
-                        });
-                    }
+                    model.update(|m| m.opacity = next);
                     crate::material::set_preview_opacity(None);
                 }))
                 .into_element()

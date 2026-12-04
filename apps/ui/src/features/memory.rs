@@ -358,10 +358,10 @@ fn row(model: Signal<Model>, e: &Entry) -> AnyElement {
         .py_3()
         .border_t_1()
         .border_color(move || palette(model).hairline)
-        .bg(move || palette(model).panel)
+        .bg(move || ui::tokens::canvas_panel(model))
         .hover(move |s| {
             s.bg(ui::tokens::mix(
-                palette(model).panel,
+                ui::tokens::canvas_panel(model),
                 palette(model).text,
                 0.04,
             ))

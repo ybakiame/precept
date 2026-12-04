@@ -3,11 +3,35 @@
 //! selected state), with the preview above the option's name and a check that
 //! grows in on the chosen card. Selection is a `primary` edge and the check,
 //! never color alone.
-use super::prelude::*;
+use super::{prelude::*, tokens::canvas_panel};
 use std::rc::Rc;
 
 /// A card's width: four fit a form column's surface in one row.
 const CARD: f32 = 136.0;
+
+pub(super) fn choice_button(
+    model: Signal<Model>,
+    selected: impl Fn() -> bool + 'static,
+) -> nsh_base::ButtonElement {
+    motion::feedback(
+        base_button()
+            .p_1p5()
+            .gap_1p5()
+            .rounded(px(scale::radius::CONTAINER))
+            .border_1()
+            .bg(move || canvas_panel(model))
+            .border_color(move || {
+                let p = palette(model);
+                if selected() { p.primary } else { p.hairline }
+            })
+            .hover(move |s| s.bg(mix(canvas_panel(model), palette(model).text, 0.04)))
+            .active(move |s| s.scale(motion::press()))
+            .focus_visible(move |s| {
+                s.ring(px(2.0))
+                    .ring_color(palette(model).primary.opacity(0.55))
+            }),
+    )
+}
 
 /// A card that chooses `label`; `preview` is drawn as given (data colors).
 pub fn choice_card(
@@ -22,27 +46,11 @@ pub fn choice_card(
     let (edge, a11y, check) = (selected.clone(), selected.clone(), selected.clone());
     let spoken = label.clone();
     let checked = computed(move || check());
-    let card = base_button()
+    let card = choice_button(model, move || edge())
         .accessibility_label(move || Some(spoken.clone()))
         .selected(move || a11y())
         .on_press(on_press)
-        .w(px(CARD))
-        .p_1p5()
-        .gap_1p5()
-        .rounded(px(scale::radius::CONTAINER))
-        .border_1()
-        .bg(move || palette(model).panel)
-        .border_color(move || {
-            let p = palette(model);
-            if edge() { p.primary } else { p.hairline }
-        })
-        .hover(move |s| s.bg(mix(palette(model).panel, palette(model).text, 0.04)))
-        .active(move |s| s.scale(motion::press()))
-        .focus(move |s| {
-            s.ring(px(2.0))
-                .ring_color(palette(model).primary.opacity(0.55))
-        });
-    let card = motion::feedback(card);
+        .w(px(CARD));
     card.child(
         view()
             .w_full()

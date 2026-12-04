@@ -83,7 +83,7 @@ impl IntoElement for NextAction {
             .rounded(px(scale::radius::CONTAINER))
             .border_1()
             .border_color(move || palette(model).hairline)
-            .bg(move || palette(model).panel)
+            .bg(move || super::tokens::canvas_panel(model))
             .bind_motion(&reveal)
             .child(
                 view()

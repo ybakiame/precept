@@ -19,6 +19,16 @@ fn note(model: Signal<Model>, key: Msg) -> impl IntoElement {
 fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
     move || model.get().word(key).into()
 }
+
+fn theme_name(theme: ThemeId) -> Msg {
+    match theme {
+        ThemeId::Graphite => Msg::ThemeGraphite,
+        ThemeId::Harbor => Msg::ThemeHarbor,
+        ThemeId::Ledger => Msg::ThemeLedger,
+        ThemeId::Instrument => Msg::ThemeInstrument,
+        ThemeId::Custom => Msg::CustomTheme,
+    }
+}
 fn set_mode(model: Signal<Model>, mode: ColorMode) {
     model.update(|m| {
         m.color_mode = mode;
@@ -42,7 +52,7 @@ fn theme_choice(model: Signal<Model>, theme: ThemeId) -> impl IntoElement {
             None
         };
         model.with(|m| {
-            let custom = live_custom.or(m.custom_preview).unwrap_or(m.custom_theme);
+            let custom = live_custom.unwrap_or(m.custom_theme);
             theme.colors(&custom, tokens::is_dark(m), false)
         })
     });
@@ -81,11 +91,7 @@ fn theme_choice(model: Signal<Model>, theme: ThemeId) -> impl IntoElement {
             )
             .into_element()
     });
-    let name = if theme == ThemeId::Custom {
-        model.get_untracked().word(Msg::CustomTheme)
-    } else {
-        theme.name()
-    };
+    let name = model.with_untracked(|m| m.word(theme_name(theme)));
     ui::choice_card(
         model,
         name,

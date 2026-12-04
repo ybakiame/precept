@@ -111,6 +111,7 @@ pub(super) fn top_bar(model: Signal<Model>) -> impl IntoElement {
         .h(px(ui::scale::layout::TITLE_BAR))
         .pl_3()
         .flex_shrink_0()
+        .bg(move || tokens::canvas_chrome(model))
         .child(
             view()
                 .style_when(move || !collapsed(), |s| s.hidden())

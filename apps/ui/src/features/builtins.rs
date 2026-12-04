@@ -252,7 +252,7 @@ fn rule_row(
         .p_3()
         .gap_2()
         .rounded(px(scale::radius::CONTAINER))
-        .bg(move || palette(model).panel)
+        .bg(move || ui::tokens::canvas_panel(model))
         .border_1()
         .border_color(move || palette(model).hairline)
         .child(

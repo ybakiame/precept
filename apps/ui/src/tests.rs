@@ -44,99 +44,253 @@ fn the_top_bar_stays_clean_and_toggles_the_sidebar() {
     );
 }
 
+#[component]
+fn CustomThemeSettings() -> impl IntoElement {
+    use precept_ui_core::settings::Settings;
+    let model = signal(Model::fixture());
+    let saved = computed(move || model.with(Settings::of));
+    let changes = signal(0);
+    let first = stored(true);
+    effect(move || {
+        let _ = saved.get();
+        if !first.replace(false) {
+            changes.update(|count| *count += 1);
+        }
+    });
+    nsh_core::element::desktop::window()
+        .id("main")
+        .content(move || {
+            view()
+                .flex_1()
+                .child(text(move || format!("Settings changes: {}", changes.get())))
+                .child(text(move || {
+                    model.with(|m| format!("Selected theme: {}", m.theme.id()))
+                }))
+                .child(text(move || {
+                    format!(
+                        "Window accent: {}",
+                        precept_ui_core::appearance::oklch::hex(
+                            nsh_core::Color::from(tokens::palette(model).primary.light).0 >> 8,
+                        )
+                    )
+                }))
+                .child(
+                    scroll()
+                        .flex_1()
+                        .child(features::settings::appearance(model)),
+                )
+        })
+}
+
 #[test]
-fn settings_derive_a_custom_theme_and_offer_window_materials_where_they_exist() {
-    let mut cfg = EngineConfig::new(Root::of::<App>());
-    cfg.viewport = Size::new(px(1180.0), px(780.0));
+fn custom_color_tile_previews_saves_once_and_restores_focus() {
+    let mut cfg = EngineConfig::new(Root::of::<CustomThemeSettings>());
+    cfg.viewport = Size::new(px(960.0), px(600.0));
+    cfg.environment.idiom = nsh_core::platform::Idiom::Desktop;
+    cfg.environment.os = nsh_core::platform::Os::Linux;
     let mut app = nsh_testing::Headless::start(cfg).unwrap();
     let within = std::time::Duration::from_secs(5);
-    let having = |part: &'static str, at_least: usize| {
-        move |s: &nsh_testing::Screen| {
-            s.texts().iter().filter(|t| t.contains(part)).count() >= at_least
-        }
-    };
-    app.wait_for("Project: alpha").unwrap();
-    app.press("Settings").unwrap();
-    app.wait_for("Custom theme").unwrap();
-    app.press("Custom theme").unwrap();
-    app.wait_until(
-        "contrast readout",
-        within,
-        having("Lowest contrast on any surface", 1),
-    )
-    .unwrap();
-    // Starting from a preset takes its colors as seeds; each shows the
-    // color it becomes in this mode.
-    app.press("Start from Harbor").unwrap();
-    app.wait_until(
-        "seeds shown as derived colors",
-        within,
-        having("Shown as #", 3),
-    )
-    .unwrap();
-    // A seed's picker opens inline, drags to preview, and Cancel restores the old color.
-    let accent_before = {
-        let texts: Vec<String> = app
-            .screen()
+    app.wait_for("id:custom-theme-toggle").unwrap();
+    app.press("id:custom-theme-toggle").unwrap();
+    app.wait_for("id:custom-readability").unwrap();
+    assert_eq!(
+        app.screen()
             .texts()
             .into_iter()
-            .map(str::to_owned)
-            .collect();
-        texts
-            .iter()
-            .find(|t| t.contains("oklch("))
-            .cloned()
-            .unwrap_or_else(|| panic!("accent oklch readout missing in {texts:?}"))
-    };
-    app.press("id:custom-seed-accent").unwrap();
-    app.wait_for("id:custom-seed-cancel").unwrap();
-    app.drag(
-        "id:color-picker-area",
-        nsh_core::geometry::point(px(60.0), px(-35.0)),
+            .filter(|line| line.starts_with("Shown as #"))
+            .count(),
+        3
+    );
+    let initial_accent = app
+        .screen()
+        .texts()
+        .into_iter()
+        .find(|line| line.starts_with("Window accent: "))
+        .unwrap()
+        .to_owned();
+    let tile = "id:custom-seed-accent";
+    let initial_tile = app.screen().layout(tile).unwrap().unwrap().bounds;
+    app.press(tile).unwrap();
+    app.wait_for("id:color-picker").unwrap();
+    assert_eq!(
+        app.screen().layout(tile).unwrap().unwrap().bounds,
+        initial_tile
+    );
+    app.wait_for("role:adjustable[Lightness]").unwrap();
+    app.wait_for("role:adjustable[Chroma]").unwrap();
+    app.wait_for("role:adjustable[Hue]").unwrap();
+    app.drag_and_hold(
+        "id:color-picker-lightness",
+        nsh_core::geometry::point(px(48.0), px(0.0)),
         nsh_testing::DragOptions::default(),
     )
     .unwrap();
-    let accent_before_cancel = accent_before.clone();
-    app.wait_until("accent preview changed on drag", within, move |s| {
-        s.texts()
-            .into_iter()
-            .find(|t| t.contains("oklch("))
-            .is_some_and(|now| now != accent_before_cancel)
+    app.wait_until("the entire window previews the seed", within, |s| {
+        !s.shows(&initial_accent)
     })
     .unwrap();
-    app.press("id:custom-seed-cancel").unwrap();
-    app.wait_until("picker cancelled", within, |s| !s.shows("Done"))
-        .unwrap();
-    app.wait_until("original accent restored", within, move |s| {
-        s.texts().into_iter().any(|t| t == accent_before)
-    })
+    assert!(app.screen().shows("Settings changes: 0"));
+    assert!(app.screen().shows("Selected theme: graphite"));
+    app.drop_held().unwrap();
+    app.wait_for("Settings changes: 1").unwrap();
+    app.wait_for("Selected theme: custom").unwrap();
+
+    let field = "id:color-picker-field";
+    app.clear(field).unwrap();
+    app.type_text(field, "#245db5").unwrap();
+    assert!(app.screen().shows("Settings changes: 1"));
+    app.press_key("enter").unwrap();
+    app.wait_for("Settings changes: 2").unwrap();
+    let input = app.screen().input_text(field).unwrap().unwrap();
+    assert!(input.starts_with("oklch("), "{input}");
+    // Escape closes the floating picker and Enter reopens it from the same tile.
+    app.press_key("escape").unwrap();
+    app.wait_for_gone("id:color-picker", within).unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for("id:color-picker").unwrap();
+    assert!(app.screen().shows("Settings changes: 2"));
+
+    // From the field, Shift-Tab reaches the hue slider. One key step commits once.
+    app.press_key("shift+tab").unwrap();
+    app.press_key("shift+right").unwrap();
+    app.wait_for("Settings changes: 3").unwrap();
+    app.press("id:color-picker-swatch-1").unwrap();
+    app.wait_for("Settings changes: 4").unwrap();
+    app.press_key("escape").unwrap();
+    app.wait_for_gone("id:color-picker", within).unwrap();
+    app.press("Start from Harbor").unwrap();
+    app.press("Reset colors").unwrap();
+    app.wait_for("Settings changes: 6").unwrap();
+}
+
+#[component]
+fn LaunchBackdrop() -> impl IntoElement {
+    crate::material::set_test_support(true);
+    // Read before the appearance is known, as the window element does when
+    // NSH makes the window.
+    let launch = crate::material::window_attributes().backdrop.unwrap();
+    let model = signal(Model::fixture());
+    model.update(|m| m.material = precept_ui_core::appearance::Material::Solid);
+    crate::material::follow(model);
+    nsh_core::element::desktop::window()
+        .id("main")
+        .content(move || {
+            view()
+                .child(text(format!("Launch backdrop: {launch:?}")))
+                .child(text(move || {
+                    format!(
+                        "Shown backdrop: {:?}",
+                        crate::material::window_attributes().backdrop.unwrap()
+                    )
+                }))
+        })
+}
+
+/// The window must be made with a backdrop to be composed at all (no
+/// redirection bitmap); a Solid choice then drops it at once.
+#[test]
+fn the_window_is_made_composed_and_solid_drops_the_backdrop() {
+    let mut app =
+        nsh_testing::Headless::start(EngineConfig::new(Root::of::<LaunchBackdrop>())).unwrap();
+    app.wait_for("Launch backdrop: Popover").unwrap();
+    app.wait_for("Shown backdrop: None").unwrap();
+}
+
+#[component]
+fn MaterialSettings() -> impl IntoElement {
+    crate::material::set_test_support(true);
+    let model = signal(Model::fixture());
+    crate::material::follow(model);
+    nsh_core::element::desktop::window()
+        .id("main")
+        .content(move || {
+            view()
+                .flex_1()
+                .child(text(move || {
+                    format!(
+                        "Backdrop: {:?}",
+                        crate::material::window_attributes().backdrop.unwrap()
+                    )
+                }))
+                .child(text(move || {
+                    format!("Saved opacity: {}", model.with(|m| m.opacity))
+                }))
+                .child(text(move || {
+                    let alpha = [
+                        tokens::canvas(model),
+                        tokens::canvas_sidebar(model),
+                        tokens::canvas_chrome(model),
+                        tokens::canvas_panel(model),
+                    ]
+                    .map(|color| (color.light.a * 100.0).round() as u8);
+                    format!("Layer opacity: {alpha:?}")
+                }))
+                .child(
+                    scroll()
+                        .flex_1()
+                        .child(features::settings::appearance(model)),
+                )
+        })
+}
+
+#[test]
+fn material_switches_live_and_opacity_previews_every_layer() {
+    let mut cfg = EngineConfig::new(Root::of::<MaterialSettings>());
+    cfg.viewport = Size::new(px(1180.0), px(900.0));
+    cfg.environment.idiom = nsh_core::platform::Idiom::Desktop;
+    cfg.environment.os = nsh_core::platform::Os::Windows;
+    let mut app = nsh_testing::Headless::start(cfg).unwrap();
+    app.wait_for("Backdrop: None").unwrap();
+    app.wait_for("Saved opacity: 82").unwrap();
+    app.wait_for("Layer opacity: [100, 100, 100, 100]").unwrap();
+    app.press("id:material-acrylic").unwrap();
+    app.wait_for("Backdrop: Popover").unwrap();
+    app.wait_for("Layer opacity: [82, 88, 90, 94]").unwrap();
+    app.drag_and_hold(
+        "role:adjustable[Background opacity]",
+        nsh_core::geometry::point(px(-90.0), px(0.0)),
+        nsh_testing::DragOptions::default(),
+    )
     .unwrap();
-    // Re-opening, picking a swatch, and applying keeps the new color.
-    app.press("id:custom-seed-accent").unwrap();
-    app.wait_for("id:custom-seed-apply").unwrap();
-    app.press("oklch(68% 0.13 36)").unwrap();
-    app.press("id:custom-seed-apply").unwrap();
-    app.wait_until("picker applied", within, |s| !s.shows("Done"))
-        .unwrap();
-    // Window materials: offered where the platform draws them, otherwise
-    // the reason is shown and the window stays solid.
-    assert_eq!(app.screen().count("id:material-mica").unwrap(), 1);
-    assert_eq!(app.screen().count("id:material-opacity").unwrap(), 1);
-    if crate::material::supported() {
-        // A window made opaque shows a material from the next start.
-        app.wait_until("material help", within, having("Acrylic frosts", 1))
-            .unwrap();
-        app.press("id:material-mica").unwrap();
-        app.wait_until(
-            "restart note",
-            within,
-            having("next time Precept starts", 1),
-        )
-        .unwrap();
-    } else {
-        app.wait_until("unavailable", within, having("need Windows 11 or macOS", 1))
-            .unwrap();
+    assert!(app.screen().shows("Saved opacity: 82"));
+    assert!(!app.screen().shows("Layer opacity: [82, 88, 90, 94]"));
+    app.drop_held().unwrap();
+    assert!(!app.screen().shows("Saved opacity: 82"));
+    app.press("id:material-solid").unwrap();
+    app.wait_for("Backdrop: None").unwrap();
+    app.wait_for("Layer opacity: [100, 100, 100, 100]").unwrap();
+    assert!(
+        !app.screen()
+            .texts()
+            .iter()
+            .any(|line| line.contains("next time Precept starts"))
+    );
+}
+
+#[test]
+fn material_is_disabled_with_its_reason_on_an_unsupported_platform() {
+    #[component]
+    fn SolidSettings() -> impl IntoElement {
+        crate::material::set_test_support(false);
+        let model = signal(Model::fixture());
+        nsh_core::element::desktop::window()
+            .id("main")
+            .content(move || {
+                scroll()
+                    .flex_1()
+                    .child(features::settings::appearance(model))
+            })
     }
+    let mut app =
+        nsh_testing::Headless::start(EngineConfig::new(Root::of::<SolidSettings>())).unwrap();
+    app.wait_for("Window materials require Windows 11. This window stays solid.")
+        .unwrap();
+    assert!(
+        app.screen()
+            .accessibility_state("id:material-acrylic")
+            .unwrap()
+            .disabled
+    );
 }
 
 #[test]

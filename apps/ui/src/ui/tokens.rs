@@ -1,12 +1,13 @@
 //! Semantic colors shared by shell, cards, controls, inputs and states.
 use crate::*;
+use precept_ui_core::appearance::opacity::Layer;
 #[derive(Clone, Copy)]
 pub struct Palette {
     /// The page floor.
     pub background: AdaptiveColor,
-    /// The sidebar and the title bar above it.
+    /// The sidebar.
     pub sidebar: AdaptiveColor,
-    /// Cards, lists and input fills.
+    /// The base panel color. Use `canvas_panel` for content surfaces.
     pub panel: AdaptiveColor,
     /// Floating layers: dialogs, sheets, toasts, menus, popovers.
     pub raised: AdaptiveColor,
@@ -30,7 +31,6 @@ type ColorKey = (
     precept_ui_core::appearance::ThemeId,
     precept_ui_core::appearance::CustomTheme,
     Option<precept_ui_core::appearance::CustomTheme>,
-    Option<precept_ui_core::appearance::CustomTheme>,
     bool,
     bool,
 );
@@ -40,7 +40,7 @@ thread_local! {
 }
 /// Live custom-theme seed preview while dragging or picking a color (kept out
 /// of `Model` so dragging does not cascade through unrelated subscribers or
-/// touch `settings.toml` until explicitly applied).
+/// touch `settings.toml` until the change finishes).
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct CustomPreview(Option<precept_ui_core::appearance::CustomTheme>);
 
@@ -72,7 +72,6 @@ fn base_colors(model: Signal<Model>) -> precept_ui_core::appearance::Colors {
         let key = (
             m.theme,
             m.custom_theme,
-            m.custom_preview,
             live_custom,
             dark_mode,
             m.high_contrast,
@@ -82,7 +81,7 @@ fn base_colors(model: Signal<Model>) -> precept_ui_core::appearance::Colors {
         {
             return colors;
         }
-        let colors = if let Some(preview) = live_custom.or(m.custom_preview) {
+        let colors = if let Some(preview) = live_custom {
             precept_ui_core::appearance::ThemeId::Custom.colors(
                 &preview,
                 dark_mode,
@@ -117,28 +116,31 @@ pub fn palette(model: Signal<Model>) -> Palette {
         on_danger: c(p.danger_foreground),
     }
 }
-/// The window floor behind the page: `background`, translucent over a window
-/// material using the live drag preview opacity when active. Only the shell draws it.
+fn canvas_layer(model: Signal<Model>, color: u32, layer: Layer) -> AdaptiveColor {
+    let material = crate::material::effective_material(model);
+    let opacity = crate::material::effective_opacity(model);
+    AdaptiveColor::rgb(color, color).opacity(layer.alpha(material, opacity))
+}
+
+/// The page floor, following the live opacity preview over a material.
 pub fn canvas(model: Signal<Model>) -> AdaptiveColor {
-    let background = base_colors(model).background;
-    let base = AdaptiveColor::rgb(background, background);
-    match crate::material::effective_translucency(model) {
-        Some(alpha) => base.opacity(alpha),
-        None => base,
-    }
+    canvas_layer(model, base_colors(model).background, Layer::Floor)
 }
-/// The sidebar region over a window material: a little more opaque than the
-/// floor so navigation keeps its edge.
+
+/// The sidebar, with a small opacity lift over a material.
 pub fn canvas_sidebar(model: Signal<Model>) -> AdaptiveColor {
-    let sidebar = base_colors(model).sidebar;
-    let base = AdaptiveColor::rgb(sidebar, sidebar);
-    match crate::material::effective_translucency(model) {
-        Some(alpha) => base.opacity((alpha + SIDEBAR_LIFT).min(1.0)),
-        None => base,
-    }
+    canvas_layer(model, base_colors(model).sidebar, Layer::Sidebar)
 }
-/// How much more opaque the sidebar is than the floor over a material.
-const SIDEBAR_LIFT: f32 = 0.06;
+
+/// The title bar, slightly more opaque than the sidebar over a material.
+pub fn canvas_chrome(model: Signal<Model>) -> AdaptiveColor {
+    canvas_layer(model, base_colors(model).panel, Layer::Chrome)
+}
+
+/// The common panel fill for surfaces, cards and lists.
+pub fn canvas_panel(model: Signal<Model>) -> AdaptiveColor {
+    canvas_layer(model, base_colors(model).panel, Layer::Panel)
+}
 /// Neutral washes over a surface, as shares of the text color (DESIGN.md §4).
 pub mod wash {
     /// A hovered row or default control.

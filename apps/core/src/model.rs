@@ -55,8 +55,6 @@ impl Model {
             custom_theme: Default::default(),
             material: Default::default(),
             opacity: appearance::opacity::DEFAULT,
-            custom_preview: None,
-            opacity_preview: None,
             sidebar_collapsed: false,
             setup_group_collapsed: false,
             palette_open: false,
@@ -82,7 +80,6 @@ impl Model {
             tag_filter: Vec::new(),
             tag_colors: BTreeMap::new(),
             tag_colors_open: false,
-            tag_editing: None,
             live: false,
             task_id: String::new(),
             page: 0,
@@ -115,17 +112,16 @@ impl Model {
     }
     /// The chosen theme's colors in `dark` or light, with contrast applied.
     pub fn colors(&self, dark: bool) -> appearance::Colors {
-        let custom = self.custom_preview.as_ref().unwrap_or(&self.custom_theme);
-        self.theme.colors(custom, dark, self.high_contrast)
+        self.theme
+            .colors(&self.custom_theme, dark, self.high_contrast)
     }
-    /// How opaque the floor and sidebar are, when a material shows through
-    /// them. `None`: an opaque window (Solid, or high contrast, which never
-    /// lets the desktop through).
-    pub fn translucency(&self) -> Option<f32> {
-        (self.material != appearance::Material::Solid && !self.high_contrast).then(|| {
-            let percent = self.opacity_preview.unwrap_or(self.opacity);
-            f32::from(appearance::opacity::clamp(percent)) / 100.0
-        })
+    /// The backdrop the platform can show in this appearance.
+    pub fn effective_material(&self, supported: bool) -> appearance::Material {
+        if supported && !self.high_contrast {
+            self.material
+        } else {
+            appearance::Material::Solid
+        }
     }
     /// Starts a discovery check (or the explicit daemon start) for the current
     /// draft; returns the epoch its result must carry.

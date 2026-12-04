@@ -27,17 +27,6 @@ fn DesktopPreview() -> impl IntoElement {
         .into_element()
 }
 
-/// The saved appearance's window backdrop (read before the window is made,
-/// which decides whether composition allows a backdrop; see `precept_ui::material`).
-fn saved_backdrop() -> Option<nsh_core::desktop::Backdrop> {
-    precept_ui_client::settings::load_settings().and_then(|saved| {
-        let mut m = precept_ui_core::Model::loading();
-        saved.apply(&mut m, Default::default());
-        m.translucency()
-            .map(|_| precept_ui::material::backdrop_for_material(m.material))
-    })
-}
-
 fn main() -> impl std::process::Termination {
     precept_ui::PROBE_STARTED
         .set(std::time::Instant::now())
@@ -72,7 +61,6 @@ fn main() -> impl std::process::Termination {
         } else {
             platform::Root::of::<DesktopApp>().main_window(precept_ui::material::main_window(
                 precept_ui::brand_preview::window_options(),
-                saved_backdrop(),
             ))
         }),
         platform::AppOptions {

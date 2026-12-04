@@ -57,6 +57,8 @@ pub mod layout {
     pub const CONTENT_WIDE: f32 = 1080.0;
     /// The narrowest anchored popup (menus, selects).
     pub const POPUP: f32 = 192.0;
+    /// A color area, three channel sliders and a whole-color field.
+    pub const COLOR_PICKER: f32 = 288.0;
     /// The sidebar: wide enough for stable labels, subordinate to the page.
     pub const SIDEBAR: f32 = 220.0;
     /// The first-launch guide rail: numbered steps with one-line explanations.

@@ -2,7 +2,7 @@
 //! intentional inset, the container that holds controls and content. Cards do
 //! not lift on hover; a region needs only a background, a boundary and spacing.
 //! Line content is sanitized for display, never rendered raw.
-use super::prelude::*;
+use super::{prelude::*, tokens::canvas_panel};
 use precept_ui_core::presentation::sanitize;
 
 /// A panel builder; create it with [`surface`], give it a title and children.
@@ -50,7 +50,7 @@ impl IntoElement for Surface {
             .rounded(px(scale::radius::CONTAINER))
             .border_1()
             .border_color(move || palette(model).hairline)
-            .bg(move || palette(model).panel)
+            .bg(move || canvas_panel(model))
             .text_color(move || palette(model).text)
             .text_size(px(scale::text::BODY));
         if let Some(title) = self.title {
@@ -71,7 +71,7 @@ pub fn list_surface(model: Signal<Model>) -> View {
         .rounded(px(scale::radius::CONTAINER))
         .border_1()
         .border_color(move || palette(model).hairline)
-        .bg(move || palette(model).panel)
+        .bg(move || canvas_panel(model))
         .text_color(move || palette(model).text)
         .text_size(px(scale::text::BODY))
 }

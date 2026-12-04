@@ -269,10 +269,8 @@ impl ColorMode {
     }
 }
 
-/// The window's background: opaque, or a system material showing through a
-/// translucent floor and sidebar. Content surfaces (panels, floating layers,
-/// controls) stay opaque, so text contrast never depends on what is behind
-/// the window.
+/// The window's background: solid, or a system material beneath translucent
+/// window surfaces.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Material {
     #[default]
@@ -299,13 +297,41 @@ impl Material {
         Self::ALL.into_iter().find(|m| m.id() == id)
     }
 }
-/// How opaque the floor and sidebar are over a material, in percent.
+/// Opacity of window surfaces over a material.
 pub mod opacity {
-    pub const MIN: u8 = 50;
+    use super::Material;
+
+    pub const MIN: u8 = 45;
     pub const MAX: u8 = 100;
-    pub const DEFAULT: u8 = 80;
+    pub const DEFAULT: u8 = 82;
+
     pub fn clamp(percent: u8) -> u8 {
         percent.clamp(MIN, MAX)
+    }
+
+    #[derive(Clone, Copy)]
+    pub enum Layer {
+        Floor,
+        Sidebar,
+        Chrome,
+        Panel,
+    }
+
+    impl Layer {
+        /// The fill's alpha, given the effective material and chosen opacity.
+        pub fn alpha(self, material: Material, percent: u8) -> f32 {
+            if material == Material::Solid {
+                return 1.0;
+            }
+            let base = clamp(percent);
+            let percent = match self {
+                Self::Floor => base,
+                Self::Sidebar => (base + 6).min(96),
+                Self::Chrome => (base + 8).min(96),
+                Self::Panel => (base + 12).min(96),
+            };
+            f32::from(percent) / 100.0
+        }
     }
 }
 
@@ -428,8 +454,32 @@ mod tests {
             assert_eq!(Material::from_id(m.id()), Some(m));
         }
         assert_eq!(Material::from_id("glass"), None);
-        assert_eq!(opacity::clamp(0), opacity::MIN);
-        assert_eq!(opacity::clamp(255), opacity::MAX);
+        assert_eq!(
+            (opacity::MIN, opacity::MAX, opacity::DEFAULT),
+            (45, 100, 82)
+        );
+        assert_eq!(opacity::clamp(0), 45);
+        assert_eq!(opacity::clamp(255), 100);
         assert_eq!(ThemeId::from_id("custom"), Some(ThemeId::Custom));
+    }
+
+    #[test]
+    fn material_layers_follow_opacity_with_capped_lifts() {
+        use opacity::Layer::*;
+        let layers = [Floor, Sidebar, Chrome, Panel];
+        let alphas = |material, percent| layers.map(|layer| layer.alpha(material, percent));
+        for material in [Material::Mica, Material::MicaAlt, Material::Acrylic] {
+            assert_eq!(alphas(material, 0), [0.45, 0.51, 0.53, 0.57]);
+            assert_eq!(alphas(material, opacity::DEFAULT), [0.82, 0.88, 0.90, 0.94]);
+            assert_eq!(alphas(material, 89), [0.89, 0.95, 0.96, 0.96]);
+            assert_eq!(alphas(material, 255), [1.0, 0.96, 0.96, 0.96]);
+        }
+        let mut model = crate::Model::loading();
+        assert_eq!(model.opacity, opacity::DEFAULT);
+        assert_eq!(alphas(model.effective_material(true), 45), [1.0; 4]);
+        model.material = Material::Acrylic;
+        assert_eq!(alphas(model.effective_material(false), 45), [1.0; 4]);
+        model.high_contrast = true;
+        assert_eq!(alphas(model.effective_material(true), 45), [1.0; 4]);
     }
 }

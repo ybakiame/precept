@@ -419,10 +419,6 @@ pub struct Model {
     /// The window's background material and how opaque the floor is over it.
     pub material: appearance::Material,
     pub opacity: u8,
-    /// Seeds and opacity being dragged in Settings, shown before they are
-    /// committed (never saved).
-    pub custom_preview: Option<appearance::CustomTheme>,
-    pub opacity_preview: Option<u8>,
     /// The sidebar is hidden (desktop; the operator's choice, saved).
     pub sidebar_collapsed: bool,
     /// The Setup group inside the sidebar is folded into its compact toggle row.
@@ -458,9 +454,8 @@ pub struct Model {
     pub tag_filter: Vec<String>,
     /// Tag name → chosen color (see [`tag_colors`]), saved in `settings.toml`.
     pub tag_colors: BTreeMap<String, String>,
-    /// The tag-colors panel is open, and the tag whose picker is showing.
+    /// The tag-colors panel is open.
     pub tag_colors_open: bool,
-    pub tag_editing: Option<String>,
     pub live: bool,
     pub task_id: String,
     pub page: usize,

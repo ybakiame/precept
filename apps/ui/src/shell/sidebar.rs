@@ -453,6 +453,7 @@ pub(super) fn brand_bar(model: Signal<Model>) -> impl IntoElement {
         .px_4()
         .flex_shrink_0()
         .window_drag(true)
+        .bg(move || tokens::canvas_chrome(model))
         .style_when(compact, |s| s.hidden())
         .child(ui::icon::brand(model, ui::scale::icon::LG))
         .child(

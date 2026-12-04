@@ -100,7 +100,7 @@ making them learn the navigation first.
 
 | Region | Size | Surface | Contents |
 | --- | --- | --- | --- |
-| Title bar | 36 high | `sidebar` above the sidebar, `background` above the page | Drag region, window caption buttons; the close button washes `danger` on hover |
+| Title bar | 36 high | Chrome, based on `panel` | Drag region, window caption buttons; the close button washes `danger` on hover |
 | Sidebar | 220 wide, the window's full height (a wrapped row below 900) | `sidebar`, trailing hairline | Brand mark and name; **Workspace** (with the app's single workspace switcher above Overview, Review with waiting count pill, Rules, Activity / Sessions, and Memory), **Set up** (`Runtime checks` with `✓` or `n/2` progress, then `Workspaces`, `Agents`, `Personal sync`); foot destinations (`Diagnostics`, `Settings`); the status row, command palette search button, and keyboard shortcuts button |
 | Page | the rest, inset 24 (8 when compact); content at most 960, wide multi-column layouts at most 1080 | `background` | Header, page toolbar, one scroll region (active page mounted only) |
 | Overlay layer | the window | — | Toasts (bottom-right, 16 from the edges), menus, popovers, dialogs, sheets |
@@ -191,38 +191,41 @@ role is derived in OKLCH (`appearance/custom.rs`) for light and dark:
   over extreme and pseudo-random seeds. High contrast replaces the custom theme as
   it replaces every theme.
 
-Each seed row shows the seed (`oklch()`), the color it becomes in the current
-mode, and a Change button that opens the color picker inline. Dragging previews the
-whole window without saving; a finished change saves once and chooses the custom
-theme. **Start from** copies a preset's accent, floor and text in the current mode
-as seeds; **Reset colors** returns to Graphite's. The card ends with the lowest
-contrast text, secondary text and accent reach on any surface. The seeds are kept
-in `settings.toml` (`[appearance.custom]`) whichever theme is chosen.
+Three tiles show the seed name, its `oklch()` value, and a swatch and hex value for
+the color it becomes in the current mode. Each tile opens an anchored color picker
+with a color area, labeled OKLCH sliders, a CSS color field, and swatches from the
+preset themes for that seed. Escape closes the popover and restores focus to the
+tile. Dragging previews the whole window. Releasing the drag, committing a field
+value, stepping a slider with the keyboard, or picking a swatch saves the finished
+change and selects the custom theme. **Start from** copies a preset's accent,
+floor and text in the current mode as seeds. **Reset colors** returns to Graphite's.
+The card ends with the lowest contrast text, secondary text and accent reach on
+the opaque theme surfaces. The seeds are kept in `settings.toml`
+(`[appearance.custom]`) whichever theme is chosen.
 
 ### Window material
 
 **Solid** (the default), **Mica**, **Mica Alt** or **Acrylic**, with a background
-opacity from 50 to 100 % (80 by default). Over a material only the floor and the
-sidebar are translucent (`canvas`, `canvas_sidebar`; the sidebar 6 points more
-opaque); panels, floating layers and controls stay opaque, so every contrast
-above holds whatever is behind the window. The material is the window's system
-backdrop on Windows 11 (DWM Mica, Mica Alt (tabbed) and Acrylic (transient)).
-NSH lets a backdrop through a frameless window only while the window is
-see-through, which also drops the system shadow and rounded corners, and that is
-fixed when the window is made. So the window is made see-through only when the
-saved appearance asks for a material: switching materials and the opacity is then
-live, while switching between Solid and a material takes effect at the next start,
-and the help line says so. Elsewhere (Linux, macOS) the control is disabled with
-the reason and the window stays solid; high contrast also keeps it solid. The
-choice is kept either way.
+opacity from 45 to 100% (82% by default). Windows launches the main window
+composed for a system backdrop, with native rounded corners and shadow. Switching
+between Solid and any material takes effect immediately. On Windows 11 the
+system draws DWM Mica, Mica Alt (tabbed), or Acrylic (transient).
+
+Over a material, the floor uses the chosen opacity. The sidebar adds 6 percentage
+points, the title bar adds 8, and cards, lists and other panels add 12. Each of
+those three lifted fills is capped at 96%. All four layers follow the slider
+while it is dragged. Floating layers, inputs and control fills stay opaque.
+Text contrast on translucent surfaces depends on the material's own tint layer.
+High contrast keeps the window solid. On Linux and macOS the window stays solid
+and the control is disabled with a reason. The saved choice is kept.
 
 ### Roles
 
 | Role | Use | Never |
 | --- | --- | --- |
 | `background` | The page floor | Cards or controls |
-| `sidebar` | Sidebar and the title bar above it | Content surfaces |
-| `panel` | Cards, lists, input fills | Floating layers |
+| `sidebar` | Sidebar | Content surfaces |
+| `panel` | Cards, lists and title bar use the material-aware fill. Inputs can use the opaque base color | Floating layers |
 | `raised` | Everything that floats: dialogs, sheets, toasts, menus, popovers | Base regions |
 | `inset` | Control fills, the selected row, a pressed wash's base | Large areas |
 | `text` | Body and titles | — |
@@ -297,10 +300,10 @@ padding, 24 between sections and as page and dialog padding, 32 around empty sta
 
 | Level | Surface | Edge | Shadow |
 | --- | --- | --- | --- |
-| 0 floor | `background`, `sidebar` | hairline between regions | none |
-| 1 content | `panel` | hairline | none |
-| 2 anchored | `raised` (menu, popover) | hairline | `shadow_lg` |
-| 3 modal | `raised` (dialog, sheet, toast) | hairline | `shadow_xl`, scrim 50% black under modals |
+| 0 floor | `background`, `sidebar`, title bar; translucent over a material | hairline between regions | none |
+| 1 content | `panel`; translucent over a material | hairline | none |
+| 2 anchored | Opaque `raised` (menu, popover) | hairline | `shadow_lg` |
+| 3 modal | Opaque `raised` (dialog, sheet, toast) | hairline | `shadow_xl`, scrim 50% black under modals |
 
 ## 7. Iconography
 
@@ -442,7 +445,6 @@ Compact layouts tighten padding, never height.
 | `FAST` | 180 ms | Press, a control's state, scrim in |
 | `BASE` | 240 ms | Selection sliding, glyph swap, popups and toasts leaving |
 | `SLOW` | 360 ms | Dialogs and popups opening |
-| `SLOWER` | 500 ms | An optional added element, such as a tag chip |
 | `SETTLE` | cubic-bezier(0.22, 1, 0.36, 1) | Presses and entrances |
 | Distances | 4 / 8 / 16 | Label rise / popup rise / toast slide |
 | Scales | press 0.97, icon press 0.95, enter 0.97 | |
@@ -527,8 +529,8 @@ work is called done. "RM" is what reduced motion does.
 | Change | Motion | RM |
 | --- | --- | --- |
 | Sheet opens / closes | The NSH sheet's presentation from the trailing edge, over a fading scrim | Appears |
-| Change color | The picker arrives under the row: rise 8 and fade, `SLOWER`; Change becomes a selected Done | Appears |
-| Dragging the area or hue | The row's dot follows the drag frame by frame; chips elsewhere follow when the change ends (saved once) | Same, no animation |
+| Change color | The anchored picker fades and scales in with `SLOW`, then fades out with `BASE`; the trigger stays highlighted while open | Instant |
+| Dragging the area or a channel slider | The row's dot follows the drag frame by frame; chips elsewhere update when the change ends (saved once) | Same, no animation |
 | A preset or the field commits | Every chip of the tag cross-fades to the new color, `FAST` | Instant |
 
 **Settings**
@@ -538,8 +540,8 @@ work is called done. "RM" is what reduced motion does.
 | Theme card chosen | Colors switch at once; the chosen card's check pops in, `BASE` | Check appears |
 | Color mode or language segment | One selection fill slides to the chosen segment (NSH tabs indicator) | Instant |
 | Custom seed dragged | The whole window recolors frame by frame from the dragged seed; nothing is saved until the drag ends | Same, no animation |
-| Seed picker opens | It grows in below its row (`arrive`) | Appears |
-| Window material or opacity changes | Between materials the system backdrop switches at once; dragging the opacity follows frame by frame and saves on release. Between Solid and a material only the help line changes until the next start | Same |
+| Seed picker opens or closes | Anchored popover fades and scales in with `SLOW`, then fades out with `BASE`. The page layout stays in place | Instant |
+| Window material or opacity changes | The system backdrop switches at once. All material fills follow the opacity drag frame by frame and the value saves on release | Same |
 | Update check or download starts | The invoking button dims, holds its width and shows a turning spinner; the status stays beside it | Spinner rests |
 | Update check or install state arrives | The inline state fades in rising 4, `BASE`, once per phase; download percentages update in place without replaying motion | Appears |
 | Update actions arrive or leave | They stay in the same surface with the status; no popup, badge, layout shift or separate success toast | — |

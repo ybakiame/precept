@@ -200,32 +200,6 @@ mod tests {
     }
 
     #[test]
-    fn a_material_shows_through_only_when_chosen_and_never_in_high_contrast() {
-        let mut m = Model::loading();
-        assert_eq!(m.translucency(), None, "solid by default");
-        m.material = Material::Acrylic;
-        m.opacity = 70;
-        assert_eq!(m.translucency(), Some(0.7));
-        m.opacity_preview = Some(55);
-        assert_eq!(m.translucency(), Some(0.55), "a drag previews");
-        m.high_contrast = true;
-        assert_eq!(m.translucency(), None);
-        // Previewed seeds color the custom theme before they are saved.
-        m.high_contrast = false;
-        m.theme = ThemeId::Custom;
-        let saved = m.colors(false);
-        m.custom_preview = Some(CustomTheme {
-            accent: 0x00aa55,
-            ..m.custom_theme
-        });
-        assert_ne!(m.colors(false).accent, saved.accent);
-        assert_eq!(
-            Settings::of(&m).appearance.custom.unwrap().accent,
-            "#4446c9"
-        );
-    }
-
-    #[test]
     fn unknown_values_are_dropped_and_other_formats_apply_nothing() {
         let mut s = Settings::of(&Model::loading());
         s.appearance.theme = Some("neon".into());
