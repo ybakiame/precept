@@ -160,6 +160,7 @@ fn posture_segment(
     id: &'static str,
     label: Msg,
     value: String,
+    subtitle: String,
     status: Option<ui::Status>,
     on_press: impl Fn() + 'static,
 ) -> AnyElement {
@@ -199,6 +200,11 @@ fn posture_segment(
                     .on_press(on_press),
                 ),
         )
+        .child(
+            text(subtitle)
+                .text_size(px(scale::text::CAPTION))
+                .text_color(move || palette(model).muted),
+        )
         .into_element()
 }
 
@@ -214,11 +220,42 @@ fn quick_status_strip(model: Signal<Model>, p: &precept_ui_core::Project) -> imp
     let review_n = m.review_count.unwrap_or(0);
     let gate_on = super::agents::active_entry(&m).is_some_and(|e| e.gate);
 
+    let rules_sub = if m.locale == precept_ui_core::i18n::Locale::ZhCn {
+        format!(
+            "仓库 {} · 内置 {} · 偏好 {}",
+            p.context.repository_rules.len(),
+            builtin_on,
+            p.context.preferences.len()
+        )
+    } else {
+        format!(
+            "{} repo · {} built-in · {} prefs",
+            p.context.repository_rules.len(),
+            builtin_on,
+            p.context.preferences.len()
+        )
+    };
+    let builtins_sub = if m.locale == precept_ui_core::i18n::Locale::ZhCn {
+        format!("共 {builtin_total} 条内置防线")
+    } else {
+        format!("of {builtin_total} built-in guards")
+    };
+    let review_sub = if review_n > 0 {
+        m.word(Msg::ReviewWaiting)
+            .replace("{n}", &review_n.to_string())
+    } else {
+        m.word(Msg::ReviewQueueEmpty).to_owned()
+    };
+    let gate_sub = m
+        .word(if gate_on { Msg::GateOn } else { Msg::GateOff })
+        .to_owned();
+
     let rules_seg = posture_segment(
         model,
         "dashboard.stat.rules",
         Msg::DashboardStatRules,
         total_active.to_string(),
+        rules_sub,
         None,
         move || shell::go(model, shell::Destination::Rules),
     );
@@ -227,6 +264,7 @@ fn quick_status_strip(model: Signal<Model>, p: &precept_ui_core::Project) -> imp
         "dashboard.stat.builtins",
         Msg::DashboardStatBuiltins,
         format!("{builtin_on}/{builtin_total}"),
+        builtins_sub,
         None,
         move || {
             shell::go(model, shell::Destination::Rules);
@@ -238,6 +276,7 @@ fn quick_status_strip(model: Signal<Model>, p: &precept_ui_core::Project) -> imp
         "dashboard.stat.review",
         Msg::DashboardStatReview,
         review_n.to_string(),
+        review_sub,
         (review_n > 0).then_some(ui::Status::Attention),
         move || shell::go(model, shell::Destination::Review),
     );
@@ -251,6 +290,7 @@ fn quick_status_strip(model: Signal<Model>, p: &precept_ui_core::Project) -> imp
             Msg::DashboardGateOff
         })
         .to_owned(),
+        gate_sub,
         Some(if gate_on {
             ui::Status::Live
         } else {
@@ -418,7 +458,20 @@ pub(crate) fn dashboard(model: Signal<Model>) -> impl IntoElement {
             )),
     );
 
-    let mut resume = surface(model).title(m.word(Msg::ResumeSummary));
+    let mut resume = surface(model).child(
+        view()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                text(m.word(Msg::ResumeSummary))
+                    .role(AccessibilityRole::Header)
+                    .font_weight(FontWeight::SEMIBOLD),
+            )
+            .child(badge(model, m.word(Msg::EarlierNotCurrent)).variant(BadgeVariant::Neutral)),
+    );
     if let Some(h) = p.handoff.as_ref().filter(|h| h.task_id == m.queried_task) {
         resume = resume.child(
             properties(model)
@@ -442,50 +495,68 @@ pub(crate) fn dashboard(model: Signal<Model>) -> impl IntoElement {
             ),
         ));
     }
-    resume = resume
-        .child(note(model, m.word(Msg::EarlierNotCurrent)))
-        .child(
-            view().items_start().child(
-                button(model, "")
-                    .label_fn(move || model.get().word(Msg::OpenHandoff).into())
-                    .size(ButtonSize::Small)
-                    .on_press(move || shell::go(model, shell::Destination::Handoff)),
-            ),
-        );
-
-    let agent = surface(model)
-        .title(m.word(Msg::ClientAccess))
-        // The card's title already names it: no second heading.
-        .child(super::agents::level_rows(model, false))
-        .child(
-            view().items_start().child(
-                button(model, "")
-                    .label_fn(move || model.get().word(Msg::OpenAgentsPage).into())
-                    .size(ButtonSize::Small)
-                    .on_press(move || shell::go(model, shell::Destination::Agents)),
-            ),
-        );
-
-    let mut review = surface(model).title(m.word(Msg::ReviewSuggestions));
-    if let Some(n) = m.review_count.filter(|n| *n > 0) {
-        review = review.child(
-            view().items_start().child(
-                badge(
-                    model,
-                    m.word(Msg::ReviewWaiting).replace("{n}", &n.to_string()),
-                )
-                .variant(BadgeVariant::Info),
-            ),
-        );
-    }
-    let review = review.child(note(model, m.word(Msg::ReviewHelp))).child(
+    let resume = resume.child(
         view().items_start().child(
             button(model, "")
-                .label_fn(move || model.get().word(Msg::OpenReview).into())
+                .label_fn(move || model.get().word(Msg::OpenHandoff).into())
                 .size(ButtonSize::Small)
-                .on_press(move || shell::go(model, shell::Destination::Review)),
+                .on_press(move || shell::go(model, shell::Destination::Handoff)),
         ),
     );
+
+    let agent = surface(model)
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    text(m.word(Msg::ClientAccess))
+                        .role(AccessibilityRole::Header)
+                        .font_weight(FontWeight::SEMIBOLD),
+                )
+                .child(
+                    button(model, "")
+                        .label_fn(move || model.get().word(Msg::OpenAgentsPage).into())
+                        .variant(ui::ButtonVariant::Ghost)
+                        .size(ButtonSize::Small)
+                        .on_press(move || shell::go(model, shell::Destination::Agents)),
+                ),
+        )
+        .child(super::agents::level_rows_summary(model));
+
+    let mut review_header = view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .child(
+            text(m.word(Msg::ReviewSuggestions))
+                .role(AccessibilityRole::Header)
+                .font_weight(FontWeight::SEMIBOLD),
+        );
+    if let Some(n) = m.review_count.filter(|n| *n > 0) {
+        review_header = review_header.child(
+            badge(
+                model,
+                m.word(Msg::ReviewWaiting).replace("{n}", &n.to_string()),
+            )
+            .variant(BadgeVariant::Info),
+        );
+    }
+    let review = surface(model)
+        .child(review_header)
+        .child(note(model, m.word(Msg::ReviewHelp)))
+        .child(
+            view().items_start().child(
+                button(model, "")
+                    .label_fn(move || model.get().word(Msg::OpenReview).into())
+                    .size(ButtonSize::Small)
+                    .on_press(move || shell::go(model, shell::Destination::Review)),
+            ),
+        );
 
     // Asymmetric split (~62% / 38%): pending review and task continuity lead on
     // the left; effective context and agent access anchor the right column.

@@ -123,9 +123,7 @@ fn agent_card_header(model: Signal<Model>, agent: &'static Agent) -> impl IntoEl
 /// pre-compaction reminder.
 fn agent_card(model: Signal<Model>, agent: &'static Agent) -> impl IntoElement {
     let mut tiles = view()
-        .flex_row()
-        .flex_wrap()
-        .gap_2()
+        .gap_0()
         .child(mcp_tile(model, agent))
         .child(hook_tile(
             model,
@@ -223,27 +221,30 @@ pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
             let heading = m
                 .word(Msg::AgentsAvailableHeading)
                 .replace("{n}", &available_agents.len().to_string());
-            let mut list = view();
-            for (idx, agent) in available_agents.into_iter().enumerate() {
+            let mut grid = view().flex_row().flex_wrap().gap_2();
+            for agent in available_agents {
                 let name = agent.name;
                 let spoken = format!("{} {}", m.word(Msg::AgentsConfigure), agent.label);
-                list = list.child(
+                grid = grid.child(
                     view()
+                        .flex_1()
+                        .min_w(px(230.0))
+                        .p_3()
+                        .rounded(px(scale::radius::CONTROL))
+                        .border_1()
+                        .border_color(move || palette(model).hairline)
+                        .bg(move || palette(model).panel)
                         .flex_row()
                         .items_center()
                         .justify_between()
-                        .gap_3()
-                        .py_2()
-                        .style_when(move || idx > 0, |s| s.border_t_1())
-                        .border_color(move || palette(model).hairline)
+                        .gap_2()
                         .child(
                             view()
-                                .flex_row()
-                                .flex_wrap()
-                                .items_center()
-                                .gap_2()
+                                .flex_1()
+                                .min_w_0()
+                                .gap_1()
                                 .child(text(agent.label).font_weight(FontWeight::MEDIUM))
-                                .child(level_badge(model, agent.name)),
+                                .child(view().items_start().child(level_badge(model, agent.name))),
                         )
                         .child(
                             button(model, "")
@@ -259,7 +260,16 @@ pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
                         ),
                 );
             }
-            out = out.child(surface(model).title(heading).child(list));
+            out = out.child(
+                view()
+                    .gap_2()
+                    .child(
+                        text(heading)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(scale::text::SUBTITLE)),
+                    )
+                    .child(grid),
+            );
         }
         out.into_element()
     });
@@ -267,9 +277,7 @@ pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
         .title_fn(word(model, Msg::SharedIntegrationsTitle))
         .child(
             view()
-                .flex_row()
-                .flex_wrap()
-                .gap_2()
+                .gap_0()
                 .child(pointer_tile(model))
                 .child(exclude_tile(model)),
         )

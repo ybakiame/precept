@@ -30,8 +30,11 @@ pub(super) fn queue_tab(model: Signal<Model>, delete_open: Signal<bool>) -> AnyE
     if queue.records.is_empty() {
         return body
             .child(
-                ui::empty(model, m.word(Msg::ReviewQueueEmpty))
-                    .description(m.word(Msg::ReviewQueueEmptyHelp)),
+                ui::surface(model).child(
+                    ui::empty(model, m.word(Msg::ReviewQueueEmpty))
+                        .icon(icons::REVIEW)
+                        .description(m.word(Msg::ReviewQueueEmptyHelp)),
+                ),
             )
             .into_element();
     }

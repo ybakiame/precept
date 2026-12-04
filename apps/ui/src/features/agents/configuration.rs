@@ -161,6 +161,36 @@ pub(super) fn hook_detail(m: &Model, vendor: &str, event: &str) -> String {
     .replace("{file}", &h.file)
 }
 
+pub(super) fn agent_switch_row(
+    model: Signal<Model>,
+    title: impl Fn() -> SharedString + 'static,
+    detail: impl Fn() -> SharedString + 'static,
+    control: impl IntoElement,
+    divided: bool,
+) -> impl IntoElement {
+    view()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .py_2()
+        .style_when(move || divided, |s| s.border_t_1())
+        .border_color(move || palette(model).hairline)
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(160.0))
+                .gap_0p5()
+                .child(text(title).font_weight(FontWeight::MEDIUM))
+                .child(
+                    text(detail)
+                        .text_size(px(scale::text::CAPTION))
+                        .text_color(move || palette(model).muted),
+                ),
+        )
+        .child(control)
+}
+
 pub(super) fn hook_tile(
     model: Signal<Model>,
     agent: &'static Agent,
@@ -183,23 +213,28 @@ pub(super) fn hook_tile(
         "pre_compact" => Msg::CompactHookSpoken,
         _ => Msg::HookSpoken,
     };
-    ui::quick_tile(model, icons::AGENT, installed, move |on| {
-        apply_hook(model, vendor, event, on)
-    })
-    .title_fn(word(model, feature_title))
-    .spoken(move || {
-        let m = model.get();
-        m.word(spoken).replace("{name}", agent.label).into()
-    })
-    .detail(move || hook_detail(&model.get(), vendor, event).into())
-    .disabled(move || {
-        let m = model.get();
-        m.agents.hook_busy.is_some()
-            || m.agents
-                .hooks
-                .as_ref()
-                .is_none_or(|h| !h.available || h.of(vendor, event).is_none_or(|s| s.malformed))
-    })
+    agent_switch_row(
+        model,
+        word(model, feature_title),
+        move || hook_detail(&model.get(), vendor, event).into(),
+        ui::switch(
+            model,
+            move || {
+                let m = model.get();
+                m.word(spoken).replace("{name}", agent.label).into()
+            },
+            installed,
+            move || {
+                let m = model.get();
+                m.agents.hook_busy.is_some()
+                    || m.agents.hooks.as_ref().is_none_or(|h| {
+                        !h.available || h.of(vendor, event).is_none_or(|s| s.malformed)
+                    })
+            },
+            move |on| apply_hook(model, vendor, event, on),
+        ),
+        true,
+    )
 }
 
 /// Whether the pre-tool gate answers for the project (`project.gate`).
@@ -257,34 +292,37 @@ pub(super) fn pointer_tile(model: Signal<Model>) -> impl IntoElement {
             .and_then(|p| p.state.clone())
             .unwrap_or_default()
     };
-    ui::quick_tile(
+    agent_switch_row(
         model,
-        icons::FILE,
-        move || state() != "absent" && !state().is_empty(),
-        move |on| {
-            if on {
-                model.update(|m| m.agents.pointer_dialog = Some(true));
-            } else {
-                apply_pointer(model, false);
-            }
+        word(model, Msg::FeatureAgentsMd),
+        move || {
+            let m = model.get();
+            let key = match m.agents.pointer.as_ref() {
+                Some(p) if p.malformed => Msg::PointerMalformed,
+                Some(p) if p.state.as_deref() == Some("current") => Msg::PointerTileOn,
+                Some(p) if p.state.as_deref() == Some("outdated") => Msg::PointerTileOutdated,
+                _ => Msg::TileOff,
+            };
+            m.word(key).into()
         },
+        ui::switch(
+            model,
+            word(model, Msg::PointerSpoken),
+            move || state() != "absent" && !state().is_empty(),
+            move || {
+                let m = model.get();
+                m.agents.pointer_busy || m.agents.pointer.as_ref().is_none_or(|p| p.malformed)
+            },
+            move |on| {
+                if on {
+                    model.update(|m| m.agents.pointer_dialog = Some(true));
+                } else {
+                    apply_pointer(model, false);
+                }
+            },
+        ),
+        false,
     )
-    .title_fn(word(model, Msg::FeatureAgentsMd))
-    .spoken(word(model, Msg::PointerSpoken))
-    .detail(move || {
-        let m = model.get();
-        let key = match m.agents.pointer.as_ref() {
-            Some(p) if p.malformed => Msg::PointerMalformed,
-            Some(p) if p.state.as_deref() == Some("current") => Msg::PointerTileOn,
-            Some(p) if p.state.as_deref() == Some("outdated") => Msg::PointerTileOutdated,
-            _ => Msg::TileOff,
-        };
-        m.word(key).into()
-    })
-    .disabled(move || {
-        let m = model.get();
-        m.agents.pointer_busy || m.agents.pointer.as_ref().is_none_or(|p| p.malformed)
-    })
 }
 
 /// Precept's lines in `.git/info/exclude` that keep Qoder's project file
@@ -299,37 +337,45 @@ pub(super) fn exclude_tile(model: Signal<Model>) -> impl IntoElement {
             .and_then(|e| e.state.clone())
             .is_some_and(|state| state != "absent")
     };
-    ui::quick_tile(model, icons::FILE, on, move |on| {
-        if on {
-            model.update(|m| m.agents.exclude_dialog = Some(true));
-        } else {
-            model.update(|m| m.agents.exclude_dialog = Some(false));
-        }
-    })
-    .title_fn(word(model, Msg::FeatureGitExclude))
-    .spoken(word(model, Msg::ExcludeSpoken))
-    .detail(move || {
-        let m = model.get();
-        let key = match m.agents.exclude.as_ref() {
-            Some(e) if !e.supported => Msg::ExcludeUnsupported,
-            Some(e) if e.malformed => Msg::ExcludeMalformed,
-            Some(e) if e.git() == Some("tracked") => Msg::ExcludeTileTracked,
-            Some(e) if e.state.as_deref() == Some("current") => Msg::ExcludeTileOn,
-            Some(e) if e.state.as_deref() == Some("outdated") => Msg::PointerTileOutdated,
-            Some(e) if e.git() == Some("ignored") => Msg::ExcludeTileIgnored,
-            Some(e) if e.git() == Some("not_ignored") => Msg::ExcludeTileExposed,
-            _ => Msg::TileOff,
-        };
-        m.word(key).into()
-    })
-    .disabled(move || {
-        let m = model.get();
-        m.agents.exclude_busy
-            || m.agents
-                .exclude
-                .as_ref()
-                .is_none_or(|e| e.malformed || !e.supported)
-    })
+    agent_switch_row(
+        model,
+        word(model, Msg::FeatureGitExclude),
+        move || {
+            let m = model.get();
+            let key = match m.agents.exclude.as_ref() {
+                Some(e) if !e.supported => Msg::ExcludeUnsupported,
+                Some(e) if e.malformed => Msg::ExcludeMalformed,
+                Some(e) if e.git() == Some("tracked") => Msg::ExcludeTileTracked,
+                Some(e) if e.state.as_deref() == Some("current") => Msg::ExcludeTileOn,
+                Some(e) if e.state.as_deref() == Some("outdated") => Msg::PointerTileOutdated,
+                Some(e) if e.git() == Some("ignored") => Msg::ExcludeTileIgnored,
+                Some(e) if e.git() == Some("not_ignored") => Msg::ExcludeTileExposed,
+                _ => Msg::TileOff,
+            };
+            m.word(key).into()
+        },
+        ui::switch(
+            model,
+            word(model, Msg::ExcludeSpoken),
+            on,
+            move || {
+                let m = model.get();
+                m.agents.exclude_busy
+                    || m.agents
+                        .exclude
+                        .as_ref()
+                        .is_none_or(|e| e.malformed || !e.supported)
+            },
+            move |on| {
+                if on {
+                    model.update(|m| m.agents.exclude_dialog = Some(true));
+                } else {
+                    model.update(|m| m.agents.exclude_dialog = Some(false));
+                }
+            },
+        ),
+        true,
+    )
 }
 
 /// How to use the copied configuration: an agent's own note, or where its
@@ -375,32 +421,59 @@ pub(super) fn level_badge(model: Signal<Model>, agent: &'static str) -> impl Int
     })
 }
 
-/// The heading and one row per agent with its level badge (also the
-/// Dashboard's agent card).
-pub(crate) fn level_rows(model: Signal<Model>, heading: bool) -> View {
-    // A narrow card (the Dashboard's half row) wraps the level under the name
-    // instead of clipping it.
-    let row = move |agent: &'static Agent| {
-        view()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .gap_x_3()
-            .gap_y_1()
-            .child(
-                text(agent.label)
-                    .font_weight(FontWeight::MEDIUM)
-                    .w(px(120.0)),
-            )
-            .child(level_badge(model, agent.name))
-    };
-    view()
-        .gap_2()
-        .pt_2()
-        .child(
-            text(word(model, Msg::LevelHeading))
-                .font_weight(FontWeight::SEMIBOLD)
-                .style_when(move || !heading, |s| s.hidden()),
-        )
-        .children(AGENTS.iter().map(row))
+/// Concise Overview summary of connected harnesses, with hairline rows and a
+/// single muted note counting remaining available harnesses.
+pub(crate) fn level_rows_summary(model: Signal<Model>) -> impl IntoElement {
+    use precept_ui_core::mcp::Level;
+    dynamic(move || {
+        let m = model.get();
+        let connected: Vec<&'static Agent> = AGENTS
+            .iter()
+            .filter(|a| {
+                matches!(
+                    m.agents.level(a.name),
+                    Some(Level::Full | Level::Hooks | Level::Mcp)
+                )
+            })
+            .collect();
+        let others = AGENTS.len().saturating_sub(connected.len());
+        let mut shown = connected;
+        if shown.is_empty() {
+            shown = AGENTS.iter().take(3).collect();
+        }
+        let mut list = view()
+            .gap_0()
+            .children(shown.into_iter().enumerate().map(|(i, agent)| {
+                view()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .py_2()
+                    .style_when(move || i > 0, |s| s.border_t_1())
+                    .border_color(move || palette(model).hairline)
+                    .child(text(agent.label).font_weight(FontWeight::MEDIUM))
+                    .child(level_badge(model, agent.name))
+            }));
+        if others > 0 {
+            let note = if m.locale == precept_ui_core::i18n::Locale::ZhCn {
+                format!("其余 {others} 个工具可在“配置 → Agent 接入”中按需开启")
+            } else {
+                format!("{others} more harnesses available in Set up → Agents")
+            };
+            list = list.child(
+                view()
+                    .pt_2()
+                    .border_t_1()
+                    .border_color(move || palette(model).hairline)
+                    .child(
+                        text(note)
+                            .text_size(px(scale::text::CAPTION))
+                            .text_color(move || palette(model).muted),
+                    ),
+            );
+        }
+        list.into_element()
+    })
 }

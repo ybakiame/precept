@@ -266,24 +266,30 @@ pub(super) fn mcp_tile(model: Signal<Model>, agent: &'static Agent) -> impl Into
             .and_then(|e| e.get(client))
             .is_some_and(|e| e.installed)
     };
-    ui::quick_tile(model, icons::AGENTS, installed, move |on| {
-        apply_mcp(model, client, on)
-    })
-    .title_fn(word(model, Msg::FeatureMcp))
-    .spoken(move || {
-        let m = model.get();
-        m.word(Msg::McpSpoken).replace("{name}", agent.label).into()
-    })
-    .detail(move || mcp_detail(&model.get(), client).into())
-    .disabled(move || {
-        let m = model.get();
-        m.agents.mcp_busy.is_some()
-            || (project_local && matches!(host(&m), Host::WindowsToWsl { .. }))
-            || m.agents
-                .mcp
-                .as_ref()
-                .is_none_or(|e| !e.available || e.get(client).is_none_or(|s| s.malformed))
-    })
+    super::configuration::agent_switch_row(
+        model,
+        word(model, Msg::FeatureMcp),
+        move || mcp_detail(&model.get(), client).into(),
+        ui::switch(
+            model,
+            move || {
+                let m = model.get();
+                m.word(Msg::McpSpoken).replace("{name}", agent.label).into()
+            },
+            installed,
+            move || {
+                let m = model.get();
+                m.agents.mcp_busy.is_some()
+                    || (project_local && matches!(host(&m), Host::WindowsToWsl { .. }))
+                    || m.agents
+                        .mcp
+                        .as_ref()
+                        .is_none_or(|e| !e.available || e.get(client).is_none_or(|s| s.malformed))
+            },
+            move |on| apply_mcp(model, client, on),
+        ),
+        false,
+    )
 }
 
 /// Reads the project's AGENTS.md pointer status.

@@ -147,109 +147,127 @@ pub(super) fn page_toolbar(model: Signal<Model>) -> impl IntoElement {
         .gap_2()
         .child(
             view()
-                .style_when(
-                    move || model.get().operator.mode != ReviewMode::Inbox,
-                    |s| s.hidden().invisible(),
-                )
-                .child(inbox_tabs),
-        )
-        .child(
-            view()
-                .style_when(
-                    move || model.get().operator.mode == ReviewMode::Inbox,
-                    |s| s.hidden(),
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(
+                    view()
+                        .style_when(
+                            move || model.get().operator.mode != ReviewMode::Inbox,
+                            |s| s.hidden().invisible(),
+                        )
+                        .child(inbox_tabs),
                 )
                 .child(
-                    ui::button(model, "")
-                        .test_id("review.add")
-                        .label_fn(move || {
-                            let m = model.get();
-                            m.word(match m.operator.mode {
-                                ReviewMode::Project => Msg::AddConvention,
-                                _ => Msg::AddPreference,
-                            })
-                            .into()
-                        })
-                        .icon(icons::PLUS)
-                        .disabled(move || {
-                            let m = model.get();
-                            !available(model)
-                                || !write_grant(model)
-                                || (m.operator.mode == ReviewMode::Project
-                                    && m.selected_project.is_none())
-                        })
-                        .on_press(move || {
-                            model.update(|m| {
-                                m.operator.start_draft();
-                                m.operator.adding = true;
-                            });
-                        }),
+                    view()
+                        .style_when(
+                            move || model.get().operator.mode == ReviewMode::Inbox,
+                            |s| s.hidden(),
+                        )
+                        .child(ui::labeled_switch(
+                            model,
+                            move || model.get().word(Msg::ShowDeprecated).into(),
+                            move || model.get().operator.show_deprecated,
+                            || false,
+                            move |show| {
+                                model.update(|m| {
+                                    let close = !show
+                                        && m.operator
+                                            .record()
+                                            .is_some_and(|r| r.status == "deprecated");
+                                    m.operator.show_deprecated = show;
+                                    if close {
+                                        m.operator.selected_id = None;
+                                        m.operator.inspect = None;
+                                        m.operator.inspect_revision = 0;
+                                    }
+                                    m.operator.review = None;
+                                    m.operator.delete_arm = None;
+                                });
+                            },
+                        )),
                 ),
         )
         .child(
-            ui::button(model, "")
-                .test_id("review.import")
-                .label_fn(move || model.get().word(Msg::ImportOpen).into())
-                .disabled(move || {
-                    !available(model)
-                        || !write_grant(model)
-                        || model.get().selected_project.is_none()
-                })
-                .on_press(move || import::open_import(model)),
-        )
-        .child(
             view()
-                .style_when(
-                    move || model.get().operator.mode == ReviewMode::Inbox,
-                    |s| s.hidden(),
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(
+                    ui::button(model, "")
+                        .test_id("review.import")
+                        .label_fn(move || model.get().word(Msg::ImportOpen).into())
+                        .variant(ui::ButtonVariant::Ghost)
+                        .size(ui::ButtonSize::Small)
+                        .disabled(move || {
+                            !available(model)
+                                || !write_grant(model)
+                                || model.get().selected_project.is_none()
+                        })
+                        .on_press(move || import::open_import(model)),
                 )
-                .child(ui::labeled_switch(
-                    model,
-                    move || model.get().word(Msg::ShowDeprecated).into(),
-                    move || model.get().operator.show_deprecated,
-                    || false,
-                    move |show| {
-                        model.update(|m| {
-                            let close = !show
-                                && m.operator
-                                    .record()
-                                    .is_some_and(|r| r.status == "deprecated");
-                            m.operator.show_deprecated = show;
-                            if close {
-                                m.operator.selected_id = None;
-                                m.operator.inspect = None;
-                                m.operator.inspect_revision = 0;
-                            }
-                            m.operator.review = None;
-                            m.operator.delete_arm = None;
-                        });
-                    },
-                )),
-        )
-        .child(view().flex_1())
-        .child(
-            ui::button(model, "")
-                .test_id("review.refresh")
-                .label_fn(move || model.get().word(Msg::RefreshList).into())
-                .size(ui::ButtonSize::Small)
-                .variant(ui::ButtonVariant::Ghost)
-                .icon(icons::REFRESH)
-                .disabled(move || !available(model))
-                .on_press(move || {
-                    model.update(|m| {
-                        m.operator.page = None;
-                        m.operator.queue = None;
-                        m.operator.error = None;
-                        // The list is read again after the Profile, even when
-                        // the Profile did not change (else it stays loading).
-                        m.operator.follow_up = Some(if m.operator.mode == ReviewMode::Inbox {
-                            "profile.review.queue"
-                        } else {
-                            "profile.preferences.list"
-                        });
-                    });
-                    refresh(model, "profile.info");
-                }),
+                .child(
+                    view()
+                        .style_when(
+                            move || model.get().operator.mode == ReviewMode::Inbox,
+                            |s| s.hidden(),
+                        )
+                        .child(
+                            ui::button(model, "")
+                                .test_id("review.add")
+                                .label_fn(move || {
+                                    let m = model.get();
+                                    m.word(match m.operator.mode {
+                                        ReviewMode::Project => Msg::AddConvention,
+                                        _ => Msg::AddPreference,
+                                    })
+                                    .into()
+                                })
+                                .icon(icons::PLUS)
+                                .size(ui::ButtonSize::Small)
+                                .variant(ui::ButtonVariant::Primary)
+                                .disabled(move || {
+                                    let m = model.get();
+                                    !available(model)
+                                        || !write_grant(model)
+                                        || (m.operator.mode == ReviewMode::Project
+                                            && m.selected_project.is_none())
+                                })
+                                .on_press(move || {
+                                    model.update(|m| {
+                                        m.operator.start_draft();
+                                        m.operator.adding = true;
+                                    });
+                                }),
+                        ),
+                )
+                .child(
+                    ui::button(model, "")
+                        .test_id("review.refresh")
+                        .label_fn(move || model.get().word(Msg::RefreshList).into())
+                        .size(ui::ButtonSize::Small)
+                        .variant(ui::ButtonVariant::Ghost)
+                        .icon(icons::REFRESH)
+                        .disabled(move || !available(model))
+                        .on_press(move || {
+                            model.update(|m| {
+                                m.operator.page = None;
+                                m.operator.queue = None;
+                                m.operator.error = None;
+                                // The list is read again after the Profile, even when
+                                // the Profile did not change (else it stays loading).
+                                m.operator.follow_up =
+                                    Some(if m.operator.mode == ReviewMode::Inbox {
+                                        "profile.review.queue"
+                                    } else {
+                                        "profile.preferences.list"
+                                    });
+                            });
+                            refresh(model, "profile.info");
+                        }),
+                ),
         )
 }
 

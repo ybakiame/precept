@@ -195,8 +195,8 @@ fn row(model: Signal<Model>, r: &Preference, index: usize) -> AnyElement {
     );
     view()
         .px_4()
-        .py_3()
-        .gap_1()
+        .py_2p5()
+        .gap_0p5()
         .bg(move || palette(model).panel)
         .hover(move |s| {
             s.bg(ui::tokens::mix(
@@ -386,8 +386,8 @@ fn rule_row(model: Signal<Model>, r: &precept_ui_core::RepositoryRule, index: us
     }
     view()
         .px_4()
-        .py_3()
-        .gap_1()
+        .py_2p5()
+        .gap_0p5()
         .style_when(move || index > 0, |s| s.border_t_1())
         .border_color(move || palette(model).hairline)
         .hover(move |s| {
@@ -455,13 +455,26 @@ fn contracts(model: Signal<Model>, current: &Model) -> impl IntoElement {
         .gap_2()
         .child(text(current.word(Msg::ContractsHeading)).font_weight(FontWeight::SEMIBOLD));
     if rules.is_empty() {
-        section = section.child(note(current.word(Msg::ContractsNone).into()));
+        section = section.child(
+            view()
+                .px_3()
+                .py_2p5()
+                .rounded(px(ui::scale::radius::CONTROL))
+                .border_1()
+                .border_color(move || palette(model).hairline)
+                .bg(move || palette(model).panel)
+                .gap_0p5()
+                .child(note(current.word(Msg::ContractsNone).into()))
+                .child(note(current.word(Msg::ContractsSource).into())),
+        );
     } else {
         let mut list = ui::list_surface(model);
         for (i, r) in rules.iter().take(50).enumerate() {
             list = list.child(rule_row(model, r, i));
         }
-        section = section.child(list);
+        section = section
+            .child(list)
+            .child(note(current.word(Msg::ContractsSource).into()));
     }
     if let Some(c) = &context {
         let pending = c.pending_rules.len();
@@ -503,7 +516,7 @@ fn contracts(model: Signal<Model>, current: &Model) -> impl IntoElement {
             _ => {}
         }
     }
-    section.child(note(current.word(Msg::ContractsSource).into()))
+    section
 }
 
 /// A resolution state as a mark: its word, toned by what it asks of the
@@ -737,8 +750,8 @@ fn builtin_row(
     let detail_id = b.id.clone();
     view()
         .px_4()
-        .py_3()
-        .gap_1()
+        .py_2p5()
+        .gap_0p5()
         .style_when(move || index > 0, |s| s.border_t_1())
         .border_color(move || palette(model).hairline)
         .hover(move |s| {
@@ -814,6 +827,8 @@ pub(crate) fn preferences(model: Signal<Model>) -> impl IntoElement {
     let current = model.get();
     let rows: Rc<Vec<Preference>> = Rc::new(current.rows().into_iter().cloned().collect());
     let mut body = view()
+        .w_full()
+        .max_w(px(ui::scale::layout::CONTENT_WIDE))
         .gap_4()
         .child(summary(model, &current))
         .child(resolved_section(
@@ -822,6 +837,7 @@ pub(crate) fn preferences(model: Signal<Model>) -> impl IntoElement {
             Msg::RulesDecisionHeading,
             |s| s.tone() == Tone::Attention,
         ))
+        .child(features::rule_lint::panel(model))
         .child(contracts(model, &current))
         .children(builtins_section(model, &current));
     let mut list = view().gap_3().child(
@@ -874,20 +890,17 @@ pub(crate) fn preferences(model: Signal<Model>) -> impl IntoElement {
             ),
         );
     }
-    body = body
-        .child(list)
-        .child(resolved_section(
-            model,
-            &current,
-            Msg::RulesNotReceivedHeading,
-            |s| {
-                matches!(
-                    s,
-                    State::Outranked | State::Replaced | State::Off | State::Elsewhere
-                )
-            },
-        ))
-        .child(features::rule_lint::panel(model));
+    body = body.child(list).child(resolved_section(
+        model,
+        &current,
+        Msg::RulesNotReceivedHeading,
+        |s| {
+            matches!(
+                s,
+                State::Outranked | State::Replaced | State::Off | State::Elsewhere
+            )
+        },
+    ));
     body
 }
 

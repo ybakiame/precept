@@ -354,7 +354,7 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
         })
         .gap_4()
         .flex_shrink_0()
-        .max_w(px(ui::scale::layout::CONTENT))
+        .max_w(px(ui::scale::layout::CONTENT_WIDE))
         // The Rules views stay reachable offline too.
         .child(record_scope_tabs(model))
         .child(offline_view)

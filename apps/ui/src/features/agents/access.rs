@@ -21,51 +21,62 @@ pub(super) fn project_access(model: Signal<Model>) -> impl IntoElement {
             .title_fn(word(model, Msg::AgentsProjectStatus))
             .child(
                 view()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_3()
+                    .gap_0()
                     .child(
                         view()
-                            .flex_1()
-                            .min_w(px(160.0))
-                            .gap_0p5()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_3()
+                            .py_2p5()
                             .child(
-                                text(precept_ui_core::presentation::sanitize(&spoken_name, 64))
-                                    .font_weight(FontWeight::SEMIBOLD),
+                                view()
+                                    .flex_1()
+                                    .min_w(px(160.0))
+                                    .gap_0p5()
+                                    .child(
+                                        text(precept_ui_core::presentation::sanitize(
+                                            &spoken_name,
+                                            64,
+                                        ))
+                                        .font_weight(FontWeight::SEMIBOLD),
+                                    )
+                                    .child(
+                                        text(precept_ui_core::presentation::sanitize(
+                                            &entry.root,
+                                            512,
+                                        ))
+                                        .font_family(crate::ui::fonts::UI_MONO)
+                                        .text_size(px(scale::text::CAPTION))
+                                        .text_color(move || palette(model).muted),
+                                    ),
                             )
                             .child(
-                                text(precept_ui_core::presentation::sanitize(&entry.root, 512))
-                                    .font_family(crate::ui::fonts::UI_MONO)
-                                    .text_size(px(scale::text::CAPTION))
-                                    .text_color(move || palette(model).muted),
-                            ),
+                                text(m.word(if shared {
+                                    Msg::AgentsShared
+                                } else {
+                                    Msg::AgentsNotShared
+                                }))
+                                .text_size(px(scale::text::CAPTION))
+                                .text_color(move || palette(model).muted),
+                            )
+                            .child(ui::switch(
+                                model,
+                                move || {
+                                    model
+                                        .get()
+                                        .word(Msg::ShareWithAgents)
+                                        .replace("{name}", &spoken_name)
+                                        .into()
+                                },
+                                move || shared,
+                                move || model.get().agents.busy,
+                                move |on| set_shared(model, toggle_name.clone(), on),
+                            )),
                     )
-                    .child(
-                        text(m.word(if shared {
-                            Msg::AgentsShared
-                        } else {
-                            Msg::AgentsNotShared
-                        }))
-                        .text_size(px(scale::text::CAPTION))
-                        .text_color(move || palette(model).muted),
-                    )
-                    .child(ui::switch(
-                        model,
-                        move || {
-                            model
-                                .get()
-                                .word(Msg::ShareWithAgents)
-                                .replace("{name}", &spoken_name)
-                                .into()
-                        },
-                        move || shared,
-                        move || model.get().agents.busy,
-                        move |on| set_shared(model, toggle_name.clone(), on),
-                    )),
+                    .child(suggest_row(model, &entry))
+                    .child(gate_row(model)),
             )
-            .child(suggest_row(model, &entry))
-            .child(gate_row(model))
             .into_element()
     })
 }

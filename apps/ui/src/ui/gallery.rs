@@ -393,6 +393,7 @@ pub fn Gallery() -> impl IntoElement {
                 .child(
                     quick_tile(model, INBOX, move || tile_a.get(), move |on| tile_a.set(on))
                         .title_fn(|| "Agent access".into())
+                        .spoken(|| "Agent access".into())
                         .detail(|| "Agents read this project's context.".into()),
                 )
                 .child(

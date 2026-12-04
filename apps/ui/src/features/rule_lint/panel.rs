@@ -315,44 +315,57 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
         }
     });
     surface(model)
-        .title_fn(word(model, Msg::RuleLintHeading))
         .child(
             view()
                 .flex_row()
                 .flex_wrap()
                 .items_center()
+                .justify_between()
                 .gap_2()
                 .child(
-                    ui::button(model, "")
-                        .label_fn(word(model, Msg::CheckRules))
-                        .icon(ui::icons::CODE)
-                        .size(ButtonSize::Small)
-                        .disabled(move || !model.get().rule_lint_ready())
-                        .loading(move || model.get().rule_lint.busy)
-                        .on_press(move || check(model)),
+                    text(word(model, Msg::RuleLintHeading))
+                        .role(AccessibilityRole::Header)
+                        .font_weight(FontWeight::SEMIBOLD),
                 )
                 .child(
-                    ui::button(model, "")
-                        .test_id("rules.author.open")
-                        .label_fn(word(model, Msg::RuleAuthorOpen))
-                        .icon(ui::icons::PLUS)
-                        .size(ButtonSize::Small)
-                        .disabled(move || !model.get().rule_lint_ready())
-                        .on_press(move || features::rule_author::open(model)),
-                )
-                .child(
-                    ui::button(model, "")
-                        .label_fn(word(model, Msg::TemplatesOpen))
-                        .icon(ui::icons::FILE)
-                        .size(ButtonSize::Small)
-                        .variant(ButtonVariant::Ghost)
-                        .on_press(move || model.update(|m| m.rule_lint.open_templates())),
-                )
-                .child(ui::info(
-                    model,
-                    word(model, Msg::RuleLintHeading),
-                    word(model, Msg::RuleLintIntro),
-                )),
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            ui::button(model, "")
+                                .label_fn(word(model, Msg::CheckRules))
+                                .icon(ui::icons::CODE)
+                                .size(ButtonSize::Small)
+                                .disabled(move || !model.get().rule_lint_ready())
+                                .loading(move || model.get().rule_lint.busy)
+                                .on_press(move || check(model)),
+                        )
+                        .child(
+                            ui::button(model, "")
+                                .test_id("rules.author.open")
+                                .label_fn(word(model, Msg::RuleAuthorOpen))
+                                .icon(ui::icons::PLUS)
+                                .size(ButtonSize::Small)
+                                .variant(ButtonVariant::Primary)
+                                .disabled(move || !model.get().rule_lint_ready())
+                                .on_press(move || features::rule_author::open(model)),
+                        )
+                        .child(
+                            ui::button(model, "")
+                                .label_fn(word(model, Msg::TemplatesOpen))
+                                .icon(ui::icons::FILE)
+                                .size(ButtonSize::Small)
+                                .variant(ButtonVariant::Ghost)
+                                .on_press(move || model.update(|m| m.rule_lint.open_templates())),
+                        )
+                        .child(ui::info(
+                            model,
+                            word(model, Msg::RuleLintHeading),
+                            word(model, Msg::RuleLintIntro),
+                        )),
+                ),
         )
         .child(dynamic(move || state_view(model, state.get())))
 }

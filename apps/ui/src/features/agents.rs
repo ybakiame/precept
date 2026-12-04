@@ -24,7 +24,7 @@ mod recent;
 mod state;
 
 use access::project_access;
-pub(crate) use configuration::level_rows;
+pub(crate) use configuration::level_rows_summary;
 use integrations::{advanced, integrations};
 pub(crate) use integrations::{exclude_dialog, pointer_dialog};
 pub(crate) use recent::{activity, activity_row};
