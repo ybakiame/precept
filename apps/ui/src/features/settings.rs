@@ -137,9 +137,9 @@ pub(crate) fn appearance(model: Signal<Model>) -> impl IntoElement {
                             .into_iter()
                             .map(move |t| theme_choice(model, t)),
                     ),
-                ),
+                )
+                .child(custom_theme::custom_theme(model)),
         )
-        .child(custom_theme::custom_theme(model))
         .child(
             surface(model)
                 .title_fn(word(model, Msg::Appearance))

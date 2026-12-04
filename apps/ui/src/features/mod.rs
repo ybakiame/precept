@@ -266,7 +266,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                 .w_full()
                 .max_w(px(ui::scale::layout::CONTENT_WIDE))
                 .flex_row()
-                .items_start()
+                .items_stretch()
                 .gap_3()
                 .style_when(compact, |s| s.flex_col().gap_2())
                 .child(view().flex_1().min_w_0().child(daemon(model)))

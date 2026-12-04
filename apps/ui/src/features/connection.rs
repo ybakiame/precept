@@ -17,7 +17,8 @@ use precept_ui_core::{
 };
 use tokens::palette;
 use ui::{
-    BadgeVariant, ButtonSize, ButtonVariant, badge, button, field, input, radio_group, scale, tabs,
+    BadgeVariant, ButtonSize, ButtonVariant, badge, button, field, input, radio_group, scale,
+    surface, tabs,
 };
 
 /// Applies the draft (if valid), reads through it and saves it for the next launch.
@@ -237,15 +238,20 @@ pub(crate) fn connection(model: Signal<Model>, show_next: bool) -> impl IntoElem
             move || model.get().connection_draft.target == Target::Synthetic,
             move || select(model, Target::Synthetic, None),
         );
-    view()
-        .gap_4()
-        .max_w(px(scale::layout::CONTENT))
+    let card = surface(model)
+        .title_fn(word(model, Msg::Connection))
         .child(targets)
-        .child({
-            // Rebuild the body only when the target changes, never per keystroke.
-            let target = computed(move || model.get().connection_draft.target);
-            dynamic(move || body(model, target.get()))
-        })
+        .child(
+            view()
+                .pt_2()
+                .border_t_1()
+                .border_color(move || palette(model).hairline)
+                .child({
+                    // Rebuild the body only when the target changes, never per keystroke.
+                    let target = computed(move || model.get().connection_draft.target);
+                    dynamic(move || body(model, target.get()))
+                }),
+        )
         .child(
             view()
                 .gap_1()
@@ -303,7 +309,12 @@ pub(crate) fn connection(model: Signal<Model>, show_next: bool) -> impl IntoElem
                             shell::go_setup(model, precept_ui_core::SetupTab::Profile)
                         }),
                 ),
-        )
+        );
+    view()
+        .w_full()
+        .gap_4()
+        .max_w(px(scale::layout::CONTENT))
+        .child(card)
 }
 
 fn body(model: Signal<Model>, target: Target) -> AnyElement {

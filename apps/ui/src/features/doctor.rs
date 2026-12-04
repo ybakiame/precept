@@ -58,6 +58,13 @@ fn row(model: Signal<Model>, index: usize, c: Check) -> impl IntoElement {
         .style_when(move || index > 0, |s| s.border_t_1())
         .border_color(move || palette(model).hairline)
         .child(
+            text(format!("{:02}", index + 1))
+                .tabular_nums()
+                .font_family(crate::ui::fonts::UI_MONO)
+                .text_size(px(scale::text::CAPTION))
+                .text_color(move || palette(model).muted),
+        )
+        .child(
             view()
                 .flex_1()
                 .min_w_0()

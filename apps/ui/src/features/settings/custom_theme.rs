@@ -8,7 +8,7 @@ use precept_ui_core::{
     i18n::Msg,
 };
 use tokens::palette;
-use ui::{ButtonSize, ButtonVariant, button, scale, surface};
+use ui::{ButtonSize, ButtonVariant, button, scale};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Seed {
@@ -405,11 +405,15 @@ pub(super) fn custom_theme(model: Signal<Model>) -> impl IntoElement {
                         }),
                 ),
         );
-    surface(model).child(
-        nsh_base::collapsible()
-            .open(expanded)
-            .reveal(true)
-            .content(body)
-            .child(header),
-    )
+    view()
+        .pt_2()
+        .border_t_1()
+        .border_color(move || palette(model).hairline)
+        .child(
+            nsh_base::collapsible()
+                .open(expanded)
+                .reveal(true)
+                .content(body)
+                .child(header),
+        )
 }

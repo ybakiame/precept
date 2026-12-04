@@ -118,7 +118,51 @@ pub(super) fn export_form(model: Signal<Model>) -> impl IntoElement {
                     view()
                         .flex_row()
                         .flex_wrap()
+                        .items_center()
+                        .justify_between()
                         .gap_2()
+                        .child(
+                            view()
+                                .flex_row()
+                                .flex_wrap()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    button(model, "")
+                                        .label_fn(word(model, Msg::SyncGeneratePassword))
+                                        .variant(ButtonVariant::Ghost)
+                                        .disabled(move || busy(model))
+                                        .on_press(move || {
+                                            match precept_ui_client::sync_files::operation_id() {
+                                                Ok(password) => model.update(|m| {
+                                                    m.sync.export.passphrase = password.into();
+                                                    m.sync.export.show_password = true;
+                                                }),
+                                                Err(code) => workflow::fail(model, code),
+                                            }
+                                        }),
+                                )
+                                .child(
+                                    button(model, "")
+                                        .label_fn(move || {
+                                            let m = model.get();
+                                            m.word(if m.sync.export.show_password {
+                                                Msg::SyncHidePassword
+                                            } else {
+                                                Msg::SyncShowPassword
+                                            })
+                                            .into()
+                                        })
+                                        .variant(ButtonVariant::Ghost)
+                                        .disabled(move || busy(model))
+                                        .on_press(move || {
+                                            model.update(|m| {
+                                                m.sync.export.show_password =
+                                                    !m.sync.export.show_password
+                                            })
+                                        }),
+                                ),
+                        )
                         .child(
                             button(model, "")
                                 .label_fn(word(model, Msg::SyncExportConfirm))
@@ -135,38 +179,6 @@ pub(super) fn export_form(model: Signal<Model>) -> impl IntoElement {
                                         || m.sync.export.output_path.trim().is_empty()
                                 })
                                 .on_press(move || workflow::export(model)),
-                        )
-                        .child(
-                            button(model, "")
-                                .label_fn(word(model, Msg::SyncGeneratePassword))
-                                .disabled(move || busy(model))
-                                .on_press(
-                                    move || match precept_ui_client::sync_files::operation_id() {
-                                        Ok(password) => model.update(|m| {
-                                            m.sync.export.passphrase = password.into();
-                                            m.sync.export.show_password = true;
-                                        }),
-                                        Err(code) => workflow::fail(model, code),
-                                    },
-                                ),
-                        )
-                        .child(
-                            button(model, "")
-                                .label_fn(move || {
-                                    let m = model.get();
-                                    m.word(if m.sync.export.show_password {
-                                        Msg::SyncHidePassword
-                                    } else {
-                                        Msg::SyncShowPassword
-                                    })
-                                    .into()
-                                })
-                                .disabled(move || busy(model))
-                                .on_press(move || {
-                                    model.update(|m| {
-                                        m.sync.export.show_password = !m.sync.export.show_password
-                                    })
-                                }),
                         ),
                 ),
         )
@@ -206,20 +218,22 @@ pub(super) fn import_form(model: Signal<Model>) -> impl IntoElement {
                         }),
                 ))
                 .child(
-                    button(model, "")
-                        .label_fn(word(model, Msg::SyncPreview))
-                        .variant(ButtonVariant::Primary)
-                        .loading(move || {
-                            let m = model.get();
-                            m.sync.busy && m.sync.form_action == Some(FormAction::Preview)
-                        })
-                        .disabled(move || {
-                            let m = model.get();
-                            busy(model)
-                                || m.sync.import.envelope_path.trim().is_empty()
-                                || m.sync.import.passphrase.is_empty()
-                        })
-                        .on_press(move || workflow::preview(model)),
+                    view().flex_row().justify_end().child(
+                        button(model, "")
+                            .label_fn(word(model, Msg::SyncPreview))
+                            .variant(ButtonVariant::Primary)
+                            .loading(move || {
+                                let m = model.get();
+                                m.sync.busy && m.sync.form_action == Some(FormAction::Preview)
+                            })
+                            .disabled(move || {
+                                let m = model.get();
+                                busy(model)
+                                    || m.sync.import.envelope_path.trim().is_empty()
+                                    || m.sync.import.passphrase.is_empty()
+                            })
+                            .on_press(move || workflow::preview(model)),
+                    ),
                 ),
         )
 }

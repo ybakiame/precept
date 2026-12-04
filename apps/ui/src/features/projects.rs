@@ -458,8 +458,60 @@ fn list(model: Signal<Model>) -> impl IntoElement {
         (live, entries, m.locale)
     });
     surface(model)
-        .title_fn(word(model, Msg::ManagedWorkspaces))
-        .child(note(model, |_| Some(Msg::WorkspacesIntro)))
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(180.0))
+                        .gap_0p5()
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    text(move || model.get().word(Msg::ManagedWorkspaces))
+                                        .role(AccessibilityRole::Header)
+                                        .font_weight(FontWeight::SEMIBOLD),
+                                )
+                                .child(dynamic(move || {
+                                    let count = entries.get().1.len();
+                                    if count > 0 {
+                                        badge(model, count.to_string())
+                                            .variant(BadgeVariant::Neutral)
+                                            .into_element()
+                                    } else {
+                                        view().into_element()
+                                    }
+                                })),
+                        )
+                        .child(note(model, |_| Some(Msg::WorkspacesIntro))),
+                )
+                .child(
+                    view()
+                        .style_when(
+                            move || {
+                                let m = model.get();
+                                !m.live || m.project_add.open || entries.get().1.is_empty()
+                            },
+                            |s| s.hidden(),
+                        )
+                        .child(
+                            button(model, "")
+                                .label_fn(word(model, Msg::AddProject))
+                                .icon(icons::PLUS)
+                                .size(ButtonSize::Small)
+                                .variant(ButtonVariant::Primary)
+                                .on_press(move || model.update(|m| m.project_add.open = true)),
+                        ),
+                ),
+        )
         .child(dynamic(move || {
             let (live, entries, _) = entries.get();
             if entries.is_empty() {
@@ -744,23 +796,6 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
             view()
                 .style_when(move || model.get().live, |s| s.hidden())
                 .child(note(model, |m| (!m.live).then_some(Msg::DemoProjects))),
-        )
-        .child(
-            view()
-                .items_start()
-                .style_when(
-                    move || {
-                        let m = model.get();
-                        !m.live || m.project_add.open
-                    },
-                    |s| s.hidden(),
-                )
-                .child(
-                    button(model, "")
-                        .label_fn(word(model, Msg::AddProject))
-                        .icon(icons::PLUS)
-                        .on_press(move || model.update(|m| m.project_add.open = true)),
-                ),
         )
         .child(
             view()
