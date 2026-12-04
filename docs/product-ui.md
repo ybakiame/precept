@@ -189,16 +189,19 @@ unshared), and the commit-scoped pre-tool gate (`project.gate`). Integrations us
 expanded by pressing `Configure`, defaulting to the primary Claude Code card when
 no harness is connected yet) appear in an active wrapping grid showing each
 agent's live connection badge (`Hooks + MCP`, `Hooks only`, `MCP only`,
-`Not connected`, or `Not checked`) and supported switches, while remaining
+`Not connected`, or `Not checked`, from the session-start hook and MCP entry
+only) and supported switches, while remaining
 unconnected harnesses stay folded in a quiet **Available harnesses** directory
 list below with per-harness `Configure` expansion:
 
 - **Claude Code** (full-width card): MCP server (`~/.claude.json`), SessionStart
-  hook, PreTool gate hook, PostRead stale-document warning hook, and PreCompact
-  reminder hook (`~/.claude/settings.json`).
+  hook, PreTool gate hook, PostRead stale-document warning hook, PreCompact
+  reminder hook, and **Correction reminder** (`~/.claude/settings.json`).
+  The correction reminder checks the developer's message locally on submission
+  and never sends the message to Precept.
 - **Qoder** (`~/.qoder/settings.json`) and **Qoder CN** (`~/.qoder-cn/settings.json`),
   placed side-by-side when wide: each reads Claude Code's hook shape and offers
-  the same five switches as Claude Code. Hooks stay in their user file; MCP is a
+  the same switches as Claude Code. Hooks stay in their user file. MCP is a
   shared project-local switch in `<project>/.qoder/settings.local.json`, whose
   entry includes the daemon-derived project `cwd`. Enabling it previews both the
   project file and removal of the old user-level MCP entry, then re-reads MCP
@@ -210,7 +213,7 @@ list below with per-harness `Configure` expansion:
 - **WorkBuddy** (`~/.workbuddy/settings.json`, `~/.workbuddy/mcp.json`), **WorkBuddy
   AI** (`~/.workbuddy-ai/settings.json`, `~/.workbuddy-ai/mcp.json`) and
   **CodeBuddy** (`~/.codebuddy/settings.json`, `~/.codebuddy/mcp.json`), in one
-  wrapping row: each reads Claude Code's hook shape and offers the same five
+  wrapping row: each reads Claude Code's hook shape and offers the same
   switches as Claude Code. WorkBuddy and WorkBuddy AI are separate editions with
   separate data roots; CodeBuddy's CN and international editions share one root.
 - **Codex** (`~/.codex/config.toml`, `~/.codex/hooks.json`), **Antigravity**
@@ -227,9 +230,9 @@ list below with per-harness `Configure` expansion:
   could include it, or already committed), and a
   concise `precept skill --out <skills>/precept-connect` hint for other harnesses.
 
-When entries in the agents' configuration still name an older Precept
-installation, a banner above the agent cards lists each outdated or broken entry
-(agent, project, event, old and new program) and offers **Update all**. Manual
+When the daemon reports outdated or broken integration entries, a banner above
+the agent cards lists each entry (agent, project, event, old and new program) and
+offers **Update all**. Manual
 setup — JSON/TOML snippets for Windows or other MCP clients and the exact
 hook command (`--vendor <claude|codex|kimi|antigravity|qoder|qoder_cn|workbuddy|workbuddy_ai|codebuddy>`) — is folded under
 **Advanced: manual setup**, whose open state persists across tab switches.
@@ -263,12 +266,19 @@ nothing else is editable here. The page explains that sessions are agents'
 notes, not rules, and that agents write them only where agent writes are allowed.
 
 **Memory** (in the Workspace group, after Sessions) shows the selected project's
-memory: a counts line by kind with Refresh and **Clear all…** (confirmed), then
-one card per kind (Environment, Cautions, Lessons, Attempts), heaviest first.
+memory with a single toolbar for search, state filters, Refresh and
+**Clear all…** (confirmed). A summary counts notes by kind and calls out any
+disputes. The list groups notes by kind (Environment, Cautions, Lessons,
+Attempts), heaviest first.
 Each note shows its title, first line, who wrote it and when, how often it was
 reaffirmed and recalled (or that it never was, so unused notes can be pruned),
-and badges for pinned, changed often lately, fading, edited by you and
-resolved (an attempt a lesson resolved). A note opens a sheet with its weight
+and badges for states such as pinned, fading and disputed. **Current** hides
+resolved and replaced notes by default. **History** shows them, and a replaced
+note's **Replaced by** link opens the newer note's sheet from the list or switches
+to it from the original note's sheet. The
+**Disputed** filter shows notes that need a decision. Their sheets show who
+disputed the note, when and why. **Keep it** clears the dispute and keeps the
+current text, while **Forget…** confirms deletion. A note's sheet shows its weight
 and the reasons (kind, pin, confirmations, recalls, your edit, fading), the
 lesson that resolved it or the attempts it resolved (each opens in the sheet),
 its text, a **Pinned** switch, **Edit…** (title and text; kept as your
@@ -461,8 +471,10 @@ agent's connection level, then the task to resume and the suggestions waiting
 (side-by-side when wide). The daemon's state is the sidebar's status row; target,
 transport, versions and timing are in Diagnostics. Above these details, the
 **Recommended next step** card chooses from observed state:
-incomplete setup, waiting suggestions, unshared agent access, an empty preference
-set, or the normal Handoff/Review route. It never infers success from unread data
+incomplete setup, waiting suggestions, outdated or broken agent entries,
+unshared agent access, an empty preference set, or the normal Handoff/Review
+route. The outdated or broken entries recommendation opens Agents for review
+and update. The card never infers success from unread data
 and every action opens the existing guarded workflow. The
 Handoff page shows the task (objective, next action), **Before you continue** (the
 daemon's resume warnings in the operator's language and a short worktree
@@ -517,14 +529,16 @@ side above **Doctor** (stacked in the compact layout). Doctor has one row per li
 agent needs to receive the selected workspace's context, in the order a fix usually
 has to happen (daemon,
 Profile and writes, workspace registration and agent sharing, preferences
-delivered and waiting, repository rules (invalid files, failing checks, files not
+delivered and waiting, disputed memory notes waiting for a decision, repository rules (invalid files, failing checks, files not
 committed) and the pre-tool gate (switch, gate hooks; reported as set up, never as
-enforcement achieved), each harness's session-start hook, connection by agent (OK when one agent has
-hooks + MCP), the AGENTS.md section,
+enforcement achieved), each harness's session-start hook and every supported
+correction reminder, connection by agent (OK when one agent has the session-start
+hook and MCP), the AGENTS.md section,
 agent reads since the daemon started). Each row shows what was observed and one of
 OK, Look, Problem, Off or Not read; a value that was not read is never shown as a
 pass. A row that can be fixed has **Fix…**, which opens the page where the change
-is made; Doctor itself writes nothing. **Check again** re-reads; **Copy report**
+is made. The disputed memory row opens Memory with **Disputed** selected. Doctor
+itself writes nothing. **Check again** re-reads. **Copy report**
 copies the rows as text without paths, preference values, commands or
 credentials. The raw daemon and evidence lines stay below.
 

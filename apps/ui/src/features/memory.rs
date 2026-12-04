@@ -20,8 +20,7 @@ pub(crate) fn load(model: Signal<Model>, project: String) {
     model.update(|m| {
         let s = &mut m.memory;
         if s.project.as_deref() != Some(project.as_str()) {
-            s.list = None;
-            s.open = None;
+            *s = Default::default();
         }
         s.project = Some(project.clone());
         s.busy = true;
@@ -53,26 +52,30 @@ pub(crate) fn load(model: Signal<Model>, project: String) {
     );
 }
 
-/// Keeps the page aligned with the sidebar's current project while shown.
+/// Keeps the page aligned with the sidebar's current project while shown,
+/// and reads it afresh each time Diagnostics opens (its disputed-notes check).
 pub(crate) fn watch(model: Signal<Model>) {
     let ready = computed(move || {
         let m = model.get();
+        let diagnostics = shell::current(&m) == shell::Destination::Diagnostics;
         (
-            m.memory_page && m.live && m.data.is_some(),
+            (m.memory_page || diagnostics) && m.live && m.data.is_some(),
+            diagnostics,
             m.epoch,
             m.selected_project.clone(),
         )
     });
     effect(move || {
-        let (shown, epoch, project) = ready.get();
+        let (shown, diagnostics, epoch, project) = ready.get();
         if !shown {
             untracked(|| model.update(|m| m.memory.loaded_key = None));
             return;
         }
         if let Some(project) = project {
             untracked(|| {
-                if model.get_untracked().memory.loaded_key.as_ref()
-                    != Some(&(epoch, project.clone()))
+                if diagnostics
+                    || model.get_untracked().memory.loaded_key.as_ref()
+                        != Some(&(epoch, project.clone()))
                 {
                     load(model, project);
                 }
@@ -88,9 +91,16 @@ fn change(
     params: serde_json::Value,
     done: impl FnOnce(&mut Model) + 'static,
 ) {
-    let Some(project) = model.get().memory.project.clone() else {
+    let m = model.get_untracked();
+    let Some(project) = m
+        .memory
+        .project
+        .clone()
+        .filter(|p| Some(p) == m.selected_project.as_ref())
+    else {
         return;
     };
+    let epoch = m.epoch;
     let mut params = params;
     params["project"] = project.clone().into();
     model.update(|m| {
@@ -98,13 +108,21 @@ fn change(
         m.memory.error = None;
     });
     super::profile::call(model, method, params, move |model, m, r| {
+        if m.epoch != epoch || m.selected_project.as_ref() != Some(&project) {
+            return;
+        }
         m.memory.busy = false;
         match r {
             Ok(_) => done(m),
             Err("Conflict") => m.memory.error = Some(m.word(Msg::MemoryTitleTaken).into()),
             Err(code) => m.memory.error = Some(code.into()),
         }
-        spawn(async move { load(model, project) });
+        spawn(async move {
+            let m = model.get_untracked();
+            if m.epoch == epoch && m.selected_project.as_ref() == Some(&project) {
+                load(model, project);
+            }
+        });
     });
 }
 
@@ -137,7 +155,7 @@ fn save_edit(model: Signal<Model>) {
     );
 }
 
-fn restore(model: Signal<Model>, id: String, index: usize) {
+fn restore(model: Signal<Model>, id: String, index: Option<usize>) {
     change(
         model,
         "memories.restore",
@@ -246,6 +264,11 @@ fn badges(model: Signal<Model>, m: &Model, e: &Entry) -> AnyElement {
             Msg::MemoryResolved,
             BadgeVariant::Success,
         ),
+        (
+            e.disputed.is_some(),
+            Msg::MemoryDisputed,
+            BadgeVariant::Warning,
+        ),
     ] {
         if on {
             row = row.child(badge(model, m.word(msg)).variant(variant));
@@ -275,6 +298,39 @@ fn byline(m: &Model, e: &Entry) -> String {
             .replace("{by}", &author(m.locale, e.by.as_deref()))
             .replace("{time}", &date_time(e.updated_ms)),
         usage(m.locale, e)
+    )
+}
+
+fn replacement_link(
+    model: Signal<Model>,
+    m: &Model,
+    e: &Entry,
+    in_list: bool,
+) -> Option<AnyElement> {
+    let id = e.replaced_by.as_ref()?;
+    let Some(target) = m.memory.list.iter().flatten().find(|note| note.id == *id) else {
+        return Some(caption(
+            model,
+            m.word(Msg::MemoryReplacementMissing).to_owned(),
+        ));
+    };
+    let id = target.id.clone();
+    let template = m.word(Msg::MemoryReplacedBy);
+    let spoken = template.replace("{title}", &target.title);
+    let title =
+        precept_ui_core::presentation::preview_line(&target.title, if in_list { 30 } else { 50 });
+    Some(
+        button(model, template.replace("{title}", &title))
+            .test_id(if in_list {
+                "memory.history.open-replacement"
+            } else {
+                "memory.open-replacement"
+            })
+            .spoken(move || spoken.clone().into())
+            .size(ButtonSize::Small)
+            .variant(ButtonVariant::Ghost)
+            .on_press(move || model.update(|m| m.memory.open = Some(id.clone())))
+            .into_element(),
     )
 }
 
@@ -355,6 +411,7 @@ fn row(model: Signal<Model>, e: &Entry) -> AnyElement {
                 // Who and when; the ranking and its reasons are in the note's sheet.
                 .child(caption(model, byline(&m, e))),
         )
+        .children(replacement_link(model, &m, e, true))
         .into_element()
 }
 
@@ -391,7 +448,9 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
                 let pin_id = e.id.clone();
                 let edit = e.clone();
                 let delete_id = e.id.clone();
+                let keep_id = e.id.clone();
                 let propose = e.clone();
+                let disputed = e.disputed.is_some();
                 let mut body = view()
                     .gap_4()
                     .child(
@@ -402,8 +461,21 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
                                 model,
                                 format!("{} · {}", m.word(e.kind.heading()), byline(&m, &e)),
                             ))
+                            .children(e.disputed.as_ref().map(|dispute| {
+                                caption(
+                                    model,
+                                    m.word(Msg::MemoryDisputeDetail)
+                                        .replace("{time}", &date_time(dispute.at_ms))
+                                        .replace("{by}", &author(m.locale, dispute.by.as_deref()))
+                                        .replace("{reason}", &dispute.reason),
+                                )
+                            }))
                             .child(caption(model, why(m.locale, &e)))
                             .children(stamps(&m, &e).map(|line| caption(model, line))),
+                    )
+                    .children(
+                        replacement_link(model, &m, &e, false)
+                            .map(|link| view().flex_row().child(link)),
                     )
                     // The lesson that resolved this attempt, or the attempts
                     // this lesson resolved; each opens in this sheet.
@@ -461,6 +533,14 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
                             .flex_row()
                             .flex_wrap()
                             .gap_2()
+                            .children(disputed.then(|| {
+                                button(model, "")
+                                    .test_id("memory.keep-disputed")
+                                    .label_fn(word(model, Msg::MemoryKeep))
+                                    .size(ButtonSize::Small)
+                                    .disabled(move || model.get().memory.busy)
+                                    .on_press(move || restore(model, keep_id.clone(), None))
+                            }))
                             .child(
                                 button(model, "")
                                     .label_fn(word(model, Msg::MemoryEdit))
@@ -485,7 +565,19 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
                             )
                             .child(
                                 button(model, "")
-                                    .label_fn(word(model, Msg::MemoryDelete))
+                                    .test_id(if disputed {
+                                        "memory.forget-disputed"
+                                    } else {
+                                        "memory.delete"
+                                    })
+                                    .label_fn(word(
+                                        model,
+                                        if disputed {
+                                            Msg::MemoryForget
+                                        } else {
+                                            Msg::MemoryDelete
+                                        },
+                                    ))
                                     .variant(ButtonVariant::Danger)
                                     .size(ButtonSize::Small)
                                     .disabled(move || model.get().memory.busy)
@@ -532,7 +624,7 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
                                             .variant(ButtonVariant::Ghost)
                                             .icon(ui::icons::UNDO)
                                             .disabled(move || model.get().memory.busy)
-                                            .on_press(move || restore(model, id.clone(), i)),
+                                            .on_press(move || restore(model, id.clone(), Some(i))),
                                     ),
                                 ),
                         );
@@ -680,44 +772,48 @@ fn delete_batch_dialog(model: Signal<Model>) -> impl IntoElement {
 
 fn filter_controls(model: Signal<Model>, list: &[Entry]) -> impl IntoElement {
     let counts = [
-        (StateFilter::All, Msg::MemoryFilterAll, list.len()),
+        (
+            StateFilter::Current,
+            Msg::MemoryFilterCurrent,
+            "memory.state.all",
+        ),
         (
             StateFilter::Fading,
             Msg::MemoryFilterFading,
-            list.iter().filter(|e| e.fading).count(),
+            "memory.state.fading",
         ),
         (
-            StateFilter::Resolved,
-            Msg::MemoryFilterResolved,
-            list.iter().filter(|e| e.resolved_by.is_some()).count(),
+            StateFilter::History,
+            Msg::MemoryFilterHistory,
+            "memory.state.resolved",
         ),
         (
             StateFilter::Unstable,
             Msg::MemoryFilterUnstable,
-            list.iter().filter(|e| e.unstable).count(),
+            "memory.state.unstable",
         ),
         (
             StateFilter::Pinned,
             Msg::MemoryFilterPinned,
-            list.iter().filter(|e| e.pinned).count(),
+            "memory.state.pinned",
+        ),
+        (
+            StateFilter::Disputed,
+            Msg::MemoryDisputed,
+            "memory.state.disputed",
         ),
     ];
     let prunable_count = prunable_ids(list).len();
     let chips = counts.into_iter().fold(
         view().flex_row().flex_wrap().items_center().gap_1(),
-        |row, (state, msg, count)| {
+        |row, (state, msg, id)| {
+            let count = list.iter().filter(|e| matches_filter(e, "", state)).count();
             row.child(
                 button(model, "")
-                    .test_id(match state {
-                        StateFilter::All => "memory.state.all",
-                        StateFilter::Fading => "memory.state.fading",
-                        StateFilter::Resolved => "memory.state.resolved",
-                        StateFilter::Unstable => "memory.state.unstable",
-                        StateFilter::Pinned => "memory.state.pinned",
-                    })
+                    .test_id(id)
                     .label_fn(move || {
                         let m = model.get();
-                        if state == StateFilter::All {
+                        if state == StateFilter::Current {
                             m.word(msg).into()
                         } else {
                             format!("{} ({count})", m.word(msg)).into()
@@ -953,8 +1049,8 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
             };
             let summary_line = text(move || {
                 let m = model.get();
-                let list = m.memory.list.clone().unwrap_or_default();
-                Kind::ALL
+                let list = m.memory.list.as_deref().unwrap_or_default();
+                let mut parts = Kind::ALL
                     .iter()
                     .map(|k| {
                         format!(
@@ -963,8 +1059,15 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                             list.iter().filter(|e| e.kind == *k).count()
                         )
                     })
-                    .collect::<Vec<_>>()
-                    .join(" · ")
+                    .collect::<Vec<_>>();
+                let disputed = m.memory.disputed_count();
+                if disputed > 0 {
+                    parts.push(
+                        m.word(Msg::MemoryDisputeCount)
+                            .replace("{n}", &disputed.to_string()),
+                    );
+                }
+                parts.join(" · ")
             })
             .text_size(px(scale::text::CAPTION))
             .text_color(move || palette(model).muted);
@@ -981,4 +1084,58 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
         .child(delete_dialog(model))
         .child(clear_dialog(model))
         .child(delete_batch_dialog(model))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nsh_engine::{EngineConfig, Root};
+
+    #[component]
+    fn MemoryCorrections() -> impl IntoElement {
+        let mut state = Model::fixture();
+        state.memory_page = true;
+        state.memory.list = Some(precept_ui_core::memory::parse(serde_json::json!({"entries":[
+            {"id":"aaaaaaaaaaaaaaaa","kind":"lesson","title":"Old advice","body":"Earlier advice",
+             "updated_ms":1,"weight":40.0,"replaced_by":"bbbbbbbbbbbbbbbb"},
+            {"id":"bbbbbbbbbbbbbbbb","kind":"lesson","title":"New advice","body":"Current advice",
+             "updated_ms":2,"weight":40.0,"disputed":{"by":"codex","at_ms":3,"reason":"Fixture changed"}}
+        ]})).unwrap());
+        let model = signal(state);
+        nsh_core::element::desktop::window()
+            .id("main")
+            .content(move || scroll().child(page(model)))
+            .into_element()
+    }
+
+    #[test]
+    fn dispute_controls_and_replacement_link_are_accessible_in_the_memory_sheet() {
+        let mut config = EngineConfig::new(Root::of::<MemoryCorrections>());
+        config.viewport = Size::new(px(1180.0), px(800.0));
+        let mut app = nsh_testing::Headless::start(config).unwrap();
+        app.wait_for("Disputed (1)").unwrap();
+        assert!(
+            !app.screen()
+                .matches("role:button[Open memory note Old advice]")
+                .unwrap()
+        );
+        app.press("id:memory.state.disputed").unwrap();
+        app.press("Open memory note New advice").unwrap();
+        app.wait_for("Disputed").unwrap();
+        app.wait_for("text:Disputed by Codex on 1970-01-01 00:00 UTC · Fixture changed")
+            .unwrap();
+        assert!(app.screen().enabled("id:memory.keep-disputed").unwrap());
+        app.press("id:memory.forget-disputed").unwrap();
+        app.wait_for("Delete this note?").unwrap();
+        app.press("Cancel").unwrap();
+        app.press("Close detail").unwrap();
+        app.press("id:memory.state.resolved").unwrap();
+        app.press("id:memory.history.open-replacement").unwrap();
+        app.wait_for("Current advice").unwrap();
+        app.press("Close detail").unwrap();
+        app.press("Open memory note Old advice").unwrap();
+        app.wait_for("id:memory.open-replacement").unwrap();
+        app.press("id:memory.open-replacement").unwrap();
+        app.wait_for("Current advice").unwrap();
+    }
 }

@@ -116,6 +116,72 @@ fn connection_level_needs_both_reads_and_names_each_agent() {
 }
 
 #[test]
+fn correction_reminders_and_disputes_report_observed_project_state() {
+    let mut m = ready();
+    let rows = checks(&m);
+    assert_eq!(
+        rows.iter()
+            .filter(|c| c.title == Msg::DoctorPromptOf)
+            .count(),
+        6
+    );
+    assert_eq!(
+        find(&rows, (Msg::DoctorPromptOf, "claude")).level,
+        Level::Unknown
+    );
+    assert!(!rows.iter().any(|c| c.title == Msg::DoctorMemory));
+
+    m.agents.project = Some("alpha".into());
+    m.agents.hooks = Some(serde_json::from_value(serde_json::json!({
+        "available": true,
+        "hooks": [{"vendor":"claude","file":"settings.json","exists":true,"installed":false,
+                    "current":false,"malformed":false,"command":""}],
+        "prompt_hooks": [{"vendor":"claude","file":"settings.json","exists":true,"installed":true,
+                           "current":true,"malformed":false,"command":""}]
+    })).unwrap());
+    m.agents.mcp = Some(crate::mcp::McpEntries {
+        available: true,
+        clients: vec![crate::mcp::McpEntry {
+            client: "claude".into(),
+            ..Default::default()
+        }],
+    });
+    // A correction reminder alone is not a connection level.
+    assert_eq!(m.agents.level("claude"), Some(crate::mcp::Level::None));
+    m.agents.mcp.as_mut().unwrap().clients[0].installed = true;
+    assert_eq!(m.agents.level("claude"), Some(crate::mcp::Level::Mcp));
+    m.memory.list = Some(
+        crate::memory::parse(serde_json::json!({"entries":[{
+            "id":"aaaaaaaaaaaaaaaa","kind":"lesson","title":"Old","body":"text",
+            "updated_ms":1,"weight":40.0,"disputed":{"at_ms":2,"reason":"Fixture reason"}
+        }]}))
+        .unwrap(),
+    );
+    m.memory.loaded_key = Some((m.epoch, "alpha".into()));
+    let rows = checks(&m);
+    assert_eq!(
+        find(&rows, (Msg::DoctorPromptOf, "claude")).level,
+        Level::Ok
+    );
+    assert_eq!(find(&rows, (Msg::DoctorHookOf, "claude")).level, Level::Off);
+    let memory = find(&rows, Msg::DoctorMemory);
+    assert_eq!(
+        (memory.level, memory.fix),
+        (Level::Attention, Some(Fix::Memory))
+    );
+    assert!(memory.detail.contains('1'));
+    assert!(!report(&m, &rows).contains("Fixture reason"));
+
+    m.selected_project = Some("beta".into());
+    let rows = checks(&m);
+    assert_eq!(
+        find(&rows, (Msg::DoctorPromptOf, "claude")).level,
+        Level::Unknown
+    );
+    assert!(!rows.iter().any(|c| c.title == Msg::DoctorMemory));
+}
+
+#[test]
 fn repository_rules_and_the_gate_report_what_was_observed() {
     let mut m = ready();
     let cs = checks(&m);
@@ -155,6 +221,7 @@ fn repository_rules_and_the_gate_report_what_was_observed() {
             ..Default::default()
         }],
         compact_hooks: vec![],
+        prompt_hooks: vec![],
         gate: true,
     });
     let g = find(&checks(&m), Msg::DoctorGate).clone();

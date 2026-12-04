@@ -275,4 +275,97 @@ fn agents_notes_are_shown_restored_pinned_and_deleted() {
         &mut app,
         "Environment 0 · Cautions 1 · Lessons 0 · Attempts 0",
     );
+
+    let dispute_at = tokio_runtime(|| async {
+        let credential = precept_ipc::load_credential(&f.location, &cap).unwrap();
+        let mut agent = precept_ipc::Client::connect(&f.location, &credential)
+            .await
+            .unwrap();
+        let mut ids = Vec::new();
+        for (title, body) in [
+            ("Replace me", "Old synthetic advice"),
+            ("Worth keeping", "Current synthetic advice"),
+            ("Forget me", "Incorrect synthetic advice"),
+        ] {
+            let note = agent
+                .request(
+                    "memory.remember",
+                    json!({"kind":"lesson","title":title,"body":body}),
+                )
+                .await
+                .unwrap();
+            ids.push(note["entry"]["id"].as_str().unwrap().to_owned());
+        }
+        agent.request("memory.remember", json!({
+            "kind":"lesson","title":"Replacement lesson","body":"New synthetic advice","replaces":ids[0]
+        })).await.unwrap();
+        let mut dispute_at = 0;
+        for id in &ids[1..] {
+            let result = agent
+                .request(
+                    "memory.dispute",
+                    json!({
+                        "id": id, "reason":"The fixture changed", "client":"codex 1.0"
+                    }),
+                )
+                .await
+                .unwrap();
+            if dispute_at == 0 {
+                dispute_at = result["entry"]["disputed"]["at_ms"].as_u64().unwrap();
+            }
+        }
+        dispute_at
+    });
+    app.presses("Diagnostics").unwrap();
+    contains(&mut app, "Disputed notes waiting for your decision (2)");
+    app.presses("id:doctor.memory.fix").unwrap();
+    contains(&mut app, "Disputed 2");
+    app.presses("id:memory.state.disputed").unwrap();
+    app.presses("Open memory note Worth keeping").unwrap();
+    app.sees("Disputed").unwrap();
+    contains(
+        &mut app,
+        &format!(
+            "on {} · The fixture changed",
+            precept_ui_core::activity::date_time(dispute_at)
+        ),
+    );
+    contains(&mut app, "Disputed by Other agent · codex 1.0");
+    app.presses("id:memory.keep-disputed").unwrap();
+    wait("dispute cleared without changing the body", &|e| {
+        e.iter().any(|x| {
+            x["title"] == "Worth keeping"
+                && x["disputed"].is_null()
+                && x["body"] == "Current synthetic advice"
+        })
+    });
+    contains(&mut app, "Disputed 1");
+    app.presses("Close detail").unwrap();
+    app.presses("Open memory note Forget me").unwrap();
+    app.presses("id:memory.forget-disputed").unwrap();
+    app.sees("Delete this note?").unwrap();
+    app.presses("Cancel").unwrap();
+    assert!(
+        entries(&f)
+            .iter()
+            .any(|e| e["title"] == "Forget me" && !e["disputed"].is_null())
+    );
+    app.presses("id:memory.forget-disputed").unwrap();
+    app.presses("Delete").unwrap();
+    wait("disputed note deleted", &|e| {
+        e.iter().all(|x| x["title"] != "Forget me")
+    });
+
+    app.presses("id:memory.state.all").unwrap();
+    app.sees("Open memory note Replacement lesson").unwrap();
+    assert!(
+        !app.screen()
+            .matches("role:button[Open memory note Replace me]")
+            .unwrap()
+    );
+    app.presses("id:memory.state.resolved").unwrap();
+    app.presses("Open memory note Replace me").unwrap();
+    app.sees("Replaced by Replacement lesson").unwrap();
+    app.presses("id:memory.open-replacement").unwrap();
+    contains(&mut app, "New synthetic advice");
 }

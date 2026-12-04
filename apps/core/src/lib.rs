@@ -31,6 +31,7 @@ pub mod personal_sync;
 pub mod presentation;
 pub mod profile;
 pub mod projects;
+pub mod recommendation;
 pub mod resolution;
 pub mod rule_author;
 pub mod rule_lint;

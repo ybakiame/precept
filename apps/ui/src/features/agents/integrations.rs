@@ -20,6 +20,7 @@ fn refresh_banner(model: Signal<Model>) -> impl IntoElement {
                 "pre_tool" => Msg::FeaturePreToolGate,
                 "post_read" => Msg::FeaturePostRead,
                 "pre_compact" => Msg::FeaturePreCompact,
+                "prompt" => Msg::FeaturePrompt,
                 _ => Msg::FeatureSessionStart,
             })
             .to_owned()
@@ -119,8 +120,8 @@ fn agent_card_header(model: Signal<Model>, agent: &'static Agent) -> impl IntoEl
 }
 
 /// One agent's card: MCP, the session-start and gate hooks and, for a harness
-/// that reads Claude Code's full hook shape, the post-read warning and the
-/// pre-compaction reminder.
+/// that reads Claude Code's full hook shape, the post-read, pre-compaction
+/// and correction reminders.
 fn agent_card(model: Signal<Model>, agent: &'static Agent) -> impl IntoElement {
     let mut tiles = view()
         .gap_0()
@@ -140,7 +141,8 @@ fn agent_card(model: Signal<Model>, agent: &'static Agent) -> impl IntoElement {
                 agent,
                 "pre_compact",
                 Msg::FeaturePreCompact,
-            ));
+            ))
+            .child(hook_tile(model, agent, "prompt", Msg::FeaturePrompt));
     }
     surface(model)
         .child(agent_card_header(model, agent))
@@ -155,10 +157,9 @@ fn is_connected(m: &Model, agent: &Agent) -> bool {
             .any(|e| e.installed && e.client == agent.name)
     });
     let hook_installed = m.agents.hooks.as_ref().is_some_and(|hooks| {
-        hooks
-            .hooks
-            .iter()
-            .any(|h| h.installed && h.vendor == agent.name)
+        ["session_start", "prompt"]
+            .into_iter()
+            .any(|event| hooks.of(agent.name, event).is_some_and(|h| h.installed))
     });
     mcp_installed || hook_installed
 }

@@ -5,18 +5,7 @@ use precept_ui_core::{SetupTab, i18n::Msg};
 use tokens::palette;
 use ui::scale;
 
-/// Completion status of each runtime-setup step, from fresh daemon reads.
-pub(crate) fn step_done(m: &Model, tab: SetupTab) -> bool {
-    let data = m.data.as_ref();
-    match tab {
-        SetupTab::Connection => m.live && data.is_some(),
-        SetupTab::Profile => {
-            m.profile_info.as_ref().is_some_and(|i| i.selected)
-                || data.is_some_and(|d| d.health.schema != "Unselected")
-        }
-        SetupTab::Workspaces => data.is_some_and(|d| !d.projects.is_empty()),
-    }
-}
+pub(crate) use precept_ui_core::recommendation::step_done;
 
 /// How many of the two runtime-check steps are currently complete (0..=2).
 pub(crate) fn completed_count(m: &Model) -> u8 {

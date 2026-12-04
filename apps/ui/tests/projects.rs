@@ -516,6 +516,59 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
             .unwrap()
             .contains("keep-me")
     );
+    let reminder = "id:agents.prompt.claude";
+    app.sees("role:switch[Claude Code correction reminder]")
+        .unwrap();
+    contains(
+        &mut app,
+        "The hook checks your message locally and never sends it to Precept.",
+    );
+    app.presses(reminder).unwrap();
+    contains(
+        &mut app,
+        "On · ~/.claude/settings.json · The hook checks your message locally",
+    );
+    // The reminder alone does not count as a connection level.
+    app.sees("Not connected").unwrap();
+    let current = std::fs::read_to_string(&settings).unwrap();
+    let configured: Value = serde_json::from_str(&current).unwrap();
+    assert_eq!(configured["model"], "keep-me");
+    assert!(configured["hooks"]["UserPromptSubmit"].is_array());
+    assert!(current.contains("--event prompt"));
+
+    // Dashboard discovers an outdated command without first opening Agents.
+    let outdated = current.replace(" --vendor claude", "");
+    assert_ne!(outdated, current);
+    std::fs::write(&settings, outdated).unwrap();
+    app.presses("Dashboard").unwrap();
+    app.sees("Agent entries need updating").unwrap();
+    app.presses("id:next-step.primary").unwrap();
+    contains(&mut app, "1 agent entries need updating");
+    app.presses("id:agents-refresh-apply").unwrap();
+    contains(
+        &mut app,
+        "On · ~/.claude/settings.json · The hook checks your message locally",
+    );
+    assert!(
+        std::fs::read_to_string(&settings)
+            .unwrap()
+            .contains(" --vendor claude")
+    );
+    app.presses("Dashboard").unwrap();
+    app.wait_until(
+        "entry repair no longer recommended",
+        patience::PATIENCE,
+        |s| !s.shows("Agent entries need updating"),
+    )
+    .unwrap();
+    app.presses("Agents").unwrap();
+    app.presses(reminder).unwrap();
+    contains(&mut app, "Off · The hook checks your message locally");
+    assert!(
+        !std::fs::read_to_string(&settings)
+            .unwrap()
+            .contains("UserPromptSubmit")
+    );
     // The MCP switch writes only Precept's server entry into ~/.claude.json.
     let claude_json = f.root.path().join(".claude.json");
     std::fs::write(&claude_json, "{\n  \"numStartups\": 7\n}\n").unwrap();
@@ -537,6 +590,11 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     }
     // Kimi Code uses its user MCP JSON and TOML hook tables.
     app.presses("Configure Kimi Code").unwrap();
+    assert!(
+        !app.screen()
+            .matches("role:switch[Kimi Code correction reminder]")
+            .unwrap()
+    );
     let kimi_mcp = f.root.path().join(".kimi-code/mcp.json");
     app.presses("Kimi Code MCP server").unwrap();
     contains(&mut app, "Listed in every session · ~/.kimi-code/mcp.json");

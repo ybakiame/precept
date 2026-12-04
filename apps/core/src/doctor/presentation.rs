@@ -24,6 +24,7 @@ pub enum Fix {
     Workspaces,
     Agents,
     Review,
+    Memory,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

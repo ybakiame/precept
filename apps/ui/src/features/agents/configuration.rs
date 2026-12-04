@@ -141,6 +141,9 @@ pub(super) fn hook_detail(m: &Model, vendor: &str, event: &str) -> String {
     if !h.installed {
         return m.word(Msg::TileOff).into();
     }
+    if event == "prompt" && h.broken {
+        return m.word(Msg::HookBroken).into();
+    }
     if !h.current {
         return m.word(Msg::HookOutdated).into();
     }
@@ -153,6 +156,8 @@ pub(super) fn hook_detail(m: &Model, vendor: &str, event: &str) -> String {
         Msg::ReadHookOn
     } else if event == "pre_compact" {
         Msg::CompactHookOn
+    } else if event == "prompt" {
+        Msg::PromptHookOn
     } else if event == "pre_tool" {
         Msg::GateHookOn
     } else {
@@ -211,28 +216,48 @@ pub(super) fn hook_tile(
         "pre_tool" => Msg::GateHookSpoken,
         "post_read" => Msg::ReadHookSpoken,
         "pre_compact" => Msg::CompactHookSpoken,
+        "prompt" => Msg::PromptHookSpoken,
         _ => Msg::HookSpoken,
+    };
+    let label = move || {
+        let m = model.get();
+        m.word(spoken).replace("{name}", agent.label).into()
+    };
+    let disabled = move || {
+        let m = model.get();
+        m.agents.hook_busy.is_some()
+            || m.agents
+                .hooks
+                .as_ref()
+                .is_none_or(|h| !h.available || h.of(vendor, event).is_none_or(|s| s.malformed))
+    };
+    let change = move |on| apply_hook(model, vendor, event, on);
+    let control = match (event, vendor) {
+        ("prompt", "claude") => Some("agents.prompt.claude"),
+        ("prompt", "qoder") => Some("agents.prompt.qoder"),
+        ("prompt", "qoder_cn") => Some("agents.prompt.qoder-cn"),
+        ("prompt", "workbuddy") => Some("agents.prompt.workbuddy"),
+        ("prompt", "workbuddy_ai") => Some("agents.prompt.workbuddy-ai"),
+        ("prompt", "codebuddy") => Some("agents.prompt.codebuddy"),
+        _ => None,
     };
     agent_switch_row(
         model,
         word(model, feature_title),
-        move || hook_detail(&model.get(), vendor, event).into(),
-        ui::switch(
-            model,
-            move || {
-                let m = model.get();
-                m.word(spoken).replace("{name}", agent.label).into()
-            },
-            installed,
-            move || {
-                let m = model.get();
-                m.agents.hook_busy.is_some()
-                    || m.agents.hooks.as_ref().is_none_or(|h| {
-                        !h.available || h.of(vendor, event).is_none_or(|s| s.malformed)
-                    })
-            },
-            move |on| apply_hook(model, vendor, event, on),
-        ),
+        move || {
+            let m = model.get();
+            let status = hook_detail(&m, vendor, event);
+            if event == "prompt" {
+                format!("{status} · {}", m.word(Msg::PromptHookHelp)).into()
+            } else {
+                status.into()
+            }
+        },
+        if let Some(id) = control {
+            ui::switch_id(model, id, label, installed, disabled, change).into_element()
+        } else {
+            ui::switch(model, label, installed, disabled, change).into_element()
+        },
         true,
     )
 }
@@ -430,10 +455,9 @@ pub(crate) fn level_rows_summary(model: Signal<Model>) -> impl IntoElement {
         let connected: Vec<&'static Agent> = AGENTS
             .iter()
             .filter(|a| {
-                matches!(
-                    m.agents.level(a.name),
-                    Some(Level::Full | Level::Hooks | Level::Mcp)
-                )
+                m.agents
+                    .level(a.name)
+                    .is_some_and(|level| level != Level::None)
             })
             .collect();
         let others = AGENTS.len().saturating_sub(connected.len());

@@ -4,54 +4,24 @@
 //! label / value rows (`ui::properties`), never colon-joined strings.
 use crate::*;
 use precept_ui_core::presentation::sanitize;
-use precept_ui_core::{OnboardingStep, SetupTab, i18n::Msg};
+use precept_ui_core::{
+    SetupTab,
+    i18n::Msg,
+    recommendation::{Recommendation, recommend},
+};
 use shell::target_words;
 use tokens::palette;
 use ui::{BadgeVariant, ButtonSize, badge, button, properties, scale, surface};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Recommendation {
-    Setup(OnboardingStep),
-    Review(i64),
-    Agents(String),
-    Preference,
-    Ready,
-}
-
-fn recommend(m: &Model) -> Recommendation {
-    if !super::setup::step_done(m, SetupTab::Connection) {
-        return Recommendation::Setup(OnboardingStep::Connection);
-    }
-    if !super::setup::step_done(m, SetupTab::Profile) {
-        return Recommendation::Setup(OnboardingStep::Profile);
-    }
-    if !super::setup::step_done(m, SetupTab::Workspaces) {
-        return Recommendation::Setup(OnboardingStep::Workspace);
-    }
-    if let Some(n) = m.review_count.filter(|n| *n > 0) {
-        return Recommendation::Review(n);
-    }
-    if let Some(entry) = super::agents::active_entry(m)
-        && !entry.agents
-    {
-        return Recommendation::Agents(entry.name);
-    }
-    if m.project().is_some_and(|project| {
-        project.context.preferences.is_empty()
-            && project.context.repository_rules.is_empty()
-            && project.context.builtin_rules.is_empty()
-    }) {
-        return Recommendation::Preference;
-    }
-    Recommendation::Ready
-}
-
 /// The Dashboard's one recommended action, chosen from observed setup and work.
 /// It is guidance only: every route opens the existing workflow and its guards.
 pub(crate) fn next_step(model: Signal<Model>) -> impl IntoElement {
-    let recommendation = computed(move || recommend(&model.get()));
+    let recommendation = computed(move || {
+        let m = model.get();
+        (recommend(&m), m.locale)
+    });
     dynamic(move || {
-        let next = recommendation.get();
+        let (next, _) = recommendation.get();
         let m = model.get_untracked();
         let card = match next {
             Recommendation::Setup(_) => ui::next_action(
@@ -73,6 +43,18 @@ pub(crate) fn next_step(model: Signal<Model>) -> impl IntoElement {
                 m.word(Msg::NextStepReviewBody),
                 m.word(Msg::OpenReview),
                 move || shell::go(model, shell::Destination::Review),
+            ),
+            Recommendation::RefreshAgents { broken } => ui::next_action(
+                model,
+                icons::AGENTS,
+                m.word(if broken {
+                    Msg::NextStepRefreshBrokenTitle
+                } else {
+                    Msg::NextStepRefreshTitle
+                }),
+                m.word(Msg::NextStepRefreshBody),
+                m.word(Msg::OpenAgentsPage),
+                move || shell::go(model, shell::Destination::Agents),
             ),
             Recommendation::Agents(name) => ui::next_action(
                 model,
@@ -578,90 +560,4 @@ pub(crate) fn dashboard(model: Signal<Model>) -> impl IntoElement {
         .child(next_step(model))
         .child(quick_status_strip(model, p))
         .child(columns)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn ready() -> Model {
-        let mut model = Model::fixture();
-        model.live = true;
-        *model.profile_info = Some(precept_ui_core::operator::ProfileInfo {
-            selected: true,
-            ..Default::default()
-        });
-        std::sync::Arc::make_mut(model.data.as_mut().unwrap()).directory =
-            vec![precept_ui_core::ProjectEntry {
-                name: "alpha".into(),
-                label: None,
-                root: String::new(),
-                state: "ready".into(),
-                agents: true,
-                propose: false,
-                gate: false,
-                builtins: Vec::new(),
-            }];
-        model
-    }
-
-    #[test]
-    fn recommendations_prioritize_setup_then_review_then_agent_access() {
-        let mut model = ready();
-        model.review_count = Some(3);
-        assert_eq!(recommend(&model), Recommendation::Review(3));
-
-        std::sync::Arc::make_mut(model.data.as_mut().unwrap())
-            .directory
-            .iter_mut()
-            .for_each(|entry| {
-                entry.agents = false;
-            });
-        assert!(matches!(recommend(&model), Recommendation::Review(3)));
-        model.review_count = None;
-        assert!(matches!(
-            recommend(&model),
-            Recommendation::Agents(name) if name == "alpha"
-        ));
-
-        std::sync::Arc::make_mut(model.data.as_mut().unwrap())
-            .directory
-            .iter_mut()
-            .for_each(|entry| {
-                entry.agents = true;
-            });
-        let ctx = &mut std::sync::Arc::make_mut(model.data.as_mut().unwrap()).projects[0].context;
-        ctx.preferences.clear();
-        ctx.repository_rules.clear();
-        ctx.builtin_rules.clear();
-        assert_eq!(recommend(&model), Recommendation::Preference);
-    }
-
-    #[test]
-    fn incomplete_setup_is_always_the_first_recommendation() {
-        let mut model = ready();
-        model.review_count = Some(9);
-        model.live = false;
-        assert_eq!(
-            recommend(&model),
-            Recommendation::Setup(OnboardingStep::Connection)
-        );
-        model.live = true;
-        model.profile_info.as_mut().unwrap().selected = false;
-        std::sync::Arc::make_mut(model.data.as_mut().unwrap())
-            .health
-            .schema = "Unselected".into();
-        assert_eq!(
-            recommend(&model),
-            Recommendation::Setup(OnboardingStep::Profile)
-        );
-        model.profile_info.as_mut().unwrap().selected = true;
-        std::sync::Arc::make_mut(model.data.as_mut().unwrap())
-            .projects
-            .clear();
-        assert_eq!(
-            recommend(&model),
-            Recommendation::Setup(OnboardingStep::Workspace)
-        );
-    }
 }

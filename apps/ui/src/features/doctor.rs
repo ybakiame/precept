@@ -2,7 +2,7 @@
 //! workspace, each with what it saw and a way to the page that fixes it.
 //! Read-only: nothing here writes; Check again re-reads, Copy report copies
 //! text without paths, values or credentials.
-use super::{agents, profile};
+use super::{agents, memory, profile};
 use crate::*;
 use precept_ui_core::{
     SetupTab,
@@ -32,17 +32,25 @@ fn fix(model: Signal<Model>, to: Fix) {
         Fix::Workspaces => shell::go_setup(model, SetupTab::Workspaces),
         Fix::Agents => shell::go(model, shell::Destination::Agents),
         Fix::Review => shell::go(model, shell::Destination::Review),
+        Fix::Memory => {
+            model.update(|m| {
+                m.memory.filter.clear();
+                m.memory.state_filter = precept_ui_core::memory::StateFilter::Disputed;
+            });
+            shell::go(model, shell::Destination::Memory);
+        }
     }
 }
 
 /// Re-reads everything the checks use: the snapshot, the Profile, the review
-/// count and the selected workspace's integrations and activity.
+/// count and the selected workspace's integrations, activity and memory.
 fn recheck(model: Signal<Model>) {
     load(model);
     profile::read(model);
     profile::count(model);
     if let Some(name) = model.get().selected_project.clone() {
-        agents::fetch(model, name);
+        agents::fetch(model, name.clone());
+        memory::load(model, name);
     }
 }
 
@@ -79,13 +87,16 @@ fn row(model: Signal<Model>, index: usize, c: Check) -> impl IntoElement {
         .child(badge(model, m.word(doctor::level_word(c.level))).variant(variant(c.level)));
     if let Some(to) = c.fix {
         let spoken = m.word(Msg::DoctorFixSpoken).replace("{name}", &title);
-        row = row.child(
-            button(model, "")
-                .label_fn(word(model, Msg::DoctorFix))
-                .spoken(move || spoken.clone().into())
-                .size(ButtonSize::Small)
-                .on_press(move || fix(model, to)),
-        );
+        let action = button(model, "")
+            .label_fn(word(model, Msg::DoctorFix))
+            .spoken(move || spoken.clone().into())
+            .size(ButtonSize::Small)
+            .on_press(move || fix(model, to));
+        row = row.child(if to == Fix::Memory {
+            action.test_id("doctor.memory.fix")
+        } else {
+            action
+        });
     }
     row
 }

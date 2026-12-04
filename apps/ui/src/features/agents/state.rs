@@ -15,22 +15,13 @@ pub(super) fn caption(
     .text_color(move || palette(model).muted)
 }
 
+pub(crate) use precept_ui_core::projects::active_entry;
+
 pub(super) fn directory(m: &Model) -> Vec<ProjectEntry> {
     m.data
         .as_ref()
         .map(|d| d.directory.clone())
         .unwrap_or_default()
-}
-
-pub(crate) fn active_entry(m: &Model) -> Option<ProjectEntry> {
-    let entries = directory(m);
-    let wanted = m
-        .selected_project
-        .as_deref()
-        .or(m.agents.project.as_deref());
-    wanted
-        .and_then(|name| entries.iter().find(|e| e.name == name).cloned())
-        .or_else(|| entries.into_iter().next())
 }
 
 /// Where the MCP client runs: a Windows client reaches a WSL daemon through
@@ -54,7 +45,7 @@ pub(super) fn current_snippet(m: &Model) -> Option<String> {
         .flatten()
 }
 
-/// Reads the project's session-start hook states.
+/// Reads the project's hook states.
 /// (A refusal shown by `apply_hook` stays until the next switch.)
 pub(super) fn load_hooks(model: Signal<Model>, name: String) {
     let epoch = model.get_untracked().epoch;
@@ -63,7 +54,7 @@ pub(super) fn load_hooks(model: Signal<Model>, name: String) {
         "integration.hooks",
         serde_json::json!({ "project": name }),
         move |_, m, r| {
-            if m.agents.project.as_deref() != Some(name.as_str()) {
+            if m.epoch != epoch || m.agents.project.as_deref() != Some(name.as_str()) {
                 return;
             }
             match r.and_then(|v| serde_json::from_value::<Hooks>(v).map_err(|_| "Unavailable")) {
@@ -83,8 +74,7 @@ pub(super) fn load_hooks(model: Signal<Model>, name: String) {
     );
 }
 
-/// Switches one harness's hook for `event` (`session_start` or `pre_tool`),
-/// guarded by the digest last read.
+/// Switches one harness's event hook, guarded by the digest last read.
 pub(super) fn apply_hook(
     model: Signal<Model>,
     vendor: &'static str,
@@ -122,6 +112,7 @@ pub(super) fn apply_hook(
             }
             let name = name.clone();
             spawn(async move {
+                load_refresh(model);
                 load_hooks(model, name.clone());
                 load_mcp(model, name);
             });
@@ -432,13 +423,19 @@ pub(super) fn apply_exclude(model: Signal<Model>, add: bool) {
     );
 }
 
-/// Reads every outdated Precept entry across projects (a moved installation).
+/// Reads every outdated Precept entry across projects.
 pub(super) fn load_refresh(model: Signal<Model>) {
+    model.update(|m| m.agents.refresh_read += 1);
+    let snapshot = model.get_untracked();
+    let (connection_epoch, read) = (snapshot.connection_epoch, snapshot.agents.refresh_read);
     crate::features::profile::call(
         model,
         "integration.refresh",
         serde_json::json!({}),
-        |_, m, r| {
+        move |_, m, r| {
+            if (m.connection_epoch, m.agents.refresh_read) != (connection_epoch, read) {
+                return;
+            }
             m.agents.refresh = r
                 .and_then(|v| {
                     serde_json::from_value::<precept_ui_core::mcp::Refresh>(v)
@@ -717,6 +714,9 @@ pub(crate) fn watch(model: Signal<Model>) {
         }
         untracked(|| {
             let m = model.get();
+            if !full {
+                load_refresh(model);
+            }
             if let Some(entry) = active_entry(&m) {
                 if full {
                     if m.agents.integrations_key.as_ref() != Some(&(epoch, entry.name.clone())) {

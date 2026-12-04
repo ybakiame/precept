@@ -284,6 +284,9 @@ pub struct Hooks {
     /// Compaction reminder entries (before the conversation is compacted).
     #[serde(default)]
     pub compact_hooks: Vec<HookState>,
+    /// Correction reminder entries (on developer message submission).
+    #[serde(default)]
+    pub prompt_hooks: Vec<HookState>,
     /// Whether the operator turned the gate on for the project.
     #[serde(default)]
     pub gate: bool,
@@ -293,12 +296,13 @@ impl Hooks {
         self.hooks.iter().find(|h| h.vendor == vendor)
     }
     /// The entry of `vendor` for `event` (`session_start`, `pre_tool`,
-    /// `post_read` or `pre_compact`).
+    /// `post_read`, `pre_compact` or `prompt`).
     pub fn of(&self, vendor: &str, event: &str) -> Option<&HookState> {
         let list = match event {
             "pre_tool" => &self.gate_hooks,
             "post_read" => &self.read_hooks,
             "pre_compact" => &self.compact_hooks,
+            "prompt" => &self.prompt_hooks,
             _ => &self.hooks,
         };
         list.iter().find(|h| h.vendor == vendor)
@@ -484,6 +488,7 @@ pub struct AgentsPage {
     pub mcp_error: Option<String>,
     /// Outdated Precept entries across projects (`integration.refresh`).
     pub refresh: Option<Refresh>,
+    pub refresh_read: u64,
     pub refresh_busy: bool,
     pub refresh_error: Option<String>,
     /// The project's AGENTS.md pointer (`integration.pointer`).

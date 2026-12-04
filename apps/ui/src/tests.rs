@@ -560,6 +560,18 @@ fn agents_active_first_folds_unconnected_harnesses_until_configured() {
     let mut app = nsh_testing::Headless::start(config).unwrap();
     app.wait_for("Connected harnesses").unwrap();
     assert!(app.screen().shows("Available harnesses (8)"));
+    assert_eq!(app.screen().count("id:agents.prompt.claude").unwrap(), 1);
+    assert!(
+        app.screen()
+            .matches("role:switch[Claude Code correction reminder]")
+            .unwrap()
+    );
+    assert!(
+        app.screen()
+            .texts()
+            .iter()
+            .any(|text| text.contains("never sends it to Precept"))
+    );
     // Unconnected harnesses keep their switch controls folded until expanded.
     assert!(!app.screen().shows("Codex · MCP"));
     app.press("Configure Codex").unwrap();
@@ -567,4 +579,11 @@ fn agents_active_first_folds_unconnected_harnesses_until_configured() {
     assert!(app.screen().shows("Claude Code"));
     assert!(app.screen().shows("Codex"));
     assert!(app.screen().shows("MCP server"));
+    assert!(
+        !app.screen()
+            .matches("role:switch[Codex correction reminder]")
+            .unwrap()
+    );
+    app.press("Configure Qoder").unwrap();
+    app.wait_for("id:agents.prompt.qoder").unwrap();
 }

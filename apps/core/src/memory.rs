@@ -50,6 +50,13 @@ pub struct Earlier {
     pub written_on: Option<crate::presentation::Stamp>,
 }
 
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct Dispute {
+    pub by: Option<String>,
+    pub at_ms: u64,
+    pub reason: String,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct Entry {
     pub id: String,
@@ -84,6 +91,14 @@ pub struct Entry {
     /// On an attempt: the lesson that resolved it.
     #[serde(default)]
     pub resolved_by: Option<String>,
+    pub replaced_by: Option<String>,
+    pub disputed: Option<Dispute>,
+}
+
+impl Entry {
+    pub fn historical(&self) -> bool {
+        self.resolved_by.is_some() || self.replaced_by.is_some()
+    }
 }
 
 /// Text that keeps its line breaks: no other control or bidi characters,
@@ -118,6 +133,11 @@ pub fn parse(v: serde_json::Value) -> Result<Vec<Entry>, &'static str> {
         e.body = block(&e.body, 2000);
         e.by = e.by.as_deref().map(|b| sanitize(b, 64));
         e.resolved_by = e.resolved_by.as_deref().map(|id| sanitize(id, 16));
+        e.replaced_by = e.replaced_by.as_deref().map(|id| sanitize(id, 16));
+        if let Some(dispute) = &mut e.disputed {
+            dispute.by = dispute.by.as_deref().map(|by| sanitize(by, 64));
+            dispute.reason = sanitize(&dispute.reason, 240);
+        }
         e.history.truncate(5);
         for h in &mut e.history {
             h.body = block(&h.body, 2000);
@@ -233,21 +253,23 @@ pub fn links<'a>(list: &'a [Entry], e: &Entry) -> Vec<(&'a Entry, Msg)> {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum StateFilter {
     #[default]
-    All,
+    Current,
     Fading,
     Unstable,
-    Resolved,
+    History,
     Pinned,
+    Disputed,
 }
 
 /// Whether `entry` matches both the search text and `state` filter.
 pub fn matches_filter(entry: &Entry, query: &str, state: StateFilter) -> bool {
     let state_ok = match state {
-        StateFilter::All => true,
+        StateFilter::Current => !entry.historical() || entry.disputed.is_some(),
         StateFilter::Fading => entry.fading,
         StateFilter::Unstable => entry.unstable,
-        StateFilter::Resolved => entry.resolved_by.is_some(),
+        StateFilter::History => entry.historical(),
         StateFilter::Pinned => entry.pinned,
+        StateFilter::Disputed => entry.disputed.is_some(),
     };
     if !state_ok {
         return false;
@@ -262,10 +284,10 @@ pub fn matches_filter(entry: &Entry, query: &str, state: StateFilter) -> bool {
 }
 
 /// IDs eligible for bulk cleanup quick-selection: fading or resolved attempts,
-/// never pinned notes.
+/// never pinned or disputed notes.
 pub fn prunable_ids(list: &[Entry]) -> Vec<String> {
     list.iter()
-        .filter(|e| (e.fading || e.resolved_by.is_some()) && !e.pinned)
+        .filter(|e| (e.fading || e.resolved_by.is_some()) && !e.pinned && e.disputed.is_none())
         .map(|e| e.id.clone())
         .collect()
 }
@@ -298,6 +320,14 @@ impl MemoryPage {
     pub fn opened(&self) -> Option<&Entry> {
         let id = self.open.as_deref()?;
         self.list.as_ref()?.iter().find(|e| e.id == id)
+    }
+
+    pub fn disputed_count(&self) -> usize {
+        self.list
+            .iter()
+            .flatten()
+            .filter(|entry| entry.disputed.is_some())
+            .count()
     }
 }
 
@@ -372,7 +402,36 @@ mod tests {
         );
         assert!(matches_filter(&list[0], "fail", StateFilter::Fading));
         assert!(!matches_filter(&list[0], "fail", StateFilter::Pinned));
-        assert!(matches_filter(&list[1], "", StateFilter::Resolved));
+        assert!(matches_filter(&list[1], "", StateFilter::History));
+        assert!(!matches_filter(&list[1], "", StateFilter::Current));
         assert!(matches_filter(&list[2], "lesson", StateFilter::Pinned));
+    }
+
+    #[test]
+    fn parses_corrections_and_keeps_disputes_visible_for_review() {
+        let list = parse(json!({"entries":[
+            {"id":"aaaaaaaaaaaaaaaa","kind":"lesson","title":"Older","body":"old","updated_ms":1,
+             "weight":40.0,"replaced_by":"bbbb\u{202e}bbbbbbbbbbbb"},
+            {"id":"bbbbbbbbbbbbbbbb","kind":"lesson","title":"Newer","body":"new","updated_ms":2,
+             "weight":39.0,"fading":true,"disputed":{"by":"codex\u{202e}","at_ms":3,
+             "reason":format!("Needs\u{7} review {}", "a".repeat(240))}},
+            {"id":"cccccccccccccccc","kind":"lesson","title":"Unchanged","body":"same","updated_ms":1,
+             "weight":40.0}
+        ]}))
+        .unwrap();
+        let (older, newer, unchanged) = (&list[0], &list[1], &list[2]);
+        assert_eq!(older.replaced_by.as_deref(), Some(newer.id.as_str()));
+        assert!(!matches_filter(older, "", StateFilter::Current));
+        assert!(matches_filter(older, "", StateFilter::History));
+        let dispute = newer.disputed.as_ref().unwrap();
+        assert_eq!(dispute.by.as_deref(), Some("codex"));
+        assert_eq!(dispute.at_ms, 3);
+        assert!(dispute.reason.starts_with("Needs review "));
+        assert_eq!(dispute.reason.chars().count(), 241);
+        assert!(dispute.reason.ends_with('…'));
+        assert!(matches_filter(newer, "new", StateFilter::Disputed));
+        assert!(matches_filter(newer, "", StateFilter::Current));
+        assert!(prunable_ids(&list).is_empty());
+        assert!(unchanged.disputed.is_none() && unchanged.replaced_by.is_none());
     }
 }

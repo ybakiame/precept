@@ -209,6 +209,7 @@ impl Model {
         self.agents.levels_key = None;
         self.agents.integrations_key = None;
         self.agents.activity_key = None;
+        self.agents.refresh = None;
         self.sessions.loaded_key = None;
         self.memory.loaded_key = None;
         self.assess.loaded_key = None;

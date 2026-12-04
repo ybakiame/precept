@@ -193,11 +193,21 @@ fn hooks(m: &Model) -> Vec<Check> {
     let current = for_project(m, m.selected_project.as_deref());
     AGENTS
         .iter()
-        .map(|agent| hook_row(m, current, agent.name, Msg::DoctorHookOf).for_agent(agent))
+        .map(|agent| {
+            hook_row(m, current, agent.name, "session_start", Msg::DoctorHookOf).for_agent(agent)
+        })
+        .chain(
+            AGENTS
+                .iter()
+                .filter(|agent| agent.full_events)
+                .map(|agent| {
+                    hook_row(m, current, agent.name, "prompt", Msg::DoctorPromptOf).for_agent(agent)
+                }),
+        )
         .collect()
 }
 
-fn hook_row(m: &Model, current: bool, vendor: &str, title: Msg) -> Check {
+fn hook_row(m: &Model, current: bool, vendor: &str, event: &str, title: Msg) -> Check {
     let unknown = |m: &Model| {
         check(
             title,
@@ -212,7 +222,7 @@ fn hook_row(m: &Model, current: bool, vendor: &str, title: Msg) -> Check {
     if !hooks.available {
         return check(title, Level::Problem, m.word(Msg::HookUnavailable), None);
     }
-    let Some(h) = hooks.get(vendor) else {
+    let Some(h) = hooks.of(vendor, event) else {
         return unknown(m);
     };
     if h.malformed {
@@ -226,7 +236,11 @@ fn hook_row(m: &Model, current: bool, vendor: &str, title: Msg) -> Check {
         check(
             title,
             Level::Off,
-            m.word(Msg::DoctorHookOff),
+            m.word(if event == "prompt" {
+                Msg::TileOff
+            } else {
+                Msg::DoctorHookOff
+            }),
             Some(Fix::Agents),
         )
     } else if h.broken {
@@ -247,6 +261,8 @@ fn hook_row(m: &Model, current: bool, vendor: &str, title: Msg) -> Check {
         // Codex asks to approve a new hook once.
         let key = if vendor == "codex" {
             Msg::HookOnCodex
+        } else if event == "prompt" {
+            Msg::PromptHookOn
         } else {
             Msg::HookOn
         };
@@ -710,12 +726,31 @@ fn level(m: &Model) -> Check {
     }
 }
 
+fn memory(m: &Model) -> Option<Check> {
+    let project = m.selected_project.as_ref()?;
+    let (epoch, loaded_project) = m.memory.loaded_key.as_ref()?;
+    if *epoch != m.epoch || loaded_project != project {
+        return None;
+    }
+    let count = m.memory.disputed_count();
+    (count > 0).then(|| {
+        check(
+            Msg::DoctorMemory,
+            Level::Attention,
+            m.word(Msg::DoctorMemoryDisputes)
+                .replace("{n}", &count.to_string()),
+            Some(Fix::Memory),
+        )
+    })
+}
+
 /// Every check, in the order a fix usually has to happen.
 pub fn checks(m: &Model) -> Vec<Check> {
     let mut out = vec![daemon(m)];
     out.extend(profile(m));
     out.extend(workspace(m));
     out.push(preferences(m));
+    out.extend(memory(m));
     out.extend(rules(m));
     out.extend(mcp(m));
     out.extend(hooks(m));

@@ -5,6 +5,17 @@
 //! Pure: no I/O. The daemon alone decides; nothing here grants anything.
 use serde_json::Value;
 
+/// The current workspace entry, falling back to the first registered workspace.
+pub fn active_entry(m: &crate::Model) -> Option<crate::ProjectEntry> {
+    let directory = &m.data.as_ref()?.directory;
+    m.selected_project
+        .as_ref()
+        .or(m.agents.project.as_ref())
+        .and_then(|name| directory.iter().find(|entry| &entry.name == name))
+        .or_else(|| directory.first())
+        .cloned()
+}
+
 /// The daemon's answer for the chosen folder.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Check {
