@@ -4,6 +4,7 @@
 #[allow(dead_code)] // Shared harness; this suite uses part of it.
 mod support;
 use precept_core::operator::{Channel, Origin};
+use precept_ipc::Location;
 use precept_write::{Command, Expected, Scope};
 use serde_json::{Value, json};
 use std::io::Write;
@@ -21,11 +22,20 @@ fn hook_event(
     stdin: &str,
     event: Option<&str>,
 ) -> (bool, String, String) {
+    run_hook(hook_command(&f.daemon.location, vendor, cap, event), stdin)
+}
+
+fn hook_command(
+    location: &Location,
+    vendor: &str,
+    cap: &std::path::Path,
+    event: Option<&str>,
+) -> Process {
     let mut cmd = Process::new(exe("precept-hook"));
     cmd.arg("--runtime-dir")
-        .arg(&f.daemon.location.runtime_dir)
+        .arg(&location.runtime_dir)
         .arg("--endpoint")
-        .arg(&f.daemon.location.endpoint)
+        .arg(&location.endpoint)
         .args(["--project", "alpha", "--vendor"])
         // `vendor` may carry more arguments ("claude --client qoder").
         .args(vendor.split_whitespace())
@@ -34,6 +44,10 @@ fn hook_event(
     if let Some(event) = event {
         cmd.args(["--event", event]);
     }
+    cmd
+}
+
+fn run_hook(mut cmd: Process, stdin: &str) -> (bool, String, String) {
     let mut child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -52,6 +66,162 @@ fn hook_event(
         String::from_utf8(out.stdout).unwrap(),
         String::from_utf8(out.stderr).unwrap(),
     )
+}
+
+#[test]
+fn prompt_correction_matches_locally_and_sends_only_a_title_index_read() {
+    use precept_ipc::{
+        Client, Request, Response, RuntimeLease, accept_handshake, read_frame, transport,
+        write_frame,
+    };
+    use std::time::Duration;
+
+    let f = Fixture::created();
+    let binding = f.daemon.enable();
+    f.register(&binding, "alpha");
+    f.daemon
+        .control("project.propose", json!({"name":"alpha","enabled":true}))
+        .unwrap();
+    let cap = f.daemon.location.credential_path(Some("alpha")).unwrap();
+    let agent = f.daemon.credential("agent-alpha.cap");
+    let add = |kind, title| {
+        f.daemon
+            .call(
+                &agent,
+                "memory.remember",
+                json!({
+                    "kind":kind,"title":title,"body":"Synthetic body omitted from the index."
+                }),
+            )
+            .unwrap()["entry"]["id"]
+            .clone()
+    };
+    let best = add("caution", "Compiler cache");
+    add("lesson", "Compiler flags");
+    add("attempt", "Compiler checks");
+    add("lesson", "Compiler artifacts");
+    let disputed = add("caution", "Compiler cache behavior");
+    f.daemon
+        .call(
+            &agent,
+            "memory.dispute",
+            json!({"id":disputed,"reason":"Synthetic disagreement."}),
+        )
+        .unwrap();
+    // The hook's index remains available after note writes are switched off.
+    f.daemon
+        .control("project.propose", json!({"name":"alpha","enabled":false}))
+        .unwrap();
+    let root = f.temp.path().join("alpha");
+    let marker = "fixtureprompt987543";
+    let correction = format!("Actually, the compiler cache works. {marker}");
+    let run = |vendor, cwd, prompt| {
+        let mut cmd = hook_command(&f.daemon.location, vendor, &cap, Some("prompt"));
+        cmd.arg("--root").arg(&root);
+        run_hook(cmd, &json!({"cwd":cwd,"prompt":prompt}).to_string())
+    };
+    let log = || {
+        f.daemon
+            .control("activity.list", json!({"project":"alpha"}))
+            .unwrap()
+    };
+    let before = log()["events"].as_array().unwrap().len();
+    for (vendor, cwd, prompt) in [
+        ("claude", root.as_path(), marker),
+        ("claude", f.temp.path(), correction.as_str()),
+        ("codex", root.as_path(), correction.as_str()),
+    ] {
+        let (ok, stdout, stderr) = run(vendor, cwd, prompt);
+        assert!(ok && stdout.is_empty() && stderr.is_empty());
+    }
+    assert_eq!(log()["events"].as_array().unwrap().len(), before);
+
+    // Relay the hook's complete request stream to the real daemon after checking it.
+    let proxy_dir = f.temp.path().join("prompt-proxy");
+    let proxy = Location {
+        endpoint: if cfg!(windows) {
+            format!("{}-prompt", f.daemon.location.endpoint)
+        } else {
+            proxy_dir.join("prompt.sock").to_string_lossy().into_owned()
+        },
+        runtime_dir: proxy_dir,
+    };
+    let mut proxy_lease = RuntimeLease::acquire(&proxy).unwrap();
+    let proxy_agent = proxy_lease.issue_agent("alpha").unwrap();
+    let proxy_cap = proxy.credential_path(Some("alpha")).unwrap();
+    f.daemon.runtime.block_on(async {
+        let mut listener = transport::Listener::bind(&proxy).await.unwrap();
+        let mut cmd = hook_command(&proxy, "claude", &proxy_cap, Some("prompt"));
+        cmd.arg("--root").arg(&root);
+        let input = json!({"cwd":root,"prompt":correction,"session_id":marker}).to_string();
+        let hook = tokio::task::spawn_blocking(move || run_hook(cmd, &input));
+        let mut stream = tokio::time::timeout(Duration::from_secs(4), listener.accept())
+            .await
+            .unwrap()
+            .unwrap();
+        accept_handshake(&mut stream, std::slice::from_ref(&proxy_agent))
+            .await
+            .unwrap();
+        let frame = read_frame(&mut stream).await.unwrap();
+        assert!(!frame.to_string().contains(marker));
+        let request: Request = serde_json::from_value(frame).unwrap();
+        assert_eq!(request.method, "memory.index");
+        assert_eq!(request.params, json!({"client":"claude-code hook"}));
+        let mut daemon = Client::connect(&f.daemon.location, &agent).await.unwrap();
+        let index = daemon
+            .request(&request.method, request.params)
+            .await
+            .unwrap();
+        let entries = index["entries"].as_array().unwrap();
+        assert_eq!(entries.len(), 4);
+        assert!(entries.iter().all(|e| e.as_object().unwrap().len() == 3));
+        write_frame(&mut stream, &Response::ok(request.id, index))
+            .await
+            .unwrap();
+        let (ok, stdout, stderr) = hook.await.unwrap();
+        assert!(ok && stderr.is_empty() && !stdout.contains(marker));
+        assert_eq!(
+            read_frame(&mut stream).await,
+            Err(precept_ipc::Error::InvalidRequest)
+        );
+        let out: Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(
+            out["hookSpecificOutput"]["hookEventName"],
+            "UserPromptSubmit"
+        );
+        let text = out["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap();
+        assert!(
+            text.contains("developer may be correcting")
+                && text.contains("`replaces`")
+                && text.contains("`dispute`")
+        );
+        assert!(text.contains(best.as_str().unwrap()));
+        assert!(!text.contains("Compiler cache behavior") && !text.contains("Synthetic body"));
+        assert_eq!(
+            text.lines().filter(|line| line.starts_with("- ")).count(),
+            3
+        );
+    });
+    let activity = log();
+    assert_eq!(activity["events"].as_array().unwrap().len(), before + 1);
+    assert!(!activity.to_string().contains(marker));
+    for file in ["evidence-alpha.jsonl", "memory-alpha.json"] {
+        let text = std::fs::read_to_string(f.temp.path().join("daemon-state").join(file)).unwrap();
+        assert!(!text.contains(marker));
+    }
+    let all = f
+        .daemon
+        .control("memories.list", json!({"project":"alpha"}))
+        .unwrap();
+    assert!(
+        all["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|entry| entry["recalls"] == 0)
+    );
 }
 
 #[test]

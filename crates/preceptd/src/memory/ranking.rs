@@ -1,4 +1,7 @@
-use super::model::{DAY_MS, Entry, FADE_AFTER_DAYS, Kind, NOTICE_AFTER_DAYS, UNSTABLE_WINDOW_MS};
+use super::model::{
+    DAY_MS, Entry, FADE_AFTER_DAYS, Kind, NOTICE_AFTER_DAYS, UNSTABLE_WINDOW_MS,
+    UNUSED_FADE_AFTER_DAYS,
+};
 
 const UNSTABLE_CHANGES: usize = 3;
 
@@ -14,12 +17,29 @@ impl Kind {
 }
 
 impl Entry {
+    pub(super) fn suggestible(&self, now: u64) -> bool {
+        self.current() && self.resolved_by.is_none() && !self.fading(now)
+    }
+
+    fn fade_after_days(&self) -> u64 {
+        if self.pinned
+            || self.edited_by_operator
+            || self.ever_reaffirmed
+            || self.confirmations > 0
+            || self.recalls > 0
+        {
+            FADE_AFTER_DAYS
+        } else {
+            UNUSED_FADE_AFTER_DAYS
+        }
+    }
+
     /// The entry's weight at `now`: its kind, pin, confirmations, recalls and
     /// an operator's edit, less fading after [`FADE_AFTER_DAYS`].
     pub fn weight(&self, now: u64) -> f64 {
         let base = self.kind.base();
         let idle_days = now.saturating_sub(self.confirmed_ms) / DAY_MS;
-        let fade = (idle_days.saturating_sub(FADE_AFTER_DAYS) as f64 * 0.5).min(base);
+        let fade = (idle_days.saturating_sub(self.fade_after_days()) as f64 * 0.5).min(base);
         base + if self.pinned { 1000.0 } else { 0.0 }
             + 4.0 * f64::from(self.confirmations.min(10))
             + f64::from(self.recalls.min(20))
@@ -34,9 +54,9 @@ impl Entry {
             .count()
             >= UNSTABLE_CHANGES
     }
-    /// Fading: not confirmed for [`FADE_AFTER_DAYS`].
+    /// Whether the note has passed its confirmation window.
     pub fn fading(&self, now: u64) -> bool {
-        now.saturating_sub(self.confirmed_ms) / DAY_MS > FADE_AFTER_DAYS
+        now.saturating_sub(self.confirmed_ms) / DAY_MS > self.fade_after_days()
     }
     /// The entry with its weight and flags, as reads return it.
     pub fn view(&self, now: u64) -> serde_json::Value {

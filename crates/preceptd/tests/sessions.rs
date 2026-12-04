@@ -283,6 +283,13 @@ fn mcp_structured_session_round_trip_returns_full_state_and_precise_errors() {
         .control("project.propose", json!({"name":"alpha","enabled":true}))
         .unwrap();
     let mut mcp = Mcp::start(&f.daemon, "alpha");
+    let note = mcp.request(
+        "tools/call",
+        json!({"name":"remember","arguments":{
+            "kind":"lesson","title":"API fixture","body":"Use the synthetic fixture."
+        }}),
+    );
+    assert_eq!(note["result"]["isError"], false);
     let started = mcp.request(
         "tools/call",
         json!({"name":"start_session","arguments":{
@@ -293,7 +300,10 @@ fn mcp_structured_session_round_trip_returns_full_state_and_precise_errors() {
     assert_eq!(started["result"]["isError"], false);
     let text = started["result"]["content"][0]["text"].as_str().unwrap();
     assert!(
-        text.contains("rev 1") && text.contains("\"items\""),
+        text.contains("rev 1")
+            && text.contains("\"items\"")
+            && text.contains("Recall by id")
+            && text.contains("API fixture"),
         "{text}"
     );
     let listed = f
@@ -331,6 +341,30 @@ fn mcp_structured_session_round_trip_returns_full_state_and_precise_errors() {
             .unwrap()
             .contains("operations[0].id")
     );
+    for (item, message) in [
+        (
+            "api",
+            "item `api` is doing; it can move to done, blocked, deferred",
+        ),
+        (
+            "docs",
+            "item `docs` is todo; mark dependencies api done before moving it to doing",
+        ),
+    ] {
+        let refused = mcp.request(
+            "tools/call",
+            json!({"name":"update_work_state","arguments":{
+                "session_id":id, "expected_rev":2, "operations":[{"op":"start","id":item}]
+            }}),
+        );
+        assert_eq!(refused["result"]["isError"], true);
+        assert!(
+            refused["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains(message)
+        );
+    }
     let current = mcp.request(
         "tools/call",
         json!({"name":"get_work_session","arguments":{"session_id":id}}),
@@ -350,7 +384,10 @@ fn mcp_structured_session_round_trip_returns_full_state_and_precise_errors() {
     );
     assert_eq!(early["result"]["isError"], true);
     let text = early["result"]["content"][0]["text"].as_str().unwrap();
-    assert!(text.contains("still open: api, docs"), "{text}");
+    assert!(
+        text.contains("block outcome done: `api` (doing), `docs` (todo)"),
+        "{text}"
+    );
     let deferred = mcp.request(
         "tools/call",
         json!({"name":"update_work_state","arguments":{
@@ -386,6 +423,18 @@ fn mcp_structured_session_round_trip_returns_full_state_and_precise_errors() {
             .as_str()
             .unwrap()
             .contains("\"closed\"")
+    );
+    let refused = mcp.request(
+        "tools/call",
+        json!({"name":"close_session","arguments":{
+            "session_id":id, "expected_rev":5
+        }}),
+    );
+    assert_eq!(refused["result"]["isError"], true);
+    let text = refused["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(
+        text.contains("InvalidTransition")
+            && text.contains("For a closed session, start a new one")
     );
 }
 

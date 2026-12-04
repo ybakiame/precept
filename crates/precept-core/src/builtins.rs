@@ -53,6 +53,8 @@ After two materially identical failed attempts in one work session, stop retryin
 
 After a verified fix, update the same note or record a `lesson` that states the working approach and the evidence that verified it. Keep the note bounded and useful to a future agent.
 
+When the developer corrects a belief in a note, replace it with `remember` and `replaces`, or `dispute` it right away if the correction is unsettled.
+
 Never include secrets, credentials, raw conversations, private paths, preference values, or Handoff bodies. Use project memory only where the operator allows Agent writes. If memory writes are unavailable, record the blocker in the work session and tell the operator instead of retrying the write.";
 
 const VERIFICATION_HONESTY_BODY: &str = "\
@@ -125,7 +127,7 @@ Use Precept's project memory as a shared notebook for this project, not a log.
 
 - Recall before trying something that may have been tried, and before relying on a fact about this machine.
 - Remember durable facts about the environment, cautions and lessons that will help the next agent; one note per subject, updated rather than duplicated.
-- Reaffirm a note that held when you relied on it, and forget a note that turned out to be wrong.
+- Reaffirm a note that held when you relied on it. When the developer corrects a belief, replace the note with `remember` and `replaces`, or `dispute` it right away if the correction is unsettled.
 - Memory is unreviewed: repository rules, confirmed preferences and current code win over it.";
 
 const PREFERENCE_CAPTURE_BODY: &str = "\
@@ -186,7 +188,7 @@ pub const ALL: &[BuiltinRule] = &[
         id: "project-memory-upkeep",
         key: "project-memory-upkeep",
         title: "Keep project memory current",
-        summary: "Recall before retrying or relying on a fact, remember durable facts and lessons, reaffirm notes that held and forget wrong ones.",
+        summary: "Recall before retrying or relying on a fact, remember durable facts and lessons, reaffirm notes that held and replace or dispute wrong ones promptly.",
         category: Category::Workflow,
         enforcement: Enforcement::Advisory,
         tags: &["memory", "workflow"],

@@ -10,6 +10,219 @@ use serde_json::{Value, json};
 use support::*;
 
 #[test]
+fn replacement_and_dispute_change_delivery_without_erasing_operator_history() {
+    let f = Fixture::created();
+    let binding = f.daemon.enable();
+    f.register(&binding, "alpha");
+    f.register(&binding, "beta");
+    for name in ["alpha", "beta"] {
+        f.daemon
+            .control("project.propose", json!({"name":name,"enabled":true}))
+            .unwrap();
+    }
+    let alpha = f.daemon.credential("agent-alpha.cap");
+    let beta = f.daemon.credential("agent-beta.cap");
+    let call = |method, params| f.daemon.call(&alpha, method, params);
+    let add = |title, body| {
+        call(
+            "memory.remember",
+            json!({"kind":"environment","title":title,"body":body}),
+        )
+        .unwrap()["entry"]
+            .clone()
+    };
+    let old = add("Fixture routing", "Send results to the old worker.");
+    let other = add("Fixture storage", "The writer owns the fixture.");
+    let old_id = old["id"].as_str().unwrap();
+    let other_id = other["id"].as_str().unwrap();
+    let replacement = json!({"kind":"lesson","title":"Fixture routes to the new worker","body":"Send results to the new worker.","replaces":old_id,"client":"fixture agent"});
+    for (method, params) in [
+        ("memory.remember", replacement.clone()),
+        (
+            "memory.dispute",
+            json!({"id":other_id,"reason":"The test contradicts it."}),
+        ),
+    ] {
+        assert_eq!(f.daemon.call(&beta, method, params), Err(Error::NotFound));
+    }
+    assert_eq!(
+        call(
+            "memory.remember",
+            json!({"kind":"environment","title":"fixture routing","body":"New routing","replaces":old_id})
+        ),
+        Err(Error::MemorySelfReplacement)
+    );
+    let new = call("memory.remember", replacement.clone()).unwrap()["entry"].clone();
+    assert_eq!(
+        call("memory.remember", replacement),
+        Err(Error::MemoryReplaced)
+    );
+    let pinned = f
+        .daemon
+        .control(
+            "memories.edit",
+            json!({"project":"alpha","id":other_id,"pinned":true}),
+        )
+        .unwrap();
+    assert_eq!(pinned["entry"]["pinned"], true);
+    let dispute =
+        json!({"id":other_id,"reason":"  Fixture test\n disagrees. ","client":"fixture reviewer"});
+    let disputed = call("memory.dispute", dispute.clone()).unwrap();
+    assert_eq!(disputed["entry"]["body"], other["body"]);
+    assert_eq!(disputed["entry"]["disputed"]["by"], "fixture reviewer");
+    assert_eq!(
+        disputed["entry"]["disputed"]["reason"],
+        "Fixture test disagrees."
+    );
+    assert!(disputed["entry"]["disputed"]["at_ms"].as_u64().unwrap() > 0);
+    assert_eq!(
+        call("memory.reaffirm", json!({"id":other_id})),
+        Err(Error::MemoryDisputed)
+    );
+    assert_eq!(
+        call("memory.forget", json!({"id":other_id})),
+        Err(Error::MemoryDisputed)
+    );
+    assert_eq!(
+        call("memories.restore", json!({"project":"alpha","id":other_id})),
+        Err(Error::Unauthorized)
+    );
+    for index in [false, true] {
+        let hits = call("memory.recall", json!({"index":index})).unwrap();
+        let hits = hits["entries"].as_array().unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0]["id"], new["id"]);
+    }
+    let context = call("context.get", json!({})).unwrap();
+    assert_eq!(context["memory"]["environment"], json!([]));
+    assert_eq!(context["memory"]["relevant"][0]["id"], new["id"]);
+    let briefing =
+        precept_core::briefing::render("alpha", &context, precept_core::briefing::Moment::Start);
+    assert!(briefing.contains("Fixture routes to the new worker"));
+    assert!(!briefing.contains("Fixture routing") && !briefing.contains("Fixture storage"));
+    let archive = call("memory.get", json!({"id":old_id})).unwrap();
+    assert_eq!(archive["entry"]["replaced_by"], new["id"]);
+    assert_eq!(archive["entry"]["history"][0]["by"], "fixture agent");
+    assert_eq!(archive["entry"]["history"][0]["replaced_by"], new["id"]);
+    let list = || {
+        f.daemon
+            .control("memories.list", json!({"project":"alpha"}))
+            .unwrap()
+    };
+    assert_eq!(list()["entries"].as_array().unwrap().len(), 3);
+    let restored = f
+        .daemon
+        .control("memories.restore", json!({"project":"alpha","id":other_id}))
+        .unwrap();
+    assert_eq!(restored["entry"]["body"], other["body"]);
+    assert!(restored["entry"]["disputed"].is_null());
+    assert_eq!(
+        call("context.get", json!({})).unwrap()["memory"]["environment"][0]["id"],
+        other_id
+    );
+    call("memory.dispute", dispute).unwrap();
+    f.daemon
+        .control("memories.delete", json!({"project":"alpha","id":other_id}))
+        .unwrap();
+    assert_eq!(
+        call("memory.get", json!({"id":other_id})),
+        Err(Error::NotFound)
+    );
+    assert_eq!(list()["entries"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn session_start_suggests_titles_matching_current_work() {
+    let f = Fixture::created();
+    let binding = f.daemon.enable();
+    f.register(&binding, "alpha");
+    f.daemon
+        .control("project.propose", json!({"name":"alpha","enabled":true}))
+        .unwrap();
+    let alpha = f.daemon.credential("agent-alpha.cap");
+    let call = |method, params| f.daemon.call(&alpha, method, params).unwrap();
+    let add = |kind, title, body| {
+        call(
+            "memory.remember",
+            json!({"kind":kind,"title":title,"body":body}),
+        )["entry"]["id"]
+            .clone()
+    };
+    let ascii = add("lesson", "Compiler cache", "Use the verified fixtures.");
+    let chinese = add("lesson", "构建缓存", "Use the cached artifacts.");
+    let body = add(
+        "caution",
+        "Pipeline prerequisites",
+        "Compiler cache before compiling.",
+    );
+    let unrelated = add("lesson", "Notes on recompiling", "Keep output short.");
+    let fading = add(
+        "lesson",
+        "Compiler cache sizing",
+        "Measure through the test runner.",
+    );
+    let used = add("lesson", "Compiler cache replay", "Re-run checks.");
+    call("memory.recall", json!({"query":"replay"}));
+    let disputed = add("caution", "Cache eviction", "The behavior is under review.");
+    call(
+        "memory.dispute",
+        json!({"id":disputed,"reason":"The checks disagree."}),
+    );
+    let replaced = add(
+        "lesson",
+        "Compiler cache defaults",
+        "A previous configuration.",
+    );
+    call(
+        "memory.remember",
+        json!({"kind":"lesson","title":"Current configuration","body":"Read the fixtures.","replaces":replaced}),
+    );
+    let resolved = add(
+        "attempt",
+        "Compiler cache investigation",
+        "Inspect alternate methods.",
+    );
+    call(
+        "memory.remember",
+        json!({"kind":"lesson","title":"Preferred approach","body":"Use the fixtures.","resolves":resolved}),
+    );
+
+    // Age two records equally. Only the record with a recall keeps its longer window.
+    let path = f.temp.path().join("daemon-state/memory-alpha.json");
+    let mut state: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    for entry in state["entries"].as_array_mut().unwrap() {
+        if entry["id"] == fading || entry["id"] == used {
+            entry["confirmed_ms"] =
+                json!(entry["confirmed_ms"].as_u64().unwrap() - 40 * 86_400_000);
+        }
+    }
+    std::fs::write(path, state.to_string()).unwrap();
+    let starts = call(
+        "session.start",
+        json!({"goal":"Review Compiler, cache!", "items":[{"text":"Check compiling."}]}),
+    );
+    let notes = starts["relevant_notes"].as_array().unwrap();
+    assert_eq!(notes.len(), 3);
+    assert_eq!(
+        notes[0],
+        json!({"id":used,"kind":"lesson","title":"Compiler cache replay"})
+    );
+    assert_eq!(notes[1]["id"], ascii);
+    assert_eq!(notes[2]["id"], body);
+    assert!(call("memory.get", json!({"id":unrelated}))["entry"]["recalls"] == 0);
+    let starts = call("session.start", json!({"goal":"检查构建缓存行为"}));
+    assert_eq!(
+        starts["relevant_notes"],
+        json!([{"id":chinese,"kind":"lesson","title":"构建缓存"}])
+    );
+    let starts = call(
+        "session.start",
+        json!({"goal":"Inspect output", "items":[{"text":"复核构建缓存"}]}),
+    );
+    assert_eq!(starts["relevant_notes"][0]["id"], chinese);
+}
+
+#[test]
 fn agents_keep_project_memory_and_the_operator_governs_it() {
     let f = Fixture::created();
     let b = f.daemon.enable();

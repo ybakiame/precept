@@ -7,6 +7,7 @@ pub const MAX_TITLE: usize = 120;
 pub const MAX_BODY: usize = 2000;
 /// A reaffirmation's stated basis (what verified the note).
 pub const MAX_BASIS: usize = 300;
+pub const MAX_DISPUTE_REASON: usize = 240;
 /// Earlier bodies kept per entry.
 pub const MAX_HISTORY: usize = 5;
 /// Environment entries a context carries (all of them, up to this).
@@ -17,8 +18,10 @@ pub const BRIEF_RELEVANT: usize = 5;
 pub const BRIEF_BYTES: usize = 2560;
 
 pub(super) const DAY_MS: u64 = 86_400_000;
-/// Days after the last confirmation before an entry starts to fade.
+/// Confirmation window for used, pinned and operator-edited notes.
 pub const FADE_AFTER_DAYS: u64 = 60;
+/// Confirmation window for notes that have never been recalled or reaffirmed.
+pub const UNUSED_FADE_AFTER_DAYS: u64 = 30;
 /// Days without confirmation after which reads carry a verify-first notice.
 pub const NOTICE_AFTER_DAYS: u64 = 7;
 /// Confirmations after which a caution, lesson or attempt is filed once as a
@@ -64,6 +67,16 @@ pub struct Earlier {
     /// The release and project commit it was written on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub written_on: Option<Stamp>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replaced_by: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Dispute {
+    pub by: Option<String>,
+    pub at_ms: u64,
+    pub reason: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,6 +90,8 @@ pub struct Entry {
     pub pinned: bool,
     #[serde(default)]
     pub confirmations: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ever_reaffirmed: bool,
     #[serde(default)]
     pub recalls: u32,
     pub created_ms: u64,
@@ -111,9 +126,40 @@ pub struct Entry {
     /// attempt leaves the context brief; its lesson carries what was learned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolved_by: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replaced_by: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disputed: Option<Dispute>,
 }
 
 impl Entry {
+    pub(super) fn current(&self) -> bool {
+        self.replaced_by.is_none() && self.disputed.is_none()
+    }
+
+    pub(super) fn confirm(&mut self, now: u64, stamp: &Stamp) {
+        self.ever_reaffirmed = true;
+        self.confirmations = self.confirmations.saturating_add(1);
+        self.confirmed_ms = now;
+        self.confirmed_on = Some(stamp.clone());
+    }
+
+    pub(super) fn replace(&mut self, id: String, by: Option<String>, now: u64) {
+        self.history.insert(
+            0,
+            Earlier {
+                body: self.body.clone(),
+                until_ms: now,
+                by,
+                written_on: self.written_on.clone(),
+                replaced_by: Some(id.clone()),
+            },
+        );
+        self.history.truncate(MAX_HISTORY);
+        self.replaced_by = Some(id);
+        self.updated_ms = now;
+    }
+
     /// A new body: the earlier one goes to history; a correction resets
     /// confirmations (they were for the old text) but keeps the pin.
     pub(super) fn correct(
@@ -131,12 +177,14 @@ impl Entry {
                 until_ms: now,
                 by: self.by.take(),
                 written_on: self.written_on.take(),
+                replaced_by: None,
             },
         );
         self.history.truncate(MAX_HISTORY);
         self.body = body;
         self.by = by;
         self.session = session;
+        self.ever_reaffirmed |= self.confirmations > 0;
         self.confirmations = 0;
         self.basis = None;
         self.updated_ms = now;
@@ -146,6 +194,23 @@ impl Entry {
         self.changes
             .retain(|t| now.saturating_sub(*t) <= UNSTABLE_WINDOW_MS);
         self.changes.push(now);
+    }
+}
+
+#[derive(Serialize)]
+pub(super) struct NoteSummary<'a> {
+    id: &'a str,
+    kind: Kind,
+    title: &'a str,
+}
+
+impl Entry {
+    pub(super) fn summary(&self) -> NoteSummary<'_> {
+        NoteSummary {
+            id: &self.id,
+            kind: self.kind,
+            title: &self.title,
+        }
     }
 }
 

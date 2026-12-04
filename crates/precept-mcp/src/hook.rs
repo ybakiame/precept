@@ -15,6 +15,8 @@ use precept_ipc::{Access, Client, Location, load_credential};
 use serde_json::{Value, json};
 use std::io::Read;
 
+mod hook_prompt;
+
 /// The agent named by `--vendor`: any harness in the catalog.
 fn vendor(name: &str) -> Result<&'static Agent, String> {
     agents::agent(name).ok_or_else(|| {
@@ -33,6 +35,7 @@ enum Event {
     /// Before the conversation is compacted: remind the agent to keep its
     /// work session current so the work survives compaction.
     PreCompact,
+    Prompt,
 }
 
 #[derive(Parser)]
@@ -486,6 +489,12 @@ async fn main() {
     let args = Args::parse();
     let mut stdin = Vec::new();
     let _ = std::io::stdin().take(1024 * 1024).read_to_end(&mut stdin);
+    if args.event == Event::Prompt {
+        if let Some(output) = hook_prompt::correction(&args, &stdin).await {
+            println!("{output}");
+        }
+        return;
+    }
     let outside = args.root.as_ref().is_some_and(|root| !inside(root, &stdin));
     if args.event == Event::PreTool {
         let denied = if outside {

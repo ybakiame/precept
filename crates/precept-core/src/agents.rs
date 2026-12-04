@@ -57,9 +57,8 @@ pub struct Agent {
     pub hook_file: &'static str,
     pub hooks: HookFormat,
     pub output: HookOutput,
-    /// Beyond session start and the pre-tool gate, the post-read warning and
-    /// the pre-compaction reminder (only harnesses that read Claude Code's full
-    /// hook shape accept them).
+    /// Accepts the post-read warning, pre-compaction reminder and prompt
+    /// correction reminder in Claude Code's full hook shape.
     pub full_events: bool,
     /// The pre-tool gate's matcher: shell commands and file writes, in the
     /// harness's own tool names.

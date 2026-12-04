@@ -1,13 +1,15 @@
 use crate::stamp::Stamp;
 use crate::state::StateDir;
+use precept_core::note_match;
 use precept_ipc::Error;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::model::{
-    BRIEF_BYTES, BRIEF_ENVIRONMENT, BRIEF_RELEVANT, Entry, Kind, MAX_BASIS, MAX_BODY, MAX_ENTRIES,
-    MAX_TITLE, PROPOSE_AFTER, Remembered,
+    BRIEF_BYTES, BRIEF_ENVIRONMENT, BRIEF_RELEVANT, Dispute, Entry, Kind, MAX_BASIS, MAX_BODY,
+    MAX_DISPUTE_REASON, MAX_ENTRIES, MAX_TITLE, PROPOSE_AFTER, Remembered,
 };
 use super::ranking::terms;
 use super::validation::{new_id, normal, text, valid_id};
@@ -49,6 +51,16 @@ pub struct Memory {
 
 fn file_name(project: &str) -> String {
     format!("memory-{project}.json")
+}
+
+fn check_current(entry: &Entry) -> Result<(), Error> {
+    if entry.replaced_by.is_some() {
+        return Err(Error::MemoryReplaced);
+    }
+    if entry.disputed.is_some() {
+        return Err(Error::MemoryDisputed);
+    }
+    Ok(())
 }
 
 impl Memory {
@@ -95,12 +107,14 @@ impl Memory {
         session: Option<String>,
         stamp: &Stamp,
     ) -> Result<(Entry, Remembered), Error> {
-        self.remember_resolving(state, project, kind, title, body, by, session, stamp, None)
+        self.remember_linked(
+            state, project, kind, title, body, by, session, stamp, None, None,
+        )
     }
     /// [`Memory::remember`], where a lesson may name the attempt it
-    /// `resolves` (an attempt's id): that attempt records the lesson.
+    /// `resolves` (an attempt's id), or a note may replace an earlier note.
     #[allow(clippy::too_many_arguments)]
-    pub fn remember_resolving(
+    pub fn remember_linked(
         &self,
         state: &StateDir,
         project: &str,
@@ -111,37 +125,55 @@ impl Memory {
         session: Option<String>,
         stamp: &Stamp,
         resolves: Option<&str>,
+        replaces: Option<&str>,
     ) -> Result<(Entry, Remembered), Error> {
         let title = text(title, MAX_TITLE)?;
         let body = text(body, MAX_BODY)?;
-        if resolves.is_some_and(|id| kind != Kind::Lesson || !valid_id(id)) {
+        if resolves.is_some_and(|id| kind != Kind::Lesson || !valid_id(id))
+            || replaces.is_some_and(|id| !valid_id(id))
+        {
             return Err(Error::InvalidRequest);
         }
         let _held = self.lock.lock().unwrap();
         let mut all = Self::load(state, project)?;
+        let replaced_index = if let Some(id) = replaces {
+            let index = all.iter().position(|e| e.id == id).ok_or(Error::NotFound)?;
+            check_current(&all[index])?;
+            Some(index)
+        } else {
+            None
+        };
         if let Some(id) = resolves {
             match all.iter().find(|e| e.id == id) {
-                Some(e) if e.kind == Kind::Attempt => {}
+                Some(e) if e.kind == Kind::Attempt => check_current(e)?,
                 Some(_) => return Err(Error::InvalidRequest),
                 None => return Err(Error::NotFound),
             }
         }
         let now = now_ms();
         let key = normal(&title);
-        let (entry, what) = match all
+        let matching = all
             .iter_mut()
-            .find(|e| e.kind == kind && normal(&e.title) == key)
-        {
-            Some(e) if e.body == body => {
-                e.confirmations = e.confirmations.saturating_add(1);
-                e.confirmed_ms = now;
-                e.confirmed_on = Some(stamp.clone());
-                (e.clone(), Remembered::Reaffirmed)
-            }
+            .find(|e| e.kind == kind && normal(&e.title) == key);
+        let author = by.clone();
+        let (entry, what) = match matching {
             Some(e) => {
-                e.correct(body, by, session, now, stamp);
-                e.edited_by_operator = false;
-                (e.clone(), Remembered::Corrected)
+                check_current(e)?;
+                if let Some(id) = replaces {
+                    return Err(if e.id == id {
+                        Error::MemorySelfReplacement
+                    } else {
+                        Error::Conflict
+                    });
+                }
+                if e.body == body {
+                    e.confirm(now, stamp);
+                    (e.clone(), Remembered::Reaffirmed)
+                } else {
+                    e.correct(body, by, session, now, stamp);
+                    e.edited_by_operator = false;
+                    (e.clone(), Remembered::Corrected)
+                }
             }
             None => {
                 let e = Entry {
@@ -151,6 +183,7 @@ impl Memory {
                     body,
                     pinned: false,
                     confirmations: 0,
+                    ever_reaffirmed: false,
                     recalls: 0,
                     created_ms: now,
                     updated_ms: now,
@@ -165,16 +198,27 @@ impl Memory {
                     written_on: Some(stamp.clone()),
                     confirmed_on: Some(stamp.clone()),
                     resolved_by: None,
+                    replaced_by: None,
+                    disputed: None,
                 };
                 all.push(e.clone());
                 (e, Remembered::Added)
             }
         };
+        if let Some(index) = replaced_index {
+            all[index].replace(entry.id.clone(), author, now);
+        }
         while all.len() > MAX_ENTRIES {
             let lightest = all
                 .iter()
                 .enumerate()
-                .filter(|(_, e)| !e.pinned && e.id != entry.id)
+                .filter(|(_, e)| {
+                    !e.pinned
+                        && e.disputed.is_none()
+                        && e.id != entry.id
+                        && replaces != Some(e.id.as_str())
+                        && resolves != Some(e.id.as_str())
+                })
                 .min_by(|a, b| a.1.weight(now).total_cmp(&b.1.weight(now)))
                 .map(|(i, _)| i)
                 .ok_or(Error::Capacity)?;
@@ -199,12 +243,33 @@ impl Memory {
     ) -> Result<Entry, Error> {
         let basis = basis.map(|b| text(b, MAX_BASIS)).transpose()?;
         self.change(state, project, id, |e, now| {
-            e.confirmations = e.confirmations.saturating_add(1);
-            e.confirmed_ms = now;
-            e.confirmed_on = Some(stamp.clone());
+            check_current(e)?;
+            e.confirm(now, stamp);
             if basis.is_some() {
                 e.basis = basis;
             }
+            Ok(())
+        })
+    }
+
+    pub fn dispute(
+        &self,
+        state: &StateDir,
+        project: &str,
+        id: &str,
+        reason: &str,
+        by: Option<String>,
+    ) -> Result<Entry, Error> {
+        let reason = reason.split_whitespace().collect::<Vec<_>>().join(" ");
+        let reason = text(&reason, MAX_DISPUTE_REASON)?;
+        self.change(state, project, id, |e, now| {
+            check_current(e)?;
+            e.disputed = Some(Dispute {
+                by,
+                at_ms: now,
+                reason,
+            });
+            e.updated_ms = now;
             Ok(())
         })
     }
@@ -221,7 +286,10 @@ impl Memory {
     /// Whether `e` should now be filed as a suggested rule: a caution, lesson
     /// or attempt confirmed [`PROPOSE_AFTER`] times, not filed before.
     pub fn ripe(e: &Entry) -> bool {
-        e.kind != Kind::Environment && e.confirmations >= PROPOSE_AFTER && e.proposed.is_none()
+        e.current()
+            && e.kind != Kind::Environment
+            && e.confirmations >= PROPOSE_AFTER
+            && e.proposed.is_none()
     }
     /// Records the suggestion a note was filed as.
     pub fn mark_proposed(
@@ -238,17 +306,23 @@ impl Memory {
         })
     }
     /// Removes an entry (an agent's `forget`, the operator's delete).
-    pub fn forget(&self, state: &StateDir, project: &str, id: &str) -> Result<(), Error> {
+    pub fn forget(
+        &self,
+        state: &StateDir,
+        project: &str,
+        id: &str,
+        agent: bool,
+    ) -> Result<(), Error> {
         if !valid_id(id) {
             return Err(Error::InvalidRequest);
         }
         let _held = self.lock.lock().unwrap();
         let mut all = Self::load(state, project)?;
-        let before = all.len();
-        all.retain(|e| e.id != id);
-        if all.len() == before {
-            return Err(Error::NotFound);
+        let index = all.iter().position(|e| e.id == id).ok_or(Error::NotFound)?;
+        if agent {
+            check_current(&all[index])?;
         }
+        all.remove(index);
         unlink_missing(&mut all);
         Self::save(state, project, all)
     }
@@ -329,19 +403,25 @@ impl Memory {
         Self::save(state, project, all)?;
         Ok(out)
     }
-    /// Puts back an earlier body (the operator's restore): a correction.
+    /// Clears the dispute, optionally putting back an earlier body.
     pub fn restore(
         &self,
         state: &StateDir,
         project: &str,
         id: &str,
-        index: usize,
+        index: Option<usize>,
         stamp: &Stamp,
     ) -> Result<Entry, Error> {
         self.change(state, project, id, |e, now| {
-            let body = e.history.get(index).ok_or(Error::NotFound)?.body.clone();
-            e.correct(body, Some("operator".into()), None, now, stamp);
-            e.edited_by_operator = true;
+            if let Some(index) = index {
+                let body = e.history.get(index).ok_or(Error::NotFound)?.body.clone();
+                e.correct(body, Some("operator".into()), None, now, stamp);
+                e.edited_by_operator = true;
+            } else if e.disputed.is_none() {
+                return Err(Error::InvalidRequest);
+            }
+            e.disputed = None;
+            e.updated_ms = now;
             Ok(())
         })
     }
@@ -390,7 +470,7 @@ impl Memory {
         let mut hits: Vec<(usize, usize)> = all
             .iter()
             .enumerate()
-            .filter(|(_, e)| kind.is_none_or(|k| e.kind == k))
+            .filter(|(_, e)| e.current() && kind.is_none_or(|k| e.kind == k))
             .filter_map(|(i, e)| {
                 if terms.is_empty() {
                     return Some((i, 0));
@@ -422,6 +502,46 @@ impl Memory {
         Self::save(state, project, all)?;
         Ok(out)
     }
+
+    /// The notes eligible for suggestions, without bodies or recall side effects.
+    pub fn index(&self, state: &StateDir, project: &str) -> Result<Value, Error> {
+        let all = self.list(state, project)?;
+        let now = now_ms();
+        let notes: Vec<_> = all
+            .iter()
+            .filter(|e| e.suggestible(now))
+            .map(Entry::summary)
+            .collect();
+        Ok(json!(notes))
+    }
+
+    pub fn relevant(&self, state: &StateDir, project: &str, text: &str) -> Value {
+        let all = self.list(state, project).unwrap_or_default();
+        let query = note_match::terms(text);
+        let now = now_ms();
+        let mut hits: Vec<_> = all
+            .iter()
+            .filter(|e| e.suggestible(now))
+            .filter_map(|e| {
+                let title = note_match::terms(&e.title);
+                let body = note_match::terms(&e.body);
+                let score = 2 * query.intersection(&title).count()
+                    + query
+                        .intersection(&body)
+                        .filter(|term| !title.contains(*term))
+                        .count();
+                (score > 0).then_some((e, score))
+            })
+            .collect();
+        // Stable sort keeps the store's weight order for equal scores.
+        hits.sort_by_key(|(_, score)| std::cmp::Reverse(*score));
+        json!(
+            hits.into_iter()
+                .take(3)
+                .map(|(e, _)| e.summary())
+                .collect::<Vec<_>>()
+        )
+    }
     /// What a context carries: counts by kind, every environment entry (up
     /// to [`BRIEF_ENVIRONMENT`]), then the heaviest others (up to
     /// [`BRIEF_RELEVANT`]), within [`BRIEF_BYTES`] of text.
@@ -432,7 +552,10 @@ impl Memory {
         for k in Kind::ALL {
             counts.insert(
                 k.as_str().into(),
-                all.iter().filter(|e| e.kind == k).count().into(),
+                all.iter()
+                    .filter(|e| e.kind == k && e.current())
+                    .count()
+                    .into(),
             );
         }
         let mut budget = BRIEF_BYTES;
@@ -450,13 +573,13 @@ impl Memory {
         };
         let environment: Vec<_> = all
             .iter()
-            .filter(|e| e.kind == Kind::Environment)
+            .filter(|e| e.kind == Kind::Environment && e.current())
             .take(BRIEF_ENVIRONMENT)
             .filter_map(&mut take)
             .collect();
         let relevant: Vec<_> = all
             .iter()
-            .filter(|e| e.kind != Kind::Environment && !e.fading(now) && e.resolved_by.is_none())
+            .filter(|e| e.kind != Kind::Environment && e.suggestible(now))
             .take(BRIEF_RELEVANT)
             .filter_map(&mut take)
             .collect();

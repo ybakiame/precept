@@ -263,12 +263,7 @@ fn workbuddy_and_codebuddy_vendors_use_their_own_data_roots_and_claude_shape() {
         )
         .unwrap();
         let l = launch(Path::new("/r"));
-        for event in [
-            HookEvent::SessionStart,
-            HookEvent::PreTool,
-            HookEvent::PostRead,
-            HookEvent::PreCompact,
-        ] {
+        for event in HookEvent::ALL {
             let cmd = command(&l, vendor, "alpha", event);
             let d = hook_status(home, vendor, "alpha", &cmd, event).unwrap()["sha256"]
                 .as_str()
@@ -284,9 +279,17 @@ fn workbuddy_and_codebuddy_vendors_use_their_own_data_roots_and_claude_shape() {
             v["hooks"]["SessionStart"][0]["hooks"][0]["command"],
             "echo other"
         );
-        for key in ["SessionStart", "PreToolUse", "PostToolUse", "PreCompact"] {
+        for key in [
+            "SessionStart",
+            "PreToolUse",
+            "PostToolUse",
+            "PreCompact",
+            "UserPromptSubmit",
+        ] {
             assert!(v["hooks"][key].is_array(), "{name} {key}");
         }
+        assert!(v["hooks"]["UserPromptSubmit"][0].get("matcher").is_none());
+        assert!(text.contains("--event prompt"));
         assert!(text.contains(&format!("--vendor {name} --project alpha")));
         assert!(
             home.join(format!("{dir_name}/settings.json.precept.bak"))

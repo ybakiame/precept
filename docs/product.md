@@ -66,6 +66,13 @@ resolution, never silently resolved. Session constraints may narrow work but nev
 override contracts or grant permissions. Project memory is descriptive context:
 it never supersedes a contract, preference, or enabled built-in rule.
 
+Agents replace or dispute a wrong memory note as soon as the developer
+corrects the underlying belief. Replaced and disputed notes leave routine
+delivery immediately and remain available to the operator, who can restore
+or delete a disputed note. Notes with no recalls or reaffirmations start
+fading earlier. A new or resumed work session suggests up to three notes
+related to its goal and items for the agent to recall before relying on them.
+
 Repository-owned contract files and reviewed engineering configuration remain the
 source of truth. The Profile never holds a hidden authoritative copy of repository
 contracts. Document contents are shared only through explicit, bounded reads.
@@ -135,6 +142,7 @@ Add-ons, for the cases that need them:
 | --- | --- | --- | --- |
 | Pre-tool gate | Denies shell commands and file writes that break a hard rule's guard | Things that must not happen (force pushes, editing sensitive files), backed by committed hard rules or enabled built-in hard guards | One local question per mediated tool call; only calls routed through the hook; not a sandbox |
 | Stale-document warning | After a file read, tells the agent when committed rule checks on that file fail | Documents that drift from the code, with checks committed | One local question per read; Claude Code, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI and CodeBuddy; never blocks |
+| Memory correction reminder | When a prompt looks like a correction, reminds the agent to replace or dispute any note that holds the earlier belief | Keeping corrections available to later sessions | One title-only local read per detected correction. The prompt stays in the hook process. Offered to the same harnesses as the stale-document warning |
 | AGENTS.md pointer | Tells agents that read AGENTS.md to call the `precept` MCP server | Agents without a session-start hook, or MCP-only setups | Committed: teammates without Precept see a pointer to a server they do not have; best for solo repositories or teams that all use Precept |
 | Rules in Git (`.precept/rules`) | Conventions that travel with the repository, reviewed like code, for every person and machine; checks and guards | Shared conventions; checks ("verified"); repository-owned guards | Kept and committed in the repository; uncommitted files do not apply |
 

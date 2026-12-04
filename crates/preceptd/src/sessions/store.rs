@@ -510,7 +510,7 @@ impl Sessions {
         // Done means finished: open work is completed, deferred, removed or
         // handed over, never left behind in a closed session.
         if close && !handover {
-            let open: Vec<&str> = session
+            let open: Vec<String> = session
                 .items
                 .iter()
                 .filter(|item| {
@@ -519,13 +519,13 @@ impl Sessions {
                         ItemState::Todo | ItemState::Doing | ItemState::Blocked
                     )
                 })
-                .map(|item| item.id.as_str())
+                .map(|item| format!("`{}` ({})", item.id, item.state.as_str()))
                 .collect();
             if !open.is_empty() {
                 return Err(invalid(
                     "items",
                     format!(
-                        "still open: {}; complete, defer or remove them, or close with outcome handover",
+                        "these items block outcome done: {}. Complete, defer or remove them, or close with outcome handover",
                         open.join(", ")
                     ),
                 ));
@@ -800,6 +800,68 @@ fn add_decision(
     Ok(())
 }
 
+fn require_transition(item: &Item, next: ItemState, field: &str) -> Result<(), Error> {
+    let allowed = item.state.next();
+    if allowed.contains(&next) {
+        return Ok(());
+    }
+    let allowed = allowed
+        .iter()
+        .map(|state| state.as_str())
+        .collect::<Vec<_>>();
+    let reopen = if item.state == ItemState::Done {
+        " (use reopen)"
+    } else {
+        ""
+    };
+    Err(invalid(
+        format!("{field}.id"),
+        format!(
+            "item `{}` is {}; it can move to {}{reopen}",
+            item.id,
+            item.state.as_str(),
+            allowed.join(", ")
+        ),
+    ))
+}
+
+fn require_done_dependencies(
+    item: &Item,
+    items: &[Item],
+    next: ItemState,
+    field: &str,
+) -> Result<(), Error> {
+    if item.depends_on.iter().any(|id| !model::valid_item_id(id)) {
+        return Err(invalid(
+            format!("{field}.id"),
+            "dependency ids must be valid",
+        ));
+    }
+    let blockers: Vec<_> = item
+        .depends_on
+        .iter()
+        .filter(|dep| {
+            !items
+                .iter()
+                .any(|other| other.id == **dep && other.state == ItemState::Done)
+        })
+        .collect();
+    if blockers.is_empty() {
+        return Ok(());
+    }
+    let blockers = blockers.iter().map(|id| id.as_str()).collect::<Vec<_>>();
+    Err(invalid(
+        format!("{field}.id"),
+        format!(
+            "item `{}` is {}; mark dependencies {} done before moving it to {}",
+            item.id,
+            item.state.as_str(),
+            blockers.join(", "),
+            next.as_str()
+        ),
+    ))
+}
+
 fn apply_operation(
     items: &mut Vec<Item>,
     operation: &Operation,
@@ -868,25 +930,8 @@ fn apply_operation(
                 .iter()
                 .position(|item| &item.id == id)
                 .ok_or_else(|| invalid(format!("{field}.id"), "item not found"))?;
-            if !matches!(
-                items[index].state,
-                ItemState::Todo | ItemState::Blocked | ItemState::Deferred
-            ) {
-                return Err(invalid(
-                    format!("{field}.id"),
-                    "only todo, blocked or deferred items can start",
-                ));
-            }
-            if !items[index].depends_on.iter().all(|dep| {
-                items
-                    .iter()
-                    .any(|item| &item.id == dep && item.state == ItemState::Done)
-            }) {
-                return Err(invalid(
-                    format!("{field}.id"),
-                    "dependencies must be done before start",
-                ));
-            }
+            require_transition(&items[index], ItemState::Doing, &field)?;
+            require_done_dependencies(&items[index], items, ItemState::Doing, &field)?;
             let item = &mut items[index];
             item.state = ItemState::Doing;
             item.blocked_reason = None;
@@ -899,19 +944,8 @@ fn apply_operation(
                 .iter()
                 .position(|item| &item.id == id)
                 .ok_or_else(|| invalid(format!("{field}.id"), "item not found"))?;
-            if items[index].state == ItemState::Done {
-                return Err(invalid(format!("{field}.id"), "item is already done"));
-            }
-            if !items[index].depends_on.iter().all(|dep| {
-                items
-                    .iter()
-                    .any(|item| &item.id == dep && item.state == ItemState::Done)
-            }) {
-                return Err(invalid(
-                    format!("{field}.id"),
-                    "dependencies must be done before complete",
-                ));
-            }
+            require_transition(&items[index], ItemState::Done, &field)?;
+            require_done_dependencies(&items[index], items, ItemState::Done, &field)?;
             let item = &mut items[index];
             item.state = ItemState::Done;
             item.blocked_reason = None;
@@ -921,12 +955,7 @@ fn apply_operation(
                 .iter_mut()
                 .find(|item| &item.id == id)
                 .ok_or_else(|| invalid(format!("{field}.id"), "item not found"))?;
-            if item.state == ItemState::Done {
-                return Err(invalid(
-                    format!("{field}.id"),
-                    "done items cannot be deferred; reopen first",
-                ));
-            }
+            require_transition(item, ItemState::Deferred, &field)?;
             item.state = ItemState::Deferred;
             item.blocked_reason = None;
         }
@@ -936,12 +965,7 @@ fn apply_operation(
                 .iter_mut()
                 .find(|item| &item.id == id)
                 .ok_or_else(|| invalid(format!("{field}.id"), "item not found"))?;
-            if item.state == ItemState::Done {
-                return Err(invalid(
-                    format!("{field}.id"),
-                    "done items cannot be blocked; reopen first",
-                ));
-            }
+            require_transition(item, ItemState::Blocked, &field)?;
             item.state = ItemState::Blocked;
             item.blocked_reason = Some(reason);
         }
@@ -950,15 +974,7 @@ fn apply_operation(
                 .iter_mut()
                 .find(|item| &item.id == id)
                 .ok_or_else(|| invalid(format!("{field}.id"), "item not found"))?;
-            if !matches!(
-                item.state,
-                ItemState::Done | ItemState::Blocked | ItemState::Deferred
-            ) {
-                return Err(invalid(
-                    format!("{field}.id"),
-                    "only done, blocked or deferred items can reopen",
-                ));
-            }
+            require_transition(item, ItemState::Todo, &field)?;
             item.state = ItemState::Todo;
             item.blocked_reason = None;
         }

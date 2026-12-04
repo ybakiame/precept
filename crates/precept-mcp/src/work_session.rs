@@ -70,7 +70,7 @@ fn operation_list_schema() -> Value {
 
 pub(super) fn tools() -> [Value; 4] {
     [
-        json!({"name":"start_session","description":"Call this before multi-step work in this project (anything beyond a quick answer), and to take over work another agent or conversation handed over. It records one goal, flat structured items and constraints (what the work must not do or must keep) so the next agent, or you after compaction, can continue. Pass your conversation_id to find your own session again. When this conversation already has an open session (the reply says so), continue it instead of starting another. To take over a session waiting for pickup (or continue another conversation's), pass resume_session_id with its expected_rev, and your conversation_id so the session becomes yours. If the reply lists candidates, resume the one that is this work instead of keeping a duplicate; to carry on an item of a closed session, give the new item continues. A conversation works in one session at a time. Items have kind milestone/task, state todo/doing/blocked/deferred/done, optional dependencies (acyclic, same session), owner and blocked reason.","inputSchema":{"type":"object","properties":{
+        json!({"name":"start_session","description":"Call this before multi-step work in this project (anything beyond a quick answer), and to take over work another agent or conversation handed over. It records one goal, flat structured items and constraints (what the work must not do or must keep) so the next agent, or you after compaction, can continue. Pass your conversation_id to find your own session again. When this conversation already has an open session (the reply says so), continue it instead of starting another. To take over a session waiting for pickup (or continue another conversation's), pass resume_session_id with its expected_rev, and your conversation_id so the session becomes yours. If the reply lists candidates, resume the one that is this work instead of keeping a duplicate; to carry on an item of a closed session, give the new item continues. Recall any note under relevant_notes before relying on it. A conversation works in one session at a time. Items have kind milestone/task, state todo/doing/blocked/deferred/done, optional dependencies (acyclic, same session), owner and blocked reason.","inputSchema":{"type":"object","properties":{
             "goal":{"type":"string","minLength":1,"maxLength":500},
             "conversation_id":{"type":"string","maxLength":128},
             "resume_session_id":{"type":"string","maxLength":32},
@@ -504,8 +504,13 @@ pub(super) fn session_reply(result: Result<Value, Error>) -> Value {
                     )
                 })
                 .unwrap_or_default();
+            let notes = if value["relevant_notes"].as_array().is_some_and(|n| !n.is_empty()) {
+                "\nRecall by id any note under relevant_notes before relying on it."
+            } else {
+                ""
+            };
             return json!({"content":[{"type":"text","text":format!(
-                "Session `{id}` ({status}, rev {rev}). {next}{candidates}\n{}",
+                "Session `{id}` ({status}, rev {rev}). {next}{candidates}{notes}\n{}",
                 value
             )}],"isError":false});
         }
@@ -515,7 +520,7 @@ pub(super) fn session_reply(result: Result<Value, Error>) -> Value {
         Err(Error::NotFound) => {
             "No such session in this project; start one with start_session or choose an id from get_effective_context.".to_owned()
         }
-        Err(Error::InvalidTransition) => "That session is closed, or waiting for pickup: take a handed-over session over with start_session resume_session_id first, or start a new one.".to_owned(),
+        Err(Error::InvalidTransition) => "InvalidTransition. The session must be open to change it. Resume a handed-over session with start_session using resume_session_id and expected_rev. For a closed session, start a new one.".to_owned(),
         Err(Error::Conflict) => {
             "Another agent updated this session. Call get_work_session for the full current state and retry with its expected_rev.".to_owned()
         }

@@ -196,6 +196,16 @@ impl ItemState {
             Self::Done => "done",
         }
     }
+
+    pub(super) fn next(self) -> &'static [Self] {
+        use ItemState::{Blocked, Deferred, Doing, Done, Todo};
+        match self {
+            Todo => &[Doing, Done, Blocked, Deferred],
+            Doing => &[Done, Blocked, Deferred],
+            Blocked | Deferred => &[Todo, Doing, Done, Blocked, Deferred],
+            Done => &[Todo],
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -679,7 +689,7 @@ pub fn validate_items(items: &[Item]) -> Result<(), Error> {
             (ItemState::Blocked, None) => {
                 return Err(invalid(
                     format!("{field}.blocked_reason"),
-                    "required when state is blocked",
+                    format!("item `{}` is blocked; provide a blocked reason", item.id),
                 ));
             }
             (ItemState::Blocked, Some(reason)) => {
@@ -688,7 +698,11 @@ pub fn validate_items(items: &[Item]) -> Result<(), Error> {
             (_, Some(_)) => {
                 return Err(invalid(
                     format!("{field}.blocked_reason"),
-                    "only allowed when state is blocked",
+                    format!(
+                        "item `{}` is {}; remove the blocked reason or use block",
+                        item.id,
+                        item.state.as_str()
+                    ),
                 ));
             }
             _ => {}
@@ -703,16 +717,25 @@ pub fn validate_items(items: &[Item]) -> Result<(), Error> {
                 ));
             }
         }
-        if matches!(item.state, ItemState::Doing | ItemState::Done)
-            && item
+        if matches!(item.state, ItemState::Doing | ItemState::Done) {
+            let unfinished: Vec<_> = item
                 .depends_on
                 .iter()
-                .any(|dep| items[by_id[dep.as_str()]].state != ItemState::Done)
-        {
-            return Err(invalid(
-                format!("items[{index}].depends_on"),
-                "dependencies must be done before an item starts or completes",
-            ));
+                .filter_map(|dep| {
+                    (items[by_id[dep.as_str()]].state != ItemState::Done).then_some(dep.as_str())
+                })
+                .collect();
+            if !unfinished.is_empty() {
+                return Err(invalid(
+                    format!("items[{index}].depends_on"),
+                    format!(
+                        "item `{}` is {}; mark its dependencies {} done or change the item's state",
+                        item.id,
+                        item.state.as_str(),
+                        unfinished.join(", ")
+                    ),
+                ));
+            }
         }
     }
     let mut colors = vec![0_u8; items.len()];

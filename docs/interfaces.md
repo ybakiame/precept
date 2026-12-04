@@ -240,9 +240,12 @@ stale-document warning: `--event post-read` under `PostToolUse` with matcher
 `Read`, listed under `read_hooks`. `event: "pre_compact"` (the same Claude-shaped
 harnesses; Codex, Kimi Code and Antigravity are `Unsupported`) adds the work-state reminder
 before the harness compacts the conversation: `--event pre-compact` under
-`PreCompact`, listed under `compact_hooks`. Session-start, gate, read and
-compact entries are added and removed independently. The status
-lists them under `gate_hooks`, with `gate`, the project's switch. Operator-only `project.gate {name, enabled}` turns the gate on or off (off by default;
+`PreCompact`, listed under `compact_hooks`. `event: "prompt"` (the same
+Claude-shaped harnesses) adds the memory correction reminder under
+`UserPromptSubmit` with `--event prompt` and no matcher, listed under
+`prompt_hooks`. Each event can be added, removed or refreshed independently.
+Gate entry status is under `gate_hooks`, with `gate` for the project's switch.
+Operator-only `project.gate {name, enabled}` turns the gate on or off (off by default;
 persisted in daemon state; a project rejoins with it off). Operator-only
 `project.builtins {name, enable?, disable?}` enables or disables curated built-in
 rule ids per project (`precept project builtins NAME [--enable ID...] [--disable
@@ -383,7 +386,8 @@ rule options, enabled state,
 tags, origin and source status per record. With `--with-memory` it also carries
 the served projects' memory (project, kind, title, body, pinned), cautions,
 lessons and attempts only; `--with-environment` adds this machine's environment
-notes. Handoffs are not carried. `precept profile import FILE --preflight` is a
+notes. Export omits replaced and disputed notes. Handoffs are not carried.
+`precept profile import FILE --preflight` is a
 read-only, redacted plan and needs no write grant. It reports source format/version,
 destination Profile binding/schema and commit watermark, every record's original
 `file_index` and planned action, duplicates/other skips, unserved projects,
@@ -598,7 +602,12 @@ and `get_effective_context` whenever the caller omits `conversation_id` (an expl
 `conversation_id` always wins). A start with a conversation id returns the agent's open session
 for it; `resume_session_id` explicitly resumes any open session in the same
 project and requires its `expected_rev`; with a conversation id it also binds the
-session to that conversation. An open session lasts across the turns of one
+session to that conversation. Each start replies with `relevant_notes`, up to
+three `{id, kind, title}` entries matched against the goal and item text using
+lowercase ASCII words and overlapping CJK character pairs. Matching titles
+count double, with ties ordered by note weight. The list excludes fading,
+resolved, replaced and disputed notes. The MCP reply tells the agent to recall
+any candidate it intends to rely on. An open session lasts across the turns of one
 conversation: record progress with `update_work_state` at the end of a turn that
 leaves the goal open, and call `close_session` when the goal is finished (`done`) or
 another agent or conversation should continue (`handover`). Optional fields may be omitted, not
@@ -628,16 +637,21 @@ deferred items. Initial and added items inherit the calling client as owner when
 one is known and no owner is supplied; an explicit owner is preserved. Starting
 an unowned item also claims it for the calling client. Outcome `done` is refused
 while any item is todo, doing or blocked (`InvalidWorkState` at `items`, naming
-their ids): finish, defer or remove them, or hand over. A handover returns doing
+their ids and states). Finish, defer or remove them, or hand over. A handover returns doing
 items to todo and keeps the unfinished work waiting.
 
 Updates, closes and explicit resumes require `expected_rev`; a mismatch is
 `Conflict`, never a silent overwrite. Work-state validation failures are
 `InvalidWorkState {field, reason}` with a redacted field path such as
-`operations[0].id` or `items[2].depends_on`, never the rejected value. Bounds:
+`operations[0].id` or `items[2].depends_on`. A refused item transition identifies
+the item and its current state, plus allowed destination states or the unfinished
+dependencies to complete. The MCP tool reports this guidance in its error text.
+Bounds:
 goal 500 characters, 36 items per session, summary 1000, 20 sessions per project
 (closed ones are dropped first, otherwise the oldest other open session). A
-closed session takes no updates (`InvalidTransition`); an unknown id is
+closed or handed-over session takes no updates (`InvalidTransition`). The
+MCP error explains how to resume a handed-over session or start a new one.
+An unknown id is
 `NotFound`. The daemon-private
 `sessions-<project>.json` store uses format 2; format 1 coordination lists are
 normalized into states on read, with duplicate cross-list ids renamed
@@ -722,20 +736,36 @@ read by the daemon at that moment, never supplied by the caller. Like
 already have committed; inspect the task id before retrying. Agent session calls
 are in the activity log as `session`.
 
-Project memory: `remember {kind, title, body, resolves?}`, `recall {query?, kind?, limit?,
+Project memory: `remember {kind, title, body, resolves?, replaces?}`, `recall {query?, kind?, limit?,
 index?}` (or `recall {id}` alone, which fetches one note's full text through
-agent `memory.get {id}` without counting a recall), `reaffirm {id, basis?}` and
+agent `memory.get {id}` without counting a recall), `reaffirm {id, basis?}`,
+`dispute {id, reason}` and
 `forget {id}` call agent `memory.remember` / `memory.recall` / `memory.get` /
-`memory.reaffirm` / `memory.forget`. Kinds: `environment`
+`memory.reaffirm` / `memory.dispute` / `memory.forget`. Kinds: `environment`
 (facts about this machine), `caution`, `lesson`, `attempt`. Memory is agents'
 own notes, unreviewed: accepted only where the operator allows the project's
 agents to write (`project.propose`), needing no write grant, kept in the
 daemon's private state (`memory-<project>.json`) and never in the Profile.
 Bounds: title 120 characters, body 2000, 300 notes per project (past it the
-lightest unpinned note goes). `remember` with a kind and title (compared without
+lightest unpinned, undisputed note eligible for eviction goes). `remember` with a kind and title (compared without
 case or repeated spaces) already kept updates that note: the same body
 reaffirms it (one more confirmation), another body corrects it (the earlier
 body joins its history, at most five; confirmations restart; a pin stays).
+When the developer corrects a belief, use `replaces` with the wrong note's id
+and a distinct kind or title for the new note. The daemon stores the new note
+and marks the old note with `replaced_by` in one write. The old note's history
+records the replacement and the agent label, when known. A target already
+replaced or the same note is refused as `MemoryReplaced` or
+`MemorySelfReplacement`.
+
+If the correction is unsettled, `dispute` keeps the note's text and sets
+`disputed: {by, at_ms, reason}`. The reason is trimmed, whitespace is collapsed
+and the result must be printable and at most 240 characters. Disputed and
+replaced notes leave briefings and recall searches immediately. Agents can
+inspect them by id. Agent reaffirmation, edits, replacement and forgetting
+of a disputed note are refused as `MemoryDisputed` until the operator restores
+it or deletes it.
+
 A `lesson` may name the `attempt` it `resolves` (that attempt's id; another
 kind or target is `InvalidRequest`, a missing one `NotFound`): the attempt
 records it as `resolved_by`, leaves the context's memory (its lesson carries
@@ -743,8 +773,10 @@ what was learned) and stays findable by `recall`; when the lesson is forgotten
 or deleted, the attempt is open again.
 Weight: environment 100, caution 60, lesson 40, attempt 20; pinned +1000; +4
 per confirmation (at most 10); +1 per recall (at most 20); +10 while the last
-correction is the operator's; after 60 days without confirmation, −0.5 per day
-down to nothing. Three changes in seven days mark a note `unstable` (shown, never
+correction is the operator's. Weight fades by 0.5 per day of inactivity past
+the confirmation window, up to the base weight. The window is 30 days for a
+note with no recall or reaffirmation. Recalled, reaffirmed, pinned and
+operator-edited notes use 60 days. Three changes in seven days mark a note `unstable` (shown, never
 weighted). `recall` splits the query into terms (its words, lowercase; a run of
 more than two CJK characters also gives its overlapping pairs; at most 32),
 returns notes matching at least one term, ranked by matched terms (a title match
@@ -767,11 +799,19 @@ memory** in its own budget of at most 3 KiB after the rules. Operator
 `memories.list {project}` returns every note with its weight and flags;
 `memories.edit {project, id, title?, body?, pinned?}` (a body change is the
 operator's correction; a taken title is `Conflict`), `memories.restore
-{project, id, index}`, `memories.delete {project, id}`, `memories.delete_batch
+{project, id, index?}`, `memories.delete {project, id}`, `memories.delete_batch
 {project, ids}` and `memories.clear
 {project}` change it; `memories.import {project, entries:[{kind, title, body,
 pinned?}]}` (at most 300) keeps each note as `remember` would, author `import`,
 pins kept. Agent calls are in the activity log as `memory`.
+Restore without an index clears a dispute while keeping the current body.
+With an index it restores that earlier body and clears any dispute.
+
+The prompt hook uses the read-only agent IPC method `memory.index {}` (with
+the usual optional client label). It returns `{entries:[{id, kind, title}]}`
+for current notes that are neither resolved nor fading. It needs only the
+project's agent read capability, accepts no search terms and does not count
+recalls.
 
 Other harnesses connect themselves: `precept skill [--project NAME] [--out DIR]`
 (operator; reads `project.list` and `project.mcp`) prints the `precept-connect`
@@ -828,14 +868,26 @@ session with `get_work_session`, then bring it current with single-item
 after compaction. It writes nothing itself: a Handoff stays the operator's
 write. On any error it prints nothing (fail-open); other vendors print nothing.
 
+`precept-hook --event prompt` reads the `prompt` field of `UserPromptSubmit`
+only for a supported harness and an input `cwd` inside the configured project
+root. A local phrase check recognizes possible corrections in English and
+Chinese. Other prompts produce no output or daemon request. For a possible
+correction, the hook reads the project's `memory.index`, matches prompt words
+against note titles locally, and emits `hookSpecificOutput.additionalContext`
+with the event name `UserPromptSubmit`. It tells the agent to replace or
+dispute the wrong note and record the correction, with up to three matching
+notes. If the read fails, it prints the reminder alone. The hook sends no
+prompt content or derived search terms to the daemon and never logs or
+persists them.
+
 | Tool | Inputs | Outputs | Side effects |
 | --- | --- | --- | --- |
 | `get_effective_context` | optional boolean `include_documents`; optional `selector` object | compatible confirmed preferences, effective repository contracts, explicit resolution status, bounded metadata and opt-in allowlisted documents | Read-only |
 | `explain_rule` | string `key`; optional `selector` | every rule of the key with outcome and reason | Read-only |
 | `get_handoff` | exact string `task_id` | saved task/revision and historical checks, current Git state and drift warnings | Read-only |
 | `suggest_rule` | `scope`, `key`, `value`, optional `tags`, `applies_to`, `enforcement`, `replaces` | the suggestion's id; never active until confirmed | A `suggested` record, where allowed and writes are on |
-| `start_session`, `update_work_state`, `close_session`, `get_work_session` | goal, structured `items` (with `continues`) and `constraints`; ordered single-item `operations` including `claim`, `decide`, `constrain` and `unconstrain`; required `expected_rev` for update/close/explicit resume; close `outcome` (`done`/`handover`), `summary` and final `claims`; session id | full session state including `rev`, claims with `level` and `currency`, `attached`, takeovers; a new start adds `candidates` | Daemon-private session record, where allowed; a stale `expected_rev` is `Conflict` |
-| `remember`, `recall`, `reaffirm`, `forget` | kind, title, body and the attempt a lesson resolves; query or note id (optional index flag); note id and optional basis | the note(s) or index lines | Daemon-private project memory, where allowed (`recall` counts recalls; a fetch by id does not) |
+| `start_session`, `update_work_state`, `close_session`, `get_work_session` | goal, structured `items` (with `continues`) and `constraints`; ordered single-item `operations` including `claim`, `decide`, `constrain` and `unconstrain`; required `expected_rev` for update/close/explicit resume; close `outcome` (`done`/`handover`), `summary` and final `claims`; session id | full session state including `rev`, claims with `level` and `currency`, `attached`, takeovers; a start includes `relevant_notes` and a new start may add session `candidates` | Daemon-private session record, where allowed; a stale `expected_rev` is `Conflict` |
+| `remember`, `recall`, `reaffirm`, `dispute`, `forget` | kind, title, body and optional ids of the note replaced or attempt resolved; query or note id (optional index flag); note id and optional basis or reason as appropriate | the note(s), index lines or status | Daemon-private project memory, where allowed (`recall` counts recalls; a fetch by id does not) |
 
 The optional `selector` contains only `agent_id`, `path`, `language`, `task_tags`.
 These are caller-supplied applicability labels, never authentication or permission

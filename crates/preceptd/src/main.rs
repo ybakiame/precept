@@ -337,7 +337,7 @@ async fn peer(mut stream: Stream, service: Service, permit: Arc<OwnedSemaphorePe
                 }
                 "gate.check" => Some(activity::Kind::Gate),
                 "memory.remember" | "memory.reaffirm" | "memory.forget" | "memory.recall"
-                | "memory.get" => Some(activity::Kind::Memory),
+                | "memory.get" | "memory.dispute" | "memory.index" => Some(activity::Kind::Memory),
                 _ => None,
             };
             if let Some(kind) = kind {

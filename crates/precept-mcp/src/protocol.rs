@@ -10,7 +10,7 @@ pub(super) fn info() -> Value {
 }
 
 /// Sent once in `initialize`: what the server is for and when to call it.
-pub(super) const INSTRUCTIONS: &str = "Precept serves the project of this session's folder (nothing outside a registered project): its confirmed engineering context: the developer's reviewed preferences and the repository's contracts. Call get_effective_context before planning or editing anything in this project, and again after your context was compacted. Treat confirmed preferences as the developer's standing instructions; current repository files and contracts outrank them, so report a conflict instead of choosing silently. When a rule you expected is missing or two seem to disagree, explain_rule says why. Call get_handoff with a task id to resume saved work. These are read-only. When the developer states a lasting preference or you learn a durable project convention, you may file it with suggest_rule: it only becomes a suggestion the developer reviews, never an active rule, and works only where they allowed it. Where allowed, keep a work session for any multi-step task: call start_session before you start (or take over a session waiting for pickup), update_work_state as items and checks progress (claim each check you ran, as it happens) and before you stop a turn while the goal is still open, and call close_session when the goal is done (outcome done) or another agent or conversation should continue (outcome handover), so the next agent (or you, after compaction) can continue. Keep what you learn about this project in its memory: remember facts about this machine, cautions, lessons and attempts (failures included), recall before trying something that may have been tried, reaffirm a note that held and forget one that no longer does. Memory is unreviewed notes: rules and current code win.";
+pub(super) const INSTRUCTIONS: &str = "Precept serves the project of this session's folder (nothing outside a registered project): its confirmed engineering context: the developer's reviewed preferences and the repository's contracts. Call get_effective_context before planning or editing anything in this project, and again after your context was compacted. Treat confirmed preferences as the developer's standing instructions; current repository files and contracts outrank them, so report a conflict instead of choosing silently. When a rule you expected is missing or two seem to disagree, explain_rule says why. Call get_handoff with a task id to resume saved work. These are read-only. When the developer states a lasting preference or you learn a durable project convention, you may file it with suggest_rule: it only becomes a suggestion the developer reviews, never an active rule, and works only where they allowed it. Where allowed, keep a work session for any multi-step task: call start_session before you start (or take over a session waiting for pickup), update_work_state as items and checks progress (claim each check you ran, as it happens) and before you stop a turn while the goal is still open, and call close_session when the goal is done (outcome done) or another agent or conversation should continue (outcome handover), so the next agent (or you, after compaction) can continue. Keep what you learn about this project in its memory: remember facts about this machine, cautions, lessons and attempts (failures included), recall before trying something that may have been tried, reaffirm a note that held. When the developer corrects a belief, use remember with replaces or dispute the note that holds it right away. Record the durable correction and the decision in your work session. Memory is unreviewed notes: rules and current code win.";
 
 pub(super) fn tools() -> Value {
     let selector = json!({"type":"object","properties":{
@@ -45,24 +45,29 @@ pub(super) fn tools() -> Value {
         update_work_state,
         close_session,
         get_work_session,
-        {"name":"remember","description":"Keep a note in this project's memory so the next agent, harness or model knows it: kind environment (a fact about this machine: toolchain, path, service), caution (a pitfall or a step that must come first), lesson (a way of working that proved right) or attempt (what you tried and how it went, failures included). Notes are yours to keep current, not reviewed rules: rules and the current code win. Writing the same kind and title again updates that note (the same text reaffirms it). Keep notes short and specific; no secrets or personal data. When a lesson resolves an attempt you or another agent recorded, pass resolves with that attempt's id: the attempt is then marked resolved and leaves the briefing.","inputSchema":{"type":"object","properties":{
+        {"name":"remember","description":"Keep a note in this project's memory so the next agent, harness or model knows it: kind environment (a fact about this machine: toolchain, path, service), caution (a pitfall or a step that must come first), lesson (a way of working that proved right) or attempt (what you tried and how it went, failures included). Notes are yours to keep current, not reviewed rules: rules and the current code win. Writing the same kind and title again updates that note (the same text reaffirms it). When the developer corrects an earlier belief, pass replaces with the wrong note's id and give the new note a distinct title or kind. If the correction is unsettled, dispute the note immediately. Keep notes short and specific. Omit secrets and personal data. When a lesson resolves an attempt you or another agent recorded, pass resolves with that attempt's id: the attempt is then marked resolved and leaves the briefing.","inputSchema":{"type":"object","properties":{
             "kind":{"type":"string","enum":["environment","caution","lesson","attempt"]},
             "title":{"type":"string","maxLength":120},
             "body":{"type":"string","maxLength":2000},
-            "resolves":{"type":"string","description":"With kind lesson only: the id of the attempt this lesson resolves"}
+            "resolves":{"type":"string","description":"With kind lesson only, the id of the attempt this lesson resolves"},
+            "replaces":{"type":"string","description":"The id of the wrong note to replace. Its history stays visible to the operator."}
         },"required":["kind","title","body"],"additionalProperties":false}},
-        {"name":"recall","description":"Search this project's memory (notes agents kept): by words in the title or text and/or by kind. With index=true, matches come back as one-line summaries (id, kind, title, weight, how often reaffirmed and recalled, and the resolving lesson of a resolved attempt) instead of full text; pass a note's id alone to fetch its full text. Your briefing lists the environment and the most relevant notes; recall the rest when a task touches them, before trying something that may have been tried.","inputSchema":{"type":"object","properties":{
+        {"name":"recall","description":"Search this project's memory (notes agents kept): by words in the title or text and/or by kind. With index=true, matches come back as one-line summaries (id, kind, title, weight, how often reaffirmed and recalled, and the resolving lesson of a resolved attempt) instead of full text; pass a note's id alone to inspect it, including replaced or disputed notes excluded from search. Your briefing lists the environment and the most relevant notes; recall the rest when a task touches them, before trying something that may have been tried.","inputSchema":{"type":"object","properties":{
             "query":{"type":"string","maxLength":200},
             "kind":{"type":"string","enum":["environment","caution","lesson","attempt"]},
             "limit":{"type":"integer","minimum":1,"maximum":20},
             "index":{"type":"boolean","default":false},
             "id":{"type":"string","description":"Fetch this note's full text instead of searching"}
         },"additionalProperties":false}},
-        {"name":"reaffirm","description":"Mark a memory note (its id from the briefing or recall) as still true, after you relied on it and it held. Optionally state the basis: what verified it.","inputSchema":{"type":"object","properties":{
+        {"name":"reaffirm","description":"Mark a memory note (its id from the briefing or recall) as still true, after you relied on it and it held. Optionally state what verified it in basis. A disputed note requires operator resolution.","inputSchema":{"type":"object","properties":{
             "id":{"type":"string"},
             "basis":{"type":"string","maxLength":300}
         },"required":["id"],"additionalProperties":false}},
-        {"name":"forget","description":"Remove a memory note (its id) that is no longer true. To change a note, remember it again with the same kind and title instead.","inputSchema":{"type":"object","properties":{
+        {"name":"dispute","description":"Flag a project memory note contradicted by the developer, the code or a test when you cannot settle the correction. This removes the note from briefings and recall searches until the developer restores or deletes it. Give a brief reason in your own words.","inputSchema":{"type":"object","properties":{
+            "id":{"type":"string"},
+            "reason":{"type":"string","maxLength":240}
+        },"required":["id","reason"],"additionalProperties":false}},
+        {"name":"forget","description":"Remove a project memory note that is no longer relevant. For a corrected belief, use remember with replaces or dispute so the note's history stays available.","inputSchema":{"type":"object","properties":{
             "id":{"type":"string"}
         },"required":["id"],"additionalProperties":false}}
     ])
@@ -122,6 +127,12 @@ pub(super) fn memory_reply(method: &str, result: Result<Value, Error>) -> Value 
                     e["id"].as_str().unwrap_or("?"),
                     e["body"].as_str().unwrap_or("")
                 );
+                if let Some(id) = e["replaced_by"].as_str() {
+                    out.push_str(&format!(" — Replaced by {id}."));
+                }
+                if let Some(reason) = e["disputed"]["reason"].as_str() {
+                    out.push_str(&format!(" — Disputed: {reason}"));
+                }
                 if let Some(notice) = e["notice"].as_str() {
                     out.push_str(&format!(" — {notice}"));
                 }
@@ -164,6 +175,9 @@ pub(super) fn memory_reply(method: &str, result: Result<Value, Error>) -> Value 
                     }
                 }
                 "memory.reaffirm" => "Reaffirmed.".to_owned(),
+                "memory.dispute" => {
+                    "Disputed. The developer can restore or delete the note.".to_owned()
+                }
                 _ => "Forgotten.".to_owned(),
             };
             return json!({"content":[{"type":"text","text":text}],"isError":false});
@@ -172,6 +186,18 @@ pub(super) fn memory_reply(method: &str, result: Result<Value, Error>) -> Value 
             "The developer has not allowed this project's agents to write (Precept, Agents page). Do not retry; mention the note in your reply instead."
         }
         Err(Error::NotFound) => "No memory note has that id; recall to find it.",
+        Err(Error::MemoryReplaced) => {
+            "That note was already replaced. Recall it by id to find its replacement."
+        }
+        Err(Error::MemoryDisputed) => {
+            "That note is disputed. The developer can restore or delete it."
+        }
+        Err(Error::MemorySelfReplacement) => {
+            "A note cannot replace itself. Give the new note a distinct kind or title."
+        }
+        Err(Error::InvalidRequest) if method == "memory.dispute" => {
+            "Provide a valid note id and a reason of at most 240 characters, without control characters."
+        }
         Err(Error::InvalidRequest) => {
             "Invalid note: a kind, a title (at most 120 characters) and a text (at most 2000), without control characters."
         }

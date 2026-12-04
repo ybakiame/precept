@@ -150,6 +150,11 @@ separate design with its own threat model.
   capability, fails open (an unreachable daemon, a timeout or an unknown tool
   allows the call) and records each decision in the evidence chain. It mediates
   only the calls a harness routes through its hook.
+- The optional prompt hook reads the developer's message inside its process
+  for a supported harness working inside the configured project root. For a
+  possible correction, it requests only the project's note identifiers, kinds
+  and titles, then matches titles locally. The prompt and its terms never
+  leave the hook process and are never logged, persisted or added to evidence.
 - Project-bound MCP tools: read-only context, explain and Handoff tools, and,
   where the operator allows agent writes, `suggest_rule`, work-session and
   project-memory tools; no
@@ -169,14 +174,17 @@ separate design with its own threat model.
   Profile or the repository) and deleted by the operator at will. Format 1
   coordination lists normalize into item states on read; Profile data is never
   migrated. Sessions are read back by the project's agents as context, never as
-  rules, and grant nothing. Validation errors name only the field and reason,
-  never rejected values.
+  rules, and grant nothing. Validation errors name the field and reason.
+  Work-state transition errors may also name stored item ids and states.
+  Evidence records the error code alone.
 - Project memory follows the same boundary: agents' notes written only where
   the operator allows agent writes, bounded, kept in `memory-<project>.json`
   (0600) in the daemon's private state, never in the Profile or the repository,
   labelled unreviewed wherever it is delivered, and edited, deleted or cleared
-  by the operator at will. Agents may add, correct, reaffirm and forget notes;
-  nothing in memory confirms, enables or outranks a rule.
+  by the operator at will. Agents may add, correct, replace, dispute, reaffirm
+  and forget notes. Replaced and disputed notes are withheld from briefings
+  and recall searches. Only the operator may settle a dispute. Nothing in
+  memory confirms, enables or outranks a rule.
 - Preference confirmation binds the exact record/revision/scope. Only confirmed
   applicable values reach effective context; repository contracts remain authoritative.
 - Document bodies are opt-in, narrowly allowlisted, bounded and contained. Native

@@ -351,7 +351,7 @@ fn memory(context: &Value) -> String {
         .map(|(k, label)| format!("{label} {}", count(k)))
         .collect();
     let mut out = format!(
-        "\n## Project memory\n\nAgents' notes on this project, unreviewed: repository rules, confirmed preferences and the current code win. {}. Call `recall` for the rest, `reaffirm` a note that held, `remember` what you learn and `forget` what is no longer true.\n",
+        "\n## Project memory\n\nAgents' notes on this project, unreviewed: repository rules, confirmed preferences and the current code win. {}. Call `recall` for the rest, `reaffirm` a note that held, and `remember` what you learn. When the developer corrects a belief, replace its note with `remember` (`replaces`) or `dispute` it right away.\n",
         counts.join(" · ")
     );
     let line = |e: &Value| {

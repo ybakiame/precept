@@ -41,6 +41,12 @@ pub fn handle(
                 Stamp::now(&service.profiles, &project),
             )?;
             let mut out = view(service, &project, &session);
+            let mut work = session.goal.clone();
+            for item in &session.items {
+                work.push('\n');
+                work.push_str(&item.text);
+            }
+            out["relevant_notes"] = service.memory.relevant(state, &project, &work);
             // A new session: what it might continue instead, so the agent
             // chooses rather than duplicating work.
             if session.rev == 1 && session.takeovers.is_empty() {

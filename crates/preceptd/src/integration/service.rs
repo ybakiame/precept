@@ -84,6 +84,7 @@ impl Service {
                     "read_hooks": status(HookEvent::PostRead)?,
                     // The work-state reminder before compaction.
                     "compact_hooks": status(HookEvent::PreCompact)?,
+                    "prompt_hooks": status(HookEvent::Prompt)?,
                     "gate": self.profiles.gated(&p.project),
                 }))
             }

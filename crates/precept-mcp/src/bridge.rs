@@ -168,14 +168,15 @@ impl Bridge {
                 }
                 ("preference.suggest", Value::Object(args.clone()))
             }
-            Some(tool @ ("remember" | "recall" | "reaffirm" | "forget")) => {
+            Some(tool @ ("remember" | "recall" | "reaffirm" | "dispute" | "forget")) => {
                 let (allowed, required): (&[&str], &[&str]) = match tool {
                     "remember" => (
-                        &["kind", "title", "body", "resolves"],
+                        &["kind", "title", "body", "resolves", "replaces"],
                         &["kind", "title", "body"],
                     ),
                     "recall" => (&["query", "kind", "limit", "index", "id"], &[]),
                     "reaffirm" => (&["id", "basis"], &["id"]),
+                    "dispute" => (&["id", "reason"], &["id", "reason"]),
                     _ => (&["id"], &["id"]),
                 };
                 let typed = args.iter().all(|(k, v)| match k.as_str() {
@@ -199,6 +200,7 @@ impl Bridge {
                         "recall" if args.contains_key("id") => "memory.get",
                         "recall" => "memory.recall",
                         "reaffirm" => "memory.reaffirm",
+                        "dispute" => "memory.dispute",
                         _ => "memory.forget",
                     },
                     Value::Object(args.clone()),
@@ -282,7 +284,11 @@ impl Bridge {
             Err(e) => Err(e),
         };
         if let Err(e) = &result {
-            diagnose(&format!("{method} failed: {e}"));
+            let code = match e {
+                Error::InvalidWorkState { .. } => "InvalidWorkState".to_owned(),
+                _ => e.to_string(),
+            };
+            diagnose(&format!("{method} failed: {code}"));
         }
         if method == "preference.suggest" {
             return Ok(suggestion_reply(result));

@@ -511,8 +511,33 @@ impl Service {
             let Access::Agent { project } = access else {
                 return Err(Error::Unauthorized);
             };
+            let state = self.profiles.state_dir();
+            if request.method == "memory.index" {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Index {
+                    #[serde(rename = "client")]
+                    _client: Option<String>,
+                }
+                let _: Index = decode(params)?;
+                self.profiles.repository(&project)?;
+                return Ok(json!({"entries": self.memory.index(state, &project)?}));
+            }
             if !self.profiles.can_propose(&project) {
                 return Err(Error::Unauthorized);
+            }
+            if request.method == "memory.dispute" {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Dispute {
+                    id: String,
+                    reason: String,
+                    client: Option<String>,
+                }
+                let p: Dispute = decode(params)?;
+                let by = p.client.as_deref().and_then(activity::client_label);
+                let entry = self.memory.dispute(state, &project, &p.id, &p.reason, by)?;
+                return Ok(json!({"entry": entry.view(memory::now_ms())}));
             }
             #[derive(Deserialize)]
             #[serde(deny_unknown_fields)]
@@ -537,11 +562,12 @@ impl Service {
                 client: Option<String>,
                 #[serde(default)]
                 resolves: Option<String>,
+                replaces: Option<String>,
             }
             let p: P = decode(params)?;
-            let state = self.profiles.state_dir();
             let now = memory::now_ms();
-            if p.resolves.is_some() && request.method != "memory.remember" {
+            if (p.resolves.is_some() || p.replaces.is_some()) && request.method != "memory.remember"
+            {
                 return Err(Error::InvalidRequest);
             }
             return match request.method.as_str() {
@@ -552,7 +578,7 @@ impl Service {
                     };
                     let by = p.client.as_deref().and_then(activity::client_label);
                     let stamp = crate::stamp::Stamp::now(&self.profiles, &project);
-                    let (entry, what) = self.memory.remember_resolving(
+                    let (entry, what) = self.memory.remember_linked(
                         state,
                         &project,
                         kind,
@@ -562,6 +588,7 @@ impl Service {
                         None,
                         &stamp,
                         p.resolves.as_deref(),
+                        p.replaces.as_deref(),
                     )?;
                     let entry = self.promote(&project, entry);
                     Ok(json!({"status": what.as_str(), "entry": entry.view(now)}))
@@ -580,7 +607,7 @@ impl Service {
                 }
                 "memory.forget" => {
                     let id = p.id.ok_or(Error::InvalidRequest)?;
-                    self.memory.forget(state, &project, &id)?;
+                    self.memory.forget(state, &project, &id, true)?;
                     Ok(json!({"forgotten": id}))
                 }
                 "memory.recall" => {
@@ -685,13 +712,13 @@ impl Service {
                         state,
                         &p.project,
                         &id()?,
-                        p.index.ok_or(Error::InvalidRequest)?,
+                        p.index,
                         &stamp
                     )?
                     .view(now)})),
                 "memories.delete" => {
                     let id = id()?;
-                    self.memory.forget(state, &p.project, &id)?;
+                    self.memory.forget(state, &p.project, &id, false)?;
                     Ok(json!({"deleted": id}))
                 }
                 "memories.delete_batch" => {

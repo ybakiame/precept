@@ -683,6 +683,75 @@ fn reading_a_document_whose_committed_claims_fail_warns_the_agent() {
     );
 }
 
+#[test]
+fn prompt_hook_status_apply_and_refresh_follow_the_catalog() {
+    let f = Fixture::created();
+    let binding = f.daemon.enable();
+    f.register(&binding, "alpha");
+    let status = || {
+        f.daemon
+            .control("integration.hooks", json!({"project":"alpha"}))
+            .unwrap()
+    };
+    let initial = status();
+    let vendors: Vec<_> = initial["prompt_hooks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["vendor"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        vendors,
+        precept_core::agents::AGENTS
+            .iter()
+            .filter(|a| a.full_events)
+            .map(|a| a.name)
+            .collect::<Vec<_>>()
+    );
+    let apply = |vendor, enabled, digest| {
+        f.daemon.control("integration.hooks.apply", json!({
+        "project":"alpha", "vendor":vendor, "event":"prompt", "enabled":enabled, "expected_sha256":digest
+    }))
+    };
+    assert_eq!(apply("codex", true, Value::Null), Err(Error::Unsupported));
+    let installed = apply("claude", true, Value::Null).unwrap();
+    assert_eq!(installed["installed"], true);
+    let cmd = installed["command"].as_str().unwrap();
+    assert!(cmd.ends_with("--event prompt"));
+    let settings = f.temp.path().join(".claude/settings.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
+    let group = &mut config["hooks"]["UserPromptSubmit"][0];
+    assert!(group.get("matcher").is_none());
+    assert_eq!(group["hooks"][0]["command"], cmd);
+    let stale = "/old/usr/bin/precept-hook --vendor claude --project alpha --event prompt";
+    group["hooks"][0]["command"] = json!(stale);
+    fs::write(&settings, config.to_string()).unwrap();
+    let preview = f.daemon.control("integration.refresh", json!({})).unwrap();
+    let entries = preview["hooks"].as_array().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["event"], "prompt");
+    assert_eq!(entries[0]["from"], stale);
+    assert_eq!(entries[0]["to"], cmd);
+    f.daemon
+        .control(
+            "integration.refresh.apply",
+            json!({"hooks":preview["hook_files"]}),
+        )
+        .unwrap();
+    let installed = status();
+    let claude = installed["prompt_hooks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["vendor"] == "claude")
+        .unwrap();
+    assert_eq!(claude["current"], true);
+    assert_eq!(
+        apply("claude", false, claude["sha256"].clone()).unwrap()["installed"],
+        false
+    );
+}
+
 #[cfg(windows)]
 #[test]
 fn integration_reads_find_the_windows_home_without_home_var() {

@@ -19,7 +19,7 @@ fn server_metadata_uses_the_package_version() {
 #[test]
 fn schemas_expose_read_suggest_session_and_memory_tools_none_naming_a_project() {
     let v = tools();
-    assert_eq!(v.as_array().unwrap().len(), 12);
+    assert_eq!(v.as_array().unwrap().len(), 13);
     for t in v.as_array().unwrap() {
         assert_eq!(t["inputSchema"]["additionalProperties"], false);
         assert!(
@@ -73,6 +73,9 @@ fn memory_replies_mark_notes_as_unreviewed_and_say_whether_to_retry() {
         (Error::Unauthorized, "Do not retry"),
         (Error::NotFound, "recall"),
         (Error::InvalidRequest, "at most 120"),
+        (Error::MemoryReplaced, "already replaced"),
+        (Error::MemorySelfReplacement, "cannot replace itself"),
+        (Error::MemoryDisputed, "developer can restore or delete"),
     ] {
         let r = memory_reply("memory.remember", Err(e));
         assert_eq!(r["isError"], true);
@@ -80,6 +83,38 @@ fn memory_replies_mark_notes_as_unreviewed_and_say_whether_to_retry() {
     }
 }
 
+#[test]
+fn correction_tools_forward_project_bound_requests() {
+    let bridge = Bridge::new(
+        Location {
+            runtime_dir: "/r".into(),
+            endpoint: "/r/c".into(),
+        },
+        None,
+    )
+    .unwrap();
+    for (tool, expected, args) in [
+        (
+            "remember",
+            "memory.remember",
+            json!({"kind":"lesson","title":"New result","body":"Use the fixture.","replaces":"1234567890abcdef"}),
+        ),
+        (
+            "dispute",
+            "memory.dispute",
+            json!({"id":"1234567890abcdef","reason":"A test disagrees."}),
+        ),
+        ("recall", "memory.get", json!({"id":"1234567890abcdef"})),
+    ] {
+        assert_eq!(
+            bridge.build_request(&json!(tool), &args).unwrap(),
+            (expected, args.clone())
+        );
+        let mut outside = args;
+        outside["project"] = json!("beta");
+        assert!(bridge.build_request(&json!(tool), &outside).is_err());
+    }
+}
 #[test]
 fn a_windows_client_names_this_wsl_distributions_folders() {
     let roots = json!({"roots":[

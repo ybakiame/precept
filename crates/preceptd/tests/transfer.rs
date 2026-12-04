@@ -364,6 +364,21 @@ fn project_memory_travels_only_when_asked_and_environment_only_when_asked_too() 
         .find(|e| e["title"] == "Run tests")
         .unwrap()["id"]
         .clone();
+    let old_caution = src.daemon.call(
+        &agent, "memory.remember",
+        json!({"kind":"caution","title":"Earlier observation","body":"Synthetic historical observation."}),
+    ).unwrap()["entry"]["id"].clone();
+    let new_caution = src.daemon.call(
+        &agent, "memory.remember",
+        json!({"kind":"caution","title":"Later observation","body":"Synthetic observation under review.","replaces":old_caution}),
+    ).unwrap()["entry"]["id"].clone();
+    src.daemon
+        .call(
+            &agent,
+            "memory.dispute",
+            json!({"id":new_caution,"reason":"A fixture contradicts the note."}),
+        )
+        .unwrap();
     src.daemon
         .control(
             "memories.edit",

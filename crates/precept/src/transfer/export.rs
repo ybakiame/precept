@@ -69,6 +69,9 @@ pub async fn collect(location: &Location, memory: MemoryChoice) -> Result<Export
         for project in &projects {
             let list = control(location, "memories.list", json!({"project":project})).await?;
             for e in list["entries"].as_array().ok_or(Error::Unavailable)? {
+                if !e["replaced_by"].is_null() || !e["disputed"].is_null() {
+                    continue;
+                }
                 let kind = e["kind"].as_str().ok_or(Error::Unavailable)?;
                 if kind == "environment" && memory != MemoryChoice::WithEnvironment {
                     continue;
