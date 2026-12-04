@@ -112,7 +112,7 @@ pub fn handle(
             if close {
                 Ok(view_in(service, &project, &session, checkout))
             } else {
-                let warnings = update_warnings(service, &project, &session, checkout);
+                let warnings = update_warnings(service, &project, &session, checkout, &changes);
                 let one_line = |line: String| line.split_whitespace().collect::<Vec<_>>().join(" ");
                 Ok(json!({
                     "id": session.id,
@@ -398,26 +398,20 @@ pub(super) fn view_at(
     out
 }
 
-/// Warnings attached to a compact `session.update` answer: claims that are
-/// stale for the current checkout, and caps that are close to full.
+/// Warnings attached to a compact `session.update` answer: one summary for
+/// earlier claims, details only for claims this update touched, and caps that
+/// are close to full.
 fn update_warnings(
     service: &crate::Service,
     project: &str,
     session: &Session,
     checkout: Option<&LinkedWorktree>,
+    changes: &[String],
 ) -> Vec<String> {
     let mut warnings = Vec::new();
     if !session.claims.is_empty() {
         let now = crate::stamp::Stamp::with_worktree_in(&service.profiles, project, checkout);
-        for claim in &session.claims {
-            let currency = claim_currency(claim, &now);
-            if matches!(currency, "moved" | "worktree_changed") {
-                warnings.push(format!(
-                    "claim `{}` ({}) is {currency} for the current checkout",
-                    claim.id, claim.check
-                ));
-            }
-        }
+        warnings.extend(claim_warnings(session, &now, changes));
     }
     if session.items.len() >= MAX_ITEMS.saturating_sub(4) {
         warnings.push(format!(
@@ -447,6 +441,45 @@ fn update_warnings(
             session.constraints.len()
         ));
     }
+    warnings
+}
+
+pub(super) fn claim_warnings(
+    session: &Session,
+    now: &crate::stamp::Stamp,
+    changes: &[String],
+) -> Vec<String> {
+    let touched = |id: &str| {
+        changes.iter().any(|change| {
+            let claimed = change
+                .strip_prefix("claimed `")
+                .or_else(|| change.strip_prefix("updated claim `"));
+            claimed.and_then(|rest| rest.split('`').next()) == Some(id)
+        })
+    };
+    let mut earlier = 0_usize;
+    let mut detailed = Vec::new();
+    for claim in &session.claims {
+        let currency = claim_currency(claim, now);
+        if !matches!(currency, "moved" | "worktree_changed") {
+            continue;
+        }
+        if touched(&claim.id) {
+            detailed.push(format!(
+                "claim `{}` ({}) is {currency} for the current checkout",
+                claim.id, claim.check
+            ));
+        } else {
+            earlier += 1;
+        }
+    }
+    let mut warnings = Vec::new();
+    if earlier > 0 {
+        warnings.push(format!(
+            "{earlier} earlier claims are for an older checkout; re-run the ones this change affects"
+        ));
+    }
+    warnings.extend(detailed);
     warnings
 }
 

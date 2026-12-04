@@ -803,3 +803,94 @@ fn long_sessions_supersede_dedup_continue_and_return_compact_updates() {
     assert_eq!(old_json["status"], "handover");
     assert_eq!(old_json["continued_by"], new_id);
 }
+
+#[test]
+fn compact_session_updates_summarize_older_claims_and_detail_touched_claims() {
+    let f = Fixture::created();
+    let project = f.temp.path().join("alpha");
+    let git = |args: &[&str]| {
+        let output = Process::new("git")
+            .args(args)
+            .current_dir(&project)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "git {args:?}: {output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    git(&["init", "--quiet"]);
+    git(&["config", "user.name", "Precept test"]);
+    git(&["config", "user.email", "precept@example.invalid"]);
+    git(&["add", "AGENTS.md"]);
+    git(&["commit", "--quiet", "-m", "initial"]);
+    let old_head = git(&["rev-parse", "HEAD"]).trim().to_owned();
+
+    let b = f.daemon.enable();
+    f.register(&b, "alpha");
+    f.daemon
+        .control("project.propose", json!({"name":"alpha","enabled":true}))
+        .unwrap();
+    let mut mcp = Mcp::start(&f.daemon, "alpha");
+    let started = mcp.request(
+        "tools/call",
+        json!({"name":"start_session","arguments":{"goal":"Compact claim warnings"}}),
+    );
+    let start_text = started["result"]["content"][0]["text"].as_str().unwrap();
+    let session: Value = serde_json::from_str(start_text.split_once('\n').unwrap().1).unwrap();
+    let id = session["id"].as_str().unwrap();
+    let operations: Vec<Value> = ["first check", "second check", "third check"]
+        .into_iter()
+        .enumerate()
+        .map(|(index, check)| {
+            json!({"op":"claim","claim":{"id":format!("old-{index}"),"check":check,"status":"PASS"}})
+        })
+        .collect();
+    let recorded = mcp.request(
+        "tools/call",
+        json!({"name":"update_work_state","arguments":{
+            "session_id":id,"expected_rev":1,"operations":operations
+        }}),
+    );
+    assert_eq!(recorded["result"]["isError"], false, "{recorded}");
+
+    fs::write(project.join("next.txt"), "next commit\n").unwrap();
+    git(&["add", "next.txt"]);
+    git(&["commit", "--quiet", "-m", "move HEAD"]);
+    let summarized = mcp.request(
+        "tools/call",
+        json!({"name":"update_work_state","arguments":{
+            "session_id":id,"expected_rev":2,"goal":"Compact warnings after HEAD moved"
+        }}),
+    );
+    let text = summarized["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(
+        text.contains(
+            "3 earlier claims are for an older checkout; re-run the ones this change affects"
+        ),
+        "{text}"
+    );
+    for check in ["first check", "second check", "third check"] {
+        assert!(!text.contains(check), "{text}");
+    }
+
+    let touched = mcp.request(
+        "tools/call",
+        json!({"name":"update_work_state","arguments":{
+            "session_id":id,"expected_rev":3,
+            "operations":[{"op":"claim","claim":{
+                "id":"after-move","check":"check recorded after HEAD moved","status":"FAIL",
+                "ran_on":&old_head[..7]
+            }}]
+        }}),
+    );
+    let text = touched["result"]["content"][0]["text"].as_str().unwrap();
+    let warnings = text.split_once("Warnings:\n").unwrap().1;
+    assert_eq!(warnings.lines().count(), 2, "{text}");
+    assert!(
+        warnings.contains("3 earlier claims are for an older checkout"),
+        "{text}"
+    );
+    assert!(
+        warnings.contains("claim `after-move` (check recorded after HEAD moved) is moved"),
+        "{text}"
+    );
+}

@@ -1197,6 +1197,53 @@ fn a_claim_recorded_after_head_moved_keeps_the_commit_it_ran_on() {
 }
 
 #[test]
+fn compact_claim_warnings_summarize_earlier_checks_and_detail_only_touched_ones() {
+    let (_dir, state) = state();
+    let sessions = Sessions::new();
+    let started = started(&sessions, &state, "c1");
+    let mut change = update(&started.id, started.rev);
+    change.operations = Some(
+        ["first check", "second check", "third check"]
+            .into_iter()
+            .enumerate()
+            .map(|(index, check)| {
+                let mut claim = claim(check, ClaimStatus::Pass);
+                claim.id = Some(format!("old-{index}"));
+                claim.ran_on = Some("ef449ec".into());
+                Operation::Claim { claim }
+            })
+            .collect(),
+    );
+    let session = sessions
+        .update(&state, "alpha", change, false, stamp(), None)
+        .unwrap();
+    let now = crate::stamp::Stamp {
+        head: Some("fedcba9876543210fedcba9876543210fedcba98".into()),
+        ..stamp()
+    };
+
+    let warnings = super::api::claim_warnings(&session, &now, &[]);
+    assert_eq!(
+        warnings,
+        ["3 earlier claims are for an older checkout; re-run the ones this change affects"]
+    );
+
+    let changes = vec!["updated claim `old-1` (second check): FAIL (runs: 2)".into()];
+    let warnings = super::api::claim_warnings(&session, &now, &changes);
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
+    assert_eq!(
+        warnings[0],
+        "2 earlier claims are for an older checkout; re-run the ones this change affects"
+    );
+    assert_eq!(
+        warnings[1],
+        "claim `old-1` (second check) is moved for the current checkout"
+    );
+    assert!(!warnings.iter().any(|line| line.contains("first check")));
+    assert!(!warnings.iter().any(|line| line.contains("third check")));
+}
+
+#[test]
 fn a_decision_is_reported_stamped_and_bounded() {
     let (_dir, state) = state();
     let sessions = Sessions::new();

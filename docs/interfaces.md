@@ -741,9 +741,10 @@ superseded decisions retained, oldest dropped beyond that) and no longer counts
 toward the 12-active cap. Errors at any session cap (items, constraints, claims,
 decisions) state the cap and name `start_session` `continues_session`.
 `session.update` (`update_work_state`) returns a compact reply containing only
-the new revision, one line per change (`changes`), and warnings (`warnings`:
-stale claims and caps near)—preserving the first sentence format
-(`Session \`id\` (status, rev N).`) without repeating the full session JSON.
+the new revision, one line per change (`changes`), and warnings (`warnings`):
+one summary for earlier claims that are no longer current, individual stale
+claims touched by this update, and caps near—preserving the first sentence
+format (`Session \`id\` (status, rev N).`) without repeating the full session JSON.
 `start_session`, `close_session` and `get_work_session` keep returning the full
 session state. A decision is the agent's report, level `reported`:
 it records a choice and authorizes nothing; the contract files it names are
