@@ -309,6 +309,7 @@ msg_keys! {
     BuiltinVerificationTitle, BuiltinVerificationSummary,
     BuiltinSessionTitle, BuiltinSessionSummary,
     BuiltinHygieneTitle, BuiltinHygieneSummary,
+    BuiltinReuseTitle, BuiltinReuseSummary,
     BuiltinGitGuardTitle, BuiltinGitGuardSummary,
     BuiltinShellGuardTitle, BuiltinShellGuardSummary,
     BuiltinSensitiveGuardTitle, BuiltinSensitiveGuardSummary,

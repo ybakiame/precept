@@ -86,6 +86,17 @@ Keep edits strictly within the requested scope and inspect the full diff before 
 - Keep commits atomic and focused on one coherent change.
 - Preserve existing unrelated documentation, comments, and behavior.";
 
+const REUSE_BEFORE_BUILD_BODY: &str = "\
+# Reuse before you build
+
+Before adding a component, page section, dialog, editor, helper, command or module, search the repository for one that already does the job or nearly does.
+
+- Search by role, not only by name: controls, layouts, editors, parsers, clients and test helpers, including the project's UI or design-system layer.
+- Reuse it as it is when it fits. When it nearly fits, extend it in its own module (a variant, an option, a parameter) so every caller gains the change.
+- Build a new one only when nothing fits, and say why in your summary or work session.
+- Never copy an existing component into a feature to adapt it there: the two copies drift apart.
+- When you find two implementations of the same thing, say so and propose merging them instead of adding a third.";
+
 const DESTRUCTIVE_GIT_BODY: &str = "\
 # Block destructive Git history rewrites
 
@@ -219,6 +230,18 @@ pub const ALL: &[BuiltinRule] = &[
         recommended: true,
         guards: &[],
         body: SCOPED_HYGIENE_BODY,
+    },
+    BuiltinRule {
+        id: "reuse-before-build",
+        key: "reuse-before-build",
+        title: "Reuse before you build",
+        summary: "Search for an existing component or helper before writing a new one; extend it instead of forking a copy.",
+        category: Category::Workflow,
+        enforcement: Enforcement::Advisory,
+        tags: &["architecture", "review"],
+        recommended: true,
+        guards: &[],
+        body: REUSE_BEFORE_BUILD_BODY,
     },
     BuiltinRule {
         id: "outward-actions-need-request",
@@ -398,7 +421,7 @@ mod tests {
         assert!(get("retry-memory-discipline").is_some());
         assert!(get("unknown-rule").is_none());
         let rec = recommended_ids();
-        assert_eq!(rec.len(), 11);
+        assert_eq!(rec.len(), 12);
         assert!(rec.contains(&"destructive-git-guard"));
     }
 }

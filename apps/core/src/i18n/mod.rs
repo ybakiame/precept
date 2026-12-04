@@ -39,6 +39,7 @@ pub fn builtin_words(id: &str) -> Option<(Msg, Msg)> {
         ),
         "session-handoff-discipline" => (Msg::BuiltinSessionTitle, Msg::BuiltinSessionSummary),
         "scoped-change-hygiene" => (Msg::BuiltinHygieneTitle, Msg::BuiltinHygieneSummary),
+        "reuse-before-build" => (Msg::BuiltinReuseTitle, Msg::BuiltinReuseSummary),
         "destructive-git-guard" => (Msg::BuiltinGitGuardTitle, Msg::BuiltinGitGuardSummary),
         "destructive-shell-guard" => (Msg::BuiltinShellGuardTitle, Msg::BuiltinShellGuardSummary),
         "sensitive-files-guard" => (

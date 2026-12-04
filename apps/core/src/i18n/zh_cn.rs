@@ -758,6 +758,8 @@ text_catalog! {
     BuiltinSecretsSummary => "绝不打印、记录、粘贴或提交凭据、令牌或私钥；需要时脱敏，并交由开发者处理。",
     BuiltinHygieneTitle => "严控改动范围与保持整洁 Diff",
     BuiltinHygieneSummary => "仅修改请求范围内的文件，结束前检查完整 diff，不残留死代码或追踪路径下的临时文件。",
+    BuiltinReuseTitle => "先复用，再新建",
+    BuiltinReuseSummary => "编写新组件或辅助代码前先搜索已有实现；能扩展就扩展，不要复制出一份分叉。",
     BuiltinGitGuardTitle => "拦截破坏性 Git 历史改写",
     BuiltinGitGuardSummary => "通过工具调用前门禁拦截强制推送、硬重置及破坏性的 Git clean/checkout/restore 命令，参数顺序不同也会拦截。",
     BuiltinShellGuardTitle => "拦截高危 Shell 与管道执行命令",

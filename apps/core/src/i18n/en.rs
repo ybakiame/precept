@@ -946,6 +946,8 @@ text_catalog! {
     BuiltinSecretsSummary => "Never print, log, paste or commit credentials, tokens or private keys; redact them and ask the developer to handle them.",
     BuiltinHygieneTitle => "Scoped changes and clean diffs",
     BuiltinHygieneSummary => "Keep edits within scope, inspect the diff before finishing, and leave no dead code or stray temporary files.",
+    BuiltinReuseTitle => "Reuse before you build",
+    BuiltinReuseSummary => "Search for an existing component or helper before writing a new one; extend it instead of forking a copy.",
     BuiltinGitGuardTitle => "Block destructive Git history rewrites",
     BuiltinGitGuardSummary => "Deny force pushes, hard resets, and destructive Git clean/checkout/restore commands, in any argument order, through the pre-tool gate.",
     BuiltinShellGuardTitle => "Block destructive shell and pipe-to-shell commands",
