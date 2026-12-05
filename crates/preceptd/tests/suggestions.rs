@@ -1,6 +1,7 @@
 //! Agent rule suggestions through a real daemon: only where the operator
-//! allowed them, only while writes are on, deduplicated, always landing as
-//! `suggested` with origin `agent` for the operator to review.
+//! allowed them, only while a Profile is selected, deduplicated, always
+//! landing as `suggested` with origin `agent` for the operator to review. A
+//! rule the operator writes is saved confirmed in one write.
 #[allow(dead_code)] // Shared harness; this suite uses part of it.
 mod support;
 use precept_ipc::Error;
@@ -188,4 +189,54 @@ fn an_agent_proposes_an_update_of_a_confirmed_rule_for_review() {
     let context = f.daemon.call(&agent, "context.get", json!({})).unwrap();
     assert!(context.to_string().contains("Rust 1.98"));
     assert!(!context.to_string().contains("Rust 1.99"));
+}
+
+#[test]
+fn an_operator_authored_rule_reaches_agents_at_once_and_agents_cannot_author() {
+    let f = Fixture::created();
+    let b = f.daemon.binding();
+    f.register(&b, "alpha");
+    let authored = || precept_write::Command::AuthorPreference {
+        scope: precept_core::operator::Scope::Project {
+            name: "alpha".into(),
+        },
+        key: "formatter".into(),
+        value: "Run cargo fmt before committing.".into(),
+        tags: vec!["style".into()],
+        rule: Default::default(),
+        channel: precept_core::operator::Channel::Cli,
+        note: None,
+    };
+    let agent = f.daemon.credential("agent-alpha.cap");
+    let request = |op: &str| {
+        serde_json::to_value(precept_write::Request {
+            version: 2,
+            binding: b.clone(),
+            operation_id: op.into(),
+            command: authored(),
+        })
+        .unwrap()
+    };
+    assert_eq!(
+        f.daemon
+            .call(&agent, "profile.mutate", request("agent-author")),
+        Err(Error::Unauthorized)
+    );
+    let receipt = f.daemon.mutate(&b, "author", authored()).unwrap();
+    assert_eq!(receipt["affected"][0]["revision"], 2);
+    let context = f.daemon.call(&agent, "context.get", json!({})).unwrap();
+    assert!(
+        context
+            .to_string()
+            .contains("Run cargo fmt before committing.")
+    );
+    // Nothing waits in Review.
+    let queue = f
+        .daemon
+        .control(
+            "profile.review.queue",
+            json!({"scope":{"kind":"project","name":"alpha"},"after_id":0}),
+        )
+        .unwrap();
+    assert!(queue["records"].as_array().unwrap().is_empty());
 }

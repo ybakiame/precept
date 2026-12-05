@@ -259,12 +259,13 @@ impl Model {
                     {
                         return Err("OutcomeUnknown");
                     }
-                    // Save, then confirm: a preference the operator just saved
-                    // opens as the exact record to confirm (two explicit steps).
-                    // An edit opens its replacement the same way.
+                    // A saved rule or suggestion opens as its exact record; an
+                    // edit opens its replacement the same way.
                     if matches!(
                         &mutation.command,
-                        Command::SuggestPreference { .. } | Command::RevisePreference { .. }
+                        Command::SuggestPreference { .. }
+                            | Command::AuthorPreference { .. }
+                            | Command::RevisePreference { .. }
                     ) {
                         // The new record has the highest id of the write.
                         self.operator.follow = receipt

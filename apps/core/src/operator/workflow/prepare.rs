@@ -136,14 +136,29 @@ impl Model {
                     let value = draft.body.clone();
                     let origin = draft.origin;
                     self.pin_tag_colors(&tags);
-                    Command::SuggestPreference {
-                        scope,
-                        key,
-                        value,
-                        tags,
-                        origin,
-                        rule,
-                        expected: Expected::Absent,
+                    // A rule the operator wrote is saved confirmed: writing
+                    // it is the review. An agent's idea the operator records
+                    // stays a suggestion to confirm.
+                    if origin == precept_core::operator::Origin::Operator {
+                        Command::AuthorPreference {
+                            scope,
+                            key,
+                            value,
+                            tags,
+                            rule,
+                            channel: self.operator.channel,
+                            note: None,
+                        }
+                    } else {
+                        Command::SuggestPreference {
+                            scope,
+                            key,
+                            value,
+                            tags,
+                            origin,
+                            rule,
+                            expected: Expected::Absent,
+                        }
                     }
                 } else {
                     let Some((r, source)) = self.operator.selected() else {

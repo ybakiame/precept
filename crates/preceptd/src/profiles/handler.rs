@@ -65,6 +65,7 @@ impl Profiles {
                     names.first().copied()
                 }
                 Command::SuggestPreference { scope, .. }
+                | Command::AuthorPreference { scope, .. }
                 | Command::SetPreferenceEnabled { scope, .. }
                 | Command::ConfirmPreference { scope, .. }
                 | Command::RejectPreference { scope, .. }

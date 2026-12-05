@@ -119,6 +119,20 @@ pub enum Command {
         rule: RuleOptions,
         expected: Expected,
     },
+    /// A rule the operator wrote, saved confirmed in one write: created with
+    /// origin `operator`, then that exact revision confirmed (operator only;
+    /// imports and agents can only suggest).
+    AuthorPreference {
+        scope: Scope,
+        key: String,
+        value: String,
+        tags: Vec<String>,
+        #[serde(default)]
+        rule: RuleOptions,
+        channel: Channel,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+    },
     /// Turns a confirmed rule on or off without a new review (operator only).
     SetPreferenceEnabled {
         id: i64,
@@ -243,6 +257,7 @@ impl Command {
             | Command::RejectPreference { note, .. }
             | Command::DeprecatePreference { note, .. }
             | Command::RevisePreference { note, .. }
+            | Command::AuthorPreference { note, .. }
             | Command::DecideBatch { note, .. } => note.as_deref(),
             _ => None,
         }

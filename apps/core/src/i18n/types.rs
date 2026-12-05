@@ -337,6 +337,8 @@ msg_keys! {
     RuleDocumentProject,
     RuleDocumentRepository,
     RuleDocumentSuggest,
+    RuleDocumentFooterAuthored,
+    RuleDocumentSave,
     RuleDocumentPreview,
     RuleDocumentPriority,
     RuleDocumentGuards,

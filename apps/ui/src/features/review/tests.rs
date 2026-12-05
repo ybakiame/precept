@@ -726,14 +726,14 @@ fn RuleDocumentReview() -> impl IntoElement {
                 .and_then(|r| r.mutation.as_ref())
                 .map(|m| &m.command)
             {
-                Some(Command::SuggestPreference {
+                Some(Command::AuthorPreference {
                     scope: Scope::Global,
                     ..
-                }) => "Prepared personal suggestion",
-                Some(Command::SuggestPreference {
+                }) => "Prepared personal rule",
+                Some(Command::AuthorPreference {
                     scope: Scope::Project { name },
                     ..
-                }) if name == "alpha" => "Prepared project suggestion",
+                }) if name == "alpha" => "Prepared project rule",
                 Some(Command::RevisePreference { id: 7, .. }) => "Prepared exact revision",
                 _ => "",
             }
@@ -745,11 +745,11 @@ fn review_new_rule_prepares_the_selected_profile_destination() {
     for (destination, expected) in [
         (
             "id:rule-document.destination.personal",
-            "Prepared personal suggestion",
+            "Prepared personal rule",
         ),
         (
             "id:rule-document.destination.project",
-            "Prepared project suggestion",
+            "Prepared project rule",
         ),
     ] {
         let mut app = start::<RuleDocumentReview>();

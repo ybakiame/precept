@@ -107,6 +107,8 @@ pub(crate) fn rule_document_action(document: &RuleDocument) -> Msg {
         .is_some_and(|r| r.status == "confirmed")
     {
         Msg::SaveRuleEdit
+    } else if document.revision.is_none() && document.draft.origin == Origin::Operator {
+        Msg::RuleDocumentSave
     } else {
         Msg::RuleDocumentSuggest
     }
@@ -253,6 +255,8 @@ pub(crate) fn rule_document_footer_note(model: Signal<Model>) -> AnyElement {
                 Msg::RuleDocumentFooterConfirmedEdit
             } else if m.rule_document.revision.is_some() {
                 Msg::RuleDocumentFooterSuggestedEdit
+            } else if m.rule_document.draft.origin == Origin::Operator {
+                Msg::RuleDocumentFooterAuthored
             } else {
                 Msg::RuleDocumentFooterProfile
             };

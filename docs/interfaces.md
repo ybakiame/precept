@@ -55,6 +55,14 @@ rewritten. `origin` is exactly `operator` or `agent`. Both are part of the propo
 digest. `precept preference-suggest` normalizes `--tag` (repeatable, required) and
 defaults `--origin operator`.
 
+`author_preference` carries the same `scope`, `key`, `value`, `tags` and `rule`
+plus `channel` and an optional `note`, and no `origin` or `expected` (always
+`operator` and absent). In one transaction it creates the record, confirms that
+exact revision with a `confirm` decision on the operator's channel and demotes
+any confirmed record of the same key and scope, as a confirm does. The receipt
+names revision 2. `precept preference-add` sends it; imports and agents can only
+suggest.
+
 Every preference is a rule. `suggest_preference` also carries `rule`: `applies_to`
 (`agents`, `languages`, `paths`, `task_tags`; each canonical — sorted, no repeats,
 at most 16, labels lowercase without spaces, paths relative without `..`, `*`, `:`

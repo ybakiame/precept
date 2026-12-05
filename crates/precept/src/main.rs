@@ -42,6 +42,8 @@ enum Query {
     /// Exact record, bounded decision history and projected peer demotions.
     ReviewInspect(operator::ReviewInspectArgs),
     ProjectRegister(operator::Register),
+    /// Save a rule you wrote, confirmed in one write.
+    PreferenceAdd(operator::Add),
     PreferenceSuggest(operator::Suggest),
     PreferenceConfirm(operator::Review),
     PreferenceReject(operator::Review),
@@ -130,6 +132,7 @@ async fn run(args: Args) -> precept_ipc::Result<serde_json::Value> {
         Query::ProjectRegister(p) => return operator::register(&args.location, p).await,
         Query::ReviewQueue(p) => return operator::review_queue(&args.location, p).await,
         Query::ReviewInspect(p) => return operator::review_inspect(&args.location, p).await,
+        Query::PreferenceAdd(p) => return operator::add(&args.location, p).await,
         Query::PreferenceSuggest(p) => return operator::suggest(&args.location, p).await,
         Query::PreferenceConfirm(p) => return operator::review(&args.location, p, "confirm").await,
         Query::PreferenceReject(p) => return operator::review(&args.location, p, "reject").await,
@@ -260,6 +263,7 @@ async fn main() {
     let operation_id = match &args.command {
         Query::ProjectRegister(p) => Some(&p.authority.operation_id),
         Query::PreferenceSuggest(p) => Some(&p.authority.operation_id),
+        Query::PreferenceAdd(p) => Some(&p.authority.operation_id),
         Query::PreferenceConfirm(p)
         | Query::PreferenceReject(p)
         | Query::PreferenceDeprecate(p)

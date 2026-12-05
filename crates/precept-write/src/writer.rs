@@ -735,6 +735,62 @@ fn mutate(
                 *channel,
             )?;
         }
+        Command::AuthorPreference {
+            scope: requested,
+            key,
+            value,
+            tags,
+            rule,
+            channel,
+            note,
+        } => {
+            // The operator wrote this exact text: create it, then confirm the
+            // created revision, as one write.
+            let created = Command::SuggestPreference {
+                scope: requested.clone(),
+                key: key.clone(),
+                value: value.clone(),
+                tags: tags.clone(),
+                origin: precept_core::operator::Origin::Operator,
+                rule: rule.clone(),
+                expected: Expected::Absent,
+            };
+            versions.extend(mutate(
+                db,
+                &created,
+                now,
+                allocated,
+                sequence,
+                next_review_id,
+            )?);
+            let (_, project) = scope(requested);
+            let digest = precept_core::operator::proposal_digest(
+                requested,
+                project,
+                key,
+                value,
+                precept_core::operator::Origin::Operator,
+                tags,
+                rule,
+            );
+            let confirm = Command::ConfirmPreference {
+                id: allocated,
+                scope: requested.clone(),
+                proposal_digest: precept_core::operator::digest_hex(&digest),
+                channel: *channel,
+                expected: Expected::Revision(1),
+                note: note.clone(),
+            };
+            let next_allocated = next_revision(allocated)?;
+            versions.extend(mutate(
+                db,
+                &confirm,
+                now,
+                next_allocated,
+                sequence,
+                next_review_id,
+            )?);
+        }
         Command::SuggestBatch { items } => {
             for item in items {
                 let next: i64 = db

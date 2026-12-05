@@ -141,6 +141,32 @@ pub struct Suggest {
     /// operator records. An asserted label; it verifies nothing by itself.
     #[arg(long, default_value = "operator", value_parser = ["operator", "agent"])]
     pub origin: String,
+    #[command(flatten)]
+    pub rule: RuleArgs,
+}
+/// A rule the operator writes, saved confirmed in one write.
+#[derive(Args)]
+pub struct Add {
+    #[command(flatten)]
+    pub scope: ScopeArgs,
+    #[command(flatten)]
+    pub authority: Authority,
+    #[arg(long)]
+    pub key: String,
+    #[arg(long)]
+    pub value: String,
+    /// One to ten tags (repeat the flag); normalized to lowercase.
+    #[arg(long = "tag", required = true)]
+    pub tags: Vec<String>,
+    /// A note kept with the confirm decision.
+    #[arg(long)]
+    pub note: Option<String>,
+    #[command(flatten)]
+    pub rule: RuleArgs,
+}
+/// Where a rule applies, its priority and its declared enforcement.
+#[derive(Args)]
+pub struct RuleArgs {
     /// Only for these agents (repeat); empty applies to every agent.
     #[arg(long = "agent")]
     pub agents: Vec<String>,
@@ -521,25 +547,51 @@ pub async fn register(location: &Location, p: Register) -> Result<Value> {
     )
     .await
 }
+impl RuleArgs {
+    fn options(self) -> Result<RuleOptions> {
+        let rule = RuleOptions {
+            applies_to: AppliesTo {
+                agents: self.agents,
+                languages: self.languages,
+                paths: self.paths,
+                task_tags: self.task_tags,
+            }
+            .canonical()
+            .ok_or(Error::InvalidRequest)?,
+            priority: self.priority,
+            enforcement: Enforcement::parse(&self.enforcement).ok_or(Error::InvalidRequest)?,
+        };
+        if !rule.valid() {
+            return Err(Error::InvalidRequest);
+        }
+        Ok(rule)
+    }
+}
+pub async fn add(location: &Location, p: Add) -> Result<Value> {
+    let scope = p.scope.scope()?;
+    let tags = precept_ipc::operator::canonical_tags(&p.tags).ok_or(Error::InvalidRequest)?;
+    let note = canonical_note(p.note.as_deref()).ok_or(Error::InvalidRequest)?;
+    let rule = p.rule.options()?;
+    submit(
+        location,
+        p.authority,
+        Command::AuthorPreference {
+            scope,
+            key: p.key,
+            value: p.value,
+            tags,
+            rule,
+            channel: Channel::Cli,
+            note,
+        },
+    )
+    .await
+}
 pub async fn suggest(location: &Location, p: Suggest) -> Result<Value> {
     let scope = p.scope.scope()?;
     let origin = Origin::parse(&p.origin).ok_or(Error::InvalidRequest)?;
     let tags = precept_ipc::operator::canonical_tags(&p.tags).ok_or(Error::InvalidRequest)?;
-    let rule = RuleOptions {
-        applies_to: AppliesTo {
-            agents: p.agents,
-            languages: p.languages,
-            paths: p.paths,
-            task_tags: p.task_tags,
-        }
-        .canonical()
-        .ok_or(Error::InvalidRequest)?,
-        priority: p.priority,
-        enforcement: Enforcement::parse(&p.enforcement).ok_or(Error::InvalidRequest)?,
-    };
-    if !rule.valid() {
-        return Err(Error::InvalidRequest);
-    }
+    let rule = p.rule.options()?;
     submit(
         location,
         p.authority,

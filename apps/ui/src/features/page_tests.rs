@@ -596,9 +596,9 @@ fn rules_opens_the_repository_document_and_validates_inline() {
     assert!(app.screen().count("id:rule-document.shell-deny").unwrap() == 0);
 
     app.press("id:rule-document.destination.personal").unwrap();
-    app.wait_for("Suggest").unwrap();
+    app.wait_for("Save").unwrap();
     app.press("id:rule-document.destination.project").unwrap();
-    app.wait_for("Suggest").unwrap();
+    app.wait_for("Save").unwrap();
     app.press("id:rule-document.destination.repository")
         .unwrap();
     app.wait_for("Preview file…").unwrap();
@@ -762,7 +762,13 @@ fn rule_document_layout_keeps_compact_properties_generous_body_and_visible_foote
     app.press("id:rule-document.destination.personal").unwrap();
     app.wait_for("id:rule-document.origin.operator").unwrap();
     app.wait_for(
-        "Saves as a suggestion in your Profile. Review and confirm it before agents receive it.",
+        "Saves the rule confirmed in your Profile; agents receive it from their next read.",
+    )
+    .unwrap();
+    // Recording an agent's idea stays a suggestion.
+    app.press("id:rule-document.origin.agent").unwrap();
+    app.wait_for(
+        "Records an agent's idea as a suggestion. Review and confirm it before agents receive it.",
     )
     .unwrap();
     app.press("id:rule-document.close").unwrap();

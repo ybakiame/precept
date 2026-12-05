@@ -67,9 +67,11 @@ contracts. Code/contract disagreements require explicit human resolution.
 - Projects live in daemon-private state and change only through operator
   `project.add` / `project.remove` after a daemon-side check of the chosen path.
   No GUI, bridge or agent scans directories.
-- Rule proposals, including automatically mined ones, start as suggested.
-  Confirmation requires an explicit operator action on the exact record and
-  revision.
+- Rule proposals, including automatically mined and imported ones, start as
+  suggested. Confirmation requires an explicit operator action on the exact
+  record and revision. A rule the operator writes and saves after seeing its exact
+  text is that action: it is created confirmed in one transaction, with the
+  confirm decision recorded on the created revision.
 - Precept writes repository or harness files only on an explicit operator action
   with a preview, only inside its own markers or hook groups (or as reviewed
   contract files the user commits), and always revocably. It never commits,

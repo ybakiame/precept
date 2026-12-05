@@ -347,3 +347,86 @@ fn deletion_preserves_receipts_and_never_reuses_ids() {
     assert!(p.writer().is_err());
     assert!(SqliteStore::open(&p.path).is_err());
 }
+
+fn author(scope: Scope, value: &str) -> Command {
+    Command::AuthorPreference {
+        scope,
+        key: "formatter".into(),
+        value: value.into(),
+        tags: vec!["fixture".into()],
+        rule: Default::default(),
+        channel: precept_core::operator::Channel::Desktop,
+        note: Some("written by hand".into()),
+    }
+}
+
+#[test]
+fn an_authored_rule_is_created_and_confirmed_in_one_write() {
+    let (_t, p) = ready();
+    let scope = project_scope("alpha");
+    // A confirmed peer of the same key is demoted, as by any confirm.
+    let peer = inserted(&p, "peer", scope.clone());
+    p.writer()
+        .unwrap()
+        .execute(&request(
+            &p,
+            "peer-confirm",
+            transition(peer, scope.clone(), 1, 0),
+        ))
+        .unwrap();
+    let receipt = p
+        .writer()
+        .unwrap()
+        .execute(&request(&p, "author", author(scope.clone(), "by hand")))
+        .unwrap();
+    let id = peer + 1;
+    let created = receipt
+        .affected
+        .iter()
+        .find(|v| v.record_id == id.to_string())
+        .unwrap();
+    assert_eq!(created.revision, 2);
+    assert!(
+        receipt
+            .affected
+            .iter()
+            .any(|v| v.record_id == peer.to_string() && v.revision == 3)
+    );
+    let store = SqliteStore::open(&p.path).unwrap();
+    let inspect = store.operator_review_inspect(&scope, id).unwrap();
+    assert_eq!(inspect.record.status, "confirmed");
+    assert_eq!(
+        inspect.record.origin,
+        precept_core::operator::Origin::Operator
+    );
+    assert_eq!(inspect.record.revision, 2);
+    assert_eq!(inspect.decisions.len(), 1);
+    assert_eq!(
+        inspect.decisions[0].action,
+        precept_core::operator::DecisionAction::Confirm
+    );
+    assert_eq!(inspect.decisions[0].from_revision, 1);
+    assert_eq!(inspect.decisions[0].to_revision, 2);
+    assert_eq!(
+        inspect.decisions[0].note.as_deref(),
+        Some("written by hand")
+    );
+    // The whole chain still verifies, and an identical retry replays.
+    validated(&p);
+    let replay = p
+        .writer()
+        .unwrap()
+        .execute(&request(&p, "author", author(scope.clone(), "by hand")))
+        .unwrap();
+    assert_eq!(replay, receipt);
+    // Malformed text or an unknown project writes nothing.
+    let mut w = p.writer().unwrap();
+    let before = dump(&w.db);
+    for (op, command) in [
+        ("empty", author(scope.clone(), "")),
+        ("unknown", author(project_scope("gamma"), "x")),
+    ] {
+        assert!(w.execute(&request(&p, op, command)).is_err());
+    }
+    assert_eq!(dump(&w.db), before);
+}

@@ -58,6 +58,9 @@ pub(super) fn apply_dialog(model: Signal<Model>, destructive: bool) -> impl Into
                             }
                             Command::SuggestPreference {
                                 scope, key, value, ..
+                            }
+                            | Command::AuthorPreference {
+                                scope, key, value, ..
                             } => {
                                 lines.push(scope_label(m.locale, scope));
                                 lines.push(sanitize(key, 120));

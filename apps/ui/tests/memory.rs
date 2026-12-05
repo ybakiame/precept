@@ -249,7 +249,8 @@ fn agents_notes_are_shown_restored_pinned_and_deleted() {
             .unwrap();
         let records = page["records"].as_array().unwrap();
         if let Some(r) = records.iter().find(|r| r["key"] == "node") {
-            assert_eq!(r["status"], "suggested");
+            // The operator wrote it from the note: saved confirmed.
+            assert_eq!(r["status"], "confirmed");
             assert_eq!(r["value"], "Node 22 via mise");
             assert_eq!(r["tags"], json!(["environment"]));
             break;

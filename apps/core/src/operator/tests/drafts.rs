@@ -1,6 +1,26 @@
 use super::*;
 
 #[test]
+fn a_rule_the_operator_writes_is_saved_confirmed_in_one_write() {
+    let mut m = model();
+    m.rule_document.draft.key = "editor".into();
+    m.rule_document.draft.body = "synthetic".into();
+    m.rule_document.draft.tags = vec!["style".into()];
+    m.rule_document.draft.origin = Origin::Operator;
+    assert!(m.operator_review("suggest", "a-op"));
+    assert!(matches!(
+        &m.operator.review.as_ref().unwrap().mutation.as_ref().unwrap().command,
+        Command::AuthorPreference { tags, note: None, .. } if tags == &["style"]
+    ));
+    let request = m.operator_confirm().unwrap();
+    let affected =
+        json!([{"kind":"preference","project":"","record_id":"9","revision":2,"deleted":false}]);
+    assert!(m.complete_operator(&request, Ok(receipt_json("a-op", 4, affected))));
+    // The saved rule opens as its record.
+    assert_eq!(m.operator.follow, Some(9));
+}
+
+#[test]
 fn a_saved_preference_opens_as_the_exact_record_to_confirm() {
     let mut m = model();
     m.rule_document.draft.key = "editor".into();

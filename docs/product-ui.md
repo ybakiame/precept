@@ -490,7 +490,9 @@ move between its actions. Block handles expose conversion, movement and deletion
 The keyboard shortcuts panel lists the shortcut for the current block menu.
 Escape dismisses any active popover or editor menu before closing the document.
 
-**Suggest** prepares the existing Profile review and Apply step. Edits keep their
+**Save** prepares the Profile review and Apply step for a new personal or
+project rule; applying it saves the rule confirmed, since writing it is the
+review. Edits keep their
 original destination. Confirmed-rule edits retain their explicit Apply step and
 take effect when applied. Profile record headings use the leading Markdown heading
 when available, or the key. **Preview file…** shows the exact file or diff before

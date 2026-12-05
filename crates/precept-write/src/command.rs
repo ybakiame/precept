@@ -123,6 +123,23 @@ impl Request {
                 }
                 (expected, Some(scope))
             }
+            Command::AuthorPreference {
+                scope,
+                key,
+                value,
+                tags,
+                rule,
+                ..
+            } => {
+                if !text(key, 120, true)
+                    || !text(value, 4096, true)
+                    || !precept_core::operator::tags_canonical(tags)
+                    || !rule.valid()
+                {
+                    return Err(Error::InvalidCommand);
+                }
+                (&Expected::Absent, Some(scope))
+            }
             Command::SetPreferenceEnabled {
                 id,
                 scope,

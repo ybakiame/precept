@@ -227,6 +227,8 @@ fn real_components_profile_grant_suggestion_confirm_reject_and_disconnect() {
         app.type_text("id:rule-document.tags", "Tooling,").unwrap();
         app.sees("One to ten short labels, such as style or git. Press Enter or a comma to add one. · 2 of 10").unwrap();
         app.press_key("escape").unwrap();
+        // Recorded as an agent's idea, it stays a suggestion to confirm.
+        app.presses("id:rule-document.origin.agent").unwrap();
         app.presses("id:rule-document.primary").unwrap();
         app.sees("Nothing is written until you apply it").unwrap();
     };

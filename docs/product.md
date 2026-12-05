@@ -85,7 +85,9 @@ suggestions; record their own session work state and evidence)
 and **gate** (answer pre-tool checks). No agent capability confirms, rejects,
 edits, deletes, enables or disables a reviewed record, registers a project or
 changes an integration. Agent suggestions are durable only after the operator
-confirms the exact record; editing a reviewed value is a new suggestion.
+confirms the exact record; editing a reviewed value is a new suggestion. A rule
+the operator writes in Precept is saved confirmed in one step: writing it is the
+review.
 
 Automatic learning (for example, a repeated gate denial or test failure becoming a
 suggested rule) may only create suggestions, never bind a rule.
@@ -198,7 +200,7 @@ the truth.
    as suggestions, and lint repository rules with line/column diagnostics. Rust,
    Git, security and testing templates are previewed and copied for review; Precept
    does not write them.
-2. **Review.** Inspect suggestions from you or agents with their source, scope,
+2. **Review.** Inspect suggestions from agents and imports with their source, scope,
    tags, affected files, conservative duplicate/similar pointers and retained
    project gate evidence; confirm or reject the exact record, singly or in bulk.
 3. **Work with any agent.** Agents receive the applicable rules at session start

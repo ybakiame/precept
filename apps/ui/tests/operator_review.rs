@@ -409,6 +409,8 @@ fn add(app: &mut nsh_testing::Headless, key: &str, value: &str) {
     app.sees("id:rule-document.tags").unwrap();
     app.type_text("id:rule-document.tags", "review\n").unwrap();
     app.press_key("escape").unwrap();
+    // Recorded as an agent's idea, it stays a suggestion to review.
+    app.presses("id:rule-document.origin.agent").unwrap();
     app.presses("id:rule-document.primary").unwrap();
     app.sees("Nothing is written until you apply it").unwrap();
 }
