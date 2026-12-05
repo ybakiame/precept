@@ -1,7 +1,8 @@
 # Builds every release on hosted runners. Pushing the tag v<version> (made by
 # tools/release.sh on a commit already on main) runs the gates, builds the
 # musl Linux archive and the Windows ZIP, signs one update manifest for both
-# and creates a draft GitHub Release. The maintainer accepts the draft and
+# and creates a draft GitHub Release. An Intel macOS preview archive is built
+# beside them as a workflow artifact only. The maintainer accepts the draft and
 # publishes it by hand; drafts are invisible to Desktop updates and the WSL
 # installer until then. Run by hand, it is a dry run: the same build, uploaded
 # as workflow artifacts, never released.
@@ -107,6 +108,48 @@ jobs:
           path: ${{ runner.temp }}/dist/*
           if-no-files-found: error
 
+  # A development preview for Intel macOS: uploaded as a workflow artifact
+  # only, never attached to the Release or its update manifest, and its
+  # failure does not hold the release back.
+  macos-x86_64:
+    needs: [version, gates]
+    runs-on: macos-latest
+    timeout-minutes: 60
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pinned stock toolchain
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal --target x86_64-apple-darwin
+          rustup default 1.99.1
+      - name: Binaries
+        run: |
+          cargo build --release --locked --target x86_64-apple-darwin \
+            -p preceptd -p precept -p precept-mcp --bins
+          cargo build --release --locked --target x86_64-apple-darwin \
+            --manifest-path apps/Cargo.toml -p precept-ui --features native --bin precept-desktop
+      - name: Preview archive
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          root="$RUNNER_TEMP/macos/precept"
+          mkdir -p "$root/bin" "$RUNNER_TEMP/dist"
+          for b in preceptd precept precept-mcp precept-hook; do
+            cp "target/x86_64-apple-darwin/release/$b" "$root/bin/"
+          done
+          cp apps/target/x86_64-apple-darwin/release/precept-desktop "$root/bin/"
+          cp tools/portable/README-macos.txt "$root/README.txt"
+          cp LICENSE "$root/LICENSE.txt"
+          file "$root"/bin/*
+          if file "$root"/bin/* | grep -v 'x86_64'; then echo "::error::a binary is not x86_64"; exit 1; fi
+          tar -czf "$RUNNER_TEMP/dist/precept-$VERSION-macos-x86_64-preview.tar.gz" -C "$RUNNER_TEMP/macos" precept
+          (cd "$RUNNER_TEMP/dist" && shasum -a 256 *.tar.gz)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-macos-x86_64
+          path: ${{ runner.temp }}/dist/*
+          if-no-files-found: error
+
   publish:
     needs: [version, linux, windows]
     runs-on: ubuntu-latest
@@ -115,10 +158,15 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      # Only the release assets: the macOS preview stays a workflow artifact.
       - uses: actions/download-artifact@v4
         with:
+          name: linux
           path: dist
-          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: dist
       - name: NSH 0.8.0 (pinned binary)
         run: |
           curl -fsSL -o "$RUNNER_TEMP/nsh.tar.gz" https://github.com/longbridge/nsh/releases/download/v0.8.0/nsh-linux-x86_64.tar.gz
