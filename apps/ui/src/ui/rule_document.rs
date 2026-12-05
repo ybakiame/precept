@@ -801,7 +801,10 @@ fn edit_document(
             .get_untracked()
             .is_some_and(|dismiss| dismiss())
     })));
-    cleanup(move || escape.set(None));
+    // The dialog that owns `escape` may be disposed first.
+    cleanup(move || {
+        escape.try_set(None);
+    });
 
     for (id, reference) in [
         ("review.field.key", key_ref),

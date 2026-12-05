@@ -806,3 +806,35 @@ fn review_edit_locks_destination_and_keeps_exact_record() {
     app.wait_for("Nothing is written until you apply it")
         .unwrap();
 }
+
+/// Closing the app with the rule editor open disposes the dialog before the
+/// editor's cleanups run; they must not write signals the dialog owned (that
+/// panicked the engine thread on Windows when the window closed).
+#[test]
+fn closing_the_surface_with_the_rule_editor_open_does_not_panic() {
+    use std::sync::{Arc, Mutex};
+    let panics = Arc::new(Mutex::new(Vec::<String>::new()));
+    let seen = panics.clone();
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        seen.lock().unwrap().push(info.to_string());
+    }));
+    {
+        let mut app = start::<RuleDocumentReview>();
+        for _ in 0..2 {
+            app.wait_for("id:review.add").unwrap();
+            app.press("id:review.add").unwrap();
+            app.wait_for("id:rule-document.editable").unwrap();
+            app.press_key("escape").unwrap();
+            app.wait_for_gone("id:rule-document.editable", Duration::from_secs(5))
+                .unwrap();
+        }
+        app.press("id:review.add").unwrap();
+        app.wait_for("id:rule-document.editable").unwrap();
+        drop(app);
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    std::panic::set_hook(previous);
+    let panics = panics.lock().unwrap();
+    assert!(panics.is_empty(), "{panics:?}");
+}

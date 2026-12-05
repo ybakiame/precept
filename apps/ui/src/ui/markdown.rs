@@ -307,7 +307,10 @@ pub(super) fn edit_markdown(
             }
             false
         })));
-        cleanup(move || handler.set(None));
+        // The dialog that owns the handler may be disposed first.
+        cleanup(move || {
+            handler.try_set(None);
+        });
     }
     let handles = {
         let editor = editor.clone();
