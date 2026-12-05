@@ -2074,9 +2074,14 @@ fn runtime_setup_is_status_led_listed_keyboard_reachable_and_chinese_fits() {
     app.wait_for("Precept is running").unwrap();
     app.wait_for("Connected to This computer · Profile selected · writes on")
         .unwrap();
+    // A local daemon on Windows has no systemd row and names its executable.
+    let service = if cfg!(target_os = "windows") {
+        "Daemon executable"
+    } else {
+        "Daemon service"
+    };
     for text in [
-        "systemd user session",
-        "Daemon service",
+        service,
         "Daemon",
         "Profile",
         "Answering · 96 ms",
@@ -2084,6 +2089,10 @@ fn runtime_setup_is_status_led_listed_keyboard_reachable_and_chinese_fits() {
     ] {
         assert!(app.screen().shows(text), "missing check {text}");
     }
+    assert_eq!(
+        app.screen().shows("systemd user session"),
+        !cfg!(target_os = "windows")
+    );
     assert!(
         !app.screen().shows("Version"),
         "separate Version row should be merged into Daemon service"

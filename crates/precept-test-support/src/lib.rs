@@ -36,10 +36,27 @@ impl<'a, 'b> Builder<'a, 'b> {
     }
 
     pub fn tempdir_in(&self, parent: impl AsRef<Path>) -> io::Result<TempDir> {
-        let parent = parent.as_ref().canonicalize()?;
+        let parent = plain(parent.as_ref().canonicalize()?);
         refuse_git_ancestors(&parent);
         self.0.tempdir_in(parent)
     }
+}
+
+/// A canonical Windows drive path without its `\\?\` verbatim prefix:
+/// Git and the daemon's path checks expect `C:\...`. Verbatim UNC and device
+/// paths, and every path elsewhere, stay as they are.
+fn plain(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Prefix};
+        if let Some(Component::Prefix(prefix)) = path.components().next()
+            && let Prefix::VerbatimDisk(_) = prefix.kind()
+            && let Some(rest) = path.to_str().and_then(|s| s.strip_prefix(r"\\?\"))
+        {
+            return PathBuf::from(rest);
+        }
+    }
+    path
 }
 
 fn root() -> io::Result<PathBuf> {
