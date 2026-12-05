@@ -497,6 +497,8 @@ pub(super) fn brand_bar(model: Signal<Model>) -> impl IntoElement {
         .gap_2()
         .h(px(ui::scale::layout::TITLE_BAR))
         .px_4()
+        // After macOS's traffic lights, which sit over this bar.
+        .pl(move || px(16.0 + super::chrome::controls_inset()))
         .flex_shrink_0()
         .window_drag(true)
         .bg(move || tokens::canvas_chrome(model))

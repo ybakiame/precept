@@ -214,6 +214,8 @@ fn top_bar(model: Signal<Model>) -> impl IntoElement {
         .gap_2()
         .h(px(scale::layout::TITLE_BAR))
         .px_3()
+        // After macOS's traffic lights, which sit over this bar.
+        .pl(move || px(12.0 + crate::shell::chrome::controls_inset()))
         .flex_shrink_0()
         .bg(move || tokens::canvas_chrome(model))
         .border_b_1()

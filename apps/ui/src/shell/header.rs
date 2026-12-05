@@ -85,6 +85,16 @@ pub(super) fn top_bar(model: Signal<Model>) -> impl IntoElement {
         .gap_2()
         .h(px(ui::scale::layout::TITLE_BAR))
         .pl_3()
+        // Leading the window (sidebar hidden): after macOS's traffic lights.
+        .pl(move || {
+            let leads = model.get().sidebar_collapsed || tokens::compact();
+            px(12.0
+                + if leads {
+                    super::chrome::controls_inset()
+                } else {
+                    0.0
+                })
+        })
         .flex_shrink_0()
         .bg(move || tokens::canvas_chrome(model))
         .child(

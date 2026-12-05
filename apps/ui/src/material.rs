@@ -107,5 +107,6 @@ pub fn follow(model: Signal<Model>) {
 pub fn window_attributes() -> WindowAttributes {
     let mut attributes = WindowAttributes::default();
     attributes.backdrop = Some(global::<Shown>().get().0);
+    crate::shell::chrome::system_controls(&mut attributes);
     attributes
 }

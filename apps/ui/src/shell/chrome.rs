@@ -1,9 +1,41 @@
-//! Custom native window chrome shared by the actual console.
+//! Custom native window chrome shared by the actual console. On macOS the
+//! window keeps the system's frame with a hidden title bar: the traffic lights
+//! stay at the top left, the app's own buttons and resize grip leave, and the
+//! leading bar content starts after the space the traffic lights take.
 use crate::*;
 use nsh_core::{
-    desktop::{ResizeEdge, WindowMode},
-    element::desktop::current_window,
+    desktop::{
+        ResizeEdge, TitleBarOptions, TitleBarStyle, WindowAttributes, WindowFrameStyle, WindowMode,
+    },
+    element::desktop::{current_window, title_bar},
 };
+
+/// Whether the system draws the window's buttons (macOS's traffic lights).
+pub(crate) const SYSTEM_CONTROLS: bool = cfg!(target_os = "macos");
+
+/// On macOS, gives the window the system's frame with a hidden title bar of
+/// the app's bar height, so the traffic lights sit in the app's top bar
+/// (`nsh.json`'s frameless window elsewhere).
+pub(crate) fn system_controls(attributes: &mut WindowAttributes) {
+    if !SYSTEM_CONTROLS {
+        return;
+    }
+    let mut bar = TitleBarOptions::default();
+    bar.style = TitleBarStyle::Hidden;
+    bar.height = Some(px(ui::scale::layout::TITLE_BAR));
+    attributes.frame = Some(WindowFrameStyle::Default);
+    attributes.title_bar = Some(bar);
+}
+
+/// The width the system's window buttons take at the left of the top bar
+/// (zero where the app draws its own at the right).
+pub(crate) fn controls_inset() -> f32 {
+    if SYSTEM_CONTROLS {
+        title_bar().left.0
+    } else {
+        0.0
+    }
+}
 use precept_ui_core::i18n::Msg;
 use tokens::palette;
 // Paths are centered in a 24×24 viewBox. No font glyph metrics or baseline offset.
@@ -51,7 +83,10 @@ fn caption(
 }
 /// The window's minimize, maximize/restore and close buttons, right of the
 /// top bar (the app draws its own frame).
-pub(crate) fn window_buttons(model: Signal<Model>) -> impl IntoElement {
+pub(crate) fn window_buttons(model: Signal<Model>) -> AnyElement {
+    if SYSTEM_CONTROLS {
+        return view().into_element();
+    }
     let minimize = current_window();
     let close = current_window();
     view()
@@ -107,20 +142,29 @@ pub(crate) fn window_buttons(model: Signal<Model>) -> impl IntoElement {
             true,
             move || close.close(),
         ))
+        .into_element()
 }
-pub(crate) fn grip(model: Signal<Model>) -> impl IntoElement {
-    view().flex_row().justify_end().child(
-        view()
-            .w(px(18.0))
-            .h(px(14.0))
-            .window_resize(ResizeEdge::BottomRight)
-            .test_id("window.resize")
-            .accessible(true)
-            .label(move || model.get().word(Msg::Resize))
-            .child(
-                text("◢")
-                    .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
-                    .text_color(move || palette(model).muted),
-            ),
-    )
+pub(crate) fn grip(model: Signal<Model>) -> AnyElement {
+    // The system's frame resizes a macOS window at its edges.
+    if SYSTEM_CONTROLS {
+        return view().into_element();
+    }
+    view()
+        .flex_row()
+        .justify_end()
+        .child(
+            view()
+                .w(px(18.0))
+                .h(px(14.0))
+                .window_resize(ResizeEdge::BottomRight)
+                .test_id("window.resize")
+                .accessible(true)
+                .label(move || model.get().word(Msg::Resize))
+                .child(
+                    text("◢")
+                        .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
+                        .text_color(move || palette(model).muted),
+                ),
+        )
+        .into_element()
 }
