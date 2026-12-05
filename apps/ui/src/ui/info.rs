@@ -30,7 +30,7 @@ fn absolute_tip(model: Signal<Model>, absolute: String) -> nsh_base::TooltipElem
         model,
         text(absolute)
             .font_family(super::fonts::UI_MONO)
-            .text_size(px(scale::text::CAPTION))
+            .text_size(scale::text::sized(scale::text::CAPTION))
             .text_color(move || palette(model).text),
     )
 }
@@ -43,7 +43,7 @@ pub fn time_label(
     formatted: precept_ui_core::presentation::FormattedTime,
 ) -> AnyElement {
     let label = text(formatted.relative)
-        .text_size(px(scale::text::CAPTION))
+        .text_size(scale::text::sized(scale::text::CAPTION))
         .text_color(move || palette(model).muted);
     view()
         .flex_shrink_0()
@@ -63,7 +63,7 @@ pub fn time_text(
         .min_w_0()
         .child(
             text(label_text.into())
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).muted)
                 .truncate(),
         )
@@ -82,7 +82,7 @@ pub fn with_tooltip(
         .tooltip(tooltip(
             model,
             text(tip_text)
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).text),
         ))
         .into_element()
@@ -131,11 +131,11 @@ pub fn info(
                 .child(
                     text(move || label())
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(px(scale::text::BODY)),
+                        .text_size(scale::text::sized(scale::text::BODY)),
                 )
                 .child(
                     text(body)
-                        .text_size(px(scale::text::BODY))
+                        .text_size(scale::text::sized(scale::text::BODY))
                         .text_color(move || palette(model).muted),
                 ),
         )

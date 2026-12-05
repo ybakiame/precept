@@ -11,7 +11,7 @@ pub(super) fn caption(
         let m = model.get();
         f(&m).map(|k| m.word(k)).unwrap_or_default()
     })
-    .text_size(px(scale::text::CAPTION))
+    .text_size(scale::text::sized(scale::text::CAPTION))
     .text_color(move || palette(model).muted)
 }
 

@@ -13,7 +13,7 @@ use ui::{button, scale, setting_row, surface, tabs};
 
 fn note(model: Signal<Model>, key: Msg) -> impl IntoElement {
     text(move || model.get().word(key))
-        .text_size(px(scale::text::CAPTION))
+        .text_size(scale::text::sized(scale::text::CAPTION))
         .text_color(move || palette(model).muted)
 }
 fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
@@ -76,7 +76,7 @@ fn theme_choice(model: Signal<Model>, theme: ThemeId) -> impl IntoElement {
                 text("Aa")
                     .font_family(crate::ui::fonts::UI_MONO)
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(px(scale::text::BODY))
+                    .text_size(scale::text::sized(scale::text::BODY))
                     .text_color(c(p.text)),
             )
             .child(
@@ -117,6 +117,24 @@ pub(crate) fn appearance(model: Signal<Model>) -> impl IntoElement {
             word(model, Msg::Dark),
             move || model.get().color_mode == ColorMode::Dark,
             move || set_mode(model, ColorMode::Dark),
+        );
+    // Body sizes in points; every type step follows in proportion.
+    let text_sizes = precept_ui_core::appearance::text_size::STEPS
+        .into_iter()
+        .fold(
+            tabs(model).spoken(word(model, Msg::TextSize)),
+            |list, points| {
+                list.add_fn_id(
+                    format!("settings.text-size.{points}"),
+                    move || points.to_string().into(),
+                    move || model.get().text_size == points,
+                    move || {
+                        if model.get_untracked().text_size != points {
+                            model.update(|m| m.text_size = points);
+                        }
+                    },
+                )
+            },
         );
     // Each language names itself, as language pickers do.
     let languages = tabs(model)
@@ -169,6 +187,11 @@ pub(crate) fn appearance(model: Signal<Model>) -> impl IntoElement {
                             ),
                         )
                         .divided(true),
+                    )
+                    .child(
+                        setting_row(model, word(model, Msg::TextSize), text_sizes)
+                            .help(word(model, Msg::TextSizeHelp))
+                            .divided(true),
                     )
                     .child(
                         setting_row(model, word(model, Msg::Language), languages)

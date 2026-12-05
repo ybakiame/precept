@@ -33,7 +33,7 @@ fn preview(model: Signal<Model>) -> impl IntoElement {
                         text(move || -> SharedString {
                             model.get().word(Msg::TemplatePath).into()
                         })
-                        .text_size(px(scale::text::CAPTION))
+                        .text_size(scale::text::sized(scale::text::CAPTION))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(move || palette(model).muted),
                     )
@@ -45,7 +45,7 @@ fn preview(model: Signal<Model>) -> impl IntoElement {
             )
             .child(
                 text(move || -> SharedString { template.description(model.get().locale).into() })
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .text_color(move || palette(model).muted),
             )
             .child(
@@ -55,14 +55,14 @@ fn preview(model: Signal<Model>) -> impl IntoElement {
                         text(move || -> SharedString {
                             model.get().word(Msg::TemplatePreview).into()
                         })
-                        .text_size(px(scale::text::CAPTION))
+                        .text_size(scale::text::sized(scale::text::CAPTION))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(move || palette(model).muted),
                     )
                     .child(
                         text(template.text())
                             .font_family(crate::ui::fonts::UI_MONO)
-                            .text_size(px(scale::text::CAPTION))
+                            .text_size(scale::text::sized(scale::text::CAPTION))
                             .selectable(true)
                             .p_3()
                             .rounded(px(scale::radius::CONTROL))

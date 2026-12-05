@@ -45,7 +45,7 @@ pub(super) fn delete_dialog(
                             })
                             .flex_1()
                             .font_family(crate::ui::fonts::UI_MONO)
-                            .text_size(px(ui::scale::text::BODY)),
+                            .text_size(ui::scale::text::sized(ui::scale::text::BODY)),
                         )
                         .child(
                             ui::copy_button(
@@ -107,7 +107,7 @@ pub(super) fn delete_dialog(
                             m.word(Msg::ReviewDeleteRetypeHint)
                         }
                     })
-                    .text_size(px(ui::scale::text::CAPTION))
+                    .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                     .text_color(move || {
                         if delete_armed(model) {
                             palette(model).success

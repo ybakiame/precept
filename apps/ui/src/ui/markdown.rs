@@ -142,7 +142,7 @@ fn styles(model: Signal<Model>) -> RichEditorStyles {
 pub fn markdown_view(model: Signal<Model>, markdown: String) -> impl IntoElement {
     view()
         .text_color(move || palette(model).text)
-        .text_size(px(scale::text::BODY))
+        .text_size(scale::text::sized(scale::text::BODY))
         .child(nsh_base::text_view().markdown(markdown).selectable(true))
 }
 
@@ -380,7 +380,7 @@ pub(super) fn edit_markdown(
             untracked(|| styles(model))
         })
         .w_full()
-        .text_size(px(scale::text::BODY))
+        .text_size(scale::text::sized(scale::text::BODY))
         .text_color(move || palette(model).text)
         .bubble_menu(bubble)
         .content_layer(layer)

@@ -437,7 +437,7 @@ impl IntoElement for Button {
             .disabled_style(|s| s.opacity(0.45))
             .border_1()
             .rounded(px(radius))
-            .text_size(px(text_size))
+            .text_size(scale::text::sized(text_size))
             .selected(move || selected_a11y())
             .bg(move || {
                 if quiet() {

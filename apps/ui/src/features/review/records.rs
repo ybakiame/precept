@@ -517,7 +517,7 @@ pub(super) fn delivered_switch(model: Signal<Model>) -> impl IntoElement {
                 )
                 .child(
                     text(move || model.get().word(Msg::DeliveredHelp))
-                        .text_size(px(ui::scale::text::CAPTION))
+                        .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                         .text_color(move || palette(model).muted),
                 ),
         )
@@ -566,7 +566,7 @@ pub(super) fn decision_note(model: Signal<Model>) -> impl IntoElement {
         ))
         .child(
             text(move || model.get().word(Msg::DecisionNoteHelp))
-                .text_size(px(ui::scale::text::CAPTION))
+                .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         )
 }

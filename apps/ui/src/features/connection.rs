@@ -207,7 +207,7 @@ fn caption(
         let m = model.get();
         key(&m).map(|k| m.word(k)).unwrap_or_default()
     })
-    .text_size(px(scale::text::CAPTION))
+    .text_size(scale::text::sized(scale::text::CAPTION))
     .text_color(move || palette(model).muted)
 }
 
@@ -276,7 +276,7 @@ pub(crate) fn connection(model: Signal<Model>, show_next: bool) -> impl IntoElem
                         }
                     })
                     .style_when(move || !model.get().connection_invalid, |s| s.hidden())
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .text_color(move || palette(model).error),
                 )
                 .child(
@@ -288,7 +288,7 @@ pub(crate) fn connection(model: Signal<Model>, show_next: bool) -> impl IntoElem
                         }
                     })
                     .style_when(move || model.get().save_failure.is_none(), |s| s.hidden())
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .text_color(move || palette(model).error),
                 ),
         )
@@ -499,7 +499,7 @@ fn labeled_row(
     };
     let mut label = view().flex_1().min_w_0().gap_0p5().child(
         text(move || model.get().word(name))
-            .text_size(px(scale::text::BODY))
+            .text_size(scale::text::sized(scale::text::BODY))
             .text_color(move || palette(model).text),
     );
     if let Some(hint) = hint {
@@ -520,7 +520,7 @@ fn labeled_row(
             })
             .child(
                 text(state)
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .font_weight(if variant == BadgeVariant::Success {
                         FontWeight::MEDIUM
                     } else {

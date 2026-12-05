@@ -43,7 +43,7 @@ pub fn keycaps(model: Signal<Model>, keystroke: &str) -> impl IntoElement {
                 .child(
                     text(part)
                         .font_family(super::fonts::UI_MONO)
-                        .text_size(px(scale::text::CAPTION))
+                        .text_size(scale::text::sized(scale::text::CAPTION))
                         .text_color(move || palette(model).text),
                 )
                 .into_element()

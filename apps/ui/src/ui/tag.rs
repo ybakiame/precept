@@ -41,7 +41,7 @@ pub fn tag(model: Signal<Model>, name: &str) -> AnyElement {
         .duration(motion::ms(motion::FAST))
         .ease_out()
         .child(super::color_dot(move || super::tag_color(model, &dot), 8.0))
-        .child(text(label).text_size(px(scale::text::CAPTION)))
+        .child(text(label).text_size(scale::text::sized(scale::text::CAPTION)))
         .into_element()
 }
 
@@ -138,7 +138,7 @@ pub fn tag_filter_popover(
 
     let toggles: AnyElement = if counts.is_empty() {
         text(move || model.get().word(Msg::RulesNoTags))
-            .text_size(px(scale::text::CAPTION))
+            .text_size(scale::text::sized(scale::text::CAPTION))
             .text_color(move || palette(model).muted)
             .into_element()
     } else {
@@ -166,7 +166,7 @@ pub fn tag_filter_popover(
             .child(
                 text(move || model.get().word(Msg::TagFilterHelp))
                     .style_when(move || model.get().tag_filter.len() <= 1, |s| s.hidden())
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .text_color(move || palette(model).muted),
             )
             .into_element()
@@ -489,7 +489,7 @@ impl IntoElement for TagEditor {
                     .gap_1()
                     .child(
                         text(move || model.get().word(Msg::TagSuggestions))
-                            .text_size(px(scale::text::CAPTION))
+                            .text_size(scale::text::sized(scale::text::CAPTION))
                             .text_color(move || palette(model).muted),
                     )
                     .child(row)
@@ -502,7 +502,7 @@ impl IntoElement for TagEditor {
             .child(input)
             .child(
                 text(move || state.get().0)
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .text_color(move || {
                         let p = palette(model);
                         if state.get().1 { p.danger } else { p.muted }

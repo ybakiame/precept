@@ -166,7 +166,7 @@ pub fn toaster(model: Signal<Model>) -> impl IntoElement {
                         text(move || item.get().1.1)
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(scale::text::BODY))
+                            .text_size(scale::text::sized(scale::text::BODY))
                             .text_color(move || palette(model).text),
                     )
                     .child(

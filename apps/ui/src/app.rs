@@ -118,6 +118,14 @@ pub fn App() -> impl IntoElement {
     });
     let model = signal(initial);
     crate::material::follow(model);
+    // Every type step follows the operator's text size.
+    effect(move || {
+        let factor = precept_ui_core::appearance::text_size::factor(model.with(|m| m.text_size));
+        let scale = global::<ui::scale::text::Factor>();
+        if scale.get_untracked().0 != factor {
+            scale.set(ui::scale::text::Factor(factor));
+        }
+    });
     features::updates::provide_state();
     // Save the settings (appearance, language, shortcuts) when they change,
     // never the values the app started with.

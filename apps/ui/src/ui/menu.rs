@@ -234,7 +234,7 @@ impl IntoElement for Menu {
         if let Some(sub) = subtitle {
             text_col = text_col.child(
                 text(move || sub())
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .text_color(move || palette(model).muted)
                     .truncate(),
             );
@@ -264,7 +264,7 @@ impl IntoElement for Menu {
                 }
             })
             .text_color(move || palette(model).text)
-            .text_size(px(scale::text::BODY))
+            .text_size(scale::text::sized(scale::text::BODY))
             .transition_colors()
             .duration(motion::ms(motion::INSTANT))
             .hover(move |s| {
@@ -333,7 +333,7 @@ impl IntoElement for Menu {
                     .py_1()
                     .min_h(px(scale::control::MD))
                     .rounded(px(scale::radius::CONTROL))
-                    .text_size(px(scale::text::BODY))
+                    .text_size(scale::text::sized(scale::text::BODY))
                     .text_color(move || {
                         if destructive {
                             palette(model).danger

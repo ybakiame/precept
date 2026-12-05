@@ -298,6 +298,25 @@ impl Material {
     }
 }
 /// Opacity of window surfaces over a material.
+/// The operator's text size: the body size in points. Every step of the type
+/// scale follows it in proportion; spacing and control heights stay.
+pub mod text_size {
+    pub const MIN: u8 = 12;
+    pub const MAX: u8 = 16;
+    pub const DEFAULT: u8 = 14;
+    /// The sizes offered, smallest first.
+    pub const STEPS: [u8; 5] = [12, 13, 14, 15, 16];
+
+    pub fn clamp(points: u8) -> u8 {
+        points.clamp(MIN, MAX)
+    }
+
+    /// How much larger or smaller than the default every text is.
+    pub fn factor(points: u8) -> f32 {
+        f32::from(clamp(points)) / f32::from(DEFAULT)
+    }
+}
+
 pub mod opacity {
     use super::Material;
 

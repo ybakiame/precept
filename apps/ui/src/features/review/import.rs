@@ -140,12 +140,12 @@ fn import_row(
                         sanitize(&c.source, 120),
                         sanitize(&c.title, 120)
                     ))
-                    .text_size(px(ui::scale::text::CAPTION))
+                    .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                     .text_color(move || palette(model).muted),
                 )
                 .child(
                     text(sanitize(&first, 100))
-                        .text_size(px(ui::scale::text::CAPTION))
+                        .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                         .text_color(move || palette(model).muted),
                 ),
         )
@@ -206,7 +206,7 @@ pub(super) fn import_dialog(model: Signal<Model>) -> impl IntoElement {
                         };
                         list = list.child(
                             text(line)
-                                .text_size(px(ui::scale::text::CAPTION))
+                                .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                                 .text_color(move || palette(model).warning),
                         );
                     }

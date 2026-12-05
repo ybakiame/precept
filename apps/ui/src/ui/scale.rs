@@ -40,6 +40,26 @@ pub mod text {
     pub const TITLE: f32 = 20.0;
     /// The window's principal title.
     pub const DISPLAY: f32 = 22.0;
+
+    /// The operator's text size relative to the default body size, for the
+    /// whole surface (Settings → Text size sets it).
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct Factor(pub f32);
+
+    impl Default for Factor {
+        fn default() -> Self {
+            Self(1.0)
+        }
+    }
+
+    /// A type step at the operator's text size: a binding, so every text
+    /// follows a change at once. Whole points keep glyphs crisp.
+    pub fn sized(points: f32) -> impl Fn() -> nsh_core::prelude::Length + Copy + 'static {
+        move || {
+            let factor = nsh_core::prelude::global::<Factor>().get().0;
+            nsh_core::prelude::px((points * factor).round()).into()
+        }
+    }
 }
 
 /// Control heights by size. One size sets height, padding, text and icon

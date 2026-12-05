@@ -181,6 +181,7 @@ mod tests {
                 }),
                 material: Some("mica-alt".into()),
                 opacity: Some(72),
+                text_size: Some(15),
             },
             shortcuts: [("reconnect".to_owned(), "mod+e".to_owned())].into(),
             tag_colors: [

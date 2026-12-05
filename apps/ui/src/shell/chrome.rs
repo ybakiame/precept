@@ -119,7 +119,7 @@ pub(crate) fn grip(model: Signal<Model>) -> impl IntoElement {
             .label(move || model.get().word(Msg::Resize))
             .child(
                 text("◢")
-                    .text_size(px(ui::scale::text::CAPTION))
+                    .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                     .text_color(move || palette(model).muted),
             ),
     )

@@ -90,7 +90,7 @@ pub fn disclosure(
                 }
             })
             .flex_1()
-            .text_size(px(scale::text::CAPTION))
+            .text_size(scale::text::sized(scale::text::CAPTION))
             .text_color(move || palette(model).muted),
         );
     let header = motion::feedback(header);

@@ -59,7 +59,7 @@ fn recheck(model: Signal<Model>) {
 
 fn caption(model: Signal<Model>, label: impl Into<SharedString>) -> AnyElement {
     text(label.into())
-        .text_size(px(scale::text::CAPTION))
+        .text_size(scale::text::sized(scale::text::CAPTION))
         .text_color(move || palette(model).muted)
         .into_element()
 }
@@ -74,7 +74,7 @@ fn row(model: Signal<Model>, m: &Model, c: Check) -> ui::ListRow {
             text(c.detail)
                 .flex_1()
                 .min_w_0()
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         )
         .trailing(

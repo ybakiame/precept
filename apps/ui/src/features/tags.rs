@@ -54,7 +54,7 @@ fn row(model: Signal<Model>, tag: ReadSignal<(String, usize)>) -> AnyElement {
                         )
                 })
             })
-            .text_size(px(ui::scale::text::CAPTION))
+            .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
             .text_color(move || palette(model).muted),
         )
         .child(ui::color_picker(
@@ -109,7 +109,7 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
                 .gap_3()
                 .child(
                     text(move || model.with(|m| m.word(Msg::TagColorsHelp)))
-                        .text_size(px(ui::scale::text::CAPTION))
+                        .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                         .text_color(move || palette(model).muted),
                 )
                 .child(when(

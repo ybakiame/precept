@@ -69,13 +69,13 @@ impl IntoElement for Empty {
         body = body.child(
             text(self.title)
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_size(px(scale::text::SUBTITLE))
+                .text_size(scale::text::sized(scale::text::SUBTITLE))
                 .text_color(move || palette(model).text),
         );
         if let Some(description) = self.description {
             body = body.child(
                 text(description)
-                    .text_size(px(scale::text::BODY))
+                    .text_size(scale::text::sized(scale::text::BODY))
                     .text_color(move || palette(model).muted),
             );
         }

@@ -137,12 +137,12 @@ impl IntoElement for Sheet {
                                     })
                                     .role(AccessibilityRole::Header)
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_size(px(scale::text::SUBTITLE)),
+                                    .text_size(scale::text::sized(scale::text::SUBTITLE)),
                                 );
                                 if let Some(sub) = subtitle {
                                     head = head.child(
                                         text(move || sub())
-                                            .text_size(px(scale::text::CAPTION))
+                                            .text_size(scale::text::sized(scale::text::CAPTION))
                                             .text_color(move || palette(model).muted),
                                     );
                                 }

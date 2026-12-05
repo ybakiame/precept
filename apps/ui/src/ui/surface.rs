@@ -52,7 +52,7 @@ impl IntoElement for Surface {
             .border_color(move || palette(model).hairline)
             .bg(move || canvas_panel(model))
             .text_color(move || palette(model).text)
-            .text_size(px(scale::text::BODY));
+            .text_size(scale::text::sized(scale::text::BODY));
         if let Some(title) = self.title {
             body = body.child(
                 text(move || title())
@@ -74,7 +74,7 @@ pub fn list_surface(model: Signal<Model>) -> View {
         .border_color(move || palette(model).hairline)
         .bg(move || canvas_panel(model))
         .text_color(move || palette(model).text)
-        .text_size(px(scale::text::BODY))
+        .text_size(scale::text::sized(scale::text::BODY))
 }
 
 /// A titled card of sanitized text lines: the app's read-only content panel.

@@ -134,7 +134,7 @@ fn export_document(model: Signal<Model>, m: &Model, source: &ExportTarget) -> An
                                     .unwrap_or_default()
                             })
                         })
-                        .text_size(px(scale::text::CAPTION))
+                        .text_size(scale::text::sized(scale::text::CAPTION))
                         .text_color(move || palette(model).danger)
                     },
                 )),
@@ -306,7 +306,7 @@ fn preview_view(model: Signal<Model>) -> AnyElement {
                         .child(
                             text(sanitize(&preview.path, 160))
                                 .font_family(crate::ui::fonts::UI_MONO)
-                                .text_size(px(scale::text::CAPTION)),
+                                .text_size(scale::text::sized(scale::text::CAPTION)),
                         )
                         .child(badge(model, m.word(state_msg)).variant(state_variant)),
                 )
@@ -327,7 +327,7 @@ fn preview_view(model: Signal<Model>) -> AnyElement {
         )
         .child(
             text(m.word(Msg::RuleDocumentGitNotice))
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         );
     if preview.state == "different"
@@ -346,7 +346,7 @@ fn preview_view(model: Signal<Model>) -> AnyElement {
                         .p_3()
                         .selectable(true)
                         .font_family(crate::ui::fonts::UI_MONO)
-                        .text_size(px(scale::text::CAPTION)),
+                        .text_size(scale::text::sized(scale::text::CAPTION)),
                 ),
         );
     }
@@ -365,7 +365,7 @@ fn preview_view(model: Signal<Model>) -> AnyElement {
                         .map(|code| model.get().failure_words(code))
                         .unwrap_or_default()
                 })
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).danger)
             },
         )))

@@ -44,7 +44,7 @@ impl IntoElement for Field {
             .gap_1()
             .child(
                 text(move || label())
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(move || palette(model).text),
             )
@@ -52,7 +52,7 @@ impl IntoElement for Field {
         if let Some(help) = self.help {
             body = body.child(
                 text(move || help())
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .text_color(move || palette(model).muted),
             );
         }
@@ -117,7 +117,7 @@ impl IntoElement for SettingRow {
         let mut left = view().flex_1().min_w_0().gap_0p5().child(
             text(move || label())
                 .w_full()
-                .text_size(px(scale::text::BODY))
+                .text_size(scale::text::sized(scale::text::BODY))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(move || palette(model).text),
         );
@@ -130,7 +130,7 @@ impl IntoElement for SettingRow {
                 }
                 text(words)
                     .w_full()
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .text_color(move || palette(model).muted)
                     .into_element()
             }));

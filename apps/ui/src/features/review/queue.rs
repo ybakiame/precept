@@ -39,7 +39,7 @@ pub(super) fn queue_tab(model: Signal<Model>, delete_open: Signal<bool>) -> AnyE
                 m.word(Msg::ReviewQueueChanged)
                     .replace("{n}", &delta.to_string()),
             )
-            .text_size(px(ui::scale::text::CAPTION))
+            .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
             .text_color(move || palette(model).warning),
         );
     }
@@ -75,7 +75,7 @@ pub(super) fn queue_tab(model: Signal<Model>, delete_open: Signal<bool>) -> AnyE
     if duplicates.iter().any(|&n| n > 0) {
         body = body.child(
             text(m.word(Msg::ReviewDuplicateHelp))
-                .text_size(px(ui::scale::text::CAPTION))
+                .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         );
     }
@@ -126,7 +126,7 @@ pub(super) fn queue_tab(model: Signal<Model>, delete_open: Signal<bool>) -> AnyE
     body.child(list)
         .child(
             text(m.word(Msg::ReviewQueueFootnote))
-                .text_size(px(ui::scale::text::CAPTION))
+                .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         )
         .into_element()
@@ -163,7 +163,7 @@ pub(super) fn queue_row(
         .gap_0p5()
         .child(
             text(origin)
-                .text_size(px(ui::scale::text::CAPTION))
+                .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         )
         .child(ui::time_label(model, updated));
@@ -274,7 +274,7 @@ pub(super) fn record_line(
         )
         .child(
             text(detail.to_owned())
-                .text_size(px(ui::scale::text::CAPTION))
+                .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         );
     if let Some(badge) = inline_badge {
@@ -296,7 +296,7 @@ pub(super) fn record_line(
         .child(header_row);
     let mut middle = view().flex_1().min_w_0().gap_0p5().child(title).child(
         text(sanitize(&preview, 140))
-            .text_size(px(ui::scale::text::CAPTION))
+            .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
             .text_color(move || palette(model).muted)
             .truncate(),
     );
@@ -422,7 +422,7 @@ pub(super) fn batch_bar(model: Signal<Model>) -> impl IntoElement {
         )
         .child(
             text(move || model.get().word(Msg::BatchHelp))
-                .text_size(px(ui::scale::text::CAPTION))
+                .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         )
 }
@@ -450,14 +450,14 @@ pub(super) fn record_meta(model: Signal<Model>, r: &PreferenceRecord) -> AnyElem
                 m.word(Msg::PriorityShort)
                     .replace("{n}", &r.rule.priority.to_string()),
             )
-            .text_size(px(ui::scale::text::CAPTION))
+            .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
             .text_color(move || palette(model).muted),
         );
     }
     if let Some(what) = precept_ui_core::presentation::applies_words(&m, &r.rule.applies_to) {
         row = row.child(
             text(what)
-                .text_size(px(ui::scale::text::CAPTION))
+                .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         );
     }
@@ -497,7 +497,7 @@ pub(super) fn loaded_list(
             .into_element()
     } else {
         text(model.get().word(Msg::AllLoaded))
-            .text_size(px(ui::scale::text::CAPTION))
+            .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
             .text_color(move || palette(model).muted)
             .into_element()
     };

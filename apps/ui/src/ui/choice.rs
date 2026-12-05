@@ -68,7 +68,7 @@ pub fn choice_card(
                 text(label)
                     .flex_1()
                     .min_w_0()
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .text_color(move || palette(model).text),
             )
             .child(dynamic(move || {

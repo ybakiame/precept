@@ -152,7 +152,7 @@ pub fn labeled_switch(
         .disabled_style(|s| s.opacity(0.45))
         .child(
             text(move || label())
-                .text_size(px(scale::text::BODY))
+                .text_size(scale::text::sized(scale::text::BODY))
                 .text_color(move || palette(model).text),
         )
 }
@@ -301,7 +301,7 @@ impl IntoElement for QuickTile {
         )
         .child(
             text(move || detail())
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         )
         .into_element()

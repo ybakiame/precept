@@ -139,7 +139,7 @@ impl RadioGroup {
                 .focus(move |s| s.border_color(move || palette(model).primary))
         };
         let label_el = text(move || label())
-            .text_size(px(scale::text::BODY))
+            .text_size(scale::text::sized(scale::text::BODY))
             .style_when(move || c_weight(), |s| s.font_weight(FontWeight::MEDIUM))
             .text_color(move || {
                 if c_text() || listed {
@@ -158,7 +158,7 @@ impl RadioGroup {
         let row = if let Some(detail) = detail {
             row.child(
                 text(move || detail())
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .text_color(move || palette(model).muted)
                     .flex_shrink_0(),
             )

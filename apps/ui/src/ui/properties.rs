@@ -39,7 +39,7 @@ impl IntoElement for Properties {
                     model,
                     label,
                     text(value)
-                        .text_size(px(scale::text::BODY))
+                        .text_size(scale::text::sized(scale::text::BODY))
                         .text_color(move || palette(model).text),
                 ))
             }))
@@ -62,7 +62,7 @@ pub(super) fn property_row(
             text(label.into())
                 .w(px(scale::layout::LABEL_LANE))
                 .flex_shrink_0()
-                .text_size(px(scale::text::BODY))
+                .text_size(scale::text::sized(scale::text::BODY))
                 .text_color(move || palette(model).muted),
         )
         .child(view().flex_1().min_w_0().child(value))
@@ -93,7 +93,11 @@ pub(super) fn compact_property_row(
                 .gap_2()
                 .text_color(move || palette(model).muted)
                 .child(icon::glyph(icon_path, scale::icon::SM))
-                .child(text(label).text_size(px(scale::text::SECTION)).truncate()),
+                .child(
+                    text(label)
+                        .text_size(scale::text::sized(scale::text::SECTION))
+                        .truncate(),
+                ),
         )
         .child(
             view()

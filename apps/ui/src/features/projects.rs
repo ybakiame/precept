@@ -32,7 +32,7 @@ fn note(
         let m = model.get();
         text_fn(&m).map(|k| m.word(k)).unwrap_or_default()
     })
-    .text_size(px(scale::text::CAPTION))
+    .text_size(scale::text::sized(scale::text::CAPTION))
     .text_color(move || palette(model).muted)
 }
 
@@ -418,7 +418,7 @@ fn name_cell(entry: &ProjectEntry) -> AnyElement {
     let shown = entry.label.as_deref().unwrap_or(&entry.name);
     text(precept_ui_core::presentation::sanitize(shown, 64))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_size(px(scale::text::BODY))
+        .text_size(scale::text::sized(scale::text::BODY))
         .into_element()
 }
 /// Folder basename, branch, registration and agent-sharing state. The full
@@ -595,7 +595,7 @@ fn list(model: Signal<Model>, guide: bool) -> impl IntoElement {
                     .child(name_cell(&entry))
                     .child(
                         text(detail_line(&m, &entry))
-                            .text_size(px(scale::text::CAPTION))
+                            .text_size(scale::text::sized(scale::text::CAPTION))
                             .text_color(move || palette(model).muted),
                     );
                 let mut row = ui::list_row(model)

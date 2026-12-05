@@ -20,7 +20,7 @@ fn caption(model: Signal<Model>, f: impl Fn(&Model) -> Option<Msg> + 'static) ->
         let m = model.get();
         f(&m).map(|k| m.word(k)).unwrap_or_default()
     })
-    .text_size(px(scale::text::CAPTION))
+    .text_size(scale::text::sized(scale::text::CAPTION))
     .text_color(move || palette(model).muted)
 }
 
@@ -366,7 +366,7 @@ fn error_note(model: Signal<Model>) -> impl IntoElement {
             Some(code) => code.to_string(),
         }
     })
-    .text_size(px(scale::text::CAPTION))
+    .text_size(scale::text::sized(scale::text::CAPTION))
     .text_color(move || palette(model).error)
 }
 
@@ -382,7 +382,10 @@ pub(crate) fn setup(model: Signal<Model>, show_next: bool) -> impl IntoElement {
     surface(model).title_fn(word(model, Msg::SetupTitle)).child(
         view()
             .gap_4()
-            .child(text(move || model.get().word(Msg::SetupBody)).text_size(px(scale::text::BODY)))
+            .child(
+                text(move || model.get().word(Msg::SetupBody))
+                    .text_size(scale::text::sized(scale::text::BODY)),
+            )
             .child(
                 field(
                     model,
@@ -564,7 +567,9 @@ pub(crate) fn section(model: Signal<Model>, show_next: bool) -> impl IntoElement
                                                     text(move || {
                                                         model.get().word(writes_word(&model.get()))
                                                     })
-                                                    .text_size(px(scale::text::CAPTION))
+                                                    .text_size(scale::text::sized(
+                                                        scale::text::CAPTION,
+                                                    ))
                                                     .style_when(writes_on, |s| {
                                                         s.font_weight(FontWeight::MEDIUM)
                                                     })

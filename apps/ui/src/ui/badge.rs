@@ -68,7 +68,7 @@ impl IntoElement for Badge {
             .text_color(fg)
             .child(
                 text(self.label)
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .font_weight(FontWeight::SEMIBOLD),
             )
             .into_element()

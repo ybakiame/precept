@@ -185,7 +185,7 @@ impl IntoElement for Input {
             .h(px(height))
             .w_full()
             .text_color(move || palette(model).text)
-            .text_size(px(if document_title {
+            .text_size(scale::text::sized(if document_title {
                 scale::text::DISPLAY
             } else if inline_mono {
                 scale::text::CAPTION

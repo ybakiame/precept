@@ -40,7 +40,7 @@ pub(super) fn configure(model: Signal<Model>) -> impl IntoElement {
         .gap_3()
         .child(
             text(move || model.get().word(Msg::ManualClient))
-                .text_size(px(scale::text::BODY))
+                .text_size(scale::text::sized(scale::text::BODY))
                 .text_color(move || palette(model).muted),
         )
         .child(view().w(px(scale::layout::POPUP + 48.0)).child(client_menu));
@@ -84,7 +84,7 @@ pub(super) fn configure(model: Signal<Model>) -> impl IntoElement {
                 )
                 .child(
                     text(move || how_to(&model.get()))
-                        .text_size(px(scale::text::CAPTION))
+                        .text_size(scale::text::sized(scale::text::CAPTION))
                         .text_color(move || palette(model).muted),
                 )
                 .child(
@@ -97,7 +97,7 @@ pub(super) fn configure(model: Signal<Model>) -> impl IntoElement {
                         .child(
                             text(move || current_snippet(&model.get()).unwrap_or_default())
                                 .font_family(crate::ui::fonts::UI_MONO)
-                                .text_size(px(scale::text::CAPTION)),
+                                .text_size(scale::text::sized(scale::text::CAPTION)),
                         ),
                 )
                 .child(
@@ -140,7 +140,7 @@ pub(super) fn configure(model: Signal<Model>) -> impl IntoElement {
                             .map(|e| m.failure_words(e))
                             .unwrap_or_default()
                     })
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .text_color(move || palette(model).error),
                 ),
         )
@@ -271,7 +271,7 @@ pub(super) fn gate_row(model: Signal<Model>) -> impl IntoElement {
                 .child(text(word(model, Msg::GateRowTitle)).font_weight(FontWeight::MEDIUM))
                 .child(
                     text(m.word(if on { Msg::GateOn } else { Msg::GateOff }))
-                        .text_size(px(scale::text::CAPTION))
+                        .text_size(scale::text::sized(scale::text::CAPTION))
                         .text_color(move || palette(model).muted),
                 ),
         )
@@ -322,7 +322,7 @@ pub(super) fn pointer_tile(model: Signal<Model>) -> impl IntoElement {
                         };
                         m.word(key)
                     })
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .text_color(move || palette(model).muted),
                 ),
         )
@@ -381,7 +381,7 @@ pub(super) fn exclude_tile(model: Signal<Model>) -> impl IntoElement {
                         };
                         m.word(key)
                     })
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .text_color(move || palette(model).muted),
                 ),
         )

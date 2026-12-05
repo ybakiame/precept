@@ -204,7 +204,7 @@ fn rule_row(
         .child(
             text(key.clone())
                 .font_family(crate::ui::fonts::UI_MONO)
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         );
     let enforcement = match rule.enforcement {
@@ -221,7 +221,7 @@ fn rule_row(
                 m.word(Msg::RuleGuards)
                     .replace("{count}", &rule.guards.len().to_string()),
             )
-            .text_size(px(scale::text::CAPTION))
+            .text_size(scale::text::sized(scale::text::CAPTION))
             .text_color(move || palette(model).muted),
         );
     }
@@ -274,7 +274,7 @@ fn rule_row(
                         .child(header)
                         .child(
                             text(summary)
-                                .text_size(px(scale::text::CAPTION))
+                                .text_size(scale::text::sized(scale::text::CAPTION))
                                 .text_color(move || palette(model).muted),
                         ),
                 )
@@ -309,7 +309,7 @@ fn rule_row(
                         .gap_2()
                         .child(
                             text(m.word(Msg::BuiltinAllProjects))
-                                .text_size(px(scale::text::CAPTION))
+                                .text_size(scale::text::sized(scale::text::CAPTION))
                                 .text_color(move || palette(model).muted),
                         )
                         .child(ui::switch_id(
@@ -329,7 +329,7 @@ fn rule_row(
                         .gap_2()
                         .child(
                             text(m.word(Msg::BuiltinThisProject))
-                                .text_size(px(scale::text::CAPTION))
+                                .text_size(scale::text::sized(scale::text::CAPTION))
                                 .text_color(move || palette(model).muted),
                         )
                         .child(project_choice),
@@ -348,7 +348,7 @@ fn rule_row(
     if let Some(why) = resolved_why {
         row_body = row_body.child(
             text(why)
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         );
     }
@@ -393,7 +393,7 @@ pub(crate) fn recommend_dialog(model: Signal<Model>) -> impl IntoElement {
                             .child(text(localized_title(&m, rule)).font_weight(FontWeight::MEDIUM))
                             .child(
                                 text(localized_summary(&m, rule))
-                                    .text_size(px(scale::text::CAPTION))
+                                    .text_size(scale::text::sized(scale::text::CAPTION))
                                     .text_color(move || palette(model).muted),
                             ),
                     ),
@@ -474,7 +474,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                             Msg::BuiltinIntro
                         })
                     })
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .text_color(move || palette(model).muted),
                 ),
         )
@@ -499,7 +499,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
     if let Some(err) = &m.builtin_error {
         out = out.child(
             text(m.failure_words(err))
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).error),
         );
     }
@@ -513,7 +513,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                         text(m.word(Msg::BuiltinGateOffHint))
                             .flex_1()
                             .min_w(px(200.0))
-                            .text_size(px(scale::text::CAPTION))
+                            .text_size(scale::text::sized(scale::text::CAPTION))
                             .text_color(move || palette(model).warning),
                     )
                     .child(

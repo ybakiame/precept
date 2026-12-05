@@ -78,11 +78,11 @@ fn status_details(model: Signal<Model>) -> impl IntoElement {
                 )
             })
             .font_weight(FontWeight::MEDIUM)
-            .text_size(px(ui::scale::text::BODY)),
+            .text_size(ui::scale::text::sized(ui::scale::text::BODY)),
         )
         .child(
             text(move || model.get().read_time())
-                .text_size(px(ui::scale::text::CAPTION))
+                .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         )
 }
@@ -149,7 +149,7 @@ fn destination(model: Signal<Model>, item: Destination, path: &'static str) -> A
             }
             text(format!("{n}/2"))
                 .tabular_nums()
-                .text_size(px(ui::scale::text::CAPTION))
+                .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                 .text_color(move || palette(model).muted)
                 .into_element()
         });
@@ -259,7 +259,7 @@ fn workspace_switcher(model: Signal<Model>) -> impl IntoElement {
             .accessibility_elements_hidden(true)
             .child(
                 text(move || workspace_initial(&current_project(model)))
-                    .text_size(px(ui::scale::text::SECTION))
+                    .text_size(ui::scale::text::sized(ui::scale::text::SECTION))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(move || palette(model).primary),
             );
@@ -505,6 +505,6 @@ pub(super) fn brand_bar(model: Signal<Model>) -> impl IntoElement {
         .child(
             text("Precept")
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_size(px(ui::scale::text::BODY)),
+                .text_size(ui::scale::text::sized(ui::scale::text::BODY)),
         )
 }

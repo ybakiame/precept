@@ -39,6 +39,9 @@ with a small, explicit set of writes, not a web dashboard.
   Text contrast on translucent surfaces depends on the material's own tint layer.
   High contrast keeps the window solid. On Linux and macOS the window stays solid
   and Settings disables the control with a reason.
+- **Text size** (Settings → Appearance) sets the body size, 12–16 points (default
+  14); headings, captions and control labels scale with it at once, and the choice is
+  saved with the other appearance settings.
 - Custom theme tiles show the accent, background and text seeds and their resolved
   colors for the current light or dark mode. A tile opens an anchored color picker.
   Dragging previews the window. A finished change saves the seed and selects Custom.

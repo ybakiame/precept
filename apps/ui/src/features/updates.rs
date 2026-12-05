@@ -217,7 +217,7 @@ fn status(model: Signal<Model>, state: Signal<Phase>) -> impl IntoElement {
                 .into(),
         }
     })
-    .text_size(px(scale::text::CAPTION))
+    .text_size(scale::text::sized(scale::text::CAPTION))
     .text_color(move || {
         if matches!(state.get(), Phase::Failed(_)) {
             palette(model).error
@@ -245,7 +245,7 @@ pub(crate) fn row(model: Signal<Model>, divided: bool) -> impl IntoElement {
                     .word(Msg::InstalledVersion)
                     .replace("{version}", &installed)
             })
-            .text_size(px(scale::text::CAPTION))
+            .text_size(scale::text::sized(scale::text::CAPTION))
             .text_color(move || palette(model).muted),
         )
         .child(dynamic(move || {

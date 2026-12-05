@@ -10,7 +10,7 @@ fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
 
 fn caption(model: Signal<Model>, value: impl Fn() -> String + 'static) -> impl IntoElement {
     text(value)
-        .text_size(px(scale::text::CAPTION))
+        .text_size(scale::text::sized(scale::text::CAPTION))
         .text_color(move || palette(model).muted)
 }
 
@@ -489,7 +489,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                     text(move || model.get().word(Msg::SyncStatusTitle))
                         .role(AccessibilityRole::Header)
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(px(scale::text::TITLE)),
+                        .text_size(scale::text::sized(scale::text::TITLE)),
                 )
                 .child(
                     text(move || {

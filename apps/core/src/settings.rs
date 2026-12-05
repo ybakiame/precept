@@ -50,6 +50,8 @@ pub struct Appearance {
     pub material: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opacity: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_size: Option<u8>,
 }
 
 /// The custom theme's seed colors as `#rrggbb`.
@@ -98,6 +100,7 @@ impl Settings {
                 },
                 material: Some(m.material.id().into()),
                 opacity: Some(m.opacity),
+                text_size: Some(m.text_size),
             },
             shortcuts: m.keymap.overrides().clone(),
             tag_colors: m.tag_colors.clone(),
@@ -134,6 +137,9 @@ impl Settings {
         if let Some(opacity) = a.opacity {
             m.opacity = crate::appearance::opacity::clamp(opacity);
         }
+        if let Some(points) = a.text_size {
+            m.text_size = crate::appearance::text_size::clamp(points);
+        }
         if let Some(collapsed) = a.sidebar_collapsed {
             m.sidebar_collapsed = collapsed;
         }
@@ -169,6 +175,7 @@ mod tests {
         };
         m.material = Material::MicaAlt;
         m.opacity = 64;
+        m.text_size = 16;
         let saved = Settings::of(&m);
 
         let mut fresh = Model::loading();
@@ -183,6 +190,7 @@ mod tests {
         assert_eq!(fresh.custom_theme, m.custom_theme);
         assert_eq!(fresh.material, Material::MicaAlt);
         assert_eq!(fresh.opacity, 64);
+        assert_eq!(fresh.text_size, 16);
 
         let mut flagged = Model::loading();
         let theme = flagged.theme;

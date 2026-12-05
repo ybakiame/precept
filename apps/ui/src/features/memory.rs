@@ -254,7 +254,7 @@ fn propose_rule(model: Signal<Model>, e: &Entry) {
 
 fn caption(model: Signal<Model>, t: String) -> AnyElement {
     text(t)
-        .text_size(px(scale::text::CAPTION))
+        .text_size(scale::text::sized(scale::text::CAPTION))
         .text_color(move || palette(model).muted)
         .into_element()
 }
@@ -429,7 +429,7 @@ fn row(model: Signal<Model>, e: &Entry, show_checks: bool, divided: bool) -> Any
                 .w(px(scale::layout::LIST_ACTOR))
                 .flex_shrink_0()
                 .text_right()
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).muted)
                 .truncate(),
         )
@@ -438,7 +438,7 @@ fn row(model: Signal<Model>, e: &Entry, show_checks: bool, divided: bool) -> Any
                 .w(px(scale::layout::LIST_METRIC))
                 .flex_shrink_0()
                 .text_right()
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).muted)
                 .truncate(),
         );
@@ -707,7 +707,10 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
                                     .flex_wrap()
                                     .items_center()
                                     .gap_2()
-                                    .child(text(line.clone()).text_size(px(scale::text::BODY)))
+                                    .child(
+                                        text(line.clone())
+                                            .text_size(scale::text::sized(scale::text::BODY)),
+                                    )
                                     .child(
                                         button(model, "")
                                             .label_fn(word(model, Msg::MemoryOpenLinked))
@@ -734,7 +737,7 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
                             .child(
                                 text(word(model, Msg::MemoryPin))
                                     .flex_1()
-                                    .text_size(px(scale::text::BODY)),
+                                    .text_size(scale::text::sized(scale::text::BODY)),
                             )
                             .child(ui::switch(
                                 model,
@@ -839,7 +842,7 @@ fn edit_dialog(model: Signal<Model>) -> impl IntoElement {
                             .map(|e| m.failure_words(e))
                             .unwrap_or_default()
                     })
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .text_color(move || palette(model).error),
                 )
                 .into_element()
@@ -910,7 +913,7 @@ fn delete_batch_dialog(model: Signal<Model>) -> impl IntoElement {
                 .fold(view().w_full().gap_1(), |col, line| {
                     col.child(
                         text(line)
-                            .text_size(px(scale::text::CAPTION))
+                            .text_size(scale::text::sized(scale::text::CAPTION))
                             .text_color(move || palette(model).muted),
                     )
                 })
@@ -1134,7 +1137,7 @@ fn batch_toolbar(model: Signal<Model>) -> impl IntoElement {
                                     .replace("{n}", &m.memory.selected.len().to_string())
                             })
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_size(px(scale::text::BODY)),
+                            .text_size(scale::text::sized(scale::text::BODY)),
                         )
                         .child(
                             view()
@@ -1247,7 +1250,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                 && m.memory.edit.is_none()
             {
                 return text(m.failure_words(&code))
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .text_color(move || palette(model).error)
                     .into_element();
             }
@@ -1287,7 +1290,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                                         format!("{title} · {count}"),
                                         trailing.as_ref().map(|note| {
                                             text(note.clone())
-                                                .text_size(px(scale::text::CAPTION))
+                                                .text_size(scale::text::sized(scale::text::CAPTION))
                                                 .text_color(move || palette(model).muted)
                                                 .into_element()
                                         }),

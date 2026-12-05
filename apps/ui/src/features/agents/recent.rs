@@ -21,7 +21,7 @@ pub(crate) fn activity_row(
                 .flex_shrink_0()
                 .font_family(ui::fonts::UI_MONO)
                 .tabular_nums()
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).muted)
                 .truncate(),
         )
@@ -38,7 +38,7 @@ pub(crate) fn activity_row(
             .w(px(scale::layout::LIST_ACTOR))
             .flex_shrink_0()
             .text_right()
-            .text_size(px(scale::text::CAPTION))
+            .text_size(scale::text::sized(scale::text::CAPTION))
             .text_color(move || palette(model).muted)
             .truncate(),
     )
@@ -77,7 +77,7 @@ pub(crate) fn activity(model: Signal<Model>) -> impl IntoElement {
             };
             let Some(chain) = page.chain else {
                 return text(last_read)
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .text_color(move || palette(model).muted)
                     .into_element();
             };
@@ -100,12 +100,12 @@ pub(crate) fn activity(model: Signal<Model>) -> impl IntoElement {
                 .focus_visible(move |s| s.ring(px(2.0)).ring_color(palette(model).primary))
                 .child(
                     text(summary)
-                        .text_size(px(scale::text::CAPTION))
+                        .text_size(scale::text::sized(scale::text::CAPTION))
                         .text_color(move || palette(model).muted),
                 )
                 .tooltip(ui::tooltip(
                     model,
-                    text(last_read).text_size(px(scale::text::CAPTION)),
+                    text(last_read).text_size(scale::text::sized(scale::text::CAPTION)),
                 ))
                 .into_element()
         }))
@@ -133,7 +133,7 @@ pub(crate) fn activity(model: Signal<Model>) -> impl IntoElement {
             let m = model.get_untracked();
             if let Some(code) = a.error {
                 return text(m.failure_words(&code))
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .text_color(move || palette(model).error)
                     .into_element();
             }

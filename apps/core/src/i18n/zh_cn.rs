@@ -376,6 +376,8 @@ text_catalog! {
     AgentsIntro => "通过 stdio MCP 与 hooks 接入 Claude Code、Codex、Kimi Code、Antigravity、Qoder、Qoder CN、WorkBuddy、WorkBuddy AI 和 CodeBuddy；Agent 始终受限于当前项目且不能更改已审阅规则。",
     AgentsNeedsProject => "请先在“工作区”中添加项目。", AgentsShared => "允许 Agent 读取", AgentsNotShared => "未共享",
     ManualClient => "Agent",
+    TextSize => "文字大小",
+    TextSizeHelp => "正文字号（磅），标题与说明文字按比例缩放。",
     ConfigureFor => "配置",
     ClientJson => "其他客户端（JSON）", ClientOnWindows => "客户端在 Windows", ClientInWsl => "客户端在 WSL 内",
     HowClaude => "在已安装 Claude Code 的终端中运行一次，为当前用户添加该服务器。",

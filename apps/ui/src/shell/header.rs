@@ -56,7 +56,7 @@ fn title_cluster(model: Signal<Model>) -> impl IntoElement {
                 text(move || model.get().word(title_key(current(&model.get()))))
                     .role(AccessibilityRole::Header)
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(px(ui::scale::text::HEADER))
+                    .text_size(ui::scale::text::sized(ui::scale::text::HEADER))
                     .bind_motion(&arrive)
                     .into_element()
             })

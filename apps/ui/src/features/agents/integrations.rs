@@ -71,7 +71,7 @@ fn refresh_details(model: Signal<Model>) -> impl IntoElement {
                 .replace("{to}", precept_ui_core::mcp::Refresh::program(&h.to));
             lines = lines.child(
                 text(line)
-                    .text_size(px(ui::scale::text::CAPTION))
+                    .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                     .text_color(move || palette(model).text),
             );
         }
@@ -83,7 +83,7 @@ fn refresh_details(model: Signal<Model>) -> impl IntoElement {
                 .replace("{file}", &e.file);
             lines = lines.child(
                 text(line)
-                    .text_size(px(ui::scale::text::CAPTION))
+                    .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                     .text_color(move || palette(model).text),
             );
         }
@@ -106,7 +106,7 @@ fn refresh_details(model: Signal<Model>) -> impl IntoElement {
                         ))
                         .child(
                             text(m.word(Msg::RefreshBody))
-                                .text_size(px(ui::scale::text::CAPTION))
+                                .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                                 .text_color(move || palette(model).muted),
                         )
                         .child(lines)
@@ -114,7 +114,7 @@ fn refresh_details(model: Signal<Model>) -> impl IntoElement {
                             text(move || {
                                 model.get().agents.refresh_error.clone().unwrap_or_default()
                             })
-                            .text_size(px(ui::scale::text::CAPTION))
+                            .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                             .text_color(move || palette(model).error),
                         ),
                 ),
@@ -154,7 +154,7 @@ fn not_supported_cell(model: Signal<Model>) -> AnyElement {
         .label(move || model.get().word(Msg::AgentsMatrixNotSupported))
         .child(
             text("—")
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         )
         .into_element()
@@ -170,7 +170,7 @@ fn matrix_header(model: Signal<Model>, m: &Model) -> AnyElement {
             .px_1()
             .child(
                 text(m.word(msg))
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(move || palette(model).muted),
             )
@@ -184,7 +184,7 @@ fn matrix_header(model: Signal<Model>, m: &Model) -> AnyElement {
         .child(
             view().flex_1().min_w(px(148.0)).child(
                 text(m.word(Msg::AgentsMatrixColHarness))
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(move || palette(model).muted),
             ),
@@ -249,7 +249,7 @@ fn matrix_row(model: Signal<Model>, agent: &'static Agent) -> AnyElement {
                 .child(text(agent.label).font_weight(FontWeight::MEDIUM))
                 .child(
                     text(move || model.get().word(status.get().1))
-                        .text_size(px(scale::text::CAPTION))
+                        .text_size(scale::text::sized(scale::text::CAPTION))
                         .text_color(move || {
                             let (dot, _, warn) = status.get();
                             let p = palette(model);
@@ -369,7 +369,7 @@ pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
                 .bg(move || palette(model).inset.opacity(0.40))
                 .child(
                     text(m.word(Msg::AgentsMatrixNotSetUp))
-                        .text_size(px(scale::text::CAPTION))
+                        .text_size(scale::text::sized(scale::text::CAPTION))
                         .text_color(move || palette(model).muted),
                 );
             for agent in available_agents {
@@ -418,14 +418,14 @@ pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
                 },
                 |s| s.hidden(),
             )
-            .text_size(px(scale::text::CAPTION))
+            .text_size(scale::text::sized(scale::text::CAPTION))
             .text_color(move || palette(model).error),
         )
         .child(matrix_card)
         .child(qoder_git_warning(model))
         .child(
             text(word(model, Msg::AgentsMatrixFootnote))
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         );
 
@@ -444,13 +444,13 @@ pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
                 .gap_1p5()
                 .child(
                     text(move || model.get().word(Msg::OtherAgentsShort))
-                        .text_size(px(scale::text::CAPTION))
+                        .text_size(scale::text::sized(scale::text::CAPTION))
                         .text_color(move || palette(model).muted),
                 )
                 .child(
                     text("precept skill --out <skills>/precept-connect")
                         .font_family(crate::ui::fonts::UI_MONO)
-                        .text_size(px(scale::text::CAPTION))
+                        .text_size(scale::text::sized(scale::text::CAPTION))
                         .text_color(move || palette(model).text),
                 ),
         );
@@ -480,7 +480,7 @@ fn qoder_git_warning(model: Signal<Model>) -> impl IntoElement {
     };
     text(move || message().unwrap_or_default())
         .style_when(move || message().is_none(), |s| s.hidden())
-        .text_size(px(scale::text::CAPTION))
+        .text_size(scale::text::sized(scale::text::CAPTION))
         .text_color(move || palette(model).warning)
 }
 
@@ -518,7 +518,7 @@ pub(super) fn hook_command(model: Signal<Model>) -> impl IntoElement {
                     .unwrap_or_default()
             })
             .font_family(crate::ui::fonts::UI_MONO)
-            .text_size(px(scale::text::CAPTION))
+            .text_size(scale::text::sized(scale::text::CAPTION))
             .text_color(move || palette(model).muted),
         )
 }
@@ -583,7 +583,7 @@ pub(crate) fn pointer_dialog(model: Signal<Model>) -> impl IntoElement {
                             .unwrap_or_default()
                     })
                     .font_family(crate::ui::fonts::UI_MONO)
-                    .text_size(px(scale::text::CAPTION)),
+                    .text_size(scale::text::sized(scale::text::CAPTION)),
                 )
                 .into_element()
         })
@@ -648,7 +648,7 @@ pub(crate) fn exclude_dialog(model: Signal<Model>) -> impl IntoElement {
                             .unwrap_or_default()
                     })
                     .font_family(crate::ui::fonts::UI_MONO)
-                    .text_size(px(scale::text::CAPTION)),
+                    .text_size(scale::text::sized(scale::text::CAPTION)),
                 )
                 .into_element()
         })

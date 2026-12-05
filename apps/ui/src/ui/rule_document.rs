@@ -152,17 +152,17 @@ pub(crate) fn rule_document_header(
                     }
                 })
             })
-            .text_size(px(scale::text::CAPTION))
+            .text_size(scale::text::sized(scale::text::CAPTION))
             .text_color(move || palette(model).muted),
         )
         .child(
             text("/")
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         )
         .child(
             text(move || model.with(scope_caption))
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).text)
                 .truncate(),
         );
@@ -185,7 +185,7 @@ pub(crate) fn rule_document_header(
                                 )
                             })
                         })
-                        .text_size(px(scale::text::CAPTION))
+                        .text_size(scale::text::sized(scale::text::CAPTION))
                         .text_color(move || palette(model).muted),
                     )
                     .into_element()
@@ -259,7 +259,7 @@ pub(crate) fn rule_document_footer_note(model: Signal<Model>) -> AnyElement {
             SharedString::from(m.word(msg))
         })
     })
-    .text_size(px(scale::text::CAPTION))
+    .text_size(scale::text::sized(scale::text::CAPTION))
     .text_color(move || palette(model).muted)
     .into_element()
 }
@@ -316,7 +316,7 @@ fn error(
         },
         move || {
             text(word(model, message))
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).danger)
         },
     )
@@ -412,7 +412,7 @@ fn applies_row_value(
                 .bg(move || palette(model).inset)
                 .child(
                     text(word(model, Msg::RuleDocumentAllAgents))
-                        .text_size(px(scale::text::CAPTION))
+                        .text_size(scale::text::sized(scale::text::CAPTION))
                         .text_color(move || palette(model).muted),
                 )
                 .into_element();
@@ -435,12 +435,12 @@ fn applies_row_value(
             if entry_kind != AppliesKind::Path {
                 pill = pill.child(
                     text(word(model, applies_kind_label(entry_kind)))
-                        .text_size(px(scale::text::CAPTION))
+                        .text_size(scale::text::sized(scale::text::CAPTION))
                         .text_color(move || palette(model).muted),
                 );
             }
             let mut val_text = text(display_value)
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).text);
             if entry_kind == AppliesKind::Path {
                 val_text = val_text.font_family(super::fonts::UI_MONO);
@@ -534,7 +534,7 @@ fn applies_row_value(
             move || invalid_input.get(),
             move || {
                 text(word(model, Msg::RuleDocumentInvalidApplies))
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .text_color(move || palette(model).danger)
             },
         ));
@@ -712,7 +712,7 @@ fn priority_row_value(
                     Msg::RuleDocumentPriorityRange
                 })
             })
-            .text_size(px(scale::text::CAPTION))
+            .text_size(scale::text::sized(scale::text::CAPTION))
             .text_color(move || {
                 let p = palette(model);
                 if model.with(|m| m.rule_document.draft.priority().is_none()) {
@@ -871,7 +871,7 @@ fn edit_document(
         .gap_1p5()
         .child(
             text(word(model, Msg::RuleDocumentKeyShort))
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         )
         .child(view().min_w(px(140.0)).max_w(px(240.0)).flex_1().child(key))
@@ -885,12 +885,12 @@ fn edit_document(
                     .gap_1p5()
                     .child(
                         text("·")
-                            .text_size(px(scale::text::CAPTION))
+                            .text_size(scale::text::sized(scale::text::CAPTION))
                             .text_color(move || palette(model).muted),
                     )
                     .child(
                         text(word(model, Msg::RuleDocumentWrittenTo))
-                            .text_size(px(scale::text::CAPTION))
+                            .text_size(scale::text::sized(scale::text::CAPTION))
                             .text_color(move || palette(model).muted),
                     )
                     .child(
@@ -903,7 +903,7 @@ fn edit_document(
                             })
                         })
                         .font_family(super::fonts::UI_MONO)
-                        .text_size(px(scale::text::CAPTION))
+                        .text_size(scale::text::sized(scale::text::CAPTION))
                         .text_color(move || palette(model).muted),
                     )
             },
@@ -940,7 +940,7 @@ fn edit_document(
                     )
                 })
             })
-            .text_size(px(scale::text::CAPTION))
+            .text_size(scale::text::sized(scale::text::CAPTION))
             .text_color(move || palette(model).muted),
         );
 
@@ -1066,7 +1066,7 @@ fn edit_document(
                     dynamic(move || {
                         if !repository() {
                             return text(word(model, Msg::RuleDocumentRepositoryGuards))
-                                .text_size(px(scale::text::CAPTION))
+                                .text_size(scale::text::sized(scale::text::CAPTION))
                                 .text_color(move || palette(model).muted)
                                 .into_element();
                         }
@@ -1165,7 +1165,7 @@ fn edit_document(
                             .unwrap_or_default()
                     })
                 })
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).danger)
             },
         ));
@@ -1241,21 +1241,21 @@ fn read_document(model: Signal<Model>, rule: RuleReading) -> AnyElement {
         .child(
             text(heading)
                 .role(AccessibilityRole::Header)
-                .text_size(px(scale::text::TITLE))
+                .text_size(scale::text::sized(scale::text::TITLE))
                 .font_weight(FontWeight::SEMIBOLD)
                 .selectable(true),
         )
         .child(
             text(sanitize(&rule.key, 120))
                 .font_family(super::fonts::UI_MONO)
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).muted)
                 .selectable(true),
         );
     if let Some(destination) = rule.destination {
         header = header.child(
             text(m.word(destination_label(destination)))
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         );
     }

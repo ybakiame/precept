@@ -160,7 +160,7 @@ fn rail(model: Signal<Model>) -> impl IntoElement {
                     text(move || model.get().word(Msg::LaunchGuide))
                         .role(AccessibilityRole::Header)
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(px(scale::text::SUBTITLE)),
+                        .text_size(scale::text::sized(scale::text::SUBTITLE)),
                 )
                 .child(
                     text(move || {
@@ -169,7 +169,7 @@ fn rail(model: Signal<Model>) -> impl IntoElement {
                             .word(Msg::LaunchGuideProgress)
                             .replace("{done}", &required_complete(model).to_string())
                     })
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .text_color(move || palette(model).muted),
                 ),
         )
@@ -225,7 +225,7 @@ fn top_bar(model: Signal<Model>) -> impl IntoElement {
                 m.word(Msg::LaunchGuideStepOf)
                     .replace("{current}", &position(m.onboarding_step).to_string())
             })
-            .text_size(px(scale::text::CAPTION))
+            .text_size(scale::text::sized(scale::text::CAPTION))
             .text_color(move || palette(model).muted),
         )
         .child(view().flex_1().min_w_0().h_full().window_drag(true))
@@ -288,11 +288,11 @@ fn heading(model: Signal<Model>, step: OnboardingStep) -> impl IntoElement {
                     text(model.get_untracked().word(title(step)))
                         .role(AccessibilityRole::Header)
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(px(scale::text::TITLE)),
+                        .text_size(scale::text::sized(scale::text::TITLE)),
                 )
                 .child(
                     text(model.get_untracked().word(body(step)))
-                        .text_size(px(scale::text::BODY))
+                        .text_size(scale::text::sized(scale::text::BODY))
                         .text_color(move || palette(model).muted),
                 ),
         )
@@ -456,7 +456,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
     view()
         .flex_1()
         .text_color(move || palette(model).text)
-        .text_size(px(scale::text::BODY))
+        .text_size(scale::text::sized(scale::text::BODY))
         .font_family(crate::ui::fonts::UI_SANS)
         .child(
             view()
@@ -491,7 +491,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                                                 &required_complete(model).to_string(),
                                             )
                                         })
-                                        .text_size(px(scale::text::CAPTION))
+                                        .text_size(scale::text::sized(scale::text::CAPTION))
                                         .text_color(move || palette(model).muted),
                                     ),
                             )

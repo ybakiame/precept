@@ -109,7 +109,7 @@ pub fn nav_item_counted(
             .child(
                 text(shown)
                     .tabular_nums()
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(move || palette(model).on_primary),
             )
@@ -229,7 +229,7 @@ pub fn step_item(
                     } else {
                         text(number.to_string())
                             .tabular_nums()
-                            .text_size(px(scale::text::CAPTION))
+                            .text_size(scale::text::sized(scale::text::CAPTION))
                             .font_weight(FontWeight::SEMIBOLD)
                             .into_element()
                     }
@@ -243,12 +243,12 @@ pub fn step_item(
                 .child(
                     text(move || visible_label())
                         .font_weight(FontWeight::MEDIUM)
-                        .text_size(px(scale::text::BODY))
+                        .text_size(scale::text::sized(scale::text::BODY))
                         .text_color(move || palette(model).text),
                 )
                 .child(
                     text(detail)
-                        .text_size(px(scale::text::CAPTION))
+                        .text_size(scale::text::sized(scale::text::CAPTION))
                         .text_color(move || palette(model).muted)
                         .truncate(),
                 ),

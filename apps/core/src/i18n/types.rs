@@ -185,7 +185,7 @@ msg_keys! {
     ProfileFile, ProfileFileHelp, CreateProfileNow, UseExistingProfile,
     UseThisProfile, ProfileSection, SetupGroup, AgentsDestination,
     ProfileIntro, AgentsIntro, AgentsNeedsProject, AgentsShared,
-    AgentsNotShared, ConfigureFor, ManualClient, ClientJson, ClientOnWindows, ClientInWsl, HowClaude,
+    AgentsNotShared, ConfigureFor, ManualClient, TextSize, TextSizeHelp, ClientJson, ClientOnWindows, ClientInWsl, HowClaude,
     HowCodex, HowKimi, HowAntigravity, HowQoder, HowQoderCn,
     HowWorkBuddy, HowWorkBuddyAi, HowCodeBuddy, HowJson, HowMcpFile, DoctorHookOf, DoctorMcpOf, CopyConfig, CopiedConfig,
     DoctorPromptOf, DoctorMemory, DoctorMemoryDisputes,

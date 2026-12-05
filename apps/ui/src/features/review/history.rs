@@ -16,7 +16,7 @@ pub(super) fn history_tab(model: Signal<Model>) -> AnyElement {
     };
     let heading = text(m.word(Msg::ReviewHistoryTab))
         .role(AccessibilityRole::Header)
-        .text_size(px(ui::scale::text::CAPTION))
+        .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(move || palette(model).muted);
     if inspect.decisions.is_empty() {
@@ -26,7 +26,7 @@ pub(super) fn history_tab(model: Signal<Model>) -> AnyElement {
             .child(heading)
             .child(
                 text(m.word(Msg::ReviewHistoryEmpty))
-                    .text_size(px(ui::scale::text::CAPTION))
+                    .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                     .text_color(move || palette(model).muted),
             )
             .into_element();
@@ -52,13 +52,13 @@ pub(super) fn history_tab(model: Signal<Model>) -> AnyElement {
         let decided = relative_rfc3339(m.locale, &d.decided_at);
         let mut copy = view().flex_1().min_w_0().gap_0p5().child(
             text(detail)
-                .text_size(px(ui::scale::text::CAPTION))
+                .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                 .text_color(move || palette(model).text),
         );
         if let Some(note) = note {
             copy = copy.child(
                 text(note)
-                    .text_size(px(ui::scale::text::CAPTION))
+                    .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                     .text_color(move || palette(model).muted),
             );
         }
@@ -76,7 +76,7 @@ pub(super) fn history_tab(model: Signal<Model>) -> AnyElement {
         .child(heading)
         .child(
             text(m.word(Msg::ReviewChannelNote))
-                .text_size(px(ui::scale::text::CAPTION))
+                .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         )
         .child(rows)

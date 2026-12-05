@@ -85,7 +85,7 @@ pub(crate) fn watch(model: Signal<Model>) {
 
 fn caption(model: Signal<Model>, line: String) -> AnyElement {
     text(line)
-        .text_size(px(scale::text::CAPTION))
+        .text_size(scale::text::sized(scale::text::CAPTION))
         .text_color(move || palette(model).muted)
         .into_element()
 }
@@ -109,7 +109,7 @@ fn level_row(_model: Signal<Model>, m: &Model, key: Msg, value: AnyElement) -> A
             text(m.word(key))
                 .w(px(220.0))
                 .flex_shrink_0()
-                .text_size(px(scale::text::BODY))
+                .text_size(scale::text::sized(scale::text::BODY))
                 .font_weight(FontWeight::MEDIUM),
         )
         .child(view().flex_1().min_w(px(160.0)).child(value))
@@ -123,7 +123,7 @@ fn level(model: Signal<Model>, m: &Model, key: Msg, line: String) -> AnyElement 
         m,
         key,
         text(line)
-            .text_size(px(scale::text::BODY))
+            .text_size(scale::text::sized(scale::text::BODY))
             .text_color(move || palette(model).text)
             .into_element(),
     )
@@ -275,7 +275,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
         let m = model.get_untracked();
         if let Some(code) = error {
             return text(m.failure_words(&code))
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).error)
                 .into_element();
         }
@@ -331,7 +331,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                 .gap_0p5()
                 .flex_1()
                 .min_w_0()
-                .child(text(n.check.clone()).text_size(px(scale::text::BODY)));
+                .child(text(n.check.clone()).text_size(scale::text::sized(scale::text::BODY)));
             if let Some(reason) = &n.reason {
                 detail = detail.child(caption(model, reason.clone()));
             }

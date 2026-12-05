@@ -461,6 +461,8 @@ text_catalog! {
     AgentsNeedsProject => "Add a project in Workspaces first.",
     AgentsShared => "Shared with agents", AgentsNotShared => "Not shared",
     ManualClient => "Agent",
+    TextSize => "Text size",
+    TextSizeHelp => "Body text in points; headings and captions scale with it.",
     ConfigureFor => "Configure",
     ClientJson => "Other clients (JSON)", ClientOnWindows => "Client on Windows",
     ClientInWsl => "Client inside WSL",

@@ -52,7 +52,7 @@ pub fn Gallery() -> impl IntoElement {
         .child(
             text("UI Gallery")
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_size(px(scale::text::TITLE)),
+                .text_size(scale::text::sized(scale::text::TITLE)),
         )
         .child(button(model, "Light").on_press(move || set_mode(model, ColorMode::Light)))
         .child(button(model, "Dark").on_press(move || set_mode(model, ColorMode::Dark)))
@@ -515,7 +515,10 @@ pub fn Gallery() -> impl IntoElement {
                 .variant(ButtonVariant::Danger)
                 .on_press(move || dialog.set(true)),
         )
-        .child(text("Opens a destructive confirmation").text_size(px(scale::text::CAPTION)))
+        .child(
+            text("Opens a destructive confirmation")
+                .text_size(scale::text::sized(scale::text::CAPTION)),
+        )
         .into_element();
 
     let dialog_overlay = alert_dialog(model, "")
@@ -692,11 +695,11 @@ pub fn Gallery() -> impl IntoElement {
         .flex_wrap()
         .items_center()
         .gap_3()
-        .child(text("Caption").text_size(px(scale::text::CAPTION)))
-        .child(text("Body").text_size(px(scale::text::BODY)))
-        .child(text("Subtitle").text_size(px(scale::text::SUBTITLE)))
-        .child(text("Title").text_size(px(scale::text::TITLE)))
-        .child(text("Display").text_size(px(scale::text::DISPLAY)))
+        .child(text("Caption").text_size(scale::text::sized(scale::text::CAPTION)))
+        .child(text("Body").text_size(scale::text::sized(scale::text::BODY)))
+        .child(text("Subtitle").text_size(scale::text::sized(scale::text::SUBTITLE)))
+        .child(text("Title").text_size(scale::text::sized(scale::text::TITLE)))
+        .child(text("Display").text_size(scale::text::sized(scale::text::DISPLAY)))
         .child(
             view()
                 .w(px(scale::icon::MD))
@@ -709,7 +712,7 @@ pub fn Gallery() -> impl IntoElement {
     view()
         .flex_1()
         .font_family(super::fonts::UI_SANS)
-        .text_size(px(scale::text::BODY))
+        .text_size(scale::text::sized(scale::text::BODY))
         .bg(move || palette(model).background)
         .text_color(move || palette(model).text)
         .child(

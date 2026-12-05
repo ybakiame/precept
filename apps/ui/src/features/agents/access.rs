@@ -36,7 +36,7 @@ pub(super) fn project_access(model: Signal<Model>) -> impl IntoElement {
                     .child(text(m.word(Msg::AgentsAccessReadTitle)).font_weight(FontWeight::MEDIUM))
                     .child(
                         text(read_body)
-                            .text_size(px(scale::text::CAPTION))
+                            .text_size(scale::text::sized(scale::text::CAPTION))
                             .text_color(move || palette(model).muted),
                     ),
             )
@@ -94,7 +94,7 @@ pub(super) fn suggest_row(model: Signal<Model>, entry: &ProjectEntry) -> impl In
                 )
                 .child(
                     text(m.word(if on { Msg::SuggestOn } else { Msg::SuggestOff }))
-                        .text_size(px(scale::text::CAPTION))
+                        .text_size(scale::text::sized(scale::text::CAPTION))
                         .text_color(move || palette(model).muted),
                 ),
         )

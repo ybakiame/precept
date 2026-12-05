@@ -137,7 +137,7 @@ fn readability(model: Signal<Model>, colors: Memo<Colors>) -> impl IntoElement {
             .replace("{accent}", &least(c.accent))
     })
     .test_id("custom-readability")
-    .text_size(px(scale::text::CAPTION))
+    .text_size(scale::text::sized(scale::text::CAPTION))
     .text_color(move || palette(model).muted)
 }
 
@@ -160,7 +160,7 @@ pub(super) fn custom_theme(model: Signal<Model>) -> impl IntoElement {
         .gap_2()
         .child(
             text(move || model.with(|m| m.word(Msg::CustomStartFrom)))
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         )
         .children(ThemeId::PRESETS.map(|preset| {
@@ -194,7 +194,7 @@ pub(super) fn custom_theme(model: Signal<Model>) -> impl IntoElement {
         .gap_3()
         .child(
             text(move || model.get().word(Msg::CustomThemeHelp))
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         )
         .child(

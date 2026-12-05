@@ -436,6 +436,8 @@ pub struct Model {
     /// The window's background material and how opaque the floor is over it.
     pub material: appearance::Material,
     pub opacity: u8,
+    /// Body text size in points (see [`appearance::text_size`]).
+    pub text_size: u8,
     /// The sidebar is hidden (desktop; the operator's choice, saved).
     pub sidebar_collapsed: bool,
     /// The Setup group inside the sidebar is folded into its compact toggle row.

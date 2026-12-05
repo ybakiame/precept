@@ -151,12 +151,16 @@ impl Tabs {
                     s.px_2p5()
                         .py_0p5()
                         .min_h(px(scale::control::SM))
-                        .text_size(px(scale::text::CAPTION))
+                        .text_size(scale::text::sized(scale::text::CAPTION))
                 },
             )
             .style_when(
                 move || !compact,
-                |s| s.px_3().py_1().text_size(px(scale::text::BODY)),
+                |s| {
+                    s.px_3()
+                        .py_1()
+                        .text_size(scale::text::sized(scale::text::BODY))
+                },
             )
             .rounded(px(scale::radius::SMALL))
             .transition_colors()
@@ -182,7 +186,7 @@ impl Tabs {
                     .child(
                         text(move || count().map(|n| n.to_string()).unwrap_or_default())
                             .tabular_nums()
-                            .text_size(px(scale::text::CAPTION))
+                            .text_size(scale::text::sized(scale::text::CAPTION))
                             .text_color(move || palette(model).muted)
                             .style_when(move || count_vis().is_none(), |s| s.hidden()),
                     ),

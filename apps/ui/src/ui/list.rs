@@ -98,7 +98,7 @@ fn list_group_header_fn(
         .child(
             text(label)
                 .role(AccessibilityRole::Header)
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(move || palette(model).muted),
         );
@@ -235,7 +235,7 @@ impl IntoElement for ListRow {
                     .accessibility_description(detail.clone())
                     .tooltip(super::tooltip(
                         model,
-                        text(detail).text_size(px(scale::text::CAPTION)),
+                        text(detail).text_size(scale::text::sized(scale::text::CAPTION)),
                     ));
             }
             let row = row
@@ -300,7 +300,7 @@ impl IntoElement for ListRow {
                 .accessibility_description(detail.clone())
                 .tooltip(super::tooltip(
                     model,
-                    text(detail).text_size(px(scale::text::CAPTION)),
+                    text(detail).text_size(scale::text::sized(scale::text::CAPTION)),
                 ));
         }
         row.children(self.children).into_element()
@@ -400,12 +400,12 @@ impl IntoElement for AttentionRow {
             .child(
                 text(self.title)
                     .font_weight(FontWeight::MEDIUM)
-                    .text_size(px(scale::text::BODY))
+                    .text_size(scale::text::sized(scale::text::BODY))
                     .text_color(move || palette(model).text),
             )
             .child(
                 text(self.detail)
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .text_color(move || palette(model).muted),
             );
 
@@ -514,12 +514,12 @@ fn render_fact(model: Signal<Model>, f: Fact) -> AnyElement {
     val_row = val_row.child(
         text(f.value.clone())
             .tabular_nums()
-            .text_size(px(scale::text::TITLE))
+            .text_size(scale::text::sized(scale::text::TITLE))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(move || palette(model).text),
     );
     let mut detail_text = text(f.detail.clone())
-        .text_size(px(scale::text::CAPTION))
+        .text_size(scale::text::sized(scale::text::CAPTION))
         .text_color(move || palette(model).muted)
         .truncate();
     if f.detail_mono {
@@ -530,7 +530,7 @@ fn render_fact(model: Signal<Model>, f: Fact) -> AnyElement {
         .gap_0p5()
         .child(
             text(f.label.clone())
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         )
         .child(val_row)
@@ -808,7 +808,7 @@ impl IntoElement for Chip {
             .py_0p5()
             .min_h(px(26.0))
             .justify_center()
-            .text_size(px(scale::text::CAPTION))
+            .text_size(scale::text::sized(scale::text::CAPTION))
             .bg(move || {
                 let p = palette(model);
                 match variant {

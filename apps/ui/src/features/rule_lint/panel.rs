@@ -16,7 +16,7 @@ fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
 
 fn caption(model: Signal<Model>, value: SharedString) -> impl IntoElement {
     text(value)
-        .text_size(px(scale::text::CAPTION))
+        .text_size(scale::text::sized(scale::text::CAPTION))
         .text_color(move || palette(model).muted)
 }
 
@@ -90,13 +90,13 @@ fn diagnostic_row(
                 .child(
                     text(diagnostic.code.as_str())
                         .font_family(crate::ui::fonts::UI_MONO)
-                        .text_size(px(scale::text::CAPTION))
+                        .text_size(scale::text::sized(scale::text::CAPTION))
                         .font_weight(FontWeight::SEMIBOLD),
                 )
                 .child(
                     text(position(diagnostic))
                         .font_family(crate::ui::fonts::UI_MONO)
-                        .text_size(px(scale::text::CAPTION))
+                        .text_size(scale::text::sized(scale::text::CAPTION))
                         .text_color(move || palette(model).muted),
                 ),
         )
@@ -147,7 +147,7 @@ fn issue_files(model: Signal<Model>, report: &LintReport) -> AnyElement {
                 .child(
                     text(file.file.clone())
                         .font_family(crate::ui::fonts::UI_MONO)
-                        .text_size(px(scale::text::CAPTION))
+                        .text_size(scale::text::sized(scale::text::CAPTION))
                         .font_weight(FontWeight::SEMIBOLD)
                         .selectable(true),
                 )

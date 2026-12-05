@@ -154,7 +154,7 @@ fn handoff_dialog(model: Signal<Model>) -> impl IntoElement {
                             .map(|e| m.failure_words(e))
                             .unwrap_or_default()
                     })
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .text_color(move || palette(model).error),
                 )
                 .into_element()
@@ -398,7 +398,7 @@ fn row(
                     .replace("{days}", &days.to_string()),
                 Concern::SameGoal => m.word(Msg::SessionSameGoalHint).to_owned(),
             })
-            .text_size(px(scale::text::CAPTION))
+            .text_size(scale::text::sized(scale::text::CAPTION))
             .text_color(move || palette(model).warning)
             .into_element()
         }));
@@ -456,7 +456,7 @@ fn item_section(model: Signal<Model>, title: Msg, items: &[WorkItem]) -> AnyElem
         .gap_1p5()
         .child(
             text(m.word(title))
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(move || palette(model).muted),
         )
@@ -518,10 +518,13 @@ fn item_section(model: Signal<Model>, title: Msg, items: &[WorkItem]) -> AnyElem
                                 .child(
                                     text(item.id.clone())
                                         .font_family(ui::fonts::UI_MONO)
-                                        .text_size(px(scale::text::CAPTION))
+                                        .text_size(scale::text::sized(scale::text::CAPTION))
                                         .text_color(move || palette(model).muted),
                                 )
-                                .child(text(item.text.clone()).text_size(px(scale::text::BODY))),
+                                .child(
+                                    text(item.text.clone())
+                                        .text_size(scale::text::sized(scale::text::BODY)),
+                                ),
                         )
                         .children(
                             (!details.is_empty()).then(|| caption_line(model, details.join(" · "))),
@@ -572,7 +575,7 @@ fn decisions_section(model: Signal<Model>, m: &Model, s: &WorkSession) -> Option
     for d in &s.decisions {
         let mut detail = view()
             .gap_0p5()
-            .child(text(format!("• {}", d.text)).text_size(px(scale::text::BODY)));
+            .child(text(format!("• {}", d.text)).text_size(scale::text::sized(scale::text::BODY)));
         if let Some(reason) = &d.reason {
             detail = detail.child(caption_line(model, reason.clone()));
         }
@@ -624,7 +627,7 @@ pub(crate) fn claim_badge(
 
 fn caption_line(model: Signal<Model>, line: String) -> AnyElement {
     text(line)
-        .text_size(px(scale::text::CAPTION))
+        .text_size(scale::text::sized(scale::text::CAPTION))
         .text_color(move || palette(model).muted)
         .into_element()
 }
@@ -640,7 +643,7 @@ fn levels_section(model: Signal<Model>, m: &Model, s: &WorkSession) -> Option<An
     let heading = |key: Msg| {
         text(m.word(key))
             .font_weight(FontWeight::MEDIUM)
-            .text_size(px(scale::text::BODY))
+            .text_size(scale::text::sized(scale::text::BODY))
             .into_element()
     };
     let mut out = view()
@@ -688,7 +691,7 @@ fn levels_section(model: Signal<Model>, m: &Model, s: &WorkSession) -> Option<An
                     Some(scope) => format!("{} · {scope}", c.check),
                     None => c.check.clone(),
                 })
-                .text_size(px(scale::text::BODY)),
+                .text_size(scale::text::sized(scale::text::BODY)),
             );
             if let Some(reason) = &c.reason {
                 detail = detail.child(caption_line(model, reason.clone()));
@@ -711,7 +714,7 @@ fn levels_section(model: Signal<Model>, m: &Model, s: &WorkSession) -> Option<An
                     m.word(Msg::LevelUnread)
                         .replace("{reads}", &a.unread.join(", ")),
                 )
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).warning),
             );
         }
@@ -783,7 +786,7 @@ fn summary_section(model: Signal<Model>, summary: &str) -> AnyElement {
         .border_color(move || palette(model).hairline)
         .gap_1()
         .child(text(m.word(Msg::SessionSummary)).font_weight(FontWeight::SEMIBOLD))
-        .child(text(summary.to_owned()).text_size(px(scale::text::BODY)))
+        .child(text(summary.to_owned()).text_size(scale::text::sized(scale::text::BODY)))
         .into_element()
 }
 
@@ -830,7 +833,7 @@ fn same_conversation_section(
                                 .child(
                                     text(other.goal.clone())
                                         .font_weight(FontWeight::MEDIUM)
-                                        .text_size(px(scale::text::BODY))
+                                        .text_size(scale::text::sized(scale::text::BODY))
                                         .flex_1()
                                         .min_w_0(),
                                 )
@@ -1050,7 +1053,7 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
                             )
                             .children(s.constraints.iter().map(|c| {
                                 text(format!("• {c}"))
-                                    .text_size(px(scale::text::BODY))
+                                    .text_size(scale::text::sized(scale::text::BODY))
                                     .into_element()
                             })),
                     );
@@ -1145,7 +1148,7 @@ pub(crate) fn controls(model: Signal<Model>) -> impl IntoElement {
                     _ => String::new(),
                 }
             })
-            .text_size(px(scale::text::CAPTION))
+            .text_size(scale::text::sized(scale::text::CAPTION))
             .text_color(move || palette(model).muted),
         )
         .child(when(
@@ -1188,7 +1191,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
         let m = model.get_untracked();
         if let Some(code) = error {
             return text(m.failure_words(&code))
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).error)
                 .into_element();
         }

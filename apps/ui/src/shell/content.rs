@@ -104,7 +104,7 @@ fn workspace_shell(
                 .style_when(compact, |s| s.flex_col())
                 .font_family(crate::ui::fonts::UI_SANS)
                 .text_color(move || palette(model).text)
-                .text_size(px(ui::scale::text::BODY))
+                .text_size(ui::scale::text::sized(ui::scale::text::BODY))
                 // The sidebar runs from the window's top edge to its bottom:
                 // its brand bar is level with the window's buttons.
                 .child(

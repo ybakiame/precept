@@ -160,7 +160,7 @@ impl IntoElement for GuideStep {
                         } else {
                             text(number.to_string())
                                 .tabular_nums()
-                                .text_size(px(scale::text::CAPTION))
+                                .text_size(scale::text::sized(scale::text::CAPTION))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .into_element()
                         }
@@ -174,12 +174,12 @@ impl IntoElement for GuideStep {
                     .child(
                         text(move || visible_label())
                             .font_weight(FontWeight::MEDIUM)
-                            .text_size(px(scale::text::BODY))
+                            .text_size(scale::text::sized(scale::text::BODY))
                             .text_color(move || palette(model).text),
                     )
                     .child(
                         text(move || visible_description())
-                            .text_size(px(scale::text::CAPTION))
+                            .text_size(scale::text::sized(scale::text::CAPTION))
                             .text_color(move || palette(model).muted),
                     ),
             )

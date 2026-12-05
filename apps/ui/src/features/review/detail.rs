@@ -7,7 +7,7 @@ use precept_ui_core::presentation::relative_ms;
 fn sheet_label(model: Signal<Model>, title: impl Into<SharedString>) -> AnyElement {
     text(title.into())
         .role(AccessibilityRole::Header)
-        .text_size(px(ui::scale::text::CAPTION))
+        .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(move || palette(model).muted)
         .into_element()
@@ -38,7 +38,7 @@ fn check_row(model: Signal<Model>, ok: bool, line: String) -> AnyElement {
             text(line)
                 .flex_1()
                 .min_w_0()
-                .text_size(px(ui::scale::text::CAPTION))
+                .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                 .text_color(move || {
                     if ok {
                         palette(model).text
@@ -96,7 +96,7 @@ pub(super) fn detail_tab(model: Signal<Model>) -> AnyElement {
     };
     let caption = |s: String| {
         text(s)
-            .text_size(px(ui::scale::text::CAPTION))
+            .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
             .text_color(move || palette(model).muted)
     };
 
@@ -449,7 +449,7 @@ pub(super) fn update_section(
 ) -> AnyElement {
     let caption = |s: String| {
         text(s)
-            .text_size(px(ui::scale::text::CAPTION))
+            .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
             .text_color(move || palette(model).muted)
     };
     let mut section = view()
@@ -548,13 +548,13 @@ pub(crate) fn export_dialog(model: Signal<Model>) -> impl IntoElement {
             };
             let mut body = view().gap_3().w_full().child(
                 text(m.word(Msg::ExportHelp))
-                    .text_size(px(ui::scale::text::CAPTION))
+                    .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                     .text_color(move || palette(model).muted),
             );
             if let Some((msg, color)) = state {
                 body = body.child(
                     text(m.word(msg))
-                        .text_size(px(ui::scale::text::CAPTION))
+                        .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                         .text_color(move || color),
                 );
             }
@@ -577,7 +577,7 @@ pub(crate) fn export_dialog(model: Signal<Model>) -> impl IntoElement {
                             .p_3()
                             .selectable(true)
                             .font_family(crate::ui::fonts::UI_MONO)
-                            .text_size(px(ui::scale::text::CAPTION)),
+                            .text_size(ui::scale::text::sized(ui::scale::text::CAPTION)),
                     ),
             )
             .into_element()

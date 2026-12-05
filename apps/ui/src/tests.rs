@@ -44,6 +44,39 @@ fn the_top_bar_stays_clean_and_toggles_the_sidebar() {
     );
 }
 
+#[test]
+fn text_size_scales_every_type_step_at_once() {
+    let mut cfg = EngineConfig::new(Root::of::<App>());
+    cfg.viewport = Size::new(px(1180.0), px(780.0));
+    let mut app = nsh_testing::Headless::start(cfg).unwrap();
+    app.wait_for("What agents receive in alpha").unwrap();
+    app.press("Settings").unwrap();
+    app.wait_for("Text size").unwrap();
+    let size = |app: &nsh_testing::Headless, selector: &str| {
+        app.screen().span_style(selector).unwrap().font_size.0
+    };
+    // Body 14 and caption 12 by default.
+    assert_eq!(size(&app, "Text size"), ui::scale::text::BODY);
+    assert_eq!(size(&app, "Installed version"), ui::scale::text::CAPTION);
+    // 16 pt scales body and caption together.
+    app.press("id:settings.text-size.16").unwrap();
+    app.wait_until("larger text", std::time::Duration::from_secs(5), |s| {
+        s.span_style("Text size")
+            .is_ok_and(|style| style.font_size.0 == 16.0)
+    })
+    .unwrap();
+    assert_eq!(
+        size(&app, "Installed version"),
+        (12.0_f32 * 16.0 / 14.0).round()
+    );
+    app.press("id:settings.text-size.12").unwrap();
+    app.wait_until("smaller text", std::time::Duration::from_secs(5), |s| {
+        s.span_style("Text size")
+            .is_ok_and(|style| style.font_size.0 == 12.0)
+    })
+    .unwrap();
+}
+
 #[component]
 fn CustomThemeSettings() -> impl IntoElement {
     use precept_ui_core::settings::Settings;

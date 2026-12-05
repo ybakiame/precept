@@ -339,13 +339,13 @@ impl IntoElement for AlertDialog {
                             text(move || title_text())
                                 .role(AccessibilityRole::Header)
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_size(px(scale::text::SUBTITLE)),
+                                .text_size(scale::text::sized(scale::text::SUBTITLE)),
                         );
                     }
                     if let Some(description) = description.clone() {
                         heading = heading.child(
                             text(move || description())
-                                .text_size(px(scale::text::BODY))
+                                .text_size(scale::text::sized(scale::text::BODY))
                                 .text_color(move || palette(model).muted),
                         );
                     }

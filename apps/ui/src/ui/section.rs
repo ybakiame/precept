@@ -96,7 +96,7 @@ impl IntoElement for Section {
             .child(
                 text(move || title())
                     .role(AccessibilityRole::Header)
-                    .text_size(px(scale::text::SECTION))
+                    .text_size(scale::text::sized(scale::text::SECTION))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(move || palette(model).muted),
             );

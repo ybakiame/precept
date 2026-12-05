@@ -25,7 +25,7 @@ const MAX_DASHBOARD_SESSIONS: usize = 5;
 
 fn note(model: Signal<Model>, value: impl Into<SharedString>) -> impl IntoElement {
     text(value.into())
-        .text_size(px(scale::text::CAPTION))
+        .text_size(scale::text::sized(scale::text::CAPTION))
         .text_color(move || palette(model).muted)
 }
 
@@ -43,12 +43,12 @@ pub(crate) fn attention_section(model: Signal<Model>) -> impl IntoElement {
             .child(
                 text(m.word(Msg::DashboardNothingNeedsTitle))
                     .role(AccessibilityRole::Header)
-                    .text_size(px(scale::text::TITLE))
+                    .text_size(scale::text::sized(scale::text::TITLE))
                     .font_weight(FontWeight::SEMIBOLD),
             )
             .child(
                 text(m.word(Msg::DashboardNothingNeedsBody))
-                    .text_size(px(scale::text::BODY))
+                    .text_size(scale::text::sized(scale::text::BODY))
                     .text_color(move || palette(model).muted),
             );
     }
@@ -239,12 +239,12 @@ pub(crate) fn attention_section(model: Signal<Model>) -> impl IntoElement {
                 .child(
                     text(heading)
                         .role(AccessibilityRole::Header)
-                        .text_size(px(scale::text::TITLE))
+                        .text_size(scale::text::sized(scale::text::TITLE))
                         .font_weight(FontWeight::SEMIBOLD),
                 )
                 .child(
                     text(summary)
-                        .text_size(px(scale::text::BODY))
+                        .text_size(scale::text::sized(scale::text::BODY))
                         .text_color(move || palette(model).muted),
                 ),
         )
@@ -423,7 +423,7 @@ fn session_row(model: Signal<Model>, m: &Model, session: &WorkSession) -> AnyEle
     let mut content = view().flex_1().min_w_0().gap_1p5().child(
         text(session.goal.clone())
             .font_weight(FontWeight::MEDIUM)
-            .text_size(px(scale::text::BODY))
+            .text_size(scale::text::sized(scale::text::BODY))
             .text_color(move || palette(model).text)
             .number_of_lines(2u32)
             .text_overflow(EllipsizeMode::Tail),
@@ -442,7 +442,7 @@ fn session_row(model: Signal<Model>, m: &Model, session: &WorkSession) -> AnyEle
                 .child(progress_bar(model, done, doing, todo))
                 .child(
                     text(progress_words)
-                        .text_size(px(scale::text::CAPTION))
+                        .text_size(scale::text::sized(scale::text::CAPTION))
                         .text_color(move || palette(model).muted),
                 ),
         );
@@ -454,7 +454,7 @@ fn session_row(model: Signal<Model>, m: &Model, session: &WorkSession) -> AnyEle
             .gap_1p5()
             .child(
                 text(format!("{actor} ·"))
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .text_color(move || palette(model).muted),
             )
             .child(time_label(model, updated)),
@@ -536,13 +536,13 @@ fn work_in_progress_section(
                         .child(
                             text(label)
                                 .font_weight(FontWeight::MEDIUM)
-                                .text_size(px(scale::text::CAPTION))
+                                .text_size(scale::text::sized(scale::text::CAPTION))
                                 .text_color(move || palette(model).text)
                                 .truncate(),
                         )
                         .child(
                             text(objective)
-                                .text_size(px(scale::text::CAPTION))
+                                .text_size(scale::text::sized(scale::text::CAPTION))
                                 .text_color(move || palette(model).muted)
                                 .truncate(),
                         ),
@@ -566,13 +566,13 @@ fn work_in_progress_section(
                         .child(
                             text(label)
                                 .font_weight(FontWeight::MEDIUM)
-                                .text_size(px(scale::text::CAPTION))
+                                .text_size(scale::text::sized(scale::text::CAPTION))
                                 .text_color(move || palette(model).text)
                                 .truncate(),
                         )
                         .child(
                             text(objective)
-                                .text_size(px(scale::text::CAPTION))
+                                .text_size(scale::text::sized(scale::text::CAPTION))
                                 .text_color(move || palette(model).muted)
                                 .truncate(),
                         ),
@@ -664,7 +664,7 @@ fn agents_section(model: Signal<Model>, p: &precept_ui_core::Project) -> impl In
                 let mut copy = view().flex_1().min_w_0().child(
                     text(agent.label)
                         .font_weight(FontWeight::MEDIUM)
-                        .text_size(px(scale::text::BODY))
+                        .text_size(scale::text::sized(scale::text::BODY))
                         .text_color(move || palette(model).text),
                 );
                 if let Some(broken) = refresh {
@@ -674,7 +674,7 @@ fn agents_section(model: Signal<Model>, p: &precept_ui_core::Project) -> impl In
                         } else {
                             Msg::DashboardAgentOutdated
                         }))
-                        .text_size(px(scale::text::CAPTION))
+                        .text_size(scale::text::sized(scale::text::CAPTION))
                         .text_color(move || palette(model).muted)
                         .truncate(),
                     );
@@ -687,7 +687,7 @@ fn agents_section(model: Signal<Model>, p: &precept_ui_core::Project) -> impl In
                 } else if activity_loaded {
                     copy = copy.child(
                         text(m.word(Msg::DashboardAgentNoReads))
-                            .text_size(px(scale::text::CAPTION))
+                            .text_size(scale::text::sized(scale::text::CAPTION))
                             .text_color(move || palette(model).muted)
                             .truncate(),
                     );

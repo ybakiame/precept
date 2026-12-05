@@ -96,7 +96,7 @@ fn heading(model: Signal<Model>) -> impl IntoElement {
                     })
                     .role(AccessibilityRole::Header)
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(px(scale::text::TITLE)),
+                    .text_size(scale::text::sized(scale::text::TITLE)),
                 )
                 .child(
                     text(move || {

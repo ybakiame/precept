@@ -96,12 +96,12 @@ pub fn seed_tile(
                 .child(
                     text(seed)
                         .font_family(super::fonts::UI_MONO)
-                        .text_size(px(scale::text::CAPTION))
+                        .text_size(scale::text::sized(scale::text::CAPTION))
                         .text_color(move || palette(model).muted),
                 )
                 .child(
                     text(shown)
-                        .text_size(px(scale::text::CAPTION))
+                        .text_size(scale::text::sized(scale::text::CAPTION))
                         .text_color(move || palette(model).muted),
                 ),
         )
@@ -132,7 +132,7 @@ fn channel(
             text(move || model.with(|m| m.word(label)))
                 .w_20()
                 .flex_shrink_0()
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         )
         .child(
@@ -275,7 +275,7 @@ pub fn color_picker<T: IntoElement>(
                         .rounded(px(scale::radius::CONTROL))
                         .bg(move || palette(model).inset)
                         .text_color(move || palette(model).text)
-                        .text_size(px(scale::text::BODY))
+                        .text_size(scale::text::sized(scale::text::BODY))
                         .font_family(super::fonts::UI_MONO)
                         .border_color(move || palette(model).border)
                         .focus(move |s| {

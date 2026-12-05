@@ -127,7 +127,7 @@ fn render_item(model: Signal<Model>, idx: usize, item: PaletteItem) -> AnyElemen
         if let Some(sub) = item.subtitle {
             right = right.child(
                 text(sub)
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .text_color(move || palette(model).muted),
             );
         }
@@ -192,7 +192,7 @@ pub(crate) fn dialog(model: Signal<Model>) -> impl IntoElement {
                     let m = model.get_untracked();
                     if items.is_empty() {
                         return text(m.word(Msg::PaletteEmpty))
-                            .text_size(px(scale::text::CAPTION))
+                            .text_size(scale::text::sized(scale::text::CAPTION))
                             .text_color(move || palette(model).muted)
                             .py_4()
                             .into_element();
@@ -205,7 +205,7 @@ pub(crate) fn dialog(model: Signal<Model>) -> impl IntoElement {
                             list = list.child(
                                 text(m.word(item.category.heading()))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_size(px(scale::text::CAPTION))
+                                    .text_size(scale::text::sized(scale::text::CAPTION))
                                     .text_color(move || palette(model).muted)
                                     .pt_1()
                                     .px_2(),

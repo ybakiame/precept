@@ -163,7 +163,7 @@ page, group labels and the brand hide, the status row stays, and dialogs keep a
 
 Themes change color only; geometry, type and data never vary. Every theme has
 light, dark and high-contrast forms. **Graphite** is the default. The chosen theme, the
-custom theme's seeds, color mode, contrast, window material and language are saved on this computer in `settings.toml`
+custom theme's seeds, color mode, contrast, window material, text size and language are saved on this computer in `settings.toml`
 (owner-only, beside the saved connection), with the shortcut overrides; `--theme`,
 `--appearance` and `--locale` at launch win for that launch.
 
@@ -286,8 +286,14 @@ compact without installing Nerd Fonts or full CJK font bundles.
 | `TITLE` | 20 | 600 | Page focal headings ("N things need you") and fact strip values |
 | `DISPLAY` | 22 | 600 | Reserved for a hero title; not used on current screens |
 
+The sizes are those of the default text size. **Settings → Text size** sets the body
+size (12, 13, 14, 15 or 16; default 14) and every step follows in proportion, rounded
+to whole points: presentation code sets type only through
+`scale::text::sized(<token>)`, a binding, so a change applies at once to every text.
+Spacing, radii and control heights stay; a smaller setting may take captions below 12.
+
 At most three sizes and two weights per screen. Secondary text uses `muted`, not a
-smaller size alone. Nothing below 12 for reading. Sentence case in English; no
+smaller size alone. Nothing below 12 for reading at the default text size. Sentence case in English; no
 `text-transform` on Chinese.
 
 ## 6. Space, radius, elevation
@@ -558,6 +564,7 @@ work is called done. "RM" is what reduced motion does.
 | --- | --- | --- |
 | Theme card chosen | Colors switch at once; the chosen card's check pops in, `BASE` | Check appears |
 | Color mode or language segment | One selection fill slides to the chosen segment (NSH tabs indicator) | Instant |
+| Text size segment | The selection fill slides; every text takes the new size in the same frame (no animated resize, which would reflow the page repeatedly) | Instant |
 | Custom seed dragged | The whole window recolors frame by frame from the dragged seed; nothing is saved until the drag ends | Same, no animation |
 | Seed picker opens or closes | Anchored popover fades and scales in with `SLOW`, then fades out with `BASE`. The page layout stays in place | Instant |
 | Window material or opacity changes | The system backdrop switches at once. All material fills follow the opacity drag frame by frame and the value saves on release | Same |

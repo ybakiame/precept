@@ -49,7 +49,7 @@ fn inline_tags(model: Signal<Model>, tags: &[String]) -> AnyElement {
                 .child(ui::color_dot(move || ui::tag_color(model, &dot_key), 6.0))
                 .child(
                     text(label)
-                        .text_size(px(scale::text::CAPTION))
+                        .text_size(scale::text::sized(scale::text::CAPTION))
                         .text_color(move || palette(model).muted),
                 ),
         );
@@ -204,7 +204,7 @@ fn title_and_key(
         cell = cell.child(line(
             text(key)
                 .font_family(crate::ui::fonts::UI_MONO)
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         ));
     }
@@ -237,7 +237,7 @@ fn table_row(
         .child(
             view().w(px(COL_SOURCE)).flex_shrink_0().child(
                 text(source_col)
-                    .text_size(px(scale::text::CAPTION))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
                     .text_color(move || palette(model).muted)
                     .truncate(),
             ),
@@ -270,7 +270,7 @@ fn table_header(model: Signal<Model>, m: &Model) -> AnyElement {
     let is_compact = compact();
     let col = |label: Msg| {
         text(m.word(label))
-            .text_size(px(scale::text::CAPTION))
+            .text_size(scale::text::sized(scale::text::CAPTION))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(move || palette(model).muted)
     };
@@ -473,7 +473,7 @@ fn repo_rule_row(
     let mut sub = view().flex_row().flex_wrap().items_center().gap_2().child(
         text(sanitize(&r.file, 120))
             .font_family(crate::ui::fonts::UI_MONO)
-            .text_size(px(scale::text::CAPTION))
+            .text_size(scale::text::sized(scale::text::CAPTION))
             .text_color(move || palette(model).muted),
     );
     if let Some(chk) = check_badge(model, m, &r.checks) {
@@ -636,7 +636,7 @@ pub(crate) fn mark(
 
 fn caption(model: Signal<Model>, line: String) -> AnyElement {
     text(line)
-        .text_size(px(scale::text::CAPTION))
+        .text_size(scale::text::sized(scale::text::CAPTION))
         .text_color(move || palette(model).muted)
         .into_element()
 }
@@ -771,7 +771,7 @@ pub(crate) fn preferences(model: Signal<Model>) -> impl IntoElement {
         )
         .child(if let Some(code) = &current.resolution.error {
             text(current.failure_words(code))
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).error)
                 .into_element()
         } else if current.resolution.data.is_none() && current.live {
@@ -914,7 +914,7 @@ pub(crate) fn preferences(model: Signal<Model>) -> impl IntoElement {
                             .child(
                                 text(current.word(Msg::NoMatching))
                                     .font_weight(FontWeight::MEDIUM)
-                                    .text_size(px(scale::text::BODY)),
+                                    .text_size(scale::text::sized(scale::text::BODY)),
                             )
                             .child(caption(model, current.word(Msg::FilterRecovery).into())),
                     ),

@@ -59,6 +59,7 @@ impl Model {
             custom_theme: Default::default(),
             material: Default::default(),
             opacity: appearance::opacity::DEFAULT,
+            text_size: appearance::text_size::DEFAULT,
             sidebar_collapsed: false,
             setup_group_collapsed: false,
             palette_open: false,

@@ -267,7 +267,7 @@ fn recorder(
         .bg(move || palette(model).primary.opacity(ui::tokens::tint::REST))
         .child(
             text(move || model.get().word(Msg::KeysRecording))
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).text),
         )
         .into_element()
@@ -305,7 +305,7 @@ fn row(
             if i > 0 {
                 lane = lane.child(
                     text(m.word(Msg::KeysOr))
-                        .text_size(px(scale::text::CAPTION))
+                        .text_size(scale::text::sized(scale::text::CAPTION))
                         .text_color(move || palette(model).muted),
                 );
             }
@@ -366,7 +366,10 @@ fn row(
                         .min_w_0()
                         .gap_1()
                         .items_start()
-                        .child(text(m.word(shortcut.label)).text_size(px(scale::text::BODY)))
+                        .child(
+                            text(m.word(shortcut.label))
+                                .text_size(scale::text::sized(scale::text::BODY)),
+                        )
                         .child(
                             view().style_when(move || !custom, |s| s.hidden()).child(
                                 ui::badge(model, m.word(Msg::KeysCustom))
@@ -388,7 +391,7 @@ fn row(
     {
         body = body.child(
             text(problem_text(&m, &p))
-                .text_size(px(scale::text::CAPTION))
+                .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).error),
         );
     }
@@ -435,7 +438,7 @@ fn list(
                         text(m.word(group.label()))
                             .role(AccessibilityRole::Header)
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_size(px(scale::text::CAPTION))
+                            .text_size(scale::text::sized(scale::text::CAPTION))
                             .text_color(move || palette(model).muted),
                     )
                     .children(rows.into_iter().map(move |s| row(model, s, problem))),
@@ -471,7 +474,7 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
                 .gap_4()
                 .child(
                     text(move || model.get().word(Msg::KeysHelp))
-                        .text_size(px(scale::text::CAPTION))
+                        .text_size(scale::text::sized(scale::text::CAPTION))
                         .text_color(move || palette(model).muted),
                 )
                 .child(

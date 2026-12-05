@@ -79,7 +79,7 @@ pub(crate) fn saved(model: Signal<Model>) -> impl IntoElement {
         return heading
             .child(
                 text(m.word(Msg::SavedHandoffsNone))
-                    .text_size(px(ui::scale::text::CAPTION))
+                    .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                     .text_color(move || palette(model).muted),
             )
             .into_element();
@@ -120,7 +120,7 @@ pub(crate) fn saved(model: Signal<Model>) -> impl IntoElement {
                     .child(
                         text(branch)
                             .font_family(ui::fonts::UI_MONO)
-                            .text_size(px(ui::scale::text::CAPTION))
+                            .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                             .text_color(move || palette(model).muted),
                     )
                     .child(time_label(model, when)),
@@ -176,7 +176,7 @@ pub(crate) fn handoff(model: Signal<Model>) -> impl IntoElement {
                             first_line
                         })
                         .style_when(move || rest_line.is_empty(), |s| s.hidden())
-                        .text_size(px(ui::scale::text::CAPTION))
+                        .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                         .text_color(move || palette(model).muted),
                     ),
             )
@@ -184,7 +184,7 @@ pub(crate) fn handoff(model: Signal<Model>) -> impl IntoElement {
     };
     let caption = |s: String| {
         text(s)
-            .text_size(px(ui::scale::text::CAPTION))
+            .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
             .text_color(move || palette(model).muted)
     };
     // The task: what it is for and what comes next (honestly stamped as historical).
