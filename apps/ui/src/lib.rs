@@ -76,6 +76,39 @@ fn native(registry: &mut Registry) {
 pub static INPUTS: std::sync::OnceLock<precept_ui_client::native::Inputs> =
     std::sync::OnceLock::new();
 
+/// Re-reads the effective context quietly after a confirmed write, so Rules
+/// and the Dashboard show what agents now receive without the reset of a full
+/// read (`Model::begin_context_refresh`).
+fn refresh_context(model: Signal<Model>) {
+    let mut started = None;
+    model.update(|m| started = m.begin_context_refresh());
+    let Some((refresh, request)) = started else {
+        return;
+    };
+    #[cfg(feature = "ipc")]
+    let inputs = precept_ui_client::native::Inputs::from_connection(&model.get().connection);
+    background().run(|| {
+        spawn(async move {
+            #[cfg(feature = "ipc")]
+            let result = {
+                let selected = request.clone();
+                blocking(move || {
+                    inputs.and_then(|inputs| {
+                        inputs.fetch_for(selected.project.as_deref(), &selected.task)
+                    })
+                })
+                .await
+                .unwrap_or(Err("Client unavailable"))
+            };
+            #[cfg(not(feature = "ipc"))]
+            let result: Result<precept_ui_core::Snapshot, &'static str> = Err("Client unavailable");
+            model.update(|m| {
+                m.complete_context_refresh(refresh, &request, result);
+            });
+        })
+    });
+}
+
 fn load(model: Signal<Model>) {
     #[cfg(feature = "ipc")]
     let inputs = precept_ui_client::native::Inputs::from_connection(&model.get().connection);

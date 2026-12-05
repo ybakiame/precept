@@ -57,6 +57,25 @@ pub(super) fn send(model: Signal<Model>, request: Review) {
             let mut update_of = None;
             model.update(|m| {
                 m.complete_operator(&request, result);
+                // A decision the daemon confirmed with this request's receipt
+                // changes what agents receive: the context is read again once
+                // Review is idle. Saving a suggestion changes nothing agents
+                // receive, and its record opens next for confirmation, which
+                // is fenced to the current snapshot.
+                if request.mutation.as_ref().is_some_and(|w| {
+                    !matches!(
+                        w.command,
+                        Command::SuggestPreference { .. }
+                            | Command::RevisePreference { .. }
+                            | Command::SuggestBatch { .. }
+                    ) && m
+                        .operator
+                        .receipt
+                        .as_ref()
+                        .is_some_and(|r| r.operation_id == w.operation_id)
+                }) {
+                    m.context_refresh_due = true;
+                }
                 next = m.operator.follow_up.take();
                 // An inspected suggestion that would replace a confirmed
                 // rule: read that rule to show the change.
@@ -86,8 +105,12 @@ pub(super) fn send(model: Signal<Model>, request: Review) {
                     send(model, request);
                 }
             }
-            // Explicit Refresh updates effective context after inspection. Do not
-            // destroy retained uncertain request identity through an automatic read.
+            // Rules and the Dashboard show a confirmed write once Review is
+            // idle. An uncertain outcome is not read over; its retry keeps the
+            // request identity.
+            if model.with_untracked(|m| m.context_refresh_due && !m.operator.busy) {
+                crate::refresh_context(model);
+            }
         });
     });
 }

@@ -5,6 +5,8 @@ impl Model {
         Self {
             operator: Default::default(),
             epoch: 0,
+            refresh_epoch: 0,
+            context_refresh_due: false,
             connection_epoch: 0,
             profile_epoch: 0,
             profile_read_epoch: 0,
@@ -289,6 +291,7 @@ impl Model {
     /// Invalidating a request also invalidates every older in-flight completion.
     pub fn begin_read(&mut self) -> Result<ReadRequest, &'static str> {
         self.epoch = self.epoch.checked_add(1).expect("request epoch exhausted");
+        self.context_refresh_due = false;
         self.operator.invalidate();
         self.data = None;
         self.selected_preference = None;
@@ -312,6 +315,71 @@ impl Model {
             project: self.selected_project.clone(),
             task: self.queried_task.clone(),
         })
+    }
+    /// A quiet re-read of the effective context after a confirmed write: the
+    /// current read's project and task, without the reset a full read does
+    /// (Review keeps its exact record, an open editor stays open). None while
+    /// nothing has been read or while Review has a request in flight (it
+    /// stays due); a full read started since wins.
+    pub fn begin_context_refresh(&mut self) -> Option<(u64, ReadRequest)> {
+        if self.phase != Phase::Ready || self.data.is_none() {
+            self.context_refresh_due = false;
+            return None;
+        }
+        if self.operator.busy {
+            self.context_refresh_due = true;
+            return None;
+        }
+        self.context_refresh_due = false;
+        self.refresh_epoch = self.refresh_epoch.checked_add(1)?;
+        Some((
+            self.refresh_epoch,
+            ReadRequest {
+                epoch: self.epoch,
+                project: self.selected_project.clone(),
+                task: self.queried_task.clone(),
+            },
+        ))
+    }
+    /// Takes a quiet refresh's snapshot when it is still the latest one and
+    /// serves the same projects; anything else leaves the shown data as it is.
+    pub fn complete_context_refresh(
+        &mut self,
+        refresh: u64,
+        request: &ReadRequest,
+        result: Result<Snapshot, &'static str>,
+    ) -> bool {
+        if refresh != self.refresh_epoch
+            || request.epoch != self.epoch
+            || request.project != self.selected_project
+            || request.task != self.queried_task
+            || self.phase != Phase::Ready
+        {
+            return false;
+        }
+        // Review started a request meanwhile: keep its snapshot, retry later.
+        if self.operator.busy {
+            self.context_refresh_due = true;
+            return false;
+        }
+        let Ok(snapshot) = result else { return false };
+        if snapshot.validate().is_err()
+            || snapshot
+                .projects
+                .iter()
+                .map(|p| &p.name)
+                .ne(self.project_names.iter())
+        {
+            return false;
+        }
+        // A full read clears this too: it reads everything again.
+        let rows = |m: &Self| m.rows().len();
+        let before = rows(self);
+        self.data = Some(Arc::new(snapshot));
+        if rows(self) != before {
+            self.selected_preference = None;
+        }
+        true
     }
     pub fn complete_read(
         &mut self,

@@ -299,6 +299,9 @@ fn real_components_profile_grant_suggestion_confirm_reject_and_disconnect() {
     contains(&mut app, "Applies");
     app.presses("Effective").unwrap();
     contains(&mut app, "Applies · 1");
+    // Its row is listed too, without a manual refresh: a confirmed write
+    // reads the effective context again.
+    contains(&mut app, "synthetic-value");
     app.presses("Project conventions · alpha").unwrap();
     writes_on(&mut app);
     add(&mut app);

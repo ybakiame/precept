@@ -349,6 +349,11 @@ pub enum DistributionNote {
 pub struct Model {
     pub operator: operator::Operator,
     pub epoch: u64,
+    /// The latest quiet context refresh (see `begin_context_refresh`).
+    pub refresh_epoch: u64,
+    /// A confirmed write waits for this refresh until Review is idle: its
+    /// requests are fenced to the context snapshot they were made against.
+    pub context_refresh_due: bool,
     pub connection_epoch: u64,
     pub profile_epoch: u64,
     pub profile_read_epoch: u64,
