@@ -619,7 +619,8 @@ mod tests {
     fn linked_checkout_registry_and_git_inspector_agree() {
         use precept_core::{git_head, repo_fs::Repository};
         let dir = repo();
-        let main = dir.path().canonicalize().unwrap();
+        // Canonical already, and plain on Windows as `git worktree add` needs.
+        let main = dir.path().to_path_buf();
         let linked = main.join("linked");
         git_test(
             &main,

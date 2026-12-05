@@ -97,7 +97,9 @@ fn linked_worktree_serves_checkout_state_shares_project_state_and_hooks_work() {
         .unwrap();
 
     // Add a real linked worktree on a new branch with its own rule and commit.
-    let wt_root = f.temp.path().canonicalize().unwrap().join("alpha-wt-feat");
+    // The test temp root is canonical already (and plain on Windows, which
+    // `git worktree add` needs).
+    let wt_root = f.temp.path().join("alpha-wt-feat");
     git(
         &alpha_root,
         &[
@@ -270,7 +272,8 @@ fn linked_worktree_serves_checkout_state_shares_project_state_and_hooks_work() {
 fn worktree_security_refuses_forged_mismatched_symlinked_foreign_and_unregistered() {
     let f = Fixture::created();
     let b = f.daemon.enable();
-    let base = f.temp.path().canonicalize().unwrap();
+    // Canonical and plain already (see the test above).
+    let base = f.temp.path().to_path_buf();
     let alpha_root = base.join("alpha");
     let beta_root = base.join("beta");
     init_repo(&alpha_root);
