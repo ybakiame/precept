@@ -1,33 +1,28 @@
-Precept macOS x86_64 preview - development build, not a release
+Precept macOS preview - development build, not a release
 
 This archive is built by the Release workflow as a workflow artifact only. It
-is unsigned and not notarized, has no installer, background service or update
-channel, and carries no support claim. It exists to try Precept on an Intel
-Mac or an x86_64 macOS virtual machine.
+is signed ad hoc, not notarized, has no installer, background service or
+update channel, and carries no support claim. It exists to try Precept on a
+Mac or a macOS virtual machine of the archive's architecture.
 
 Layout
-  bin/preceptd          local daemon; the only Profile write owner
-  bin/precept           operator CLI
-  bin/precept-mcp       project-bound MCP stdio server
-  bin/precept-hook      session-start and pre-tool hook helper
-  bin/precept-desktop   the Desktop (a bare binary, not an .app bundle)
-  LICENSE.txt           Apache License 2.0 (Copyright 2026 ybakiame)
+  Precept.app                         the Desktop
+  Precept.app/Contents/MacOS/preceptd       local daemon; the only Profile write owner
+  Precept.app/Contents/MacOS/precept        operator CLI
+  Precept.app/Contents/MacOS/precept-mcp    project-bound MCP stdio server
+  Precept.app/Contents/MacOS/precept-hook   session-start and pre-tool hook helper
+  LICENSE.txt                         Apache License 2.0 (Copyright 2026 ybakiame)
 
 Before first use
-Extract into a new private directory, then clear the download quarantine the
-unsigned binaries carry (macOS refuses to run them otherwise):
-  mkdir -m 700 ~/precept-preview && tar -xzf precept-*-macos-x86_64.tar.gz -C ~/precept-preview
-  xattr -dr com.apple.quarantine ~/precept-preview
+Move Precept.app to Applications, then clear the download quarantine the
+ad hoc signature does not lift (macOS refuses to open the app otherwise):
+  xattr -dr com.apple.quarantine /Applications/Precept.app
 
-State lives outside this directory, in a private directory (mode 0700):
-  install -d -m 700 ~/Library/Application\ Support/precept-preview
+Start
+Open Precept. In Runtime checks, This computer, press Start daemon: the
+Desktop runs the preceptd inside the app in the background with its private
+state in ~/.local/state/precept, and connects once it answers. The daemon
+keeps running after the Desktop quits; stop it with
+  pkill -x preceptd
 
-Start (from ~/precept-preview, with S set to that state directory)
-  S=~/Library/Application\ Support/precept-preview
-  ./bin/preceptd --state-dir "$S" --runtime-dir "$S/runtime" --endpoint "$S/runtime/control.sock"
-In another terminal:
-  ./bin/precept --runtime-dir "$S/runtime" --endpoint "$S/runtime/control.sock" health
-  ./bin/precept-desktop --runtime-dir "$S/runtime" --endpoint "$S/runtime/control.sock"
-
-The daemon never creates a Profile or enables writes by itself. Stop it with
-Ctrl+C in its terminal.
+The daemon never creates a Profile or enables writes by itself.

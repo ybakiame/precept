@@ -88,7 +88,7 @@ saves a personal or project suggestion or a reviewed `.precept/rules/` file:
 | Windows x86_64 | Portable ZIP | Desktop, daemon, CLI, MCP server, hooks |
 | Linux x86_64 | Static musl archive | Daemon, CLI, MCP server, hooks, WSL bridge (no Desktop) |
 | Linux Desktop | Build from source | GTK Desktop |
-| macOS x86_64 | Preview artifact | An unsigned archive each Release run builds as a workflow artifact, not attached to the Release; no update, device or support claim |
+| macOS x86_64 | Preview artifact | An ad hoc signed `Precept.app` (daemon and tools inside) each Release run builds as a workflow artifact, not attached to the Release; no update, notarization or support claim |
 
 Releases are built by the `Release` workflow from a version tag and published
 after acceptance. The Desktop updates itself only to a release whose manifest

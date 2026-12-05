@@ -108,9 +108,10 @@ jobs:
           path: ${{ runner.temp }}/dist/*
           if-no-files-found: error
 
-  # A development preview for Intel macOS: uploaded as a workflow artifact
-  # only, never attached to the Release or its update manifest, and its
-  # failure does not hold the release back.
+  # A development preview for Intel macOS: Precept.app with the daemon and
+  # tools inside, signed ad hoc and uploaded as a workflow artifact only,
+  # never attached to the Release or its update manifest; its failure does
+  # not hold the release back.
   macos-x86_64:
     needs: [version, gates]
     runs-on: macos-latest
@@ -122,28 +123,12 @@ jobs:
         run: |
           rustup toolchain install 1.99.1 --profile minimal --target x86_64-apple-darwin
           rustup default 1.99.1
-      - name: Binaries
-        run: |
-          cargo build --release --locked --target x86_64-apple-darwin \
-            -p preceptd -p precept -p precept-mcp --bins
-          cargo build --release --locked --target x86_64-apple-darwin \
-            --manifest-path apps/Cargo.toml -p precept-ui --features native --bin precept-desktop
-      - name: Preview archive
+      - name: Precept.app (ad hoc signed)
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          root="$RUNNER_TEMP/macos/precept"
-          mkdir -p "$root/bin" "$RUNNER_TEMP/dist"
-          for b in preceptd precept precept-mcp precept-hook; do
-            cp "target/x86_64-apple-darwin/release/$b" "$root/bin/"
-          done
-          cp apps/target/x86_64-apple-darwin/release/precept-desktop "$root/bin/"
-          cp tools/portable/README-macos.txt "$root/README.txt"
-          cp LICENSE "$root/LICENSE.txt"
-          file "$root"/bin/*
-          if file "$root"/bin/* | grep -v 'x86_64'; then echo "::error::a binary is not x86_64"; exit 1; fi
-          tar -czf "$RUNNER_TEMP/dist/precept-$VERSION-macos-x86_64-preview.tar.gz" -C "$RUNNER_TEMP/macos" precept
-          (cd "$RUNNER_TEMP/dist" && shasum -a 256 *.tar.gz)
+          build=$(sed -n 's/^  "build": \([0-9]*\),$/\1/p' apps/ui/nsh.json)
+          tools/portable/macos-package.sh "$VERSION" "$build" x86_64-apple-darwin "$RUNNER_TEMP/dist"
       - uses: actions/upload-artifact@v4
         with:
           name: preview-macos-x86_64
