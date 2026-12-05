@@ -9,6 +9,26 @@ Precept is early (0.x) software: interfaces and the Profile schema may still cha
 between minor versions. It is written in Rust: a native daemon, the `precept` CLI,
 an MCP server, harness hooks and an NSH desktop operator app.
 
+![Precept Desktop: the Dashboard lists what waits for a decision, what agents receive and the work in progress](docs/images/dashboard.png)
+
+## A look at the Desktop
+
+The screenshots show a demo project (`orbit-notes`) on Windows; the Desktop has
+light and dark modes, four themes plus a custom one, and English and Simplified
+Chinese.
+
+| | |
+| --- | --- |
+| ![Review: an agent's suggestion opened for an exact-record decision](docs/images/review.png) | ![Rules: everything agents receive, in the order Precept resolves it](docs/images/rules.png) |
+| **Review.** Agents only suggest; each suggestion waits for your decision on the exact record, with checks for duplicates and conflicts. | **Rules.** Repository rules, your preferences and built-in rules in one list, in the order Precept resolves them for this project. |
+| ![Memory: one-line notes agents keep about the project](docs/images/memory.png) | ![Agents: one switch per harness and integration](docs/images/agents.png) |
+| **Memory.** Environment facts, cautions, lessons and attempts that agents record, recall, dispute and tidy themselves. | **Agents.** What agents may do in this project, and one switch per harness and integration, each previewed and revocable. |
+
+Rules are written in one block editor (`/` for blocks, Markdown shortcuts) that
+saves a personal or project suggestion or a reviewed `.precept/rules/` file:
+
+![The rule editor](docs/images/rule-editor.png)
+
 ## What it provides
 
 - Explicit project registration and bounded inspection of repository facts and
@@ -37,7 +57,14 @@ an MCP server, harness hooks and an NSH desktop operator app.
   fills in this machine's values).
 - Project memory that agents keep themselves (this machine's environment,
   cautions, lessons, attempts), unreviewed and below rules, which survives a
-  change of agent, harness or model.
+  change of agent, harness or model. Agents can find and tidy their own notes
+  (`recall` with `mine`, `since_ms` and `upkeep`, a `tidy-memory` prompt); an
+  agent's `forget` stays recoverable for 14 days.
+- Linked Git worktrees of a registered project are served as that project, so
+  parallel agents in separate worktrees read the same rules and memory with
+  their own branch and commit. Long work sessions continue into a linked
+  session (`continues_session`) that carries open items, constraints and
+  decisions; update replies stay a few lines long.
 - Historical Handoffs with revision, branch, worktree and content-drift warnings.
 - Repository-rule diagnostics with line/column positions and Rust, Git, security
   and testing templates to copy for review.
