@@ -297,11 +297,30 @@ fn builtin_rules_tab_renders_catalog_gate_warning_and_recommend_preview() {
     // The Desktop's default window: the Rules table is laid out for it.
     config.viewport = Size::new(px(1180.0), px(780.0));
     let mut app = nsh_testing::Headless::start(config).unwrap();
-    // Effective view renders the active built-in rule.
+    // Effective view renders active built-in rules with source "Built-in";
+    // whether each is enabled by the personal default or this project stays in
+    // its tooltip and detail dialog.
     app.wait_for("Built-in · 2 of 12 on").unwrap();
     assert!(app.screen().shows("Block destructive Git history rewrites"));
-    assert!(app.screen().shows("All projects"));
-    assert!(app.screen().shows("This project"));
+    assert!(app.screen().shows("Built-in"));
+    assert!(!app.screen().shows("All projects"));
+    app.press("Block destructive Git history rewrites").unwrap();
+    app.wait_for("Built-in · Enabled by personal default")
+        .unwrap();
+    app.press("Close").unwrap();
+    app.wait_for_gone(
+        "Built-in · Enabled by personal default",
+        std::time::Duration::from_secs(5),
+    )
+    .unwrap();
+    app.press("Reuse before you build").unwrap();
+    app.wait_for("Built-in · Enabled by this project").unwrap();
+    app.press("Close").unwrap();
+    app.wait_for_gone(
+        "Built-in · Enabled by this project",
+        std::time::Duration::from_secs(5),
+    )
+    .unwrap();
 
     // Switch to the Built-in tab and inspect the catalog, counts, and gate-off warning.
     app.press("id:rules.builtin").unwrap();
@@ -1203,7 +1222,7 @@ fn sidebar_selection_status_row_and_title_bar_match_shell_contract() {
     assert!(app.screen().shows("alpha"));
     assert!(app.screen().shows("master · changes"));
 
-    // Selection follows navigation.
+    // Selection follows navigation and pointer/UIA press leaves no focus ring.
     assert!(
         app.screen()
             .accessibility_state("id:nav.dashboard")
@@ -1222,6 +1241,14 @@ fn sidebar_selection_status_row_and_title_bar_match_shell_contract() {
             .accessibility_state("id:nav.dashboard")
             .unwrap()
             .selected
+    );
+    let rules_id = app.screen().id("id:nav.rules").unwrap();
+    assert!(
+        app.screen()
+            .commands()
+            .iter()
+            .any(|(id, cmd)| *id == rules_id && matches!(cmd, nsh_core::Command::Blur)),
+        "pointer/UIA activation of a sidebar destination must blur focus so no ring lingers"
     );
 
     // Set up group collapses to one row when toggled.
@@ -1303,10 +1330,18 @@ fn rules_page_table_filters_builtins_and_chinese_fit() {
             "missing `{expected}` on Rules page"
         );
     }
-    // Quiet state filter chips and empty filter state.
+    // Quiet state filter chips, single Tags popover chip, and empty filter state.
     assert_eq!(app.screen().count("id:rules.filter.applies").unwrap(), 1);
     assert_eq!(app.screen().count("id:rules.filter.off").unwrap(), 1);
     assert_eq!(app.screen().count("id:rules.filter.overridden").unwrap(), 1);
+    assert_eq!(app.screen().count("id:rules.filter.tags").unwrap(), 1);
+    assert!(!app.screen().shows("#git · 1"));
+    app.press("id:rules.filter.tags").unwrap();
+    app.wait_for("id:rules.tag-colors").unwrap();
+    app.wait_for("#git · 1").unwrap();
+    app.press_key("Escape").unwrap();
+    app.wait_for_gone("id:rules.tag-colors", std::time::Duration::from_secs(5))
+        .unwrap();
     app.press("id:rules.filter.off").unwrap();
     app.wait_for("No rules in this filter").unwrap();
     app.press("id:rules.filter.applies").unwrap();
@@ -1435,6 +1470,23 @@ fn agents_matrix_cells_outdated_actions_and_chinese_fit() {
     assert!(app.screen().shows("Codex"));
     assert!(app.screen().shows("Entries outdated"));
     assert!(app.screen().shows("—"));
+    // Home directory path is shortened to ~, no extra status captions under switches or beside share switch.
+    assert!(
+        app.screen()
+            .shows("Rules, contracts and memory reach agents working in ~/alpha")
+    );
+    assert!(!app.screen().shows("/home/u/alpha"));
+    assert!(!app.screen().shows("Shared with agents"));
+    assert!(
+        !app.screen().texts().contains(&"On"),
+        "matrix cells must not show On captions under switches"
+    );
+    // Only the two Repository rows (AGENTS.md pointer, Git exclude) show "Off";
+    // none of the 9 matrix switch cells render an "Off" caption.
+    assert!(
+        app.screen().texts().iter().filter(|t| **t == "Off").count() <= 2,
+        "matrix cells must not show Off captions under switches"
+    );
     // Actions in one place: Update entries, access switches, repo switches, and Not set up chips.
     assert_eq!(app.screen().count("id:agents-refresh-apply").unwrap(), 1);
     assert_eq!(app.screen().count("id:agents.access.share").unwrap(), 1);
@@ -1897,6 +1949,7 @@ fn setup_model() -> Model {
             profile_selected: true,
         },
     });
+    initial.last_duration_ms = Some(96);
     *initial.profile_info = Some(ProfileInfo {
         selected: true,
         binding: Some(Binding {
@@ -2026,9 +2079,15 @@ fn runtime_setup_is_status_led_listed_keyboard_reachable_and_chinese_fits() {
         "Daemon service",
         "Daemon",
         "Profile",
+        "Answering · 96 ms",
+        "Selected at every start",
     ] {
         assert!(app.screen().shows(text), "missing check {text}");
     }
+    assert!(
+        !app.screen().shows("Version"),
+        "separate Version row should be merged into Daemon service"
+    );
     for id in [
         "id:setup.guide.reopen",
         "id:setup.connection",
@@ -2037,10 +2096,11 @@ fn runtime_setup_is_status_led_listed_keyboard_reachable_and_chinese_fits() {
         "id:connection.target.synthetic",
         "id:connection.check-again",
         "id:connection.advanced",
-        "id:connection.connect",
     ] {
         app.wait_for(id).unwrap();
     }
+    // No duplicate bottom Reconnect/Reload button while already connected with these settings.
+    assert_eq!(app.screen().count("id:connection.connect").unwrap(), 0);
     app.press("id:connection.advanced").unwrap();
     app.wait_for("id:connection.runtime").unwrap();
     app.clear("id:connection.runtime").unwrap();
@@ -2050,6 +2110,8 @@ fn runtime_setup_is_status_led_listed_keyboard_reachable_and_chinese_fits() {
         app.screen().input_text("id:connection.runtime").unwrap(),
         Some("relative/runtime")
     );
+    // Changing the draft reveals Connect so the operator can apply the new coordinates.
+    app.wait_for("id:connection.connect").unwrap();
     app.press("id:setup.profile").unwrap();
     app.wait_for("Selected at every daemon start").unwrap();
     app.wait_for("id:profile.writes").unwrap();

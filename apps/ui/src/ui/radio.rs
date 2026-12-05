@@ -57,7 +57,19 @@ impl RadioGroup {
         checked: impl Fn() -> bool + 'static,
         on_select: impl Fn() + 'static,
     ) -> Self {
-        self.option_inner(Some(id), label, checked, on_select)
+        self.option_inner(Some(id), label, None, checked, on_select)
+    }
+
+    /// An option with a stable automation id and a muted trailing detail caption.
+    pub fn option_fn_id_detail(
+        self,
+        id: &'static str,
+        label: impl Fn() -> SharedString + 'static,
+        detail: impl Fn() -> SharedString + 'static,
+        checked: impl Fn() -> bool + 'static,
+        on_select: impl Fn() + 'static,
+    ) -> Self {
+        self.option_inner(Some(id), label, Some(Rc::new(detail)), checked, on_select)
     }
 
     /// An option whose localized label follows the current model.
@@ -67,13 +79,14 @@ impl RadioGroup {
         checked: impl Fn() -> bool + 'static,
         on_select: impl Fn() + 'static,
     ) -> Self {
-        self.option_inner(None, label, checked, on_select)
+        self.option_inner(None, label, None, checked, on_select)
     }
 
     fn option_inner(
         mut self,
         id: Option<&'static str>,
         label: impl Fn() -> SharedString + 'static,
+        detail: Option<LabelFn>,
         checked: impl Fn() -> bool + 'static,
         on_select: impl Fn() + 'static,
     ) -> Self {
@@ -81,7 +94,8 @@ impl RadioGroup {
         let label: LabelFn = Rc::new(label);
         let checked: StateFn = Rc::new(checked);
         let on_select: PressFn = Rc::new(on_select);
-        let (c_row, c_dot, c_text, c_a11y) = (
+        let (c_row, c_dot, c_text, c_weight, c_a11y) = (
+            checked.clone(),
             checked.clone(),
             checked.clone(),
             checked.clone(),
@@ -95,10 +109,10 @@ impl RadioGroup {
             .w_full()
             .flex_row()
             .items_center()
-            .gap_2()
+            .gap_3()
             .min_h(px(scale::control::MD))
             .bg(move || {
-                if c_row() {
+                if c_row() && !listed {
                     palette(model).inset
                 } else {
                     palette(model).panel.opacity(0.0)
@@ -124,17 +138,33 @@ impl RadioGroup {
                 .border_color(move || palette(model).panel.opacity(0.0))
                 .focus(move |s| s.border_color(move || palette(model).primary))
         };
-        let row = row.child(indicator(model, c_dot)).child(
-            text(move || label())
-                .text_size(px(scale::text::BODY))
-                .text_color(move || {
-                    if c_text() {
-                        palette(model).text
-                    } else {
-                        palette(model).muted
-                    }
-                }),
-        );
+        let label_el = text(move || label())
+            .text_size(px(scale::text::BODY))
+            .style_when(move || c_weight(), |s| s.font_weight(FontWeight::MEDIUM))
+            .text_color(move || {
+                if c_text() || listed {
+                    palette(model).text
+                } else {
+                    palette(model).muted
+                }
+            });
+        let row = row
+            .child(indicator(model, c_dot))
+            .child(if detail.is_some() {
+                label_el.flex_1().min_w_0().truncate()
+            } else {
+                label_el
+            });
+        let row = if let Some(detail) = detail {
+            row.child(
+                text(move || detail())
+                    .text_size(px(scale::text::CAPTION))
+                    .text_color(move || palette(model).muted)
+                    .flex_shrink_0(),
+            )
+        } else {
+            row
+        };
         self.options.push(motion::feedback(row).into_element());
         self
     }

@@ -338,6 +338,13 @@ pub enum Probe {
     Found(connection::Discovery),
     Failed(&'static str),
 }
+/// Observed daemon presence for one WSL distribution, recorded from discovery
+/// checks so rows show factual state without re-probing unvisited distros.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DistributionNote {
+    Daemon(String),
+    NoDaemon,
+}
 #[derive(Clone, Debug, PartialEq)]
 pub struct Model {
     pub operator: operator::Operator,
@@ -382,8 +389,12 @@ pub struct Model {
     pub handoff_list_epoch: Option<u64>,
     /// Registered WSL distributions (`None` until listed on this page).
     pub distributions: Option<Result<Vec<String>, &'static str>>,
+    /// Per-distribution observed daemon state from discovery checks.
+    pub distribution_notes: BTreeMap<String, DistributionNote>,
     pub probe: Probe,
     pub probe_epoch: u64,
+    /// Round-trip duration of the latest discovery probe, in milliseconds.
+    pub probe_duration_ms: Option<u64>,
     /// The manual fields of the connection page are shown.
     pub connection_advanced: bool,
     /// Workspace page: adding a project, and the project armed for removal.
@@ -399,6 +410,10 @@ pub struct Model {
     /// as last counted by the daemon. `None`: not counted (or the daemon could
     /// not say), which is never shown as zero.
     pub review_count: Option<i64>,
+    /// Suggestions waiting in the personal scope alone (`None` when unobserved).
+    pub review_count_personal: Option<i64>,
+    /// Suggestions waiting in the selected project alone (`None` when unobserved).
+    pub review_count_project: Option<i64>,
     /// The operator's shortcut overrides (`settings.toml`).
     pub keymap: keys::Keymap,
     /// The Shortcuts panel is open.
@@ -456,6 +471,8 @@ pub struct Model {
     pub filter: String,
     /// Tags the Preferences page narrows to; a row must carry all of them.
     pub tag_filter: Vec<String>,
+    /// The Rules page's tag-filter popover is open.
+    pub rules_tags_open: bool,
     /// Tag name → chosen color (see [`tag_colors`]), saved in `settings.toml`.
     pub tag_colors: BTreeMap<String, String>,
     /// The tag-colors panel is open.

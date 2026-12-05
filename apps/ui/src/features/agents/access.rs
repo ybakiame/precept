@@ -1,7 +1,7 @@
 use super::configuration::gate_row;
 use super::state::{active_entry, set_propose, set_shared, word};
 use super::*;
-use precept_ui_core::presentation::sanitize;
+use precept_ui_core::presentation::{sanitize, shorten_home};
 use ui::{list, list_row, section};
 
 /// Access toggles for the currently selected workspace, rendered as one
@@ -21,7 +21,7 @@ pub(super) fn project_access(model: Signal<Model>) -> impl IntoElement {
         let toggle_name = name.clone();
         let spoken_name = entry.label.clone().unwrap_or_else(|| name.clone());
         let workspace = sanitize(&spoken_name, 64);
-        let root = sanitize(&entry.root, 240);
+        let root = shorten_home(&entry.root);
         let heading = m
             .word(Msg::AgentsAccessHeading)
             .replace("{workspace}", &workspace);
@@ -39,15 +39,6 @@ pub(super) fn project_access(model: Signal<Model>) -> impl IntoElement {
                             .text_size(px(scale::text::CAPTION))
                             .text_color(move || palette(model).muted),
                     ),
-            )
-            .child(
-                text(m.word(if shared {
-                    Msg::AgentsShared
-                } else {
-                    Msg::AgentsNotShared
-                }))
-                .text_size(px(scale::text::CAPTION))
-                .text_color(move || palette(model).muted),
             )
             .child(ui::switch_id(
                 model,

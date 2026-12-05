@@ -707,7 +707,16 @@ mod tests {
         app.wait_for("Connect an agent when you are ready").unwrap();
         let _ = app.press("Finish setup");
         assert!(!app.screen().shows("Your workspace is ready"));
-        app.wait_for("Shared with agents").unwrap();
+        app.wait_until(
+            "agent sharing enabled",
+            std::time::Duration::from_secs(5),
+            |s| {
+                s.accessibility_state("id:agents.access.share")
+                    .ok()
+                    .is_some_and(|a| a.checked == Some(nsh_core::Checked::True))
+            },
+        )
+        .unwrap();
         app.press("Finish setup").unwrap();
         app.wait_for("Your workspace is ready").unwrap();
     }

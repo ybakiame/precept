@@ -688,6 +688,8 @@ pub struct Chip {
     trailing_icon: Option<&'static str>,
     spoken: Option<LabelFn>,
     test_id: Option<SharedString>,
+    expanded: Option<Rc<dyn Fn() -> Option<bool>>>,
+    focus_ref: Option<ElementRef>,
     on_press: Option<PressFn>,
 }
 
@@ -702,6 +704,8 @@ pub fn chip(model: Signal<Model>, label: impl Into<SharedString>) -> Chip {
         trailing_icon: None,
         spoken: None,
         test_id: None,
+        expanded: None,
+        focus_ref: None,
         on_press: None,
     }
 }
@@ -709,6 +713,10 @@ pub fn chip(model: Signal<Model>, label: impl Into<SharedString>) -> Chip {
 impl Chip {
     pub fn variant(mut self, variant: ChipVariant) -> Self {
         self.variant = variant;
+        self
+    }
+    pub fn label_fn(mut self, label: impl Fn() -> SharedString + 'static) -> Self {
+        self.label = Rc::new(label);
         self
     }
     pub fn selected(mut self, selected: impl Fn() -> bool + 'static) -> Self {
@@ -725,6 +733,14 @@ impl Chip {
     }
     pub fn test_id(mut self, id: impl Into<SharedString>) -> Self {
         self.test_id = Some(id.into());
+        self
+    }
+    pub fn expanded(mut self, expanded: impl Fn() -> Option<bool> + 'static) -> Self {
+        self.expanded = Some(Rc::new(expanded));
+        self
+    }
+    pub(crate) fn focus_ref(mut self, reference: ElementRef) -> Self {
+        self.focus_ref = Some(reference);
         self
     }
     pub fn on_press(mut self, on_press: impl Fn() + 'static) -> Self {
@@ -748,11 +764,24 @@ impl IntoElement for Chip {
         let spoken = self.spoken.unwrap_or(self.label);
         let press_cb = self.on_press.clone();
         #[cfg(target_os = "windows")]
-        let keyboard_ref = self.on_press.map(windows_keyboard_ref);
+        let keyboard_ref = match (self.focus_ref, self.on_press) {
+            (Some(reference), Some(press)) => {
+                super::button::activate_on_keys(reference, || true, move || press());
+                Some(reference)
+            }
+            (Some(reference), None) => Some(reference),
+            (None, Some(press)) => Some(windows_keyboard_ref(press)),
+            (None, None) => None,
+        };
+        #[cfg(not(target_os = "windows"))]
+        let focus_ref = self.focus_ref;
 
         let mut btn = base_button();
         if let Some(id) = self.test_id {
             btn = btn.test_id(&id);
+        }
+        if let Some(expanded) = self.expanded {
+            btn = btn.expanded(move || expanded());
         }
         let radius = match variant {
             ChipVariant::Filter => scale::radius::PILL,
@@ -824,6 +853,12 @@ impl IntoElement for Chip {
             .child(content);
         #[cfg(target_os = "windows")]
         let btn = if let Some(r) = &keyboard_ref {
+            btn.element_ref(r)
+        } else {
+            btn
+        };
+        #[cfg(not(target_os = "windows"))]
+        let btn = if let Some(r) = &focus_ref {
             btn.element_ref(r)
         } else {
             btn

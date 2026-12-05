@@ -213,44 +213,14 @@ pub(super) fn hook_cell(
         other => other,
     };
     let control_id = format!("agents.{event_slug}.{slug}");
-    let status = computed(move || {
-        let m = model.get();
-        let Some(h) = m.agents.hooks.as_ref().and_then(|h| h.of(vendor, event)) else {
-            return (ui::Status::Idle, Msg::AgentsMatrixStatusOff);
-        };
-        if h.malformed {
-            (ui::Status::Down, Msg::AgentsMatrixStatusMalformed)
-        } else if !h.installed {
-            (ui::Status::Idle, Msg::AgentsMatrixStatusOff)
-        } else if event == "prompt" && h.broken {
-            (ui::Status::Down, Msg::AgentsMatrixStatusBroken)
-        } else if !h.current {
-            (ui::Status::Warning, Msg::AgentsMatrixStatusOutdated)
-        } else {
-            (ui::Status::Ok, Msg::AgentsMatrixStatusOn)
-        }
-    });
     let cell = view()
         .w(px(width))
         .flex_shrink_0()
         .items_center()
         .justify_center()
-        .gap_1()
         .child(ui::switch_id(
             model, control_id, label, installed, disabled, change,
-        ))
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap_1()
-                .child(ui::status_dot(model, move || status.get().0))
-                .child(
-                    text(move || model.get().word(status.get().1))
-                        .text_size(px(scale::text::CAPTION))
-                        .text_color(move || palette(model).muted),
-                ),
-        );
+        ));
     ui::with_tooltip(model, cell, move || {
         let m = model.get();
         let detail = hook_detail(&m, vendor, event);

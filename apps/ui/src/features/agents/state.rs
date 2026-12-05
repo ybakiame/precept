@@ -258,26 +258,11 @@ pub(super) fn mcp_cell(model: Signal<Model>, agent: &'static Agent, width: f32) 
             .is_some_and(|e| e.installed)
     };
     let control_id = format!("agents.mcp.{}", client.replace('_', "-"));
-    let status = computed(move || {
-        let m = model.get();
-        let Some(entries) = m.agents.mcp.as_ref() else {
-            return (ui::Status::Idle, Msg::AgentsMatrixStatusOff);
-        };
-        match entries.get(client) {
-            Some(e) if e.malformed => (ui::Status::Down, Msg::AgentsMatrixStatusMalformed),
-            Some(e) if e.installed && (!e.current || e.migration.as_deref() == Some("pending")) => {
-                (ui::Status::Warning, Msg::AgentsMatrixStatusOutdated)
-            }
-            Some(e) if e.installed => (ui::Status::Ok, Msg::AgentsMatrixStatusOn),
-            _ => (ui::Status::Idle, Msg::AgentsMatrixStatusOff),
-        }
-    });
     let cell = view()
         .w(px(width))
         .flex_shrink_0()
         .items_center()
         .justify_center()
-        .gap_1()
         .child(ui::switch_id(
             model,
             control_id,
@@ -296,19 +281,7 @@ pub(super) fn mcp_cell(model: Signal<Model>, agent: &'static Agent, width: f32) 
                         .is_none_or(|e| !e.available || e.get(client).is_none_or(|s| s.malformed))
             },
             move |on| apply_mcp(model, client, on),
-        ))
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap_1()
-                .child(ui::status_dot(model, move || status.get().0))
-                .child(
-                    text(move || model.get().word(status.get().1))
-                        .text_size(px(scale::text::CAPTION))
-                        .text_color(move || palette(model).muted),
-                ),
-        );
+        ));
     ui::with_tooltip(model, cell, move || mcp_detail(&model.get(), client).into())
 }
 

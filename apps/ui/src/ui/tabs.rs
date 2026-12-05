@@ -60,7 +60,13 @@ impl Tabs {
         on_press: impl Fn() + 'static,
     ) -> Self {
         let label = label.into();
-        self.add_inner(None, Rc::new(move || label.clone()), selected, on_press)
+        self.add_inner(
+            None,
+            Rc::new(move || label.clone()),
+            None,
+            selected,
+            on_press,
+        )
     }
 
     /// Add a tab whose label stays current (a localized word).
@@ -70,7 +76,7 @@ impl Tabs {
         selected: impl Fn() -> bool + 'static,
         on_press: impl Fn() + 'static,
     ) -> Self {
-        self.add_inner(None, Rc::new(label), selected, on_press)
+        self.add_inner(None, Rc::new(label), None, selected, on_press)
     }
 
     /// Add a localized tab with a static automation id (never derived from
@@ -82,13 +88,34 @@ impl Tabs {
         selected: impl Fn() -> bool + 'static,
         on_press: impl Fn() + 'static,
     ) -> Self {
-        self.add_inner(Some(id.into()), Rc::new(label), selected, on_press)
+        self.add_inner(Some(id.into()), Rc::new(label), None, selected, on_press)
+    }
+
+    /// Add a localized tab with a static automation id and an optional live
+    /// count shown beside the label (hidden when `None`, never shown as 0 when
+    /// unobserved).
+    pub fn add_fn_id_count(
+        self,
+        id: impl Into<SharedString>,
+        label: impl Fn() -> SharedString + 'static,
+        count: impl Fn() -> Option<i64> + 'static,
+        selected: impl Fn() -> bool + 'static,
+        on_press: impl Fn() + 'static,
+    ) -> Self {
+        self.add_inner(
+            Some(id.into()),
+            Rc::new(label),
+            Some(Rc::new(count)),
+            selected,
+            on_press,
+        )
     }
 
     fn add_inner(
         mut self,
         id: Option<SharedString>,
         label: LabelFn,
+        count: Option<Rc<dyn Fn() -> Option<i64>>>,
         selected: impl Fn() -> bool + 'static,
         on_press: impl Fn() + 'static,
     ) -> Self {
@@ -98,10 +125,17 @@ impl Tabs {
         let color_sel = selected.clone();
         let weight_sel = selected.clone();
         let a11y_label = label.clone();
+        let a11y_count = count.clone();
         let compact = self.compact;
-        let tab = base_tab()
+        let mut tab = base_tab()
             .selected(move || selected())
-            .accessibility_label(move || Some(a11y_label()))
+            .accessibility_label(move || {
+                let name = a11y_label();
+                match a11y_count.as_ref().and_then(|c| c()) {
+                    Some(n) => Some(format!("{name}, {n}").into()),
+                    None => Some(name),
+                }
+            })
             .on_press(move || on_press())
             .style_when(
                 move || compact,
@@ -128,8 +162,26 @@ impl Tabs {
                 |s| s.font_weight(FontWeight::MEDIUM),
             )
             .hover(move |s| s.text_color(palette(model).text))
-            .focus(move |s| s.text_color(palette(model).text))
-            .child(text(move || label()));
+            .focus(move |s| s.text_color(palette(model).text));
+        tab = if let Some(count) = count {
+            let count_vis = count.clone();
+            tab.child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_1p5()
+                    .child(text(move || label()))
+                    .child(
+                        text(move || count().map(|n| n.to_string()).unwrap_or_default())
+                            .tabular_nums()
+                            .text_size(px(scale::text::CAPTION))
+                            .text_color(move || palette(model).muted)
+                            .style_when(move || count_vis().is_none(), |s| s.hidden()),
+                    ),
+            )
+        } else {
+            tab.child(text(move || label()))
+        };
         let tab = match id {
             Some(id) => tab.test_id(&id),
             None => tab,

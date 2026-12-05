@@ -148,8 +148,10 @@ mod tests {
         cfg.environment.idiom = nsh_core::platform::Idiom::Desktop;
         cfg.environment.os = nsh_core::platform::Os::Linux;
         let mut app = nsh_testing::Headless::start(cfg).unwrap();
+        app.wait_for("id:rules.filter.tags").unwrap();
+        app.press("id:rules.filter.tags").unwrap();
         app.wait_for("#git · 1").unwrap();
-        app.press("Tag colors…").unwrap();
+        app.press("id:rules.tag-colors").unwrap();
         app.wait_for("Tag colors").unwrap();
         app.wait_for("#language").unwrap();
         assert!(app.screen().shows("1 confirmed · Generated"));

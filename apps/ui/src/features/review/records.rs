@@ -121,27 +121,36 @@ pub(super) fn page_toolbar(model: Signal<Model>) -> impl IntoElement {
             }
         })
     };
+    let scope_count = |m: &Model, global: bool| -> Option<i64> {
+        let counted = if global {
+            m.review_count_personal
+        } else {
+            m.review_count_project
+        };
+        counted.or_else(|| {
+            (m.operator.mode == ReviewMode::Inbox && m.operator.global == global)
+                .then(|| {
+                    m.operator
+                        .queue
+                        .as_ref()
+                        .filter(|q| q.next_after_id.is_none())
+                        .map(|q| q.records.len() as i64)
+                })
+                .flatten()
+        })
+    };
     let inbox_tabs = ui::tabs(model)
-        .add_fn_id(
+        .add_fn_id_count(
             "review.scope.project",
-            move || {
-                let m = model.get();
-                match m.selected_project.as_deref() {
-                    Some(name) => format!(
-                        "{} · {}",
-                        m.word(Msg::ScopeThisProject),
-                        sanitize(&m.display_name(name), 32)
-                    )
-                    .into(),
-                    None => m.word(Msg::ScopeThisProject).into(),
-                }
-            },
+            move || model.get().word(Msg::ScopeThisProject).into(),
+            move || scope_count(&model.get(), false),
             move || !model.get().operator.global,
             move || set_scope(false),
         )
-        .add_fn_id(
+        .add_fn_id_count(
             "review.scope.personal",
             move || model.get().word(Msg::ScopePersonal).into(),
+            move || scope_count(&model.get(), true),
             move || model.get().operator.global,
             move || set_scope(true),
         );

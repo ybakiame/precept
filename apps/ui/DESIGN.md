@@ -500,7 +500,7 @@ work is called done. "RM" is what reduced motion does.
 | Dashboard fact strip hover / press | Each clickable fact uses shared feedback (`FAST` on `SETTLE`), hover/press wash and `focus-visible` ring without layout shift; narrow viewports wrap to 2 columns without animation | Instant |
 | Dashboard Work in progress row hover / press | Interactive session and handoff rows use shared `list_row` hover/press wash (`FAST` on `SETTLE`) and `focus-visible` ring without layout shift | Instant |
 | Agents "Not set up" chip pressed | Harness row joins the matrix in place and its chip leaves the footer; no entrance replay | Appears |
-| Agents matrix cell switch toggled | Shared switch track and thumb transition (`FAST`); disabled during write; status dot and word update in place | Instant |
+| Agents matrix cell switch toggled | Shared switch track and thumb transition (`FAST`); disabled during write; harness row status updates in place | Instant |
 | Agents `Update entries…` running | Invoking button dims, holds its width and shows a turning spinner; inline outdated row clears on completion | Spinner rests |
 
 **Rules, Personal preferences, Review**
@@ -509,6 +509,7 @@ work is called done. "RM" is what reduced motion does.
 | --- | --- | --- |
 | Rules view changes (Effective ↔ Built-in ↔ Personal ↔ Project conventions) | Each view draws the segmented control in the same place, so its selection appears at once on the new view. The page uses the shared page change | Appears |
 | Rules Effective state filter chip toggled (`Applies` / `Off` / `Overridden`) | Shared chip press feedback (`FAST` on `SETTLE`) and selection border/tint; table rows replace in place without entrance replay | Instant |
+| Rules Tags filter popover opens / closes | Shared anchored popup fades and scales in (`SLOW`, 0.97 → 1) and fades out (`BASE`); Escape closes and restores focus to the Tags chip | Appears / disappears |
 | Review scope tab or filter input changes | Scope tabs slide their native selection fill; grouped hairline rows narrow in place without entrance replay | Instant |
 | Review suggestion row selected | Row takes `inset` fill (`FAST`); single trailing decision sheet presents from the trailing edge over a fading scrim with pinned Confirm / Reject footer | Appears |
 | Built-in default or workspace override changes | The switch uses the shared `FAST` track and thumb transitions. The segmented control uses its native selection indicator. Controls are disabled during the write and refreshed counts and sources appear in place | Instant |

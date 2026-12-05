@@ -404,10 +404,14 @@ fn empty_queue_is_a_valid_state_never_unavailable() {
 #[test]
 fn review_copy_ships_in_english_and_chinese() {
     let mut app = start::<QueueConsole>();
-    app.wait_for("Personal · all projects").unwrap();
+    app.wait_for("This project").unwrap();
+    app.wait_for("Personal").unwrap();
+    // Scope tab carries the observed count for the loaded scope.
+    assert!(app.screen().shows("1"));
     app.wait_for("Show full digest").unwrap();
     app.press_key("mod+l").unwrap();
-    app.wait_for("个人 · 所有项目").unwrap();
+    app.wait_for("本项目").unwrap();
+    app.wait_for("个人").unwrap();
     app.wait_for("显示完整摘要").unwrap();
     app.wait_for("该记录尚无决定历史").unwrap();
 }

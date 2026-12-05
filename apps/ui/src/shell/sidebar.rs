@@ -53,6 +53,7 @@ fn status_row(model: Signal<Model>) -> impl IntoElement {
         })
         .variant(ui::ButtonVariant::Ghost)
         .size(ui::ButtonSize::Small)
+        .blur_on_pointer_press()
         .full_width()
         .leading(ui::status_dot(model, move || state.get()))
         .tooltip(ui::tooltip(model, status_details(model)))
@@ -152,18 +153,15 @@ fn destination(model: Signal<Model>, item: Destination, path: &'static str) -> A
                 .text_color(move || palette(model).muted)
                 .into_element()
         });
-        return ui::button(model, "")
-            .test_id(item.test_id())
-            .label_fn(move || model.get().word(label_msg).into())
-            .variant(ui::ButtonVariant::Ghost)
-            .icon(path)
-            .accent_selected_icon()
-            .full_width()
-            .selected(move || sidebar_key(current(&model.get())) == item)
-            .quiet_selection(move || !compact())
-            .trailing(trailing)
-            .on_press(move || go(model, item))
-            .into_element();
+        return ui::nav_item_trailing(
+            model,
+            ui::NavIdentity::new(item.test_id(), path),
+            move || model.get().word(label_msg).into(),
+            trailing,
+            move || sidebar_key(current(&model.get())) == item,
+            move || go(model, item),
+        )
+        .into_element();
     }
     if item == Destination::Agents {
         let attention = computed(move || {
@@ -180,18 +178,15 @@ fn destination(model: Signal<Model>, item: Destination, path: &'static str) -> A
             }
             ui::status_dot(model, || ui::Status::Warning).into_element()
         });
-        return ui::button(model, "")
-            .test_id(item.test_id())
-            .label_fn(move || model.get().word(label_msg).into())
-            .variant(ui::ButtonVariant::Ghost)
-            .icon(path)
-            .accent_selected_icon()
-            .full_width()
-            .selected(move || sidebar_key(current(&model.get())) == item)
-            .quiet_selection(move || !compact())
-            .trailing(trailing)
-            .on_press(move || go(model, item))
-            .into_element();
+        return ui::nav_item_trailing(
+            model,
+            ui::NavIdentity::new(item.test_id(), path),
+            move || model.get().word(label_msg).into(),
+            trailing,
+            move || sidebar_key(current(&model.get())) == item,
+            move || go(model, item),
+        )
+        .into_element();
     }
     ui::nav_item(
         model,

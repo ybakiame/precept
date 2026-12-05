@@ -124,10 +124,12 @@ Organize navigation around two main groups plus utilities:
   **Runtime checks** unites **Connection** and **Profile** as two step
   tabs with live completion indicators and a one-line status sentence first
   (for example `Connected to archlinux · Profile selected · writes on`).
-  Connection presents its target choices and checks as hairline lists with
-  status dots and words; **Check again** stays beside the Checks heading and
-  manual coordinates stay behind **Advanced**. Each screen has at most one
-  primary commitment. **Workspaces** is a separate management page directly
+  Connection presents its target choices and checks as hairline lists with check
+  icons and words for OK states (and status dots for warnings or errors);
+  **Check again** and **Advanced** sit beside the Checks heading, **Daemon
+  service** includes its version, **Daemon** shows its answer time, and each WSL
+  distribution row shows its observed state on the right. Each screen has at
+  most one primary commitment. **Workspaces** is a separate management page directly
   below Runtime checks, strictly for registration, editing (a display name,
   and the new folder of a moved project) and removal. It leads with the
   observed registration state and one primary **Add workspace…**. Each
@@ -217,9 +219,9 @@ when none are connected yet) across seven columns (**Harness**, **MCP tools**,
 **Session briefing**, **Tool gate**, **Read warning**, **Compaction**, **Correction**).
 Each harness cell shows its status dot, name, and live connection level (`Hooks + MCP`,
 `Hooks only`, `MCP only`, `Not connected`, `Not checked`, or `Entries outdated` /
-`Entries broken`). Supported integration cells pair a switch with a status dot and word
-(`On`, `Off`, `Outdated`, `Broken`, `Malformed`), keeping file paths and explanations in
-tooltips; unsupported cells show `—` (`Not supported`). Unconnected harnesses stay folded
+`Entries broken`). Supported integration cells render only the switch (its
+accessible name and state carry on/off, while file paths and outdated/broken
+explanations live in tooltips); unsupported cells show `—` (`Not supported`). Unconnected harnesses stay folded
 in the matrix footer's **Not set up** chip strip (`+`) and join the matrix when added:
 
 - **Claude Code** (`~/.claude.json`, `~/.claude/settings.json`), **Qoder**
@@ -431,11 +433,13 @@ presents rules in one unified table-like hairline list (**Rule**, **Source**,
 **Limits values**, **Outranked** (naming the rule that wins the key), **Replaced by
 repository**, **Off**, **Applies elsewhere**, and the states that wait for the operator:
 **Conflict**, **Uncommitted**, and **Value not allowed**. Quiet filter chips (**Applies**,
-**Off**, **Overridden**) lead the view above tag filter toggles. Under **Applies**,
+**Off**, **Overridden**) sit beside one **Tags** filter chip whose anchored popover
+holds tag filter toggles and **Tag colors…** (the search input also accepts `#tag`). Under **Applies**,
 **Needs a decision** (when present), **Repository rules** (committed `.precept/rules`
 files with path, check result, enforcement, guard count, and uncommitted/invalid file
-notes), virtualized **Preferences**, and **Built-in · on of total** (with a trailing
-**Manage built-ins** link) share one hairline surface. Pressing any rule row opens its
+notes), virtualized **Preferences**, and **Built-in · on of total** (showing source
+**Built-in**, with whether it comes from the personal default or this project in the
+row tooltip and detail dialog, plus a trailing **Manage built-ins** link) share one hairline surface. Pressing any rule row opens its
 detail dialog (rendered Markdown, where it applies, tags, **Copy text**, **Close**).
 Without a request the resolution has no selector, so a rule limited to some agents,
 languages, paths or tasks counts as reaching them. Resolution is read again when the
@@ -456,7 +460,7 @@ workspace must also turn on its pre-tool gate for an enabled built-in hard guard
 apply.
 
 Review lists waiting suggestions as hairline rows grouped by scope, with a segmented
-scope switcher (**This project** / **Personal**) and filter input. Each row shows its
+scope switcher (**This project** / **Personal**, each carrying its observed count) and filter input. Each row shows its
 key, number/revision, value preview, tags, origin and relative updated time. Selecting a
 row opens a single trailing decision sheet showing **Updates #N** diff or **Rule text**,
 **Where it applies**, **Checks** (peer demotions, duplicates/similar records, retained

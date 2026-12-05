@@ -31,8 +31,10 @@ impl Model {
             handoff_list_epoch: None,
             agents: Default::default(),
             distributions: None,
+            distribution_notes: BTreeMap::new(),
             probe: Probe::Idle,
             probe_epoch: 0,
+            probe_duration_ms: None,
             connection_advanced: false,
             project_add: Default::default(),
             project_remove: None,
@@ -40,6 +42,8 @@ impl Model {
             profile_setup: Default::default(),
             profile_info: Default::default(),
             review_count: None,
+            review_count_personal: None,
+            review_count_project: None,
             keymap: Default::default(),
             shortcuts_open: false,
             shortcut_recording: None,
@@ -79,6 +83,7 @@ impl Model {
             detail_focus: false,
             filter: String::new(),
             tag_filter: Vec::new(),
+            rules_tags_open: false,
             tag_colors: BTreeMap::new(),
             tag_colors_open: false,
             live: false,
@@ -128,12 +133,19 @@ impl Model {
     /// draft; returns the epoch its result must carry.
     pub fn begin_probe(&mut self, starting: bool) -> u64 {
         self.probe_epoch = self.probe_epoch.wrapping_add(1);
+        self.probe_duration_ms = None;
         self.probe = if starting {
             Probe::Starting
         } else {
             Probe::Checking
         };
         self.probe_epoch
+    }
+    /// Records the observed round-trip duration for a probe epoch.
+    pub fn record_probe_duration(&mut self, epoch: u64, duration_ms: u64) {
+        if epoch == self.probe_epoch {
+            self.probe_duration_ms = Some(duration_ms);
+        }
     }
     /// A discovery result. Ignored if a newer check started since; a valid
     /// report fills the draft's coordinates for its target.
@@ -146,11 +158,19 @@ impl Model {
             return;
         }
         let wsl = self.connection_draft.target == connection::Target::Wsl;
+        let distribution = self.connection_draft.distribution.clone();
         self.probe = match result {
             Ok(d) if d.validate(wsl) => {
                 if wsl {
-                    let distribution = self.connection_draft.distribution.clone();
                     d.fill_wsl(&mut self.connection_draft, &distribution);
+                    if !distribution.is_empty() {
+                        let note = if d.unit_installed {
+                            DistributionNote::Daemon(d.release.clone())
+                        } else {
+                            DistributionNote::NoDaemon
+                        };
+                        self.distribution_notes.insert(distribution, note);
+                    }
                 } else {
                     d.fill_local(&mut self.connection_draft);
                 }
@@ -158,7 +178,21 @@ impl Model {
                 Probe::Found(d)
             }
             Ok(_) => Probe::Failed(connection::discovery_status::INVALID_REPORT),
-            Err(e) => Probe::Failed(e),
+            Err(e) => {
+                if wsl
+                    && !distribution.is_empty()
+                    && matches!(
+                        e,
+                        connection::discovery_status::NO_UNIT
+                            | connection::discovery_status::NO_EXECUTABLE
+                            | connection::wsl_status::HELPER_MISSING
+                    )
+                {
+                    self.distribution_notes
+                        .insert(distribution, DistributionNote::NoDaemon);
+                }
+                Probe::Failed(e)
+            }
         };
     }
     /// A manual edit of the draft. An in-flight check can no longer overwrite it.
@@ -179,6 +213,7 @@ impl Model {
         self.connection_invalid = false;
         self.probe_epoch = self.probe_epoch.wrapping_add(1);
         self.probe = Probe::Idle;
+        self.probe_duration_ms = None;
     }
     /// A target transition invalidates pending reads, scope, evidence and timestamps together.
     pub fn apply_connection(&mut self) -> bool {

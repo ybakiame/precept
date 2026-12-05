@@ -95,6 +95,130 @@ pub fn tag_toggle(
         .on_press(on_press)
 }
 
+/// A filter chip ("Tags" or "Tags · N") whose anchored popover holds all tag
+/// filter toggles and the "Tag colors…" action. Escape closes the popover and
+/// restores focus to the trigger chip.
+pub fn tag_filter_popover(
+    model: Signal<Model>,
+    counts: Vec<(String, usize)>,
+    on_colors: impl Fn() + 'static,
+) -> AnyElement {
+    let trigger_ref = element_ref();
+    let on_colors = Rc::new(on_colors);
+    let trigger = super::chip(model, "")
+        .variant(super::ChipVariant::Filter)
+        .test_id("rules.filter.tags")
+        .trailing_icon(super::icons::CHEVRON_DOWN)
+        .focus_ref(trigger_ref)
+        .expanded(move || Some(model.get().rules_tags_open))
+        .selected(move || {
+            let m = model.get();
+            !m.tag_filter.is_empty() || m.rules_tags_open
+        })
+        .label_fn(move || {
+            let m = model.get();
+            let base = m.word(Msg::RulesFilterTags);
+            let n = m.tag_filter.len();
+            if n > 0 {
+                format!("{base} · {n}").into()
+            } else {
+                base.into()
+            }
+        })
+        .spoken(move || {
+            let m = model.get();
+            let base = m.word(Msg::TagFilter);
+            let n = m.tag_filter.len();
+            if n > 0 {
+                format!("{base}, {n}").into()
+            } else {
+                base.into()
+            }
+        });
+
+    let toggles: AnyElement = if counts.is_empty() {
+        text(move || model.get().word(Msg::RulesNoTags))
+            .text_size(px(scale::text::CAPTION))
+            .text_color(move || palette(model).muted)
+            .into_element()
+    } else {
+        let mut row = view().flex_row().flex_wrap().items_center().gap_1().child(
+            super::button(model, "")
+                .label_fn(move || model.get().word(Msg::TagsAll).into())
+                .size(super::ButtonSize::Small)
+                .variant(super::ButtonVariant::Ghost)
+                .selected(move || model.get().tag_filter.is_empty())
+                .on_press(move || model.update(|m| m.clear_tags())),
+        );
+        for (name, count) in counts {
+            let (is, toggle) = (name.clone(), name.clone());
+            row = row.child(tag_toggle(
+                model,
+                &name,
+                count,
+                move || model.get().tag_filter.contains(&is),
+                move || model.update(|m| m.toggle_tag(&toggle)),
+            ));
+        }
+        view()
+            .gap_1p5()
+            .child(row)
+            .child(
+                text(move || model.get().word(Msg::TagFilterHelp))
+                    .style_when(move || model.get().tag_filter.len() <= 1, |s| s.hidden())
+                    .text_size(px(scale::text::CAPTION))
+                    .text_color(move || palette(model).muted),
+            )
+            .into_element()
+    };
+
+    let colors_btn = super::button(model, "")
+        .test_id("rules.tag-colors")
+        .label_fn(move || model.get().word(Msg::TagColorsOpen).into())
+        .size(super::ButtonSize::Small)
+        .variant(super::ButtonVariant::Ghost)
+        .icon(super::icons::TAG)
+        .full_width()
+        .on_press(move || {
+            model.update(|m| m.rules_tags_open = false);
+            on_colors();
+        });
+
+    let body = view()
+        .w_full()
+        .gap_2()
+        .child(toggles)
+        .child(
+            view()
+                .h(px(1.0))
+                .w_full()
+                .bg(move || palette(model).hairline),
+        )
+        .child(colors_btn);
+
+    let apply_popup = super::menu::popup(model);
+    popover()
+        .open(move || Some(model.get().rules_tags_open))
+        .placement(Placement::Bottom)
+        .align(Align::Start)
+        .offset(px(4.0))
+        .margin(px(8.0))
+        .on_open_change(move |event: &PopoverEvent| {
+            if let PopoverEvent::OpenChange(next, reason) = event {
+                model.update(|m| m.rules_tags_open = *next);
+                if !next && *reason == OpenChangeReason::Cancel {
+                    trigger_ref.focus();
+                }
+            }
+        })
+        .popup_style(move |s| apply_popup(s).w(px(320.0)).p_3().gap_2())
+        .popup_starting_style(super::menu::popup_start)
+        .popup_ending_style(super::menu::popup_end)
+        .trigger(trigger)
+        .child(body)
+        .into_element()
+}
+
 type TagsFn = Rc<dyn Fn() -> Vec<String>>;
 type OpenChangeFn = Rc<dyn Fn(bool)>;
 

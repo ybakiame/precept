@@ -101,10 +101,14 @@ pub(crate) fn read(model: Signal<Model>) {
 }
 
 /// Counts the suggestions waiting (personal, then the selected project's) for
-/// the sidebar. Any refusal leaves the count unknown, never zero.
+/// the sidebar and Review scope tabs. Any refusal leaves the count unknown, never zero.
 pub(crate) fn count(model: Signal<Model>) {
     if !model.get_untracked().live {
-        model.update(|m| m.review_count = None);
+        model.update(|m| {
+            m.review_count = None;
+            m.review_count_personal = None;
+            m.review_count_project = None;
+        });
         return;
     }
     let suggested = |r: Result<serde_json::Value, &'static str>| {
@@ -123,9 +127,13 @@ pub(crate) fn count(model: Signal<Model>) {
             }
             let Some(personal) = suggested(r) else {
                 m.review_count = None;
+                m.review_count_personal = None;
+                m.review_count_project = None;
                 return;
             };
+            m.review_count_personal = Some(personal);
             let Some(project) = m.selected_project.clone() else {
+                m.review_count_project = None;
                 m.review_count = Some(personal);
                 return;
             };
@@ -140,7 +148,9 @@ pub(crate) fn count(model: Signal<Model>) {
                         serde_json::json!({ "scope": { "kind": "project", "name": project } }),
                         move |_, m, r| {
                             if m.epoch == epoch {
-                                m.review_count = suggested(r).map(|p| p + personal);
+                                let proj = suggested(r);
+                                m.review_count_project = proj;
+                                m.review_count = proj.map(|p| p + personal);
                             }
                         },
                     );
@@ -469,7 +479,11 @@ pub(crate) fn section(model: Signal<Model>, show_next: bool) -> impl IntoElement
                     ui::list(model)
                         .row(
                             ui::list_row(model)
-                                .child(ui::status_dot(model, || ui::Status::Ok))
+                                .child(
+                                    view()
+                                        .text_color(move || palette(model).success)
+                                        .child(ui::icon::glyph(icons::CHECK, scale::icon::SM)),
+                                )
                                 .child(
                                     view()
                                         .flex_1()
@@ -527,17 +541,42 @@ pub(crate) fn section(model: Signal<Model>, show_next: bool) -> impl IntoElement
                                             view()
                                                 .flex_row()
                                                 .items_center()
-                                                .gap_2()
-                                                .child(ui::status_dot(model, move || {
+                                                .gap_1p5()
+                                                .child(dynamic(move || {
                                                     if writes_on() {
-                                                        ui::Status::Ok
+                                                        view()
+                                                            .text_color(move || {
+                                                                palette(model).success
+                                                            })
+                                                            .child(ui::icon::glyph(
+                                                                icons::CHECK,
+                                                                scale::icon::SM,
+                                                            ))
+                                                            .into_element()
                                                     } else {
-                                                        ui::Status::Warning
+                                                        ui::status_dot(model, || {
+                                                            ui::Status::Warning
+                                                        })
+                                                        .into_element()
                                                     }
                                                 }))
-                                                .child(text(move || {
-                                                    model.get().word(writes_word(&model.get()))
-                                                })),
+                                                .child(
+                                                    text(move || {
+                                                        model.get().word(writes_word(&model.get()))
+                                                    })
+                                                    .text_size(px(scale::text::CAPTION))
+                                                    .style_when(writes_on, |s| {
+                                                        s.font_weight(FontWeight::MEDIUM)
+                                                    })
+                                                    .text_color(move || {
+                                                        let p = palette(model);
+                                                        if writes_on() {
+                                                            p.success
+                                                        } else {
+                                                            p.warning
+                                                        }
+                                                    }),
+                                                ),
                                         )
                                         .child(ui::switch_id(
                                             model,

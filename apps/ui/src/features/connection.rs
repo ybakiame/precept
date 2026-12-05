@@ -11,7 +11,7 @@
 //! for the next launch. No shell, TCP or credential crosses any boundary.
 use crate::*;
 use precept_ui_core::{
-    Probe,
+    DistributionNote, Probe,
     connection::{Connection, DaemonStatus, Discovery, Target, discovery_status, wsl_status},
     i18n::Msg,
 };
@@ -69,10 +69,15 @@ fn check(model: Signal<Model>, start: bool) {
         // Starting rebuilds the dynamic result region and its Start button;
         // the probe must outlive that region rather than be cancelled with it.
         spawn(async move {
+            let started = std::time::Instant::now();
             let result = blocking(move || probe(&draft, start))
                 .await
                 .unwrap_or(Err(wsl_status::LAUNCH_FAILED));
-            model.update(|m| m.finish_probe(epoch, result));
+            let elapsed_ms = started.elapsed().as_millis() as u64;
+            model.update(|m| {
+                m.finish_probe(epoch, result);
+                m.record_probe_duration(epoch, elapsed_ms);
+            });
         });
     });
     #[cfg(not(feature = "ipc"))]
@@ -235,16 +240,23 @@ pub(crate) fn connection(model: Signal<Model>, show_next: bool) -> impl IntoElem
     let target = computed(move || model.get().connection_draft.target);
     view()
         .w_full()
-        .gap_4()
+        .gap_6()
         .max_w(px(scale::layout::SETUP))
         .child(
             ui::section_fn(model, word(model, Msg::ConnectionTargetSection))
                 .trailing(targets)
                 .child(dynamic(move || {
                     let target = target.get();
-                    untracked(|| body(model, target, show_next, advanced_open))
+                    untracked(|| target_body(model, target, show_next))
                 })),
         )
+        .child(dynamic(move || {
+            let target = target.get();
+            if target == Target::Synthetic {
+                return crate::ui::nothing();
+            }
+            untracked(|| runtime_checks_body(model, target, show_next, advanced_open))
+        }))
         .child(
             view()
                 .gap_1()
@@ -310,12 +322,7 @@ pub(crate) fn connection(model: Signal<Model>, show_next: bool) -> impl IntoElem
         )
 }
 
-fn body(
-    model: Signal<Model>,
-    target: Target,
-    show_next: bool,
-    advanced_open: Signal<bool>,
-) -> AnyElement {
+fn target_body(model: Signal<Model>, target: Target, show_next: bool) -> AnyElement {
     match target {
         Target::Synthetic => view()
             .gap_4()
@@ -333,26 +340,66 @@ fn body(
                     .on_press(move || apply(model)),
             )
             .into_element(),
-        _ => {
-            let mut page = view().gap_6();
-            if target == Target::Wsl {
-                page = page.child(distributions(model));
-            }
-            if discoverable(target) {
-                page = page.child(checks(model));
-            } else {
-                page = page.child(caption(model, |_| Some(Msg::LocalManual)));
-            }
-            page.child(actions(model, show_next))
-                .child(advanced(model, target, advanced_open))
-                .into_element()
+        Target::Wsl => distributions(model).into_element(),
+        Target::Local if !discoverable(target) => {
+            caption(model, |_| Some(Msg::LocalManual)).into_element()
         }
+        Target::Local => crate::ui::nothing(),
+    }
+}
+
+fn runtime_checks_body(
+    model: Signal<Model>,
+    target: Target,
+    show_next: bool,
+    advanced_open: Signal<bool>,
+) -> AnyElement {
+    let mut section = view().gap_4();
+    if discoverable(target) {
+        section = section.child(checks(model, advanced_open));
+    } else {
+        section = section.child(
+            view()
+                .flex_row()
+                .justify_end()
+                .child(advanced_toggle(model, advanced_open)),
+        );
+    }
+    section
+        .child(advanced_panel(model, target, advanced_open))
+        .child(actions(model, show_next))
+        .into_element()
+}
+
+fn rescan_button(model: Signal<Model>) -> impl IntoElement {
+    button(model, "")
+        .test_id("connection.rescan")
+        .label_fn(word(model, Msg::Rescan))
+        .size(ButtonSize::Small)
+        .on_press(move || {
+            model.update(|m| {
+                m.distributions = None;
+                m.distribution_notes.clear();
+            });
+            list_distributions(model);
+        })
+}
+
+fn distribution_detail(m: &Model, name: &str, index: usize) -> SharedString {
+    match m.distribution_notes.get(name) {
+        Some(DistributionNote::Daemon(version)) if !version.is_empty() => m
+            .word(Msg::DistributionDaemon)
+            .replace("{version}", version)
+            .into(),
+        Some(DistributionNote::NoDaemon) => m.word(Msg::DistributionNoDaemon).into(),
+        _ if index == 0 => m.word(Msg::DistributionDefault).into(),
+        _ => SharedString::default(),
     }
 }
 
 fn distributions(model: Signal<Model>) -> impl IntoElement {
     let listed = computed(move || model.get().distributions.clone());
-    let list = dynamic(move || match &listed.get() {
+    dynamic(move || match &listed.get() {
         None => ui::list(model)
             .row(ui::list_row(model).child(checking(model)))
             .into_element(),
@@ -362,41 +409,46 @@ fn distributions(model: Signal<Model>) -> impl IntoElement {
                 .row(
                     ui::list_row(model)
                         .child(ui::status_dot(model, || ui::Status::Down))
-                        .child(caption(model, move |_| wsl_status::message(reason))),
+                        .child(
+                            view()
+                                .flex_1()
+                                .min_w_0()
+                                .child(caption(model, move |_| wsl_status::message(reason))),
+                        )
+                        .trailing(rescan_button(model)),
                 )
                 .into_element()
         }
         Some(Ok(names)) if names.is_empty() => ui::list(model)
-            .row(ui::list_row(model).child(caption(model, |_| Some(Msg::NoDistributions))))
+            .row(
+                ui::list_row(model)
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w_0()
+                            .child(caption(model, |_| Some(Msg::NoDistributions))),
+                    )
+                    .trailing(rescan_button(model)),
+            )
             .into_element(),
         Some(Ok(names)) => {
             let mut group = radio_group(model, word(model, Msg::DistributionList)).listed();
-            for name in names.clone() {
+            for (index, name) in names.iter().cloned().enumerate() {
                 let chosen = name.clone();
                 let visible = name.clone();
+                let detail_name = name.clone();
                 let checked = name.clone();
-                group = group.option_fn_id(
+                group = group.option_fn_id_detail(
                     "connection.distribution",
                     move || visible.clone().into(),
+                    move || distribution_detail(&model.get(), &detail_name, index),
                     move || model.get().connection_draft.distribution == checked,
                     move || select(model, Target::Wsl, Some(&chosen)),
                 );
             }
             group.into_element()
         }
-    });
-    ui::section_fn(model, word(model, Msg::DistributionList))
-        .trailing(
-            button(model, "")
-                .test_id("connection.rescan")
-                .label_fn(word(model, Msg::Rescan))
-                .size(ButtonSize::Small)
-                .on_press(move || {
-                    model.update(|m| m.distributions = None);
-                    list_distributions(model);
-                }),
-        )
-        .child(list)
+    })
 }
 
 fn install_action(model: Signal<Model>, show: bool) -> Option<AnyElement> {
@@ -457,11 +509,23 @@ fn labeled_row(
         view()
             .flex_row()
             .items_center()
-            .gap_2()
-            .child(ui::status_dot(model, move || status))
+            .gap_1p5()
+            .child(if variant == BadgeVariant::Success {
+                view()
+                    .text_color(move || palette(model).success)
+                    .child(ui::icon::glyph(icons::CHECK, scale::icon::SM))
+                    .into_element()
+            } else {
+                ui::status_dot(model, move || status).into_element()
+            })
             .child(
                 text(state)
                     .text_size(px(scale::text::CAPTION))
+                    .font_weight(if variant == BadgeVariant::Success {
+                        FontWeight::MEDIUM
+                    } else {
+                        FontWeight::NORMAL
+                    })
                     .text_color(move || state_color),
             ),
     );
@@ -471,7 +535,22 @@ fn labeled_row(
     row.into_element()
 }
 
-fn checks(model: Signal<Model>) -> impl IntoElement {
+fn advanced_toggle(model: Signal<Model>, open: Signal<bool>) -> impl IntoElement {
+    button(model, "")
+        .test_id("connection.advanced")
+        .label_fn(word(model, Msg::AdvancedFields))
+        .variant(ButtonVariant::Ghost)
+        .size(ButtonSize::Small)
+        .expanded(move || Some(open.get()))
+        .selected(move || open.get())
+        .on_press(move || {
+            let next = !open.get();
+            open.set(next);
+            model.update(|m| m.connection_advanced = next);
+        })
+}
+
+fn checks(model: Signal<Model>, advanced_open: Signal<bool>) -> impl IntoElement {
     let state = computed(move || {
         let m = model.get();
         let unchosen =
@@ -479,6 +558,12 @@ fn checks(model: Signal<Model>) -> impl IntoElement {
         // The probe is a snapshot; a Profile selected since it ran (observed
         // by the live `profile.info` read) must not still read "None selected".
         let selected = m.profile_info.as_ref().map(|i| i.selected);
+        let remembered = m.profile_info.as_ref().is_some_and(|i| i.remembered);
+        let answer_ms = m.probe_duration_ms.or_else(|| {
+            (m.live && m.connection == m.connection_draft)
+                .then_some(m.last_duration_ms)
+                .flatten()
+        });
         let installable = m.connection_draft.target == Target::Wsl
             && match &m.probe {
                 Probe::Failed(reason) => [
@@ -492,10 +577,18 @@ fn checks(model: Signal<Model>) -> impl IntoElement {
                 Probe::Found(discovery) => discovery.needs_install(),
                 _ => false,
             };
-        (m.probe.clone(), unchosen, selected, installable)
+        (
+            m.probe.clone(),
+            unchosen,
+            selected,
+            remembered,
+            answer_ms,
+            installable,
+            m.locale,
+        )
     });
     let rows = dynamic(move || {
-        let (probe, unchosen, selected, installable) = state.get();
+        let (probe, unchosen, selected, remembered, answer_ms, installable, _) = state.get();
         let reveal = ui::motion::reveal();
         if let Probe::Found(d) = &probe {
             return view()
@@ -504,6 +597,8 @@ fn checks(model: Signal<Model>) -> impl IntoElement {
                     model,
                     d,
                     selected,
+                    remembered,
+                    answer_ms,
                     install_action(model, installable),
                 ))
                 .into_element();
@@ -542,17 +637,24 @@ fn checks(model: Signal<Model>) -> impl IntoElement {
     let busy = move || matches!(model.get().probe, Probe::Checking | Probe::Starting);
     ui::section_fn(model, word(model, Msg::Checks))
         .trailing(
-            button(model, "")
-                .test_id("connection.check-again")
-                .label_fn(word(model, Msg::CheckAgain))
-                .size(ButtonSize::Small)
-                .loading(busy)
-                .disabled(move || {
-                    let m = model.get();
-                    m.connection_draft.target == Target::Wsl
-                        && m.connection_draft.distribution.is_empty()
-                })
-                .on_press(move || check(model, false)),
+            view()
+                .flex_row()
+                .items_center()
+                .gap_1()
+                .child(
+                    button(model, "")
+                        .test_id("connection.check-again")
+                        .label_fn(word(model, Msg::CheckAgain))
+                        .size(ButtonSize::Small)
+                        .loading(busy)
+                        .disabled(move || {
+                            let m = model.get();
+                            m.connection_draft.target == Target::Wsl
+                                && m.connection_draft.distribution.is_empty()
+                        })
+                        .on_press(move || check(model, false)),
+                )
+                .child(advanced_toggle(model, advanced_open)),
         )
         .child(rows)
 }
@@ -561,11 +663,14 @@ fn found(
     model: Signal<Model>,
     d: &Discovery,
     observed: Option<bool>,
+    remembered: bool,
+    answer_ms: Option<u64>,
     install: Option<AnyElement>,
 ) -> AnyElement {
     use BadgeVariant::{Danger, Neutral, Success, Warning};
-    let windows_local =
-        cfg!(target_os = "windows") && model.get().connection_draft.target == Target::Local;
+    let m = model.get_untracked();
+    let windows_local = cfg!(target_os = "windows") && m.connection_draft.target == Target::Local;
+    let wsl_target = m.connection_draft.target == Target::Wsl;
     let systemd = (!windows_local).then(|| {
         if d.systemd {
             row(
@@ -593,12 +698,18 @@ fn found(
         Msg::CheckService
     };
     let service = if d.unit_installed {
-        row(
+        let label = if d.release.is_empty() {
+            m.word(Msg::StateInstalled).to_owned()
+        } else {
+            format!("{} · v{}", m.word(Msg::StateInstalled), d.release)
+        };
+        let outdated = wsl_target && !d.current();
+        labeled_row(
             model,
             service_name,
-            Msg::StateInstalled,
-            Success,
-            None,
+            label,
+            if outdated { Warning } else { Success },
+            outdated.then_some(Msg::HintReleaseOutdated),
             None,
         )
     } else {
@@ -615,33 +726,21 @@ fn found(
             None,
         )
     };
-    // The installed release, for a WSL installation (a local one is this build).
-    let release =
-        (model.get().connection_draft.target == Target::Wsl && d.unit_installed).then(|| {
-            let current = d.current();
-            labeled_row(
-                model,
-                Msg::CheckRelease,
-                format!("v{}", d.release),
-                if current { Success } else { Warning },
-                (!current).then_some(Msg::HintReleaseOutdated),
-                None,
-            )
-        });
     let startable = if windows_local {
         d.unit_installed
     } else {
         d.systemd && d.unit_installed
     };
     let daemon = match d.daemon {
-        DaemonStatus::Ready { .. } => row(
-            model,
-            Msg::CheckDaemon,
-            Msg::StateRunning,
-            Success,
-            None,
-            None,
-        ),
+        DaemonStatus::Ready { .. } => {
+            let label = match answer_ms {
+                Some(ms) => m
+                    .word(Msg::StateAnsweringMs)
+                    .replace("{ms}", &ms.to_string()),
+                None => m.word(Msg::StateAnswering).to_owned(),
+            };
+            labeled_row(model, Msg::CheckDaemon, label, Success, None, None)
+        }
         DaemonStatus::Refused => row(
             model,
             Msg::CheckDaemon,
@@ -682,7 +781,11 @@ fn found(
         } => row(
             model,
             Msg::CheckProfile,
-            Msg::StateSelected,
+            if remembered {
+                Msg::StateSelectedAtStart
+            } else {
+                Msg::StateSelected
+            },
             Success,
             None,
             None,
@@ -718,11 +821,7 @@ fn found(
     if let Some(row) = systemd {
         list = list.row(row);
     }
-    list = list.row(service);
-    if let Some(row) = release {
-        list = list.row(row);
-    }
-    list = list.row(daemon).row(profile);
+    list = list.row(service).row(daemon).row(profile);
     if let Some(action) = install {
         list = list.row(ui::list_row(model).child(action));
     }
@@ -741,35 +840,29 @@ fn actions(model: Signal<Model>, show_next: bool) -> impl IntoElement {
         let m = model.get();
         m.live && m.connection == m.connection_draft
     };
-    let row = view().flex_row().items_center().gap_2();
-    row.child(dynamic(move || {
-        button(model, "")
-            .test_id("connection.connect")
-            .label_fn(move || {
-                // Already connected with these settings: pressing it reconnects.
-                model
-                    .get()
-                    .word(if applied() {
-                        Msg::Reconnect
-                    } else {
-                        Msg::Connect
-                    })
-                    .into()
-            })
-            .variant(if show_next && !applied() {
-                ButtonVariant::Primary
-            } else {
-                ButtonVariant::Default
-            })
-            .disabled(move || !target_ready() || busy())
-            .on_press(move || apply(model))
-            .into_element()
-    }))
+    // When already connected with these exact settings, Check again in the
+    // Checks header covers re-probing; only show Connect for an unapplied draft.
+    view()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .style_when(applied, |s| s.hidden())
+        .accessibility_elements_hidden(applied)
+        .child(
+            button(model, "")
+                .test_id("connection.connect")
+                .label_fn(word(model, Msg::Connect))
+                .variant(if show_next {
+                    ButtonVariant::Primary
+                } else {
+                    ButtonVariant::Default
+                })
+                .disabled(move || !target_ready() || busy())
+                .on_press(move || apply(model)),
+        )
 }
 
-/// The manual coordinates. Shown when the target cannot be checked here, or on
-/// request; edits only change the draft until Connect.
-fn advanced(model: Signal<Model>, target: Target, open: Signal<bool>) -> impl IntoElement {
+fn advanced_fields(model: Signal<Model>, target: Target) -> impl IntoElement {
     let edit = |id: &'static str,
                 get: fn(&Connection) -> &String,
                 set: fn(&mut Connection, String),
@@ -790,8 +883,9 @@ fn advanced(model: Signal<Model>, target: Target, open: Signal<bool>) -> impl In
         )
     };
     let fields = view().gap_4();
-    let fields = match target {
+    match target {
         Target::Wsl => fields
+            .child(view().items_start().child(rescan_button(model)))
             .child(edit(
                 "connection.owner",
                 |c| &c.user,
@@ -829,14 +923,20 @@ fn advanced(model: Signal<Model>, target: Target, open: Signal<bool>) -> impl In
                 |c, v| c.endpoint = v,
                 Msg::Endpoint,
             )),
-    };
-    ui::disclosure(
-        model,
-        Some("connection.advanced"),
-        word(model, Msg::AdvancedFields),
-        SharedString::default,
-        open,
-        move |next| model.update(|m| m.connection_advanced = next),
-        fields,
-    )
+    }
+}
+
+/// The manual coordinates (and WSL distribution re-detection). Opened from
+/// the "Advanced" toggle beside Checks; edits change the draft until Connect.
+fn advanced_panel(model: Signal<Model>, target: Target, open: Signal<bool>) -> impl IntoElement {
+    dynamic(move || {
+        if !open.get() {
+            return crate::ui::nothing();
+        }
+        let reveal = ui::motion::reveal();
+        view()
+            .bind_motion(&reveal)
+            .child(ui::surface(model).child(advanced_fields(model, target)))
+            .into_element()
+    })
 }

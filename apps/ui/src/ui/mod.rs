@@ -69,7 +69,7 @@ pub use list::{
 };
 pub use markdown::{markdown_input, markdown_view};
 pub use menu::menu;
-pub use nav::{NavIdentity, Slide, nav_item, nav_item_counted, step_item};
+pub use nav::{NavIdentity, Slide, nav_item, nav_item_counted, nav_item_trailing, step_item};
 pub use properties::{Properties, properties};
 pub use radio::radio_group;
 pub(crate) use rule_document::{
@@ -83,7 +83,7 @@ pub use status::{Status, status_dot};
 pub use surface::{card, list_surface, surface};
 pub use switch::{labeled_switch, quick_tile, switch, switch_id, tile_spacer};
 pub use tabs::tabs;
-pub use tag::{tag_editor, tag_list, tag_toggle};
+pub use tag::{tag_editor, tag_filter_popover, tag_list};
 pub use toast::{Tone, notify, toaster};
 
 /// What a conditional part renders when it has nothing to show: not laid

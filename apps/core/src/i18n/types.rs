@@ -293,8 +293,8 @@ msg_keys! {
     WslRuntime, WslEndpoint, ConnectionHelp, DistributionList,
     NoDistributions, Rescan, Checking, StartingDaemon,
     Checks, ChooseDistribution, CheckAgain, CheckSystemd,
-    CheckService, CheckRelease, HintReleaseOutdated, CheckDaemon, CheckProfile, StateEnabled,
-    StateDisabled, StateInstalled, StateMissing, StateRunning,
+    CheckService, HintReleaseOutdated, CheckDaemon, CheckProfile, StateEnabled,
+    StateDisabled, StateInstalled, StateMissing,
     StateStopped, StateRefused, StateSelected, StateUnselected,
     StateUnknown, StartDaemon, InstallUpdateDaemon, InstallingDaemon, InstallDaemonFailed, InstallDaemonVersionMismatch,
     Connect, Connected,
@@ -426,8 +426,6 @@ msg_keys! {
     AgentsMatrixColBriefing, AgentsMatrixColGate, AgentsMatrixColRead,
     AgentsMatrixColCompact, AgentsMatrixColCorrection, AgentsMatrixNotSupported,
     AgentsMatrixNotSetUp, AgentsMatrixAddSpoken, AgentsMatrixFootnote, AgentsRepoHeading,
-    AgentsMatrixStatusOn, AgentsMatrixStatusOff, AgentsMatrixStatusOutdated,
-    AgentsMatrixStatusBroken, AgentsMatrixStatusMalformed,
     MemorySelectMode, MemorySelectDone, MemoryIntroWorkspace, MemoryActions, MemoryStateTabs,
     MemoryStateCount, MemoryAttemptsUnresolved, MemoryRecalledShort, MemoryNeverUsedShort,
     MemoryNewShort,
@@ -437,4 +435,9 @@ msg_keys! {
     TimeDateThisYear, TimeDateOtherYear, TimeMonth1, TimeMonth2, TimeMonth3, TimeMonth4,
     TimeMonth5, TimeMonth6, TimeMonth7, TimeMonth8, TimeMonth9, TimeMonth10, TimeMonth11,
     TimeMonth12,
+    // Runtime checks (Connection)
+    DistributionDefault, DistributionNoDaemon, DistributionDaemon,
+    StateAnswering, StateAnsweringMs, StateSelectedAtStart,
+    // Rules
+    RulesFilterTags, RulesNoTags, BuiltinEnabledByDefault, BuiltinEnabledByProject,
 }

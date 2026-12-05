@@ -45,9 +45,34 @@ pub fn nav_item(
         .variant(ButtonVariant::Ghost)
         .icon(identity.icon_path)
         .accent_selected_icon()
+        .blur_on_pointer_press()
         .full_width()
         .selected(selected)
         .quiet_selection(move || !compact())
+        .on_press(on_press)
+}
+
+/// A destination with a trailing status cue (such as a completion check or
+/// attention dot) in the fixed trailing lane.
+pub fn nav_item_trailing(
+    model: Signal<Model>,
+    identity: NavIdentity,
+    label: impl Fn() -> SharedString + 'static,
+    trailing: impl IntoElement,
+    selected: impl Fn() -> bool + 'static,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement {
+    button(model, "")
+        .test_id(identity.id)
+        .label_fn(label)
+        .variant(ButtonVariant::Ghost)
+        .icon(identity.icon_path)
+        .accent_selected_icon()
+        .blur_on_pointer_press()
+        .full_width()
+        .selected(selected)
+        .quiet_selection(move || !compact())
+        .trailing(trailing)
         .on_press(on_press)
 }
 
@@ -97,6 +122,7 @@ pub fn nav_item_counted(
         .variant(ButtonVariant::Ghost)
         .icon(identity.icon_path)
         .accent_selected_icon()
+        .blur_on_pointer_press()
         .full_width()
         .selected(selected)
         .quiet_selection(move || !compact())

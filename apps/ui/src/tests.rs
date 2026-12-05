@@ -481,7 +481,9 @@ fn real_console_edits_connection_without_implicit_reads_and_localizes() {
     app.wait_for("主题集").unwrap();
     app.press_key("alt+3").unwrap();
     app.wait_for("偏好规则 · 2").unwrap();
-    // Tags filter the list; several narrow to rows carrying all of them.
+    // Tags filter popover narrows to rows carrying all selected tags.
+    app.press("id:rules.filter.tags").unwrap();
+    app.wait_for("#language · 1").unwrap();
     app.press("#language · 1").unwrap();
     app.wait_for("偏好规则 · 1").unwrap();
     assert!(app.screen().shows("zh-CN"));
@@ -492,6 +494,7 @@ fn real_console_edits_connection_without_implicit_reads_and_localizes() {
         .unwrap();
     app.press("全部").unwrap();
     app.wait_for("偏好规则 · 2").unwrap();
+    app.press_key("Escape").unwrap();
     assert!(app.screen().clipboard().is_none());
 }
 #[component]

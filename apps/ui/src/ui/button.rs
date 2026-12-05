@@ -46,6 +46,7 @@ pub struct Button {
     selected: StateFn,
     quiet_selection: StateFn,
     accent_selected_icon: bool,
+    blur_on_pointer_press: bool,
     truncate_label: bool,
     expanded: Option<Rc<dyn Fn() -> Option<bool>>>,
     weight: Option<FontWeight>,
@@ -76,6 +77,7 @@ pub fn button(model: Signal<Model>, label: impl Into<SharedString>) -> Button {
         selected: Rc::new(|| false),
         quiet_selection: Rc::new(|| false),
         accent_selected_icon: false,
+        blur_on_pointer_press: false,
         truncate_label: false,
         expanded: None,
         weight: None,
@@ -140,6 +142,13 @@ impl Button {
     /// while selected (used by sidebar destinations).
     pub fn accent_selected_icon(mut self) -> Self {
         self.accent_selected_icon = true;
+        self
+    }
+    /// Release focus after pointer or UI Automation activation so selected
+    /// destinations never retain a stray focus ring; keyboard navigation and
+    /// Enter/Space activation keep keyboard focus visible.
+    pub fn blur_on_pointer_press(mut self) -> Self {
+        self.blur_on_pointer_press = true;
         self
     }
     /// Clamp the visible label to one line with a trailing ellipsis.
@@ -336,6 +345,7 @@ impl IntoElement for Button {
         );
         let quiet = self.quiet_selection.clone();
         let accent_selected_icon = self.accent_selected_icon;
+        let blur_on_pointer_press = self.blur_on_pointer_press;
         let truncate_label = self.truncate_label;
         let expanded = self.expanded;
         let explicit_weight = self.weight;
@@ -374,13 +384,45 @@ impl IntoElement for Button {
             reference
         };
         #[cfg(not(target_os = "windows"))]
-        let focus_ref = match self.probe {
-            Some(probe) => {
-                let reference = self.focus_ref.unwrap_or_else(element_ref);
+        let (focus_ref, key_activated) = {
+            let reference = if self.probe.is_some() || blur_on_pointer_press {
+                Some(self.focus_ref.unwrap_or_else(element_ref))
+            } else {
+                self.focus_ref
+            };
+            if let (Some(probe), Some(reference)) = (self.probe, reference) {
                 reference.on_focus_in(move || emit_focus_probe(&probe));
-                Some(reference)
             }
-            None => self.focus_ref,
+            let key_activated = Rc::new(std::cell::Cell::new(false));
+            if blur_on_pointer_press && let Some(reference) = reference {
+                let focused = signal(false);
+                let clear_on_out = key_activated.clone();
+                reference.on_focus_in(move || focused.set(true));
+                reference.on_focus_out(move || {
+                    focused.set(false);
+                    clear_on_out.set(false);
+                });
+                let mark = key_activated.clone();
+                effect(move || {
+                    if !focused.get() {
+                        return;
+                    }
+                    for key in ["enter", "space"] {
+                        let mark = mark.clone();
+                        on_key_with(
+                            key,
+                            KeyOptions {
+                                when: nsh_core::keymap::When::NotEditing,
+                                for_focus: true,
+                                pass_through: true,
+                                ..Default::default()
+                            },
+                            move |_| mark.set(true),
+                        );
+                    }
+                });
+            }
+            (reference, key_activated)
         };
         let mut b = base_button();
         if let Some(id) = self.test_id {
@@ -427,6 +469,17 @@ impl IntoElement for Button {
                     .ring_color(move || palette(model).primary.opacity(0.55))
             })
             .on_press(move || {
+                #[cfg(target_os = "windows")]
+                if blur_on_pointer_press {
+                    keyboard_ref.blur();
+                }
+                #[cfg(not(target_os = "windows"))]
+                if blur_on_pointer_press
+                    && !key_activated.replace(false)
+                    && let Some(reference) = focus_ref
+                {
+                    reference.blur();
+                }
                 if let Some(cb) = &press {
                     cb();
                 }

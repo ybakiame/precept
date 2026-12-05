@@ -53,3 +53,31 @@ fn stale_or_superseded_checks_never_overwrite_the_draft() {
     // Applying never happens implicitly.
     assert_eq!(m.connection.target, Target::Synthetic);
 }
+
+#[test]
+fn wsl_probes_record_per_distribution_notes_and_duration() {
+    let mut m = Model::loading();
+    m.select_target(Target::Wsl, Some("archlinux"));
+    let epoch = m.begin_probe(false);
+    m.finish_probe(epoch, Ok(report()));
+    m.record_probe_duration(epoch, 84);
+    assert_eq!(
+        m.distribution_notes.get("archlinux"),
+        Some(&DistributionNote::Daemon(RELEASE.into()))
+    );
+    assert_eq!(m.probe_duration_ms, Some(84));
+
+    m.select_target(Target::Wsl, Some("precept-accept"));
+    assert_eq!(m.probe_duration_ms, None);
+    let epoch2 = m.begin_probe(false);
+    m.finish_probe(epoch2, Err(connection::wsl_status::HELPER_MISSING));
+    assert_eq!(
+        m.distribution_notes.get("precept-accept"),
+        Some(&DistributionNote::NoDaemon)
+    );
+    // Earlier distribution note stays intact for display when switching back.
+    assert_eq!(
+        m.distribution_notes.get("archlinux"),
+        Some(&DistributionNote::Daemon(RELEASE.into()))
+    );
+}

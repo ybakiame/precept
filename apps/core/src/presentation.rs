@@ -291,6 +291,70 @@ pub fn sanitize(value: &str, limit: usize) -> String {
     }
     out
 }
+
+/// Shortens a home-directory prefix (`/home/<user>`, `/Users/<user>`,
+/// `C:\Users\<user>`, or the current `HOME`/`USERPROFILE`) to `~` and sanitizes
+/// the result for display.
+pub fn shorten_home(path: &str) -> String {
+    let clean = sanitize(path, 240);
+    for env_key in ["HOME", "USERPROFILE"] {
+        if let Ok(home) = std::env::var(env_key) {
+            let trimmed = home.trim_end_matches(['/', '\\']);
+            if !trimmed.is_empty() {
+                if clean == trimmed {
+                    return "~".to_owned();
+                }
+                if let Some(rest) = clean.strip_prefix(trimmed)
+                    && rest.starts_with(['/', '\\'])
+                {
+                    return format!("~{rest}");
+                }
+            }
+        }
+    }
+    for prefix in ["/home/", "/Users/"] {
+        if let Some(after) = clean.strip_prefix(prefix) {
+            if let Some((user, rest)) = after.split_once('/') {
+                if !user.is_empty() {
+                    return if rest.is_empty() {
+                        "~".to_owned()
+                    } else {
+                        format!("~/{rest}")
+                    };
+                }
+            } else if !after.is_empty() {
+                return "~".to_owned();
+            }
+        }
+    }
+    if clean.len() >= 10 && clean.as_bytes()[0].is_ascii_alphabetic() && clean.as_bytes()[1] == b':'
+    {
+        let sep = clean.as_bytes()[2];
+        if sep == b'\\' || sep == b'/' {
+            let after_drive = &clean[3..];
+            if let Some(after_users) = after_drive
+                .strip_prefix("Users\\")
+                .or_else(|| after_drive.strip_prefix("Users/"))
+                .or_else(|| after_drive.strip_prefix("users\\"))
+                .or_else(|| after_drive.strip_prefix("users/"))
+            {
+                let sep_char = sep as char;
+                if let Some((user, rest)) = after_users.split_once(['\\', '/']) {
+                    if !user.is_empty() {
+                        return if rest.is_empty() {
+                            "~".to_owned()
+                        } else {
+                            format!("~{sep_char}{rest}")
+                        };
+                    }
+                } else if !after_users.is_empty() {
+                    return "~".to_owned();
+                }
+            }
+        }
+    }
+    clean
+}
 impl Model {
     pub fn read_label(&self) -> &'static str {
         // A WSL link or launch problem names its exact cause instead of a
@@ -650,6 +714,18 @@ mod tests {
             "Other"
         );
         assert_eq!(preview_after_title("# Release", "Release", 80), "Release");
+    }
+
+    #[test]
+    fn shorten_home_replaces_user_home_prefixes_with_tilde() {
+        assert_eq!(
+            shorten_home("/home/ybakiame/code-workspaces/precept"),
+            "~/code-workspaces/precept"
+        );
+        assert_eq!(shorten_home("/home/u"), "~");
+        assert_eq!(shorten_home("/Users/alice/work/repo"), "~/work/repo");
+        assert_eq!(shorten_home(r"C:\Users\alice\repo"), r"~\repo");
+        assert_eq!(shorten_home("/srv/precept"), "/srv/precept");
     }
 }
 

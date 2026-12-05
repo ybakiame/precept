@@ -57,68 +57,17 @@ fn inline_tags(model: Signal<Model>, tags: &[String]) -> AnyElement {
     row.into_element()
 }
 
-/// The tag filters: All, then every tag in use with its count, plus Tag colors….
-fn tag_filters(model: Signal<Model>, current: &Model) -> AnyElement {
-    let counts = current.tag_counts();
-    let colors = button(model, "")
-        .test_id("rules.tag-colors")
-        .label_fn(move || model.get().word(Msg::TagColorsOpen).into())
-        .size(ButtonSize::Small)
-        .variant(ButtonVariant::Ghost)
-        .icon(ui::icons::TAG)
-        .on_press(move || features::tags::open(model));
-    if counts.is_empty() {
-        return view()
-            .flex_row()
-            .items_center()
-            .justify_end()
-            .child(colors)
-            .into_element();
+/// Explains whether an active built-in rule is enabled by the Personal
+/// default or by this project's override.
+fn builtin_enable_source(m: &Model, id: &str) -> Option<Msg> {
+    let entry = precept_ui_core::projects::active_entry(m)?;
+    if entry.overrides.choice(id) == precept_ui_core::BuiltinOverride::On {
+        Some(Msg::BuiltinEnabledByProject)
+    } else if entry.defaults.iter().any(|d| d == id) {
+        Some(Msg::BuiltinEnabledByDefault)
+    } else {
+        None
     }
-    let mut row = view()
-        .flex_1()
-        .min_w_0()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .gap_1()
-        .child(
-            button(model, "")
-                .label_fn(move || model.get().word(Msg::TagsAll).into())
-                .size(ButtonSize::Small)
-                .variant(ButtonVariant::Ghost)
-                .selected(move || model.get().tag_filter.is_empty())
-                .on_press(move || model.update(|m| m.clear_tags())),
-        );
-    for (name, count) in counts {
-        let (is, toggle) = (name.clone(), name.clone());
-        row = row.child(ui::tag_toggle(
-            model,
-            &name,
-            count,
-            move || model.get().tag_filter.contains(&is),
-            move || model.update(|m| m.toggle_tag(&toggle)),
-        ));
-    }
-    let several = current.tag_filter.len() > 1;
-    view()
-        .gap_1()
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .child(row)
-                .child(colors),
-        )
-        .child(if several {
-            caption(model, current.word(Msg::TagFilterHelp).into())
-        } else {
-            crate::ui::nothing()
-        })
-        .into_element()
 }
 
 /// The open details: a preference, a repository rule, or a built-in rule.
@@ -184,10 +133,11 @@ fn open_detail(m: &Model) -> Option<(ui::RuleReading, Option<String>)> {
         ));
     }
     let builtin = m.builtin_detail()?;
-    Some((
-        super::builtins::reading(m, builtin),
-        Some(m.word(Msg::RuleSourceBuiltIn).into()),
-    ))
+    let detail_source = match builtin_enable_source(m, builtin.id) {
+        Some(why) => format!("{} · {}", m.word(Msg::RuleSourceBuiltIn), m.word(why)),
+        None => m.word(Msg::RuleSourceBuiltIn).into(),
+    };
+    Some((super::builtins::reading(m, builtin), Some(detail_source)))
 }
 
 /// The selected rule in a shared read-only document with its Copy action.
@@ -580,15 +530,7 @@ fn builtin_rule_row(
     };
     let entry = precept_ui_core::projects::active_entry(m);
     let gate_on = entry.as_ref().is_some_and(|e| e.gate);
-    let source = entry.as_ref().map_or(Msg::RuleSourceBuiltIn, |entry| {
-        if entry.overrides.choice(&b.id) == precept_ui_core::BuiltinOverride::On {
-            Msg::BuiltinThisProject
-        } else if entry.defaults.contains(&b.id) {
-            Msg::BuiltinAllProjects
-        } else {
-            Msg::RuleSourceBuiltIn
-        }
-    });
+    let enabled_by = builtin_enable_source(m, &b.id);
     let mut rule_col = view().w_full().gap_0p5().min_w_0().child(title_and_key(
         model,
         name.clone(),
@@ -598,11 +540,14 @@ fn builtin_rule_row(
         rule_col = rule_col.child(why);
     }
     let detail_id = b.id.clone();
-    let spoken = format!("{} · {key}", m.word(Msg::Details));
-    table_row(
+    let spoken = match enabled_by {
+        Some(why) => format!("{} · {key} · {}", m.word(Msg::Details), m.word(why)),
+        None => format!("{} · {key}", m.word(Msg::Details)),
+    };
+    let row = table_row(
         model,
         rule_col.into_element(),
-        m.word(source).to_owned(),
+        m.word(Msg::RuleSourceBuiltIn).to_owned(),
         enforcement_cell(model, m, Some(b.enforcement.as_str()), b.guards, gate_on),
         inline_tags(model, &b.tags),
         state_col,
@@ -610,7 +555,14 @@ fn builtin_rule_row(
         Some(Box::new(move || {
             model.update(|m| m.select_builtin(&detail_id))
         })),
-    )
+    );
+    match enabled_by {
+        Some(why) => ui::with_tooltip(model, row, move || {
+            let m = model.get();
+            format!("{} · {}", m.word(Msg::RuleSourceBuiltIn), m.word(why)).into()
+        }),
+        None => row,
+    }
 }
 
 /// One resolved rule that is off, overridden, or waiting for a decision.
@@ -810,7 +762,12 @@ pub(crate) fn preferences(model: Signal<Model>) -> impl IntoElement {
                     .on_press(move || {
                         model.update(|m| m.rules_state_filter = RulesStateFilter::Overridden)
                     }),
-                ),
+                )
+                .child(ui::tag_filter_popover(
+                    model,
+                    current.tag_counts(),
+                    move || features::tags::open(model),
+                )),
         )
         .child(if let Some(code) = &current.resolution.error {
             text(current.failure_words(code))
@@ -1064,7 +1021,6 @@ pub(crate) fn preferences(model: Signal<Model>) -> impl IntoElement {
         .max_w(px(scale::layout::CONTENT_WIDE))
         .gap_4()
         .child(chip_bar)
-        .child(tag_filters(model, &current))
         .child(table)
         .child(features::rule_lint::panel(model))
 }
