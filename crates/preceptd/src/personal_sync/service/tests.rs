@@ -9,12 +9,12 @@ use std::sync::{Arc, Mutex};
 type SavedReceipt = (Vec<u8>, Receipt);
 
 fn fixture() -> (
-    tempfile::TempDir,
+    precept_test_support::TempDir,
     StateDir,
     PersonalSyncApplySubmission,
     Binding,
 ) {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
     let state_dir = StateDir::open(&temp.path().join("state")).unwrap();
     let local = precept_sync::generate_identity().unwrap();
     let remote = precept_sync::generate_identity_for_owner(&local.owner_id).unwrap();

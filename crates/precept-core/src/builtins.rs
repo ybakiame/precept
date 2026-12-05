@@ -390,7 +390,7 @@ mod tests {
     #[test]
     fn all_builtins_are_unique_valid_and_lint_clean() {
         let mut ids = BTreeSet::new();
-        let temp = tempfile::tempdir().unwrap();
+        let temp = precept_test_support::tempdir().unwrap();
         let rules_dir = temp.path().join(contracts::DIR);
         fs::create_dir_all(&rules_dir).unwrap();
 

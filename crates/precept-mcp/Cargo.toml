@@ -15,7 +15,7 @@ precept-core = { path = "../precept-core" }
 clap = { version = "4", features = ["derive"] }
 
 [dev-dependencies]
-tempfile = "3"
+precept-test-support = { path = "../precept-test-support" }
 precept-store = { path = "../precept-store" }
 rusqlite = { version = "=0.41.1", features = ["bundled"] }
 

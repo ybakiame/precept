@@ -110,7 +110,7 @@ fn replaced_identity_hardlinks_and_bad_permissions_are_refused() {
 #[test]
 fn symlink_parents_and_nonprivate_modes_are_refused() {
     use std::os::unix::fs::{PermissionsExt, symlink};
-    let t = tempfile::tempdir().unwrap();
+    let t = precept_test_support::tempdir().unwrap();
     let alias = t.path().join("alias");
     let parent = t.path().join("parent");
     fs::create_dir(&parent).unwrap();
@@ -126,7 +126,7 @@ fn symlink_parents_and_nonprivate_modes_are_refused() {
 #[cfg(windows)]
 #[test]
 fn inherited_temp_acl_is_not_a_private_profile_parent() {
-    let t = tempfile::tempdir().unwrap();
+    let t = precept_test_support::tempdir().unwrap();
     assert!(Profile::create(&t.path().join("db")).is_err());
     files::private_test_parent(t.path());
     Profile::create(&t.path().join("db")).unwrap();

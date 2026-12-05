@@ -11,7 +11,7 @@ use std::{
 };
 
 struct Fixture {
-    _temp: tempfile::TempDir,
+    _temp: precept_test_support::TempDir,
     home: PathBuf,
     profile: PathBuf,
     location: Location,
@@ -20,7 +20,10 @@ struct Fixture {
 
 impl Fixture {
     fn new(name: &str) -> Self {
-        let temp = tempfile::Builder::new().prefix(name).tempdir().unwrap();
+        let temp = precept_test_support::Builder::new()
+            .prefix(name)
+            .tempdir()
+            .unwrap();
         let home = temp.path().join("home");
         let profile_dir = home.join("profile");
         let runtime = home.join(".local/state/precept/runtime");

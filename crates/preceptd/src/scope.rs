@@ -188,11 +188,11 @@ mod tests {
     use super::*;
     use std::fs;
     struct Fixture {
-        _temp: tempfile::TempDir,
+        _temp: precept_test_support::TempDir,
         home: PathBuf,
     }
     fn fixture() -> Fixture {
-        let temp = tempfile::Builder::new()
+        let temp = precept_test_support::Builder::new()
             .prefix("precept-scope-")
             .tempdir()
             .unwrap();

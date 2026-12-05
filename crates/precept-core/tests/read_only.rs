@@ -37,9 +37,9 @@ impl Memory {
         ContextResolver::new(project, self, self, self, self, &documents::FileDocuments)
     }
 }
-fn fixture() -> (tempfile::TempDir, Memory, Value) {
+fn fixture() -> (precept_test_support::TempDir, Memory, Value) {
     let data: Value = serde_json::from_str(include_str!("preference-resolution.v1.json")).unwrap();
-    let temp = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
     let mut roots = BTreeMap::new();
     for (name, marker) in data["projects"].as_object().unwrap() {
         let root = temp.path().join(name);

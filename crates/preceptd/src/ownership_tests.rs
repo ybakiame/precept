@@ -35,7 +35,7 @@ async fn send(stream: &mut tokio::io::DuplexStream, id: &str, method: &str, para
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn revoke_closes_admissions_drains_and_preserves_admitted_committed_response() {
-    let t = tempfile::tempdir().unwrap();
+    let t = precept_test_support::tempdir().unwrap();
     let state = t.path().join("state");
     precept_ipc::transport::private_dir(&state, true).unwrap();
     let db = state.join("profile.sqlite3");
@@ -136,7 +136,7 @@ async fn revoke_closes_admissions_drains_and_preserves_admitted_committed_respon
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn s3_root_drift_between_initial_check_and_final_admission_refuses_review() {
     for action in ["confirm", "reject", "deprecate", "delete"] {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = precept_test_support::tempdir().unwrap();
         let state = temp.path().join("state");
         precept_ipc::transport::private_dir(&state, true).unwrap();
         let db = state.join("profile.sqlite3");
@@ -300,7 +300,7 @@ async fn s3_root_drift_between_initial_check_and_final_admission_refuses_review(
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn project_add_reopens_the_expected_root_after_the_state_lock_wait() {
     let home = crate::scope::home().expect("a canonical home for project admission");
-    let temp = tempfile::Builder::new()
+    let temp = precept_test_support::Builder::new()
         .prefix("precept-admission-")
         .tempdir_in(home)
         .unwrap();

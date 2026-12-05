@@ -25,7 +25,7 @@ fn envelope() -> PersonalSyncEnvelope {
 
 #[test]
 fn age_files_round_trip_without_overwriting_or_exposing_metadata() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
     let path = temp.path().join("preferences.age");
     let envelope = envelope();
     let value = serde_json::to_value(&envelope).unwrap();
@@ -40,7 +40,7 @@ fn age_files_round_trip_without_overwriting_or_exposing_metadata() {
 
 #[test]
 fn ciphertext_accepts_download_permissions_and_refuses_json_special_files_and_oversize() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
     let path = temp.path().join("download.age");
     let envelope = envelope();
     std::fs::write(&path, &envelope.ciphertext).unwrap();

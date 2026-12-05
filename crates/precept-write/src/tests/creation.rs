@@ -29,7 +29,7 @@ fn fresh_identity_schema_counter_and_no_legacy_objects() {
 }
 #[test]
 fn explicit_creation_never_overwrites_existing_objects_or_sidecars() {
-    let t = tempfile::tempdir().unwrap();
+    let t = precept_test_support::tempdir().unwrap();
     files::private_test_parent(t.path());
     let p = t.path().join("target");
     fs::write(&p, b"sentinel").unwrap();
@@ -61,7 +61,7 @@ fn explicit_creation_never_overwrites_existing_objects_or_sidecars() {
 #[test]
 #[cfg(windows)]
 fn windows_mixed_case_reservations_and_collisions_preserve_neighbors() {
-    let t = tempfile::tempdir().unwrap();
+    let t = precept_test_support::tempdir().unwrap();
     files::private_test_parent(t.path());
     // Absent targets must fail lexical checks, independently of filesystem
     // existence; checking only existing aliases would miss these cases.
@@ -108,7 +108,7 @@ fn windows_mixed_case_reservations_and_collisions_preserve_neighbors() {
 }
 #[test]
 fn concurrent_creators_have_one_no_replace_winner() {
-    let t = tempfile::tempdir().unwrap();
+    let t = precept_test_support::tempdir().unwrap();
     files::private_test_parent(t.path());
     let target = t.path().join("race");
     let barrier = Barrier::new(2);
@@ -136,7 +136,7 @@ fn concurrent_creators_have_one_no_replace_winner() {
 }
 #[test]
 fn publication_unknown_preserves_valid_published_file() {
-    let t = tempfile::tempdir().unwrap();
+    let t = precept_test_support::tempdir().unwrap();
     files::private_test_parent(t.path());
     let target = t.path().join("published");
     assert!(matches!(

@@ -19,7 +19,7 @@ use std::{
 pub struct Fixture {
     child: Child,
     pub location: Location,
-    pub root: tempfile::TempDir,
+    pub root: precept_test_support::TempDir,
 }
 
 impl Drop for Fixture {
@@ -43,7 +43,7 @@ where
 
 impl Fixture {
     pub fn new() -> Self {
-        let root = tempfile::Builder::new()
+        let root = precept_test_support::Builder::new()
             .prefix("precept-sync-ui-")
             .tempdir()
             .unwrap();

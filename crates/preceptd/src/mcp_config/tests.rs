@@ -20,7 +20,7 @@ fn target<'a>(project: &'a str, client: &'static Agent) -> ProjectTarget<'a> {
 
 #[test]
 fn json_clients_get_one_entry_and_lose_old_per_project_ones() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = precept_test_support::tempdir().unwrap();
     let home = dir.path();
     let file = home.join(".claude.json");
     let theirs = r#"{"numStartups": 3, "mcpServers": {"other": {"command": "x", "args": []}, "precept-alpha": {"command": "/usr/bin/precept-mcp", "args": []}, "precept-beta": {"command": "/usr/bin/precept-mcp", "args": []}, "precept-theirs": {"command": "node", "args": []}}, "projects": {}}"#;
@@ -75,7 +75,7 @@ fn json_clients_get_one_entry_and_lose_old_per_project_ones() {
 
 #[test]
 fn codex_toml_changes_only_precepts_tables() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = precept_test_support::tempdir().unwrap();
     let home = dir.path();
     fs::create_dir_all(home.join(".codex")).unwrap();
     let file = home.join(".codex/config.toml");
@@ -127,7 +127,7 @@ fn json_mcp_entries_are_written_to_each_clients_own_mcp_json() {
         (named("codebuddy"), ".codebuddy/mcp.json", "codebuddy"),
     ] {
         assert_eq!(serde_json::to_value(client).unwrap(), json!(name));
-        let dir = tempfile::tempdir().unwrap();
+        let dir = precept_test_support::tempdir().unwrap();
         let home = dir.path();
         let path = home.join(file);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -170,7 +170,7 @@ fn json_mcp_entries_are_written_to_each_clients_own_mcp_json() {
 
 #[test]
 fn qoder_project_mcp_uses_cwd_and_migrates_both_user_files() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
     let home = temp.path().join("home");
     let root = temp.path().join("checkout");
     fs::create_dir_all(&home).unwrap();
@@ -353,7 +353,7 @@ fn qoder_project_mcp_uses_cwd_and_migrates_both_user_files() {
 
 #[test]
 fn qoder_project_apply_keeps_pending_when_user_cleanup_cannot_be_read() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
     let home = temp.path().join("home");
     let root = temp.path().join("checkout");
     fs::create_dir_all(home.join(".qoder/settings.json")).unwrap();
@@ -393,7 +393,7 @@ fn qoder_project_apply_keeps_pending_when_user_cleanup_cannot_be_read() {
 
 #[test]
 fn qoder_project_mcp_is_isolated_per_registered_root() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
     let home = temp.path().join("home");
     fs::create_dir_all(&home).unwrap();
     let alpha = temp.path().join("alpha");
@@ -433,7 +433,7 @@ fn qoder_project_mcp_is_isolated_per_registered_root() {
 
 #[test]
 fn antigravity_json_config_adds_cleans_legacy_backs_up_and_removes() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = precept_test_support::tempdir().unwrap();
     let home = dir.path();
     fs::create_dir_all(home.join(".gemini/config")).unwrap();
     let file = home.join(".gemini/config/mcp_config.json");
@@ -499,7 +499,7 @@ fn antigravity_json_config_adds_cleans_legacy_backs_up_and_removes() {
 
 #[test]
 fn entry_without_agent_flag_is_outdated_and_rewritten_with_agent() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = precept_test_support::tempdir().unwrap();
     let home = dir.path();
     let l = launch("/r");
 

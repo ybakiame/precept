@@ -42,7 +42,7 @@ fn resolve(
     prefs: Vec<Preference>,
     query: SelectorQuery,
 ) -> Projection {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
     for (id, raw) in files {
         write(temp.path(), id, raw);
     }
@@ -98,7 +98,7 @@ fn an_uncommitted_rule_is_pending_and_masks_nothing() {
     assert_eq!(p.pending_rules[0]["key"], "formatter");
     assert!(!json!(p.pending_rules).to_string().contains("Rule text"));
     // Git could not tell: every rule is pending.
-    let temp = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
     write(temp.path(), "f", &file("f", &[], ""));
     let p = project(
         "alpha",
@@ -192,7 +192,7 @@ fn applies_to_narrows_rules_like_preferences() {
 
 #[test]
 fn checks_run_against_the_repository() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
     let root = temp.path();
     fs::write(root.join("README.md"), "Run cargo fmt.").unwrap();
     write(
@@ -232,7 +232,7 @@ fn checks_run_against_the_repository() {
 
 #[test]
 fn one_check_cache_is_shared_by_all_applying_rules() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
     let root = temp.path();
     fs::write(root.join("README.md"), "Run cargo fmt.").unwrap();
     let extra = "[[check]]\nfile = \"README.md\"\ncontains = \"cargo fmt\"\n";
@@ -258,7 +258,7 @@ fn one_check_cache_is_shared_by_all_applying_rules() {
 
 #[test]
 fn aggregate_check_budget_is_reported_across_rules() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
     let root = temp.path();
     let mut ids = Vec::new();
     for rule_index in 0..5 {
@@ -304,7 +304,7 @@ fn aggregate_check_budget_is_reported_across_rules() {
 
 #[test]
 fn missing_invalid_and_changed_sources_are_distinct() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
     let root = temp.path();
     let missing = Snapshot::read(root);
     assert_eq!(missing.status(), "not_configured");
@@ -353,8 +353,8 @@ fn missing_invalid_and_changed_sources_are_distinct() {
 #[test]
 fn links_and_unreadable_sources_are_not_absence() {
     use std::os::unix::fs::{PermissionsExt, symlink};
-    let temp = tempfile::tempdir().unwrap();
-    let elsewhere = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
+    let elsewhere = precept_test_support::tempdir().unwrap();
     fs::create_dir(temp.path().join(".precept")).unwrap();
     symlink(elsewhere.path(), temp.path().join(DIR)).unwrap();
     assert_eq!(Snapshot::read(temp.path()).status(), "invalid_source");
@@ -392,7 +392,7 @@ fn malformed_queries_never_degrade_to_unrestricted() {
 #[test]
 fn native_windows_reparse_rule_directory_is_refused_without_following_it() {
     use std::os::windows::fs::MetadataExt;
-    let temp = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
     let target = temp.path().join("owned-target");
     fs::create_dir(&target).unwrap();
     let root = temp.path().join("root");
@@ -419,7 +419,7 @@ fn native_windows_reparse_rule_directory_is_refused_without_following_it() {
 
 #[test]
 fn builtins_resolve_below_repository_rules_and_confirmed_preferences() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
     let root = temp.path();
     let enabled: BTreeSet<String> = [
         "retry-memory-discipline".to_owned(),

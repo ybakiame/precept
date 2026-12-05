@@ -235,7 +235,7 @@ mod tests {
 
     #[test]
     fn each_kind_passes_and_fails() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = precept_test_support::tempdir().unwrap();
         let root = dir.path();
         fs::write(
             root.join("Cargo.toml"),
@@ -276,7 +276,7 @@ mod tests {
 
     #[test]
     fn repeated_files_are_read_once_and_missing_files_are_cached() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = precept_test_support::tempdir().unwrap();
         let root = dir.path();
         let raw = "[package]\nedition = \"2024\"\n";
         fs::write(root.join("Cargo.toml"), raw).unwrap();
@@ -302,7 +302,7 @@ mod tests {
 
     #[test]
     fn aggregate_read_count_exhaustion_is_unavailable_not_verified() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = precept_test_support::tempdir().unwrap();
         let root = dir.path();
         let mut checks = Vec::new();
         for index in 0..MAX_CHECK_READS + 1 {
@@ -323,7 +323,7 @@ mod tests {
 
     #[test]
     fn aggregate_byte_exhaustion_never_claims_the_remaining_checks_passed() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = precept_test_support::tempdir().unwrap();
         let root = dir.path();
         let mut checks = Vec::new();
         for index in 0..5 {
@@ -346,8 +346,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn links_are_not_followed() {
-        let dir = tempfile::tempdir().unwrap();
-        let outside = tempfile::tempdir().unwrap();
+        let dir = precept_test_support::tempdir().unwrap();
+        let outside = precept_test_support::tempdir().unwrap();
         fs::write(outside.path().join("secret"), "token").unwrap();
         std::os::unix::fs::symlink(outside.path(), dir.path().join("out")).unwrap();
         std::os::unix::fs::symlink(outside.path().join("secret"), dir.path().join("s")).unwrap();

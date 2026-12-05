@@ -62,8 +62,8 @@ impl DocumentRepository for Documents {
     }
 }
 
-fn fixture() -> (tempfile::TempDir, Vec<(String, Vec<u8>)>) {
-    let temp = tempfile::tempdir().unwrap();
+fn fixture() -> (precept_test_support::TempDir, Vec<(String, Vec<u8>)>) {
+    let temp = precept_test_support::tempdir().unwrap();
     let root = temp.path();
     let dir = root.join(".precept/rules");
     fs::create_dir_all(&dir).unwrap();

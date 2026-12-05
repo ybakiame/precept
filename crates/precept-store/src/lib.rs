@@ -321,7 +321,7 @@ mod tests {
     use super::*;
     #[test]
     fn read_only_mode_denies_sql_even_when_query_only_is_disabled() {
-        let t = tempfile::tempdir().unwrap();
+        let t = precept_test_support::tempdir().unwrap();
         let p = t.path().join("fresh.sqlite3");
         {
             let db = Connection::open(&p).unwrap();

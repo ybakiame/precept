@@ -249,11 +249,11 @@ impl Drop for Daemon {
 pub struct Fixture {
     pub daemon: Daemon,
     pub db: PathBuf,
-    pub temp: tempfile::TempDir,
+    pub temp: precept_test_support::TempDir,
 }
 impl Fixture {
     pub fn unselected() -> Self {
-        let temp = tempfile::Builder::new()
+        let temp = precept_test_support::Builder::new()
             .prefix("precept-s2-")
             .tempdir()
             .unwrap();

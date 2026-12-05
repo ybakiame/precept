@@ -2,8 +2,8 @@ mod support;
 use precept_store::{Error, Schema, SqliteStore, profile};
 use rusqlite::Connection;
 use std::{fs, path::Path};
-fn fresh() -> (tempfile::TempDir, std::path::PathBuf) {
-    let t = tempfile::tempdir().unwrap();
+fn fresh() -> (precept_test_support::TempDir, std::path::PathBuf) {
+    let t = precept_test_support::tempdir().unwrap();
     let p = support::fixture(&t.path().join("fixture"));
     (t, p)
 }
@@ -58,7 +58,7 @@ fn exact_v1_reads_are_scoped_readonly_and_expose_separate_revisions() {
 }
 #[test]
 fn missing_empty_legacy_and_m1_profiles_are_never_initialized() {
-    let t = tempfile::tempdir().unwrap();
+    let t = precept_test_support::tempdir().unwrap();
     let p = t.path().join("missing");
     assert!(SqliteStore::open(&p).is_err());
     assert!(!p.exists());
@@ -151,7 +151,7 @@ fn corrupt_types_domains_metadata_receipts_and_fks_are_rejected() {
 }
 #[test]
 fn empty_current_schema_is_valid_but_orphaned_domain_data_is_not() {
-    let t = tempfile::tempdir().unwrap();
+    let t = precept_test_support::tempdir().unwrap();
     let p = t.path().join("fresh");
     let db = Connection::open(&p).unwrap();
     for ddl in profile::DDL {

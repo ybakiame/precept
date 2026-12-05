@@ -65,7 +65,7 @@ fn daemon_state(dir: &Path, projects: &[(&str, &Path)], profile: Option<&Path>) 
     dir.to_path_buf()
 }
 struct Fixture {
-    _temp: tempfile::TempDir,
+    _temp: precept_test_support::TempDir,
     location: Location,
     db: PathBuf,
     before: Vec<u8>,
@@ -73,7 +73,7 @@ struct Fixture {
 }
 impl Fixture {
     fn new() -> Self {
-        let temp = tempfile::Builder::new()
+        let temp = precept_test_support::Builder::new()
             .prefix("precept-e4-")
             .tempdir()
             .unwrap();

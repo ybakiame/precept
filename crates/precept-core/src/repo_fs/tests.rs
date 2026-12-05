@@ -3,7 +3,7 @@ use std::fs;
 
 #[test]
 fn a_pinned_root_survives_replacement_but_expected_open_refuses_it() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
     let root = temp.path().join("root");
     fs::create_dir(&root).unwrap();
     fs::write(root.join("value"), "original").unwrap();
@@ -27,7 +27,7 @@ fn a_pinned_root_survives_replacement_but_expected_open_refuses_it() {
 
 #[test]
 fn pinned_writes_and_deletes_stay_on_the_original_root_after_replacement() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
     let root = temp.path().join("root");
     fs::create_dir_all(root.join(".precept/rules")).unwrap();
     fs::write(root.join(".precept/rules/value"), "original").unwrap();
@@ -79,7 +79,7 @@ fn pinned_writes_and_deletes_stay_on_the_original_root_after_replacement() {
 
 #[test]
 fn conditional_writes_refuse_changed_or_already_created_targets() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
     fs::write(temp.path().join("value"), "original").unwrap();
     let repository = Repository::open(temp.path()).unwrap();
     assert!(matches!(
@@ -107,7 +107,7 @@ fn conditional_writes_refuse_changed_or_already_created_targets() {
 fn replacement_keeps_restrictive_permissions() {
     use std::os::unix::fs::PermissionsExt;
 
-    let temp = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
     let path = temp.path().join("value");
     fs::write(&path, "original").unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
@@ -173,7 +173,7 @@ fn replacement_preserves_the_existing_windows_dacl() {
         },
     };
 
-    let temp = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
     let path = temp.path().join("value");
     fs::write(&path, "original").unwrap();
     let sddl: Vec<u16> = std::ffi::OsStr::new("D:P(A;;FA;;;WD)")
@@ -214,7 +214,7 @@ fn replacement_preserves_the_existing_windows_dacl() {
 
 #[test]
 fn a_linked_parent_is_never_traversed() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
     let root = temp.path().join("root");
     let outside = temp.path().join("outside");
     fs::create_dir(&root).unwrap();
@@ -248,7 +248,7 @@ fn a_linked_parent_is_never_traversed() {
 
 #[test]
 fn a_file_where_a_directory_is_expected_is_absent_but_unsafe_to_open() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
     fs::write(temp.path().join(".precept"), "not a directory").unwrap();
     let repository = Repository::open(temp.path()).unwrap();
     assert_eq!(
@@ -267,7 +267,7 @@ fn a_file_where_a_directory_is_expected_is_absent_but_unsafe_to_open() {
 
 #[test]
 fn enumeration_limits_are_independent() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
     for name in ["a.txt", "b.txt", "c.md", "d.md"] {
         fs::write(temp.path().join(name), name).unwrap();
     }
@@ -292,7 +292,7 @@ fn enumeration_limits_are_independent() {
 
 #[test]
 fn enumeration_and_identity_are_bounded_and_serializable() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
     fs::write(temp.path().join("a"), "a").unwrap();
     fs::write(temp.path().join("b"), "b").unwrap();
     let repository = Repository::open(temp.path()).unwrap();

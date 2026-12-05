@@ -4,7 +4,7 @@ use super::*;
 #[cfg(windows)]
 #[test]
 fn windows_extended_prefix_keeps_the_same_private_parent_identity() {
-    let t = tempfile::tempdir().unwrap();
+    let t = precept_test_support::tempdir().unwrap();
     files::private_test_parent(t.path());
     let raw = files::check_parent(t.path()).unwrap();
     let canonical = t.path().canonicalize().unwrap();
@@ -102,7 +102,7 @@ fn registration_replay_survives_directory_unavailability() {
 }
 #[test]
 fn prepublication_failure_removes_only_its_owned_staging_artifacts() {
-    let t = tempfile::tempdir().unwrap();
+    let t = precept_test_support::tempdir().unwrap();
     files::private_test_parent(t.path());
     let neighbor = t.path().join("unrelated");
     fs::write(&neighbor, b"preserve").unwrap();

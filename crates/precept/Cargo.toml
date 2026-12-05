@@ -15,4 +15,4 @@ precept-sync = { path = "../precept-sync" }
 clap = { version = "4", features = ["derive"] }
 
 [dev-dependencies]
-tempfile = "3"
+precept-test-support = { path = "../precept-test-support" }

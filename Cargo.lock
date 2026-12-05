@@ -1059,7 +1059,7 @@ dependencies = [
  "precept-sync",
  "serde",
  "serde_json",
- "tempfile",
+ "precept-test-support",
  "tokio",
 ]
 
@@ -1071,7 +1071,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "tempfile",
+ "precept-test-support",
  "toml 1.2.1+spec-1.1.0",
  "windows-sys",
 ]
@@ -1088,7 +1088,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "subtle",
- "tempfile",
+ "precept-test-support",
  "tokio",
  "windows-sys",
 ]
@@ -1105,7 +1105,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
- "tempfile",
+ "precept-test-support",
  "tokio",
 ]
 
@@ -1118,8 +1118,15 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
- "tempfile",
+ "precept-test-support",
  "windows-sys",
+]
+
+[[package]]
+name = "precept-test-support"
+version = "0.5.1"
+dependencies = [
+ "tempfile",
 ]
 
 [[package]]
@@ -1147,7 +1154,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "tempfile",
+ "precept-test-support",
  "windows-sys",
 ]
 
@@ -1167,7 +1174,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "tempfile",
+ "precept-test-support",
  "tokio",
  "toml 1.2.1+spec-1.1.0",
  "windows-sys",

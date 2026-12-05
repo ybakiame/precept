@@ -140,7 +140,7 @@ mod tests {
     }
     #[test]
     fn write_envelope_cannot_be_control_agent_or_session_and_cleanup_is_matching_only() {
-        let t = tempfile::tempdir().unwrap();
+        let t = precept_test_support::tempdir().unwrap();
         let loc = Location {
             runtime_dir: t.path().join("run"),
             endpoint: "unused".into(),

@@ -756,7 +756,7 @@ fn prompt_hook_status_apply_and_refresh_follow_the_catalog() {
 #[test]
 fn integration_reads_find_the_windows_home_without_home_var() {
     use precept_write::{Command, Expected};
-    let temp = tempfile::Builder::new()
+    let temp = precept_test_support::Builder::new()
         .prefix("precept-nohome-")
         .tempdir()
         .unwrap();

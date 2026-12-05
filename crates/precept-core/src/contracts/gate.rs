@@ -166,8 +166,11 @@ mod tests {
 
     const HARD: &str = "+++\nkey = \"release\"\ntitle = \"Release safety\"\nenforcement = \"hard\"\n[[guard]]\ntool = \"shell\"\ndeny = \"git push --force\"\n[[guard]]\ntool = \"write\"\npaths = [\"Cargo.lock\", \"vendor/\"]\n+++\n# Release safety\n\nNever rewrite published history.\n";
 
-    fn snapshot(files: &[(&str, &str)], reviewed: &[&str]) -> (tempfile::TempDir, Snapshot) {
-        let temp = tempfile::tempdir().unwrap();
+    fn snapshot(
+        files: &[(&str, &str)],
+        reviewed: &[&str],
+    ) -> (precept_test_support::TempDir, Snapshot) {
+        let temp = precept_test_support::tempdir().unwrap();
         let dir = temp.path().join(".precept/rules");
         fs::create_dir_all(&dir).unwrap();
         for (id, raw) in files {
@@ -237,7 +240,7 @@ mod tests {
 
     #[test]
     fn every_builtin_guard_catches_the_common_variants_of_its_command() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = precept_test_support::tempdir().unwrap();
         let empty = Snapshot::read(temp.path());
         let enabled: BTreeSet<String> = builtins::ALL.iter().map(|r| r.id.to_owned()).collect();
         let shell = |line: &str| {
@@ -271,7 +274,7 @@ mod tests {
 
     #[test]
     fn check_builtins_enforces_enabled_hard_guards_unless_replaced_by_repo_rule() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = precept_test_support::tempdir().unwrap();
         let empty = Snapshot::read(temp.path());
         let mut enabled = BTreeSet::new();
         enabled.insert("destructive-git-guard".to_owned());

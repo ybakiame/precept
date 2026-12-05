@@ -276,7 +276,7 @@ mod tests {
 
     #[test]
     fn invalid_files_keep_legacy_snapshot_behavior_and_lint_reasons() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = precept_test_support::tempdir().unwrap();
         fs::create_dir_all(rules_dir(temp.path())).unwrap();
         fs::create_dir(rules_dir(temp.path()).join("directory.md")).unwrap();
         fs::write(
@@ -311,7 +311,7 @@ mod tests {
 
     #[test]
     fn non_unicode_rule_names_are_reported_without_exposing_the_name() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = precept_test_support::tempdir().unwrap();
         fs::create_dir_all(rules_dir(temp.path())).unwrap();
         #[cfg(unix)]
         let name = {
@@ -346,7 +346,7 @@ mod tests {
 
     #[test]
     fn unsafe_source_and_file_budget_failures_are_sanitized() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = precept_test_support::tempdir().unwrap();
         fs::write(temp.path().join(".precept"), "not a directory").unwrap();
         let report = Snapshot::read(temp.path()).lint();
         assert_eq!(report.status, LintStatus::Issues);
@@ -357,7 +357,7 @@ mod tests {
                 .contains("not a directory")
         );
 
-        let temp = tempfile::tempdir().unwrap();
+        let temp = precept_test_support::tempdir().unwrap();
         fs::create_dir_all(rules_dir(temp.path())).unwrap();
         for index in 0..=MAX_FILES {
             write_rule(temp.path(), &format!("rule-{index:02}"));
@@ -373,8 +373,8 @@ mod tests {
 
     #[test]
     fn rule_file_links_are_never_followed() {
-        let temp = tempfile::tempdir().unwrap();
-        let outside = tempfile::tempdir().unwrap();
+        let temp = precept_test_support::tempdir().unwrap();
+        let outside = precept_test_support::tempdir().unwrap();
         let target = outside.path().join("target.md");
         fs::write(&target, RULE).unwrap();
         fs::create_dir_all(rules_dir(temp.path())).unwrap();
@@ -395,8 +395,8 @@ mod tests {
 
     #[test]
     fn source_directory_links_are_never_followed() {
-        let temp = tempfile::tempdir().unwrap();
-        let outside = tempfile::tempdir().unwrap();
+        let temp = precept_test_support::tempdir().unwrap();
+        let outside = precept_test_support::tempdir().unwrap();
         fs::create_dir_all(rules_dir(outside.path())).unwrap();
         fs::write(rules_dir(outside.path()).join("secret.md"), RULE).unwrap();
         fs::create_dir(temp.path().join(".precept")).unwrap();
@@ -415,8 +415,8 @@ mod tests {
 
     #[test]
     fn linked_selector_targets_are_ambiguous_not_missing() {
-        let temp = tempfile::tempdir().unwrap();
-        let outside = tempfile::tempdir().unwrap();
+        let temp = precept_test_support::tempdir().unwrap();
+        let outside = precept_test_support::tempdir().unwrap();
         let target = outside.path().join("target.txt");
         fs::write(&target, "present").unwrap();
         let linked = temp.path().join("linked.txt");
@@ -433,7 +433,7 @@ mod tests {
 
     #[test]
     fn selector_probe_distinguishes_missing_from_unavailable() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = precept_test_support::tempdir().unwrap();
         fs::create_dir(temp.path().join("dir")).unwrap();
         fs::write(temp.path().join("file"), "x").unwrap();
         let repository = Repository::open(temp.path()).unwrap();

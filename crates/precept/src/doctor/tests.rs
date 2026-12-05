@@ -9,27 +9,17 @@ use super::runtime::{
 use super::*;
 use precept_ipc::{API_VERSION, Error};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
-
-struct TestDir(PathBuf);
+struct TestDir(precept_test_support::TempDir);
 
 impl TestDir {
     fn new(label: &str) -> Self {
-        let nonce = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "precept-doctor-{label}-{}-{nonce}",
-            std::process::id()
-        ));
-        fs::create_dir(&path).unwrap();
-        Self(path)
-    }
-}
-
-impl Drop for TestDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        Self(
+            precept_test_support::Builder::new()
+                .prefix(&format!("precept-doctor-{label}-"))
+                .tempdir()
+                .unwrap(),
+        )
     }
 }
 
@@ -134,7 +124,7 @@ async fn run_redacts_path_value_token_and_raw_error_canaries() {
 #[test]
 fn executable_layers_distinguish_missing_unsafe_and_unavailable() {
     let temp = TestDir::new("executable");
-    let bins = temp.0.join("bin");
+    let bins = temp.0.path().join("bin");
     fs::create_dir(&bins).unwrap();
     let current = bins.join(format!("precept{}", std::env::consts::EXE_SUFFIX));
     fs::write(&current, b"test").unwrap();
@@ -169,7 +159,7 @@ fn runtime_endpoint_and_credential_layers_are_fixed_and_actionable() {
         runtime_check(&Err(Error::UnsafeRuntime), Path::new(&std::env::temp_dir())).status,
         Status::Problem
     );
-    let missing = TestDir::new("runtime").0.join("not-created");
+    let missing = TestDir::new("runtime").0.path().join("not-created");
     assert_eq!(
         runtime_check(&Err(Error::UnsafeRuntime), &missing).status,
         Status::Unknown
@@ -179,7 +169,7 @@ fn runtime_endpoint_and_credential_layers_are_fixed_and_actionable() {
         Reason::RuntimeNotInitialized
     );
     let runtime = TestDir::new("endpoint");
-    let root = runtime.0.canonicalize().unwrap();
+    let root = runtime.0.path().canonicalize().unwrap();
     let location = Location {
         runtime_dir: root.clone(),
         endpoint: if cfg!(windows) {
@@ -611,14 +601,14 @@ fn path_arguments_compare_components_without_widening_scope() {
 #[test]
 fn project_mcp_accepts_equivalent_windows_separator_spellings() {
     let temp = TestDir::new("mcp-paths");
-    let runtime = temp.0.join("runtime");
+    let runtime = temp.0.path().join("runtime");
     precept_ipc::transport::private_dir(&runtime, true).unwrap();
     let location = Location {
         runtime_dir: PathBuf::from(runtime.to_string_lossy().replace('\\', "/")),
         endpoint: "doctor".into(),
     };
     let root = location.root().unwrap();
-    let project_root = temp.0.join("checkout");
+    let project_root = temp.0.path().join("checkout");
     fs::create_dir_all(&project_root).unwrap();
     let capability = location.credential_path(Some("alpha")).unwrap();
     let native_runtime = runtime.to_string_lossy().replace('/', "\\");
@@ -662,7 +652,7 @@ fn project_mcp_accepts_equivalent_windows_separator_spellings() {
 }
 
 fn write_package(temp: &TestDir) -> PathBuf {
-    let root = temp.0.join("Precept");
+    let root = temp.0.path().join("Precept");
     fs::create_dir_all(root.join("bin")).unwrap();
     fs::create_dir_all(root.join("runtime")).unwrap();
     let current = root.join("bin/precept.exe");
@@ -693,7 +683,7 @@ fn write_package(temp: &TestDir) -> PathBuf {
 #[test]
 fn package_layers_are_bounded_redacted_and_do_not_claim_hash_verification() {
     let temp = TestDir::new("package");
-    let absent = temp.0.join("absent/bin/precept.exe");
+    let absent = temp.0.path().join("absent/bin/precept.exe");
     let checks = package_checks_at(&absent);
     assert_eq!(find(&checks, "package.manifest").status, Status::Unknown);
 

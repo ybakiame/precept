@@ -371,7 +371,7 @@ mod tests {
 
     #[test]
     fn writes_once_previewed_updates_keeping_hand_written_parts_and_takes_back_its_own() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = precept_test_support::tempdir().unwrap();
         let root = temp.path();
         let repository = Repository::open(root).unwrap();
         let mut p = convention();
@@ -453,8 +453,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn links_are_refused() {
-        let temp = tempfile::tempdir().unwrap();
-        let elsewhere = tempfile::tempdir().unwrap();
+        let temp = precept_test_support::tempdir().unwrap();
+        let elsewhere = precept_test_support::tempdir().unwrap();
         std::os::unix::fs::symlink(elsewhere.path(), temp.path().join(".precept")).unwrap();
         let p = convention();
         let repository = Repository::open(temp.path()).unwrap();

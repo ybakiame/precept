@@ -44,6 +44,7 @@ resolution.
 | `crates/precept-mcp` | Project-bound stdio bridge for context reads and permitted rule proposals, work sessions and memory | Direct Profile writes, operator decisions or caller-selected scope |
 | `crates/precept-write` | Private Profile v1 creation and typed transactions with lease/epoch fencing, CAS and receipts | Direct UI/CLI access, arbitrary existing-path writers or generic SQL |
 | `crates/precept` | Native operator reads and typed writes through authenticated daemon IPC | Direct database access or a second writer |
+| `crates/precept-test-support` | Test-only temporary directories (root from `PRECEPT_TEST_TMPDIR`, refusing any `.git` ancestor) for both workspaces' tests | Anything a product binary links |
 | `apps/core`, `apps/client`, `apps/ui` | Pure operator state/presentation; native IPC and Windows→WSL2 bridge; NSH desktop surface | Direct database access, duplicate resolution logic or independent authority |
 
 The root product crates and operator app are separate Cargo workspaces with separate

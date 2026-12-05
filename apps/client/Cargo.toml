@@ -30,4 +30,4 @@ name = "precept-ui-snapshot"
 path = "src/bin/precept_ui_snapshot.rs"
 
 [dev-dependencies]
-tempfile = "3"
+precept-test-support = { path = "../../crates/precept-test-support" }

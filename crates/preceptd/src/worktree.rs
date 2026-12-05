@@ -556,8 +556,8 @@ mod tests {
             .unwrap();
         assert!(result.status.success(), "synthetic Git setup failed");
     }
-    fn repo() -> tempfile::TempDir {
-        let dir = tempfile::tempdir().unwrap();
+    fn repo() -> precept_test_support::TempDir {
+        let dir = precept_test_support::tempdir().unwrap();
         git_test(dir.path(), &["init", "-q"]);
         git_test(dir.path(), &["config", "core.autocrlf", "false"]);
         git_test(dir.path(), &["config", "user.name", "Synthetic"]);
@@ -697,7 +697,7 @@ mod tests {
         git_test(root, &["checkout", "--detach", "-q"]);
         assert_eq!(answered(root), separately(root));
         assert_eq!(answered(root).1.as_deref(), Some(""));
-        let unborn = tempfile::tempdir().unwrap();
+        let unborn = precept_test_support::tempdir().unwrap();
         git_test(unborn.path(), &["init", "-q"]);
         assert_eq!(answered(unborn.path()), separately(unborn.path()));
         assert_eq!(answered(unborn.path()).0, None);
@@ -797,10 +797,10 @@ mod tests {
         assert_eq!(observed(root), None);
         fs::remove_file(root.join("file-500")).unwrap();
         observed(root).unwrap();
-        let empty = tempfile::tempdir().unwrap();
+        let empty = precept_test_support::tempdir().unwrap();
         git_test(empty.path(), &["init", "-q"]);
         assert_eq!(observed(empty.path()), None);
-        let no_git = tempfile::tempdir().unwrap();
+        let no_git = precept_test_support::tempdir().unwrap();
         assert_eq!(observed(no_git.path()), None);
     }
     #[cfg(unix)]
@@ -809,7 +809,7 @@ mod tests {
         use std::os::unix::{ffi::OsStrExt, fs::symlink};
         let dir = repo();
         let root = dir.path();
-        let outside = tempfile::tempdir().unwrap();
+        let outside = precept_test_support::tempdir().unwrap();
         fs::write(outside.path().join("private"), b"OUTSIDE_MARKER").unwrap();
         symlink(outside.path().join("private"), root.join("link")).unwrap();
         let link = observed(root).unwrap();
@@ -837,7 +837,7 @@ mod tests {
         use std::os::windows::fs::{symlink_dir, symlink_file};
         let dir = repo();
         let root = dir.path();
-        let outside = tempfile::tempdir().unwrap();
+        let outside = precept_test_support::tempdir().unwrap();
         fs::write(outside.path().join("private"), b"OUTSIDE_MARKER").unwrap();
         symlink_file(outside.path().join("private"), root.join("link")).unwrap();
         observed(root).unwrap();
@@ -893,7 +893,7 @@ mod tests {
         assert_eq!(local_file_git_state(root, file), Some("ignored"));
         git_test(root, &["add", "-f", file]);
         assert_eq!(local_file_git_state(root, file), Some("tracked"));
-        let plain = tempfile::tempdir().unwrap();
+        let plain = precept_test_support::tempdir().unwrap();
         assert_eq!(local_file_git_state(plain.path(), file), None);
     }
 

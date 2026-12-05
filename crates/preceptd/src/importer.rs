@@ -189,7 +189,7 @@ mod tests {
 
     #[test]
     fn reads_every_fixed_source_and_ignores_unknown_or_nested_files() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = precept_test_support::tempdir().unwrap();
         let root = dir.path();
         write(root, "AGENTS.md", "## Agents\n\nShared instructions.\n");
         write(root, "CLAUDE.md", "## Claude\n\nClaude instructions.\n");
@@ -250,7 +250,7 @@ mod tests {
 
     #[test]
     fn directory_order_is_deterministic_and_extensions_are_exact() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = precept_test_support::tempdir().unwrap();
         let root = dir.path();
         write(root, ".claude/rules/z.md", "Zed.\n");
         write(root, ".claude/rules/a.md", "Aye.\n");
@@ -266,8 +266,8 @@ mod tests {
     #[test]
     fn unix_file_and_parent_links_are_never_followed() {
         use std::os::unix::fs::symlink;
-        let dir = tempfile::tempdir().unwrap();
-        let outside = tempfile::tempdir().unwrap();
+        let dir = precept_test_support::tempdir().unwrap();
+        let outside = precept_test_support::tempdir().unwrap();
         let root = dir.path();
         write(outside.path(), "secret.md", "Private outside content.\n");
         fs::create_dir_all(root.join(".claude")).unwrap();
@@ -284,8 +284,8 @@ mod tests {
     #[test]
     fn windows_file_and_directory_links_are_never_followed() {
         use std::os::windows::fs::{symlink_dir, symlink_file};
-        let dir = tempfile::tempdir().unwrap();
-        let outside = tempfile::tempdir().unwrap();
+        let dir = precept_test_support::tempdir().unwrap();
+        let outside = precept_test_support::tempdir().unwrap();
         let root = dir.path();
         write(outside.path(), "secret.md", "Private outside content.\n");
         fs::create_dir_all(root.join(".claude")).unwrap();
@@ -299,7 +299,7 @@ mod tests {
 
     #[test]
     fn oversized_non_utf8_and_non_regular_files_are_unreadable() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = precept_test_support::tempdir().unwrap();
         let root = dir.path();
         fs::write(root.join("AGENTS.md"), vec![b'x'; MAX_FILE as usize + 1]).unwrap();
         fs::write(root.join("CLAUDE.md"), vec![0xff, 0xfe]).unwrap();
@@ -312,7 +312,7 @@ mod tests {
 
     #[test]
     fn directory_entry_and_file_count_budgets_are_disclosed() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = precept_test_support::tempdir().unwrap();
         let root = dir.path();
         fs::create_dir_all(root.join(".claude/rules")).unwrap();
         for index in 0..=MAX_DIR_ENTRIES {
@@ -322,7 +322,7 @@ mod tests {
         assert!(candidates.is_empty());
         assert!(skipped.iter().any(|s| s.reason == "budget_exhausted"));
 
-        let dir = tempfile::tempdir().unwrap();
+        let dir = precept_test_support::tempdir().unwrap();
         let root = dir.path();
         for index in 0..=MAX_DIR_FILES {
             write(
@@ -338,7 +338,7 @@ mod tests {
 
     #[test]
     fn aggregate_bytes_stop_further_reads_without_leaking_paths() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = precept_test_support::tempdir().unwrap();
         let root = dir.path();
         for index in 0..5 {
             write(

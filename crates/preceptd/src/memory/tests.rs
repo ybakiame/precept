@@ -10,8 +10,8 @@ fn stamp() -> crate::stamp::Stamp {
     }
 }
 
-fn state() -> (tempfile::TempDir, StateDir) {
-    let temp = tempfile::tempdir().unwrap();
+fn state() -> (precept_test_support::TempDir, StateDir) {
+    let temp = precept_test_support::tempdir().unwrap();
     let s = StateDir::open(&temp.path().join("state")).unwrap();
     (temp, s)
 }

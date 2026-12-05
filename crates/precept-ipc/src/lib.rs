@@ -470,7 +470,7 @@ mod tests {
     }
     #[test]
     fn runtime_inside_any_git_checkout_or_worktree_refuses() {
-        let temp = tempfile::Builder::new()
+        let temp = precept_test_support::Builder::new()
             .prefix("precept-checkout-guard-")
             .tempdir()
             .unwrap();
@@ -510,7 +510,7 @@ mod tests {
     }
     #[tokio::test]
     async fn lost_mutation_reply_is_unknown_but_server_denial_stays_precise() {
-        let temp = tempfile::Builder::new()
+        let temp = precept_test_support::Builder::new()
             .prefix("precept-s3-ipc-")
             .tempdir()
             .unwrap();

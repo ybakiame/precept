@@ -80,7 +80,7 @@ fn already_applied_entries_stay_excluded_even_when_selected_explicitly() {
 
 #[test]
 fn resolution_files_validate_manual_content_and_reject_duplicates() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
     let path = temp.path().join("resolutions.json");
     write_new(
         &path,
@@ -159,7 +159,7 @@ fn settlement_replies_must_name_the_requested_operation() {
 
 #[test]
 fn prepared_files_round_trip_the_exact_retry_input_without_overwriting() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
     let path = temp.path().join("prepared.json");
     let value = preview();
     let prepared = Prepared {
@@ -196,7 +196,7 @@ fn prepared_files_round_trip_the_exact_retry_input_without_overwriting() {
 
 #[test]
 fn passphrase_files_remove_only_the_line_ending() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
     let path = temp.path().join("passphrase.txt");
     let mut file = precept_ipc::transport::new_private(&path).unwrap();
     file.write_all(b"  correct horse battery staple  \r\n")

@@ -88,7 +88,7 @@ fn checkpoint_daemon_child() {
 #[test]
 fn s3_independent_daemon_admission_checkpoint() {
     for action in ["confirm", "reject", "deprecate", "delete"] {
-        let temp = tempfile::Builder::new()
+        let temp = precept_test_support::Builder::new()
             .prefix("precept-s3-checkpoint-")
             .tempdir()
             .unwrap();
@@ -200,7 +200,7 @@ fn s3_independent_daemon_admission_checkpoint() {
 
 #[test]
 fn sessions_handoff_timeout_is_unknown_and_the_commit_survives() {
-    let temp = tempfile::Builder::new()
+    let temp = precept_test_support::Builder::new()
         .prefix("precept-handoff-timeout-")
         .tempdir()
         .unwrap();
@@ -313,7 +313,7 @@ fn n_independent_daemon_contract_source_changes_refuse_publication() {
         .copied()
         .flat_map(|action| [false, true].map(move |bridge| (action, bridge)))
     {
-        let temp = tempfile::Builder::new()
+        let temp = precept_test_support::Builder::new()
             .prefix("precept-n-race-")
             .tempdir()
             .unwrap();

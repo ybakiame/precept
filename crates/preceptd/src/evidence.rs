@@ -412,7 +412,7 @@ mod tests {
 
     #[test]
     fn unstamped_entries_keep_their_hashes_and_a_stamp_is_covered() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = precept_test_support::tempdir().unwrap();
         let state = StateDir::open(&temp.path().join("state")).unwrap();
         // A chain written before stamps existed: its hash covers no stamp.
         let old = Body {
@@ -461,7 +461,7 @@ mod tests {
 
     #[test]
     fn rule_evidence_counts_only_matching_retained_denials() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = precept_test_support::tempdir().unwrap();
         let state = StateDir::open(&temp.path().join("state")).unwrap();
         let ev = Evidence::new();
         for (key, at) in [("fmt", 10), ("other", 20), ("fmt", 30)] {
@@ -481,7 +481,7 @@ mod tests {
 
     #[test]
     fn rule_evidence_refuses_a_broken_chain() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = precept_test_support::tempdir().unwrap();
         let state = StateDir::open(&temp.path().join("state")).unwrap();
         let mut denial = entry(Kind::Gate, None);
         denial.outcome = "deny".into();
@@ -502,7 +502,7 @@ mod tests {
 
     #[test]
     fn denials_count_by_rule_and_an_old_line_keeps_its_hash() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = precept_test_support::tempdir().unwrap();
         let state = StateDir::open(&temp.path().join("state")).unwrap();
         let ev = Evidence::new();
         for (rule, at) in [
@@ -532,7 +532,7 @@ mod tests {
 
     #[test]
     fn appends_survive_a_reload_and_any_edit_shows() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = precept_test_support::tempdir().unwrap();
         let st = StateDir::open(&dir.path().join("state")).unwrap();
         let ev = Evidence::new();
         for _ in 0..3 {
@@ -573,7 +573,7 @@ mod tests {
 
     #[test]
     fn compaction_keeps_the_chain_verifiable_from_its_base() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = precept_test_support::tempdir().unwrap();
         let st = StateDir::open(&dir.path().join("state")).unwrap();
         let ev = Evidence::new();
         for _ in 0..=MAX_ENTRIES {

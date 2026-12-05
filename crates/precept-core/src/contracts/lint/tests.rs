@@ -6,8 +6,8 @@ use std::fs;
 
 const VALID: &str = "+++\nkey = \"formatter\"\ntitle = \"Rust formatting\"\nallowed = [\"rustfmt\"]\nenforcement = \"verify\"\ntags = [\"Rust\"]\n[applies_to]\nlanguages = [\"Rust\"]\n[[check]]\nfile = \"rustfmt.toml\"\n+++\nRun `cargo fmt`.\n";
 
-fn snapshot(raw: &[(&str, &str)]) -> (tempfile::TempDir, super::super::Snapshot) {
-    let temp = tempfile::tempdir().unwrap();
+fn snapshot(raw: &[(&str, &str)]) -> (precept_test_support::TempDir, super::super::Snapshot) {
+    let temp = precept_test_support::tempdir().unwrap();
     let dir = temp.path().join(DIR);
     fs::create_dir_all(&dir).unwrap();
     for (id, text) in raw {
@@ -298,7 +298,7 @@ fn verify_without_checks_is_only_a_warning() {
 
 #[test]
 fn absent_unavailable_and_empty_sources_are_distinct() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
     let absent = super::super::Snapshot::read(temp.path()).lint();
     assert_eq!(absent.status, LintStatus::NotConfigured);
     assert!(absent.files.is_empty());

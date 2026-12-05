@@ -203,7 +203,7 @@ mod tests {
 
     #[test]
     fn previewed_digest_guards_every_write_and_links_are_refused() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = precept_test_support::tempdir().unwrap();
         let root = dir.path();
         let repository = Repository::open(root).unwrap();
         let s = status(&repository).unwrap();

@@ -45,28 +45,15 @@ fn daemon_state(
     .unwrap();
     dir.to_path_buf()
 }
-struct Root(PathBuf);
+struct Root(precept_test_support::TempDir);
 impl Root {
     fn new() -> Self {
-        let mut raw = [0u8; 8];
-        getrandom_fill(&mut raw);
-        let path = std::env::temp_dir().join(format!(
-            "precept-s1b-bridge-{}",
-            raw.iter().map(|b| format!("{b:02x}")).collect::<String>()
-        ));
-        precept_ipc::transport::private_dir(&path, true).unwrap();
-        Self(path)
-    }
-}
-impl Drop for Root {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-fn getrandom_fill(buf: &mut [u8]) {
-    let id = precept_ipc::operator::operation_id().unwrap();
-    for (i, b) in buf.iter_mut().enumerate() {
-        *b = u8::from_str_radix(&id[i * 2..i * 2 + 2], 16).unwrap();
+        Self(
+            precept_test_support::Builder::new()
+                .prefix("precept-s1b-bridge-")
+                .tempdir()
+                .unwrap(),
+        )
     }
 }
 
@@ -85,20 +72,24 @@ impl Drop for Daemon {
 impl Daemon {
     fn start() -> Self {
         let root = Root::new();
-        std::fs::create_dir(root.0.join("alpha")).unwrap();
-        std::fs::write(root.0.join("alpha/AGENTS.md"), "Synthetic contract\n").unwrap();
-        precept_ipc::transport::private_dir(&root.0.join("state"), true).unwrap();
-        let runtime = root.0.join("runtime");
+        std::fs::create_dir(root.0.path().join("alpha")).unwrap();
+        std::fs::write(
+            root.0.path().join("alpha/AGENTS.md"),
+            "Synthetic contract\n",
+        )
+        .unwrap();
+        precept_ipc::transport::private_dir(&root.0.path().join("state"), true).unwrap();
+        let runtime = root.0.path().join("runtime");
         let endpoint = runtime.join("control.sock").to_str().unwrap().to_owned();
         let child = Command::new(bin("preceptd"))
             .arg("--runtime-dir")
             .arg(&runtime)
             // The test's private root is the daemon user's home for scope checks.
-            .env("HOME", &root.0)
+            .env("HOME", root.0.path())
             .args(["--endpoint", &endpoint, "--state-dir"])
             .arg(daemon_state(
-                &root.0.join("daemon-state"),
-                &[("alpha", &root.0.join("alpha"))],
+                &root.0.path().join("daemon-state"),
+                &[("alpha", &root.0.path().join("alpha"))],
             ))
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -139,7 +130,7 @@ impl Daemon {
             .arg("--runtime-dir")
             .arg(&self.runtime)
             .args(["--endpoint", &self.endpoint, "project-register", "alpha"])
-            .arg(self.root.0.join("alpha").canonicalize().unwrap())
+            .arg(self.root.0.path().join("alpha").canonicalize().unwrap())
             .args(["--profile-id", &b.profile_id, "--generation", &b.generation])
             .args(["--owner-epoch", &b.owner_epoch.to_string()])
             .args(["--operation-id", "s1b-register"])
@@ -211,7 +202,7 @@ fn suggest(b: &Binding, op: &str, key: &str) -> Mutation {
 /// Fresh Profile + write grant + registered project, all through the bridge
 /// except the CLI-only registration.
 fn writable(d: &Daemon, c: &Client) -> Binding {
-    let path = d.root.0.join("state/profile.sqlite3");
+    let path = d.root.0.path().join("state/profile.sqlite3");
     control(c, "profile.create", json!({"path": path})).unwrap();
     grant_and_register(d, c)
 }
@@ -269,7 +260,7 @@ fn operator_profile_and_review_parity_through_the_bridge() {
         (info["selected"].clone(), info["write_enabled"].clone()),
         (json!(false), json!(false))
     );
-    let path = d.root.0.join("state/profile.sqlite3");
+    let path = d.root.0.path().join("state/profile.sqlite3");
     control(&c, "profile.create", json!({"path": path})).unwrap();
     // Creation/selection never enables writes.
     assert_eq!(
@@ -519,7 +510,7 @@ fn eof_exits_cleanly_and_daemon_absence_or_unsafe_runtime_is_explicit() {
     );
     c.close(Duration::from_secs(5));
     // Symlinked runtime directory and a wrong endpoint are refused, not followed.
-    let alias = d.root.0.join("alias");
+    let alias = d.root.0.path().join("alias");
     std::os::unix::fs::symlink(&d.runtime, &alias).unwrap();
     let mut cmd = Command::new(HELPER);
     cmd.arg("--runtime-dir")
@@ -617,7 +608,7 @@ fn client_rejects_wrong_hello_mismatched_ids_and_ambiguous_replies() {
         f
     };
     let script = |name: &str, frames: Vec<Value>| {
-        let path = root.0.join(name);
+        let path = root.0.path().join(name);
         std::fs::write(
             &path,
             frames.into_iter().flat_map(frame).collect::<Vec<u8>>(),
@@ -641,7 +632,7 @@ fn client_rejects_wrong_hello_mismatched_ids_and_ambiguous_replies() {
         ),
         (
             "other-release",
-            json!({"version":1,"id":0,"ok":{"bridge":"precept-bridge","version":1,"release":"0.0.1"}}),
+            json!({"version":1,"id":0,"ok":{"bridge":"precept-bridge","version":1,"release":"0.0.path().1"}}),
         ),
     ] {
         assert!(
@@ -707,7 +698,7 @@ fn calls_past_the_helpers_in_flight_limit_wait_for_a_slot_instead_of_being_refus
     .unwrap();
     let mut frame = (hello.len() as u32).to_be_bytes().to_vec();
     frame.extend(hello);
-    let path = root.0.join("silent");
+    let path = root.0.path().join("silent");
     std::fs::write(&path, frame).unwrap();
     // Test fixture only: a helper that greets and then never answers, so every
     // request it is sent stays in flight until its caller gives up.
@@ -803,7 +794,7 @@ fn health_reports_daemon_reachability_over_the_live_bridge() {
 fn project_check_add_and_remove_through_the_bridge() {
     let d = Daemon::start();
     let c = d.client();
-    let gamma = d.root.0.join("gamma");
+    let gamma = d.root.0.path().join("gamma");
     std::fs::create_dir_all(gamma.join(".git")).unwrap();
     let gamma = gamma.canonicalize().unwrap();
     let write = |method: &str, params: Value| {
@@ -820,7 +811,12 @@ fn project_check_add_and_remove_through_the_bridge() {
     assert_eq!(check["ok"], true);
     assert_eq!(check["name"], "gamma");
     assert_eq!(
-        control(&c, "project.check", json!({"root":d.root.0.join("state")})).unwrap()["reason"],
+        control(
+            &c,
+            "project.check",
+            json!({"root":d.root.0.path().join("state")})
+        )
+        .unwrap()["reason"],
         "not_git_root"
     );
     // No write grant yet: the helper finds no write credential.

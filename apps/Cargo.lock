@@ -3062,6 +3062,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "precept-test-support"
+version = "0.5.1"
+dependencies = [
+ "tempfile",
+]
+
+[[package]]
 name = "precept-ui"
 version = "0.5.1"
 dependencies = [
@@ -3074,10 +3081,10 @@ dependencies = [
  "nsh-testing",
  "precept-core",
  "precept-ipc",
+ "precept-test-support",
  "precept-ui-client",
  "precept-ui-core",
  "serde_json",
- "tempfile",
  "tokio",
 ]
 
@@ -3090,10 +3097,10 @@ dependencies = [
  "precept-core",
  "precept-ipc",
  "precept-sync",
+ "precept-test-support",
  "precept-ui-core",
  "serde",
  "serde_json",
- "tempfile",
  "tokio",
  "toml 1.2.1+spec-1.1.0",
  "ureq",

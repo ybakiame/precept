@@ -389,8 +389,11 @@ fn retain_catalog_ids(ids: &mut BTreeSet<String>) -> Result<()> {
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
-    fn scratch(name: &str) -> (tempfile::TempDir, StateDir) {
-        let temp = tempfile::Builder::new().prefix(name).tempdir().unwrap();
+    fn scratch(name: &str) -> (precept_test_support::TempDir, StateDir) {
+        let temp = precept_test_support::Builder::new()
+            .prefix(name)
+            .tempdir()
+            .unwrap();
         let state = StateDir::open(&temp.path().join("state")).unwrap();
         (temp, state)
     }
@@ -573,7 +576,7 @@ mod tests {
     }
     #[test]
     fn the_state_directory_must_be_private_absolute_and_outside_git() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = precept_test_support::tempdir().unwrap();
         assert!(StateDir::open(Path::new("relative/state")).is_err());
         std::fs::create_dir(temp.path().join("repo")).unwrap();
         std::fs::create_dir(temp.path().join("repo/.git")).unwrap();

@@ -69,7 +69,7 @@ fn paths_are_made_repository_relative_or_dropped() {
 #[cfg(unix)]
 #[test]
 fn another_spelling_of_an_existing_file_is_inside() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
     let real = temp.path().join("real");
     std::fs::create_dir_all(real.join("docs")).unwrap();
     std::fs::write(real.join("docs/a.md"), "x").unwrap();
@@ -93,7 +93,7 @@ fn another_spelling_of_an_existing_file_is_inside() {
 #[cfg(windows)]
 #[test]
 fn another_case_of_an_existing_file_is_inside() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = precept_test_support::tempdir().unwrap();
     let real = temp.path().join("Repo");
     std::fs::create_dir_all(real.join("docs")).unwrap();
     std::fs::write(real.join("docs/a.md"), "x").unwrap();

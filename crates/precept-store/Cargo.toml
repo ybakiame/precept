@@ -16,5 +16,5 @@ serde_json = "1"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
-tempfile = "3"
+precept-test-support = { path = "../precept-test-support" }
 precept-ipc = { path = "../precept-ipc" }

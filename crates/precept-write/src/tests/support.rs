@@ -8,8 +8,8 @@ pub(super) use std::{
     sync::Barrier,
     time::{Duration, Instant},
 };
-pub(super) fn fresh() -> (tempfile::TempDir, Profile) {
-    let t = tempfile::tempdir().unwrap();
+pub(super) fn fresh() -> (precept_test_support::TempDir, Profile) {
+    let t = precept_test_support::tempdir().unwrap();
     files::private_test_parent(t.path());
     let p = Profile::create(&t.path().join("profile.sqlite3")).unwrap();
     (t, p)
@@ -68,7 +68,7 @@ pub(super) fn register(p: &Profile, name: &str) {
         ))
         .unwrap();
 }
-pub(super) fn ready() -> (tempfile::TempDir, Profile) {
+pub(super) fn ready() -> (precept_test_support::TempDir, Profile) {
     let (t, p) = fresh();
     register(&p, "alpha");
     register(&p, "beta");

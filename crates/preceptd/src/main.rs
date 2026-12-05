@@ -612,7 +612,7 @@ mod tests {
 
     #[tokio::test]
     async fn case_insensitive_capability_filename_collisions_fail_before_storage_open() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = precept_test_support::tempdir().unwrap();
         let state = temp.path().join("state");
         precept_ipc::transport::private_dir(&state, true).unwrap();
         let mut file = precept_ipc::transport::new_private(&state.join(state::PROJECTS)).unwrap();

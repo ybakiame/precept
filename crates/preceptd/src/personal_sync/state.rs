@@ -619,7 +619,7 @@ mod tests {
 
     #[test]
     fn private_sidecars_round_trip_and_refuse_malformed_or_oversized_files() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = precept_test_support::tempdir().unwrap();
         let dir = StateDir::open(&temp.path().join("state")).unwrap();
         let identity = precept_sync::generate_identity().unwrap();
         let state = SyncState::new(&identity.owner_id.clone(), identity);

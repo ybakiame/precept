@@ -46,7 +46,7 @@ fn daemon_state(
 struct Fixture {
     child: Child,
     location: Location,
-    root: tempfile::TempDir,
+    root: precept_test_support::TempDir,
 }
 impl Drop for Fixture {
     fn drop(&mut self) {
@@ -56,7 +56,7 @@ impl Drop for Fixture {
 }
 impl Fixture {
     fn new() -> Self {
-        let root = tempfile::Builder::new()
+        let root = precept_test_support::Builder::new()
             .prefix("precept-s2-review-ui-")
             .tempdir()
             .unwrap();

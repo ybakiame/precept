@@ -33,7 +33,7 @@ nsh-platform-windows = { git = "https://github.com/longbridge/nsh", rev = "9a8af
 tokio = { version = "1", features = ["rt","net","time"] }
 precept-ipc = { path = "../../crates/precept-ipc" }
 precept-core = { path = "../../crates/precept-core" }
-tempfile = "3"
+precept-test-support = { path = "../../crates/precept-test-support" }
 nsh-testing = { git = "https://github.com/longbridge/nsh", rev = "9a8afffa70042b74600217e0862ae7e364635e61", default-features = false }
 nsh-engine = { git = "https://github.com/longbridge/nsh", rev = "9a8afffa70042b74600217e0862ae7e364635e61", default-features = false }
 

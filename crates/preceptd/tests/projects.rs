@@ -87,7 +87,7 @@ fn check_reads_one_path_and_answers_a_fixed_reason() {
     );
     #[cfg(unix)]
     {
-        let outside = tempfile::tempdir().unwrap();
+        let outside = precept_test_support::tempdir().unwrap();
         fs::create_dir(outside.path().join(".git")).unwrap();
         std::os::unix::fs::symlink(outside.path(), base.join("escape")).unwrap();
         assert_eq!(
@@ -126,7 +126,7 @@ fn listed_states(daemon: &Daemon) -> Vec<(String, String)> {
 
 #[test]
 fn legacy_entries_without_root_identity_are_unavailable_without_repair() {
-    let temp = tempfile::Builder::new()
+    let temp = precept_test_support::Builder::new()
         .prefix("precept-identity-")
         .tempdir()
         .unwrap();
@@ -306,7 +306,7 @@ fn a_replaced_root_is_unavailable_to_metadata_and_agent_reads_without_restart() 
 
 #[test]
 fn a_replaced_root_is_unavailable_after_restart_even_at_the_same_path() {
-    let temp = tempfile::Builder::new()
+    let temp = precept_test_support::Builder::new()
         .prefix("precept-identity-")
         .tempdir()
         .unwrap();

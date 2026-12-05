@@ -24,7 +24,7 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 [dev-dependencies]
-tempfile = "3"
+precept-test-support = { path = "../precept-test-support" }
 rusqlite = { version = "=0.41.1", features = ["bundled"] }
 sha2 = "0.10"
 

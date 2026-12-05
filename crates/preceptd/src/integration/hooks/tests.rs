@@ -13,7 +13,7 @@ fn launch(root: &Path) -> HookLaunch {
 
 #[test]
 fn hooks_keep_other_settings_and_hooks_in_place_and_are_reversible() {
-    let home = tempfile::tempdir().unwrap();
+    let home = precept_test_support::tempdir().unwrap();
     let home = home.path();
     let cmd = command(
         &launch(Path::new("/home/u/my repo")),
@@ -169,7 +169,7 @@ fn hooks_keep_other_settings_and_hooks_in_place_and_are_reversible() {
 #[test]
 fn gate_entries_sit_beside_session_start_and_leave_independently() {
     for vendor in AGENTS {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = precept_test_support::tempdir().unwrap();
         let home = dir.path();
         let l = launch(Path::new("/r"));
         let start = command(&l, vendor, "alpha", HookEvent::SessionStart);
@@ -253,7 +253,7 @@ fn workbuddy_and_codebuddy_vendors_use_their_own_data_roots_and_claude_shape() {
             HookEvent::PreTool.matcher(vendor),
             Some("Bash|Write|Edit|MultiEdit|NotebookEdit")
         );
-        let dir = tempfile::tempdir().unwrap();
+        let dir = precept_test_support::tempdir().unwrap();
         let home = dir.path();
         let file = config_file(home, vendor);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -300,7 +300,7 @@ fn workbuddy_and_codebuddy_vendors_use_their_own_data_roots_and_claude_shape() {
 
 #[test]
 fn antigravity_named_hooks_keep_other_hooks_and_separate_events() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = precept_test_support::tempdir().unwrap();
     let home = dir.path();
     let gemini = home.join(".gemini/config");
     fs::create_dir_all(&gemini).unwrap();

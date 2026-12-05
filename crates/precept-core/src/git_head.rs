@@ -329,8 +329,8 @@ mod tests {
     use super::*;
     use std::fs;
 
-    fn repo(head: &str) -> (tempfile::TempDir, std::path::PathBuf) {
-        let t = tempfile::tempdir().unwrap();
+    fn repo(head: &str) -> (precept_test_support::TempDir, std::path::PathBuf) {
+        let t = precept_test_support::tempdir().unwrap();
         let root = t.path().join("r");
         fs::create_dir_all(root.join(".git/refs/heads")).unwrap();
         fs::write(root.join(".git/HEAD"), head).unwrap();
@@ -375,7 +375,7 @@ mod tests {
             assert_eq!(head(&Repository::open(&root).unwrap()), None, "{bad}");
         }
         // A linked worktree's `.git` file points outside the root: unknown.
-        let t = tempfile::tempdir().unwrap();
+        let t = precept_test_support::tempdir().unwrap();
         let root = t.path().join("w");
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join(".git"), "gitdir: /elsewhere/.git/worktrees/w\n").unwrap();
@@ -478,7 +478,7 @@ mod tests {
 
     #[test]
     fn bare_and_submodule_layouts_are_refused() {
-        let t = tempfile::tempdir().unwrap();
+        let t = precept_test_support::tempdir().unwrap();
         let base = t.path().canonicalize().unwrap();
         // Bare repo: HEAD directly in root, no `.git` dir.
         let bare = base.join("bare.git");

@@ -42,7 +42,7 @@ fn context_query(path: &Path, session_bound: bool) -> serde_json::Value {
 
 #[test]
 fn s1_context_storage_sequence_counts_full_verification() {
-    let t = tempfile::tempdir().unwrap();
+    let t = precept_test_support::tempdir().unwrap();
     let path = support::fixture(&t.path().join("fixture"));
     for (session, expected) in [(false, 5), (true, 6)] {
         let (result, calls) = counted(|| context_query(&path, session));
@@ -105,7 +105,7 @@ fn extend_history(path: &Path, target: i64) {
 #[test]
 #[ignore = "opt-in synthetic latency measurement; no timing acceptance threshold"]
 fn synthetic_profile_read_cost() {
-    let t = tempfile::tempdir().unwrap();
+    let t = precept_test_support::tempdir().unwrap();
     let path = support::fixture(&t.path().join("fixture"));
     for target in [None, Some(4095), Some(4096)] {
         if let Some(target) = target {

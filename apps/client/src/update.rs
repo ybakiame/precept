@@ -529,7 +529,7 @@ mod tests {
 
     #[test]
     fn archive_verification_checks_size_and_hash() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = precept_test_support::tempdir().unwrap();
         let file = directory.path().join("archive");
         fs::write(&file, b"abc").unwrap();
         verify_archive(
@@ -551,7 +551,7 @@ mod tests {
 
     #[test]
     fn managed_installations_refuse_unknown_files_and_links() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = precept_test_support::tempdir().unwrap();
         let root = directory.path().join("Precept");
         fs::create_dir_all(root.join("bin")).unwrap();
         fs::create_dir_all(root.join("runtime")).unwrap();
@@ -580,7 +580,7 @@ mod tests {
 
     #[test]
     fn nsh_installation_replaces_a_managed_multi_binary_directory() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = precept_test_support::tempdir().unwrap();
         let desktop = if cfg!(windows) {
             "precept-desktop.exe"
         } else {

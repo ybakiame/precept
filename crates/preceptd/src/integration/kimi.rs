@@ -155,7 +155,7 @@ mod tests {
 
     #[test]
     fn toml_hooks_preserve_other_configuration_and_refresh_one_entry() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = precept_test_support::tempdir().unwrap();
         let home = temp.path();
         let file = config_file(home, named("kimi"));
         fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -252,7 +252,7 @@ type = "kimi"
 
     #[test]
     fn removing_a_table_keeps_the_next_sections_comments() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = precept_test_support::tempdir().unwrap();
         let home = temp.path();
         let kimi = named("kimi");
         let file = config_file(home, kimi);
@@ -292,7 +292,7 @@ type = "kimi"
 
     #[test]
     fn malformed_toml_and_stale_previews_never_write() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = precept_test_support::tempdir().unwrap();
         let home = temp.path();
         let file = config_file(home, named("kimi"));
         fs::create_dir_all(file.parent().unwrap()).unwrap();
