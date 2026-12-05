@@ -1,11 +1,11 @@
-//! The daemon's private `--state-dir` for an acceptance run: its project set
-//! and, optionally, the Profile the operator asked to select at start. Written
+//! The daemon's private `--state-dir` for an acceptance run: its project set.
+//! Written
 //! the way the daemon expects (0700 directory, 0600 files, strict JSON);
 //! synthetic names and roots only.
 use std::{io::Write, path::Path};
 
-/// Writes `projects.json` (canonical roots) and, when given, `startup.json`.
-pub fn write(dir: &Path, projects: &[(&str, &Path)], startup: Option<&Path>) {
+/// Writes `projects.json` (canonical roots).
+pub fn write(dir: &Path, projects: &[(&str, &Path)]) {
     precept_ipc::transport::private_dir(dir, true).unwrap();
     let list: Vec<serde_json::Value> = projects
         .iter()
@@ -20,13 +20,6 @@ pub fn write(dir: &Path, projects: &[(&str, &Path)], startup: Option<&Path>) {
         "projects.json",
         serde_json::json!({"format":1,"projects":list}),
     );
-    if let Some(profile) = startup {
-        put(
-            dir,
-            "startup.json",
-            serde_json::json!({"format":2,"profile":profile}),
-        );
-    }
 }
 fn put(dir: &Path, name: &str, body: serde_json::Value) {
     let path = dir.join(name);

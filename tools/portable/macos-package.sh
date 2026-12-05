@@ -90,11 +90,10 @@ if arch -"$arch" /usr/bin/true 2>/dev/null; then
     kill -0 "$daemon" 2>/dev/null || break
     sleep 0.25
   done
-  # The Profile is written with an atomic no-replace rename: create one in
-  # the private state and see it selected (the Desktop's first step).
+  # The daemon creates its Profile in its private state at first start and
+  # selects it.
   created=
-  if [[ -n $ok ]] && "$app/Contents/MacOS/precept" --runtime-dir "$rt" --endpoint "$rt/control.sock" \
-    profile create "$smoke/state/profile.sqlite3" >"$smoke/create.log" 2>&1 &&
+  if [[ -n $ok ]] &&
     "$app/Contents/MacOS/precept" --runtime-dir "$rt" --endpoint "$rt/control.sock" profile info |
     grep -q '"selected":true'; then
     created=1
@@ -103,7 +102,7 @@ if arch -"$arch" /usr/bin/true 2>/dev/null; then
   wait "$daemon" 2>/dev/null || true
   if [[ -z $ok || -z $created ]]; then
     echo "::error::the packaged preceptd did not answer or create a Profile on macOS"
-    cat "$smoke/daemon.log" "$smoke/create.log" >&2 2>/dev/null || true
+    cat "$smoke/daemon.log" >&2 2>/dev/null || true
     exit 1
   fi
   echo "smoke: preceptd answered and created a Profile"

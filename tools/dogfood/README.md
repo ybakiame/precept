@@ -14,8 +14,8 @@ support, signing or clean-machine claim.
 The Arch package ships `preceptd`, `precept`, `precept-mcp`, `precept-hook` and
 `precept-bridge` in `/usr/bin`, the unit in `/usr/lib/systemd/user/`, and this file
 in `/usr/share/doc/precept/`. There is no
-daemon configuration file: projects and the startup Profile are chosen in the
-Desktop (or `precept`) and kept by the daemon itself.
+daemon configuration file: projects are chosen in the Desktop (or `precept`)
+and kept by the daemon itself, with its Profile, in its state directory.
 Runtime dependencies are checked against the built binaries' direct libraries.
 
 ## Build
@@ -56,15 +56,10 @@ installed manifest, and keeps unknown files.
    systemctl --user enable --now preceptd.service
    sudo loginctl enable-linger "$USER"
    ```
-2. Create a Profile once, explicitly: Runtime checks → Profile shows **Set up your Profile**
-   with the daemon's suggested path and
-   **Select at start** on, so every daemon start selects it. Or:
-   ```sh
-   R=~/.local/state/precept/runtime
-   precept --runtime-dir $R --endpoint $R/control.sock profile create --remember ~/.local/state/precept/profile.sqlite3
-   ```
-   The daemon never creates or adopts a Profile by itself. **Forget** (or
-   `profile forget-startup`) stops selecting it at start; the Profile stays.
+2. The daemon creates its Profile, `~/.local/state/precept/profile.sqlite3`, on
+   first start and selects it at every start; Runtime checks → Profile shows
+   where it is. It never replaces an existing file: a Profile from another
+   release is left as it is and reported there.
 3. The daemon writes to the selected Profile for as long as it runs; there is
    no separate write switch.
 4. Add projects in **Workspaces → Add project…**: choose a folder (a Git
@@ -95,12 +90,12 @@ Exit status 2 (a configuration or safety refusal, e.g. a damaged state file) is 
 restarted; fix the cause. The daemon never repairs its state to make itself start.
 
 Paths (fixed in the unit): state in `~/.local/state/precept` (0700: `projects.json`,
-`startup.json`), runtime in `.../runtime`, socket `.../runtime/control.sock`.
+`profile.sqlite3`), runtime in `.../runtime`, socket `.../runtime/control.sock`.
 
 Upgrading from a build that used `/etc/precept/daemon.env`: pacman removes it (or
 leaves `daemon.env.pacsave` if you edited it, which nothing reads any more).
 Re-add your projects once in **Workspaces**; a Profile that already has them
-just rejoins its records, and select the Profile once with **Select at start**.
+just rejoins its records.
 
 ## Desktop (Windows)
 

@@ -18,7 +18,7 @@ use std::{
 /// Declared S1-B cells; every one must end PASS for an acceptance PASS.
 pub const CELLS: &[&str] = &[
     "wsl-connect-no-implicit-state",
-    "wsl-profile-create-without-write",
+    "wsl-profile-at-start",
     "wsl-dashboard-context",
     "wsl-suggest-inspect-confirm",
     "wsl-reject",
@@ -203,6 +203,8 @@ impl Remote {
                     &self.endpoint,
                     "--state-dir",
                     &state,
+                    "--profile",
+                    &self.db,
                 ],
             )
             .stdin(Stdio::null())
@@ -359,29 +361,18 @@ pub fn run(gui: &Path, out: &Path, script: &str, wsl: Wsl) {
         json!({"pid":ui.pid(),"nonce":nonce,"target":"wsl"}),
     );
     ui.key("alt+o");
-    ui.wait("selected=false busy=false");
+    ui.wait("selected=true busy=false");
     evidence::event(
         "timing",
         json!({"step":"gui-launch-to-operator-state","ms":started.elapsed().as_millis() as u64}),
     );
     let bridge = r.wsl.pids("precept-bridge");
     assert_eq!(bridge.len(), 1, "one persistent bridge per connection");
-    assert_eq!(r.info()["selected"], false);
-    ui.capture("wsl-unselected", out);
+    ui.capture("wsl-connected", out);
     evidence::finish("PASS");
 
-    evidence::begin(
-        "wsl-profile-create-without-write",
-        "actual-os-input + wsl-cli",
-    );
-    ui.field("alt+p", &r.db);
-    ui.key("alt+shift+u");
-    ui.wait("review=true");
-    ui.capture("wsl-create-review", out);
-    timed("profile-create-apply", || {
-        ui.key("alt+shift+v");
-        ui.wait("selected=true busy=false");
-    });
+    evidence::begin("wsl-profile-at-start", "actual-os-input + wsl-cli");
+    // The daemon created and selected its Profile at start.
     assert_eq!(r.info()["selected"], json!(true));
     evidence::finish("PASS");
 
@@ -610,15 +601,10 @@ pub fn run(gui: &Path, out: &Path, script: &str, wsl: Wsl) {
     ui.wait("phase=Unavailable");
     ui.wait("failure=Some(\"WSL daemon not running or not reachable\")");
     ui.capture("wsl-daemon-absent", out);
-    // Explicit restart: no Profile is adopted; the operator selects it again.
+    // Explicit restart: the daemon selects its Profile again at start.
     r.start_daemon();
-    assert_eq!(r.info()["selected"], false);
+    assert_eq!(r.info()["selected"], true);
     ui.key("alt+o");
-    ui.wait("selected=false busy=false");
-    ui.field("alt+p", &r.db);
-    ui.key("alt+shift+m");
-    ui.wait("review=true");
-    ui.key("alt+shift+v");
     ui.wait("selected=true busy=false");
     ui.key("ctrl+r");
     ui.wait("phase=Ready");

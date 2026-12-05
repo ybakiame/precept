@@ -58,16 +58,15 @@ directories to PATH.
 Start (replace placeholders; use synthetic data for this prototype)
  .\bin\preceptd.exe --state-dir <state>\daemon --runtime-dir <state>\runtime --endpoint <unique-name>
 Start the daemon in its own console. It creates only its owned state, runtime and
-credentials. It never creates a Profile automatically and selects one at start only
-when you asked ("Select at start", or profile create/select --remember). Add projects
-(Git repository roots in your home) in the Desktop's Workspaces page or with
-precept project check|add|remove, after enabling writes.
+credentials, and its Profile (profile.sqlite3 in its state directory) on first start;
+it never replaces an existing file. Add projects (Git repository roots in your home)
+in the Desktop's Workspaces page or with precept project check|add|remove.
 In a second console:
  .\bin\precept.exe --runtime-dir <same-runtime> --endpoint <same-name> health
  .\bin\precept.exe --runtime-dir <same-runtime> --endpoint <same-name> profile info
  .\bin\precept-desktop.exe --runtime-dir <same-runtime> --endpoint <same-name> --operator
-The GUI uses native operator read credentials. Write-enable is a separate explicit
-Profile-scoped operator action; read authority does not grant write access.
+The GUI uses the native operator credential, which reads and writes the daemon's
+Profile; agents' credentials never carry operator writes.
 
 To connect an agent, from a registered project folder (its MCP client starts this):
  cd <the registered project folder>

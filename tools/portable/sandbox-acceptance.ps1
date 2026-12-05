@@ -178,20 +178,18 @@ function Why($r) { "exit $($r.code) error=$($r.json.error) reason=$($r.json.reas
 
 Cell 'daemon-start-no-implicit-profile' {
     # Its OWN console window, as README instructs; the Process object keeps the handle.
-    $script:daemon = Start-Process -FilePath (Join-Path $bin 'preceptd.exe') -PassThru -ArgumentList @('--runtime-dir', ('"' + $runtime + '"'), '--endpoint', $endpoint, '--state-dir', ('"' + (Join-Path $state 'daemon') + '"'))
+    $script:daemon = Start-Process -FilePath (Join-Path $bin 'preceptd.exe') -PassThru -ArgumentList @('--runtime-dir', ('"' + $runtime + '"'), '--endpoint', $endpoint, '--state-dir', ('"' + (Join-Path $state 'daemon') + '"'), '--profile', ('"' + (Join-Path $state 'profile.sqlite3') + '"'))
     $script:daemonPid = $daemon.Id
     $deadline = (Get-Date).AddSeconds(20)
     do { Start-Sleep -Milliseconds 200; $info = Q @('profile', 'info') } while ($info.code -ne 0 -and (Get-Date) -lt $deadline)
     Need ($info.code -eq 0) 'daemon not ready'
-    Need ($info.json.selected -eq $false) 'implicit Profile selection'
+    Need ($info.json.selected -eq $true) 'the daemon did not create and select its Profile'
     Need ((Q @('health')).code -eq 0) 'health failed'
-    "pid $daemonPid; selected=false; health ok; $((VcModules (Get-Process -Id $daemonPid)) -join ',')"
+    "pid $daemonPid; selected=true; health ok; $((VcModules (Get-Process -Id $daemonPid)) -join ',')"
 }
 $db = Join-Path $state 'profile.sqlite3'
-Cell 'explicit-synthetic-profile-register' {
-    $r = Q @('profile', 'create', $db)
-    Need ($r.code -eq 0) "profile create failed: $(Why $r); state $(Owner $state)"
-    Need ((Q @('profile', 'create', $db)).code -ne 0) 'repeat create must refuse'
+Cell 'synthetic-profile-register' {
+    Need (Test-Path -LiteralPath $db) "no Profile at start; state $(Owner $state)"
     $b = (Q @('profile', 'info')).json.binding
     $before = "$($b.profile_id)/$($b.generation)/$($b.owner_epoch)"
     $b = (Q @('profile', 'info')).json.binding

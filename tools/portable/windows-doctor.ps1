@@ -27,7 +27,7 @@ Set-StrictMode -Version Latest
 $script:KnownCheckIds = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 foreach ($id in ('executable.precept executable.preceptd executable.precept_mcp executable.precept_hook executable.precept_bridge ' +
   'runtime.location endpoint.location credential.operator daemon.health daemon.api daemon.product profile.schema ' +
-  'profile.selected profile.writes project.count project.binding project.state project.sharing project.propose ' +
+  'profile.selected project.count project.binding project.state project.sharing project.propose ' +
   'project.gate project.mcp project.credential integration.mcp.availability integration.hooks.availability ' +
   'integration.pointer integration.qoder_git ' +
   'package.manifest package.version package.inventory report.render') -split '\s+') {
@@ -40,13 +40,13 @@ foreach ($reason in ('executable_ok executable_missing executable_unavailable ex
   'credential_not_issued credential_invalid credential_unsafe credential_wrong_role ' +
   'daemon_ok daemon_unavailable daemon_authorization_failed daemon_api_incompatible daemon_not_ready ' +
   'daemon_service_mismatch daemon_request_failed daemon_not_checked api_compatible api_incompatible api_unknown ' +
-  'product_compatible product_incompatible product_unknown profile_selected profile_not_selected ' +
-  'profile_startup_failed profile_state_mismatch profile_state_unknown schema_compatible schema_incompatible ' +
-  'schema_unselected schema_unknown writes_enabled writes_disabled writes_unknown projects_listed ' +
+  'product_compatible product_incompatible product_unknown profile_selected profile_incompatible ' +
+  'profile_unavailable profile_state_mismatch profile_state_unknown schema_compatible schema_incompatible ' +
+  'schema_unselected schema_unknown projects_listed ' +
   'projects_list_unavailable project_bound project_not_requested project_name_invalid project_not_found ' +
   'project_ready project_unregistered project_unavailable project_state_unknown project_mcp_available ' +
   'project_mcp_unavailable project_mcp_mismatch sharing_enabled sharing_disabled sharing_unknown ' +
-  'propose_enabled propose_disabled propose_requires_writes propose_unknown gate_configured gate_disabled ' +
+  'propose_enabled propose_disabled propose_unknown gate_configured gate_disabled ' +
   'gate_unknown agent_credential_ok agent_credential_not_issued agent_credential_withheld agent_credential_invalid ' +
   'agent_credential_unsafe agent_credential_wrong_role agent_credential_unavailable mcp_available mcp_unavailable ' +
   'mcp_current mcp_not_installed mcp_outdated mcp_broken mcp_malformed mcp_state_unknown hook_available hook_unavailable ' +
@@ -61,8 +61,8 @@ foreach ($reason in ('executable_ok executable_missing executable_unavailable ex
 
 $script:KnownRemediations = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 foreach ($remediation in ('none reinstall_package use_absolute_private_runtime correct_endpoint start_daemon_explicitly ' +
-  'restart_daemon_explicitly repair_operator_credential reinstall_matching_release select_profile_explicitly ' +
-  'review_startup_profile review_write_grant register_project_explicitly restore_project_path review_project ' +
+  'restart_daemon_explicitly repair_operator_credential reinstall_matching_release export_import_profile ' +
+  'review_profile_file register_project_explicitly restore_project_path review_project ' +
   'review_project_mcp review_project_sharing review_propose review_gate review_agent_credential ' +
   'review_mcp_integration review_hook_integration update_agent_entries review_pointer keep_qoder_file_out_of_git ' +
   'reextract_package use_supported_profile ' +

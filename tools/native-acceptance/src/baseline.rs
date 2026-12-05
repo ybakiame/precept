@@ -49,13 +49,8 @@ pub(super) fn run(surface: &str, out: &Path, window_script: &str, development: b
         &f.focus,
     )));
     evidence::event("owned-ui", json!({"pid":ui.pid(),"nonce":nonce}));
+    // The daemon created and selected its Profile at start.
     ui.key("alt+o");
-    ui.wait("selected=false busy=false");
-    ui.field("alt+p", f.db.to_str().unwrap());
-    ui.key("alt+shift+u");
-    ui.wait("review=true");
-    ui.capture("create-review", out);
-    ui.key("alt+shift+v");
     ui.wait("selected=true busy=false");
     let competitor_run = f.root.path().join("competitor");
     let competitor_endpoint = if cfg!(windows) {
@@ -85,7 +80,7 @@ pub(super) fn run(surface: &str, out: &Path, window_script: &str, development: b
     };
     // A second daemon cannot own the Profile the first one serves.
     assert_eq!(info["selected"], false);
-    assert_eq!(info["startup_failure"], "startup_refused");
+    assert_eq!(info["failure"], "profile_refused");
     drop(competitor);
     ui.key("alt+shift+r");
     ui.wait("selected=true busy=false");

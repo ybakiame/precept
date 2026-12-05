@@ -108,7 +108,6 @@ impl Fixture {
         precept_native_acceptance::daemon_state::write(
             &state,
             &[("synthetic", &root.join("synthetic"))],
-            None,
         );
         let mut cmd = command(&bins.join("preceptd.exe"));
         cmd.arg("--runtime-dir")
@@ -475,9 +474,10 @@ async fn main() {
     }
     f.ok(&["health"]);
     record("endpoint-collision-preserves-owner");
-    let db = f.root.join("state/profile.sqlite3");
-    f.ok(&["profile", "create", db.to_str().unwrap()]);
-    assert!(!f.query(&["profile", "create", db.to_str().unwrap()]).0);
+    // The daemon created and selected its Profile (in its state directory) at start.
+    assert_eq!(f.query(&["profile", "info"]).1["selected"], true);
+    let db = f.root.join("daemon-state/profile.sqlite3");
+    assert!(db.is_file());
     f.mutation(&[
         "project-register",
         "synthetic",
@@ -488,7 +488,7 @@ async fn main() {
             .to_str()
             .unwrap(),
     ]);
-    record("explicit-synthetic-profile-register-no-overwrite");
+    record("profile-at-start-register");
     let agent = load_credential(
         &f.location,
         &f.location.credential_path(Some("synthetic")).unwrap(),

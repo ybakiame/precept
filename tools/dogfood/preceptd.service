@@ -1,8 +1,8 @@
 # Precept daemon as a systemd *user* service (private dogfooding).
 # Installed to /usr/lib/systemd/user/preceptd.service by the Arch package.
 # Enable explicitly:   systemctl --user enable --now preceptd.service
-# The daemon never creates a Profile by itself. It selects one at start only if
-# you asked for that ("Select at start" / precept profile select --remember).
+# The daemon creates its Profile (%S/precept/profile.sqlite3) on first start and
+# selects it at every start; it never replaces an existing file.
 # Projects are added from the Desktop or precept (project add); the
 # daemon keeps them in its state directory. There is nothing to configure here.
 [Unit]
@@ -15,7 +15,7 @@ StartLimitBurst=3
 [Service]
 Type=simple
 # Creates ~/.local/state/precept with mode 0700: the daemon's state (projects.json,
-# startup.json) and, inside it, the private runtime/.
+# profile.sqlite3) and, inside it, the private runtime/.
 StateDirectory=precept
 StateDirectoryMode=0700
 UMask=0077

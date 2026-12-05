@@ -62,11 +62,10 @@ impl Session {
             "owned-ui",
             json!({"pid":ui.pid(),"nonce":nonce,"fixture":"fresh-independent-synthetic"}),
         );
+        // The daemon created and selected its Profile at start.
         ui.key("alt+o");
-        ui.wait("selected=false busy=false");
-        ui.capture("unselected-owned-profile", out);
-        ui.field("alt+p", f.db.to_str().unwrap());
-        ui.apply("alt+shift+u", "selected=true busy=false");
+        ui.wait("selected=true busy=false");
+        ui.capture("profile-at-start", out);
         for name in ["alpha", "beta"] {
             let root = f.root.path().join(name).canonicalize().unwrap();
             f.mutate(

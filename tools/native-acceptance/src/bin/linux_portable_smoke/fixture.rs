@@ -92,7 +92,6 @@ impl Fixture {
         precept_native_acceptance::daemon_state::write(
             &state,
             &[("synthetic", &root.join("synthetic"))],
-            None,
         );
         let mut cmd = command(&bins.join("preceptd"));
         cmd.arg("--runtime-dir")

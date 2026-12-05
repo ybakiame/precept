@@ -77,7 +77,7 @@ impl Fixture {
         }
         focus_options.open(&focus).unwrap();
         let db = root.path().join("state/profile.sqlite3");
-        let daemon = Self::launch(&repo, root.path(), &runtime, &endpoint, None);
+        let daemon = Self::launch(&repo, root.path(), &runtime, &endpoint, Some(&db));
         let mut f = Self {
             root,
             repo,
@@ -129,15 +129,17 @@ impl Fixture {
             .arg(runtime)
             .arg("--endpoint")
             .arg(endpoint);
-        // Each daemon has its own private state directory beside its runtime;
-        // `db` is the Profile the operator asked to select at start.
+        // Each daemon has its own private state directory beside its runtime
+        // and serves `db` (`--profile`), or its default Profile there.
         let state = runtime.with_extension("state");
         let (alpha, beta) = (base.join("alpha"), base.join("beta"));
         precept_native_acceptance::daemon_state::write(
             &state,
             &[("alpha", &alpha), ("beta", &beta)],
-            db,
         );
+        if let Some(db) = db {
+            c.arg("--profile").arg(db);
+        }
         c.arg("--state-dir").arg(&state);
         Owned(
             c.stdout(Stdio::null())

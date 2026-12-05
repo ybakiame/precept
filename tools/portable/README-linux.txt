@@ -31,9 +31,9 @@ Start
   ./bin/preceptd --state-dir <state> --runtime-dir <state>/runtime --endpoint <state>/runtime/control.sock
 In another terminal:
   ./bin/precept --runtime-dir <state>/runtime --endpoint <state>/runtime/control.sock health
-{{GUI_DETAILS}}The daemon never creates a Profile or enables writes by itself; it selects one at
-start only when you asked ("Select at start", or profile create/select --remember).
-Add projects after enabling writes with precept project check|add|remove.
+{{GUI_DETAILS}}The daemon creates its Profile (profile.sqlite3 in its state directory) on first
+start and never replaces an existing file. Add projects with precept project
+check|add|remove.
 
 Stop
 In the daemon's terminal use Ctrl+C and wait for it to exit.
