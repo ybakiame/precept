@@ -161,10 +161,10 @@ mod host {
     async fn start_beside(helper: String, executable: PathBuf) -> Result<Discovery, &'static str> {
         use std::os::unix::process::CommandExt;
         let state = crate::paths::state_dir().ok_or(LOCAL_START_FAILED)?;
-        if let Some(parent) = state.parent()
-            && !parent.is_dir()
-        {
-            precept_ipc::transport::private_dir(parent, true).map_err(|_| LOCAL_START_FAILED)?;
+        // `~/.local/state` and its parents may not exist yet (a new Mac has
+        // no `~/.local`); only Precept's own directory must be private.
+        if let Some(parent) = state.parent() {
+            std::fs::create_dir_all(parent).map_err(|_| LOCAL_START_FAILED)?;
         }
         precept_ipc::transport::private_dir(&state, true).map_err(|_| LOCAL_START_FAILED)?;
         let runtime = state.join("runtime");
