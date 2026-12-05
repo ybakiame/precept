@@ -370,18 +370,38 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
             parts.join(" · ")
         };
 
-        let coverage_text = m
-            .word(Msg::AssessCoverage)
-            .replace("{connections}", &a.coverage.connections.to_string())
-            .replace("{sessions}", &a.coverage.sessions.to_string());
-
-        let unknown_fact = {
-            let f = fact(m.word(Msg::AssessUnknownTitle), unknown_summary);
-            if any { f.status(Status::Warning) } else { f }
+        // Facts carry a short value; the sentence goes to the detail line
+        // (the full list of unknowns follows below the strip).
+        let coverage = fact(
+            m.word(Msg::AssessCoverageHeading),
+            m.word(Msg::AssessConnections)
+                .replace("{n}", &a.coverage.connections.to_string()),
+        )
+        .detail(
+            m.word(Msg::AssessSessionsKept)
+                .replace("{n}", &a.coverage.sessions.to_string()),
+        );
+        let unknown_count = a.unknown.done_without_claims
+            + a.unknown.historical_claims
+            + a.unknown.not_run.len() as u64;
+        let unknown_fact = if any {
+            fact(
+                m.word(Msg::AssessUnknownTitle),
+                m.word(Msg::AssessToCheck)
+                    .replace("{n}", &unknown_count.to_string()),
+            )
+            .detail(unknown_summary)
+            .status(Status::Warning)
+        } else {
+            fact(
+                m.word(Msg::AssessUnknownTitle),
+                m.word(Msg::AssessNoneToCheck),
+            )
+            .detail(unknown_summary)
         };
         let facts = fact_strip(model)
             .fact(fact(m.word(Msg::AssessChainHeading), chain_text).status(chain_status))
-            .fact(fact(m.word(Msg::AssessCoverageHeading), coverage_text))
+            .fact(coverage)
             .fact(unknown_fact);
 
         let mut out = view().gap_6().child(facts);

@@ -1916,6 +1916,18 @@ fn activity_pages_sessions_sheet_handoff_assess_dedup_agent_and_chinese() {
     app.press("id:test.act-zh").unwrap();
     app.wait_for("证据链").unwrap();
     assert!(app.screen().shows("覆盖范围"));
+    // Each fact keeps a short value; the sentence is its detail line.
+    let texts = app.screen().texts();
+    assert!(
+        texts.iter().any(|t| t.ends_with("次 MCP 连接")),
+        "{texts:?}"
+    );
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.starts_with("保留 ") && t.ends_with("个工作会话"))
+    );
+    assert!(!texts.iter().any(|t| t.contains("连接 · 保留")));
     app.press("id:activity.sessions").unwrap();
     app.wait_for("进行中 1 · 已结束 0").unwrap();
     app.press("id:activity.handoff").unwrap();

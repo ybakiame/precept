@@ -507,7 +507,9 @@ impl FactStrip {
 const STRIP_WIDE_MIN: f32 = 960.0;
 
 fn render_fact(model: Signal<Model>, f: Fact) -> AnyElement {
-    let mut val_row = view().flex_row().items_center().gap_2();
+    // A value longer than its column truncates rather than running into the
+    // next one; facts keep values short and put sentences in the detail.
+    let mut val_row = view().flex_row().items_center().gap_2().w_full().min_w_0();
     if let Some(dot) = f.status {
         val_row = val_row.child(status_dot(model, move || dot));
     }
@@ -516,7 +518,9 @@ fn render_fact(model: Signal<Model>, f: Fact) -> AnyElement {
             .tabular_nums()
             .text_size(scale::text::sized(scale::text::TITLE))
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(move || palette(model).text),
+            .text_color(move || palette(model).text)
+            .min_w_0()
+            .truncate(),
     );
     let mut detail_text = text(f.detail.clone())
         .text_size(scale::text::sized(scale::text::CAPTION))
