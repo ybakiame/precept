@@ -7,7 +7,7 @@ use precept_ui_core::{
     i18n::Msg,
 };
 use tokens::palette;
-use ui::{scale, setting_row, surface, tabs};
+use ui::{scale, setting_row, tabs};
 
 fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
     move || model.with(|m| m.word(key)).into()
@@ -94,23 +94,19 @@ pub(super) fn window_material(model: Signal<Model>) -> impl IntoElement {
                     }
                 }),
         );
-    surface(model)
-        .title_fn(word(model, Msg::WindowMaterial))
+    // Rows of the Appearance section; help only says why the material is held.
+    view()
+        .gap_0()
         .child(
-            view()
-                .gap_0()
-                .child(
-                    setting_row(model, word(model, Msg::WindowMaterial), choices)
-                        .help(move || {
-                            model
-                                .with(|m| m.word(held_solid(m).unwrap_or(Msg::MaterialHelp)))
-                                .into()
-                        })
-                        .divided(false),
-                )
-                .child(
-                    setting_row(model, word(model, Msg::BackgroundOpacity), opacity_control)
-                        .divided(true),
-                ),
+            setting_row(model, word(model, Msg::WindowMaterial), choices)
+                .help(move || {
+                    model
+                        .with(|m| held_solid(m).map(|key| m.word(key)).unwrap_or_default())
+                        .into()
+                })
+                .divided(true),
+        )
+        .child(
+            setting_row(model, word(model, Msg::BackgroundOpacity), opacity_control).divided(true),
         )
 }

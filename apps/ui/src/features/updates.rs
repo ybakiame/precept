@@ -267,7 +267,6 @@ pub(crate) fn row(model: Signal<Model>, divided: bool) -> impl IntoElement {
         move || model.get().word(Msg::SoftwareUpdates).into(),
         controls,
     )
-    .help(move || model.get().word(Msg::UpdateHelp).into())
     .extra(meta)
     .divided(divided)
 }

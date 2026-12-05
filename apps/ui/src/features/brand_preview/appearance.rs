@@ -115,7 +115,6 @@ pub(super) fn appearance(ui: Signal<Ui>) -> impl IntoElement {
                     move || ui.update(|s| s.config.contrast = !s.config.contrast),
                 )),
         )
-        .child(muted(ui, s.word(Msg::SystemHelp)))
         .child(text(s.word(Msg::Language)).font_weight(FontWeight::SEMIBOLD))
         .child(
             button()
@@ -144,6 +143,5 @@ pub(super) fn appearance(ui: Signal<Ui>) -> impl IntoElement {
                 })),
         )
         .child(muted(ui, s.word(Msg::FontHelp)))
-        .child(muted(ui, s.word(Msg::SessionOnly)))
         .child(muted(ui, s.word(Msg::PlainData)))
 }

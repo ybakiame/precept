@@ -147,44 +147,37 @@ pub(crate) fn appearance(model: Signal<Model>) -> impl IntoElement {
                 .child(custom_theme::custom_theme(model)),
         )
         .child(
-            surface(model)
-                .title_fn(word(model, Msg::Appearance))
-                .child(
-                    view()
-                        .gap_0()
-                        .child(
-                            setting_row(model, word(model, Msg::ColorMode), modes)
-                                .help(word(model, Msg::SystemHelp))
-                                .divided(false),
-                        )
-                        .child(
-                            setting_row(
+            surface(model).title_fn(word(model, Msg::Appearance)).child(
+                view()
+                    .gap_0()
+                    .child(setting_row(model, word(model, Msg::ColorMode), modes).divided(false))
+                    .child(
+                        setting_row(
+                            model,
+                            word(model, Msg::HighContrast),
+                            // Two states: a switch.
+                            ui::switch(
                                 model,
                                 word(model, Msg::HighContrast),
-                                // Two states: a switch.
-                                ui::switch(
-                                    model,
-                                    word(model, Msg::HighContrast),
-                                    move || model.get().high_contrast,
-                                    || false,
-                                    move |on| {
-                                        if on != model.get_untracked().high_contrast {
-                                            toggle_contrast(model)
-                                        }
-                                    },
-                                ),
-                            )
-                            .divided(true),
+                                move || model.get().high_contrast,
+                                || false,
+                                move |on| {
+                                    if on != model.get_untracked().high_contrast {
+                                        toggle_contrast(model)
+                                    }
+                                },
+                            ),
                         )
-                        .child(
-                            setting_row(model, word(model, Msg::Language), languages)
-                                .help(word(model, Msg::PlainData))
-                                .divided(true),
-                        ),
-                )
-                .child(note(model, Msg::SessionOnly)),
+                        .divided(true),
+                    )
+                    .child(
+                        setting_row(model, word(model, Msg::Language), languages)
+                            .help(word(model, Msg::PlainData))
+                            .divided(true),
+                    )
+                    .child(material::window_material(model)),
+            ),
         )
-        .child(material::window_material(model))
         .child(
             surface(model).child(
                 view()
