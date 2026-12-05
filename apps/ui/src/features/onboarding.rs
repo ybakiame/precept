@@ -148,10 +148,26 @@ fn rail(model: Signal<Model>) -> impl IntoElement {
         .h_full()
         .flex_shrink_0()
         .p_3()
+        // On macOS the traffic lights sit over the rail's top: its content
+        // starts below a title-bar-high band that moves the window.
+        .style_when(
+            || crate::shell::chrome::SYSTEM_CONTROLS,
+            |s| s.pt(px(scale::layout::TITLE_BAR)),
+        )
         .gap_6()
         .bg(move || tokens::canvas_sidebar(model))
         .border_r_1()
         .border_color(move || palette(model).hairline)
+        .child(
+            view()
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .h(px(scale::layout::TITLE_BAR))
+                .window_drag(true)
+                .style_when(|| !crate::shell::chrome::SYSTEM_CONTROLS, |s| s.hidden()),
+        )
         .child(indicator)
         .child(
             view()
@@ -214,8 +230,16 @@ fn top_bar(model: Signal<Model>) -> impl IntoElement {
         .gap_2()
         .h(px(scale::layout::TITLE_BAR))
         .px_3()
-        // After macOS's traffic lights, which sit over this bar.
-        .pl(move || px(12.0 + crate::shell::chrome::controls_inset()))
+        // Leading the window only in the compact layout (no rail): then
+        // after macOS's traffic lights.
+        .pl(move || {
+            px(12.0
+                + if compact() {
+                    crate::shell::chrome::controls_inset()
+                } else {
+                    0.0
+                })
+        })
         .flex_shrink_0()
         .bg(move || tokens::canvas_chrome(model))
         .border_b_1()
@@ -526,6 +550,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                 .right_0()
                 .child(crate::shell::chrome::grip(model)),
         )
+        .child(super::projects::add_dialog(model))
         .child(super::projects::remove_dialog(model))
         .child(super::projects::edit_dialog(model))
         .child(crate::shortcuts::panel(model))
