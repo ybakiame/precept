@@ -250,11 +250,16 @@ fn linked_worktree_serves_checkout_state_shares_project_state_and_hooks_work() {
     );
 
     // Removal: once removed from `.git/worktrees`, the running MCP stops serving
-    // it on the very next request.
+    // it on the very next request. Windows cannot delete a directory that is a
+    // running process's working directory (the MCP server's, here), so there
+    // the registry entry alone is removed, as `git worktree remove` does first.
+    #[cfg(not(windows))]
     git(
         &alpha_root,
         &["worktree", "remove", "--force", wt_root.to_str().unwrap()],
     );
+    #[cfg(windows)]
+    fs::remove_dir_all(alpha_root.join(".git/worktrees/alpha-wt-feat")).unwrap();
     let after_remove = wt_mcp.request(
         "tools/call",
         json!({"name":"get_effective_context","arguments":{}}),
