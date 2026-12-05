@@ -233,7 +233,15 @@ fn table_row(
         row = row.on_press(cb);
     }
     row = row
-        .child(view().flex_1().min_w(px(COL_RULE_MIN)).child(rule_col))
+        // The Rule column clips what is still wider than it (long paths and
+        // keys truncate inside it) instead of running under Source.
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(COL_RULE_MIN))
+                .overflow_hidden()
+                .child(rule_col),
+        )
         .child(
             view().w(px(COL_SOURCE)).flex_shrink_0().child(
                 text(source_col)
@@ -470,12 +478,23 @@ fn repo_rule_row(
         mark(model, m, State::Applies, None)
     };
     let top = title_and_key(model, name.clone(), (name != key).then(|| key.clone()));
-    let mut sub = view().flex_row().flex_wrap().items_center().gap_2().child(
-        text(sanitize(&r.file, 120))
-            .font_family(crate::ui::fonts::UI_MONO)
-            .text_size(scale::text::sized(scale::text::CAPTION))
-            .text_color(move || palette(model).muted),
-    );
+    // The path shrinks and truncates within the Rule column; badges keep
+    // their size beside it.
+    let mut sub = view()
+        .flex_row()
+        .w_full()
+        .min_w_0()
+        .items_center()
+        .gap_2()
+        .child(
+            text(sanitize(&r.file, 120))
+                .font_family(crate::ui::fonts::UI_MONO)
+                .text_size(scale::text::sized(scale::text::CAPTION))
+                .text_color(move || palette(model).muted)
+                .truncate()
+                .min_w_0()
+                .flex_shrink(1.0),
+        );
     if let Some(chk) = check_badge(model, m, &r.checks) {
         sub = sub.child(chk);
     }
@@ -589,10 +608,20 @@ fn resolved_table_row(
             m.word(Msg::ScopeThisProject)
         ),
     };
-    let mut rule_col = view().gap_0p5().child(
-        text(sanitize(&key.key, 64))
-            .font_family(crate::ui::fonts::UI_MONO)
-            .font_weight(FontWeight::MEDIUM),
+    let mut rule_col = view().w_full().min_w_0().gap_0p5().child(
+        view()
+            .flex_row()
+            .w_full()
+            .min_w_0()
+            .overflow_hidden()
+            .child(
+                text(sanitize(&key.key, 64))
+                    .font_family(crate::ui::fonts::UI_MONO)
+                    .font_weight(FontWeight::MEDIUM)
+                    .truncate()
+                    .min_w_0()
+                    .flex_1(),
+            ),
     );
     if let Some(why) = m.resolution_reason(key, rule) {
         rule_col = rule_col.child(caption(model, why));

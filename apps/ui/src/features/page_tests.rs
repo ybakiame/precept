@@ -1291,6 +1291,9 @@ fn RulesRedesignWorkbench() -> impl IntoElement {
         overrides: Default::default(),
         defaults: vec!["destructive-git-guard".into()],
     }];
+    // A long repository path must stay inside the Rule column.
+    snapshot.projects[0].context.repository_rules[0].file =
+        ".precept/rules/vitalcare-readparams-key-format-contract-with-a-long-name.md".into();
     snapshot.projects[0].context.builtin_rules = vec![precept_ui_core::BuiltinRule {
         id: "destructive-git-guard".into(),
         key: "destructive-git-guard".into(),
@@ -1321,7 +1324,6 @@ fn rules_page_table_filters_builtins_and_chinese_fit() {
         "Enforcement",
         "Tags",
         "State",
-        ".precept/rules/formatter.md",
         "Preferences · 2",
         "Built-in · 1 of 12 on",
     ] {
@@ -1330,6 +1332,15 @@ fn rules_page_table_filters_builtins_and_chinese_fit() {
             "missing `{expected}` on Rules page"
         );
     }
+    // The long path truncates before the Source column instead of running
+    // under it.
+    let path = ".precept/rules/vitalcare-readparams-key-format-contract-with-a-long-name.md";
+    let source = app.screen().layout("Source").unwrap().unwrap().bounds;
+    let file = app.screen().layout(path).unwrap().unwrap().bounds;
+    assert!(
+        file.origin.x.0 + file.size.width.0 <= source.origin.x.0,
+        "path {file:?} runs under Source {source:?}"
+    );
     // Quiet state filter chips, single Tags popover chip, and empty filter state.
     assert_eq!(app.screen().count("id:rules.filter.applies").unwrap(), 1);
     assert_eq!(app.screen().count("id:rules.filter.off").unwrap(), 1);
