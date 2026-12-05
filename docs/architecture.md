@@ -82,9 +82,13 @@ A Windows Desktop may instead connect to a Windows daemon over its current-user
 named pipe. Its conventional local check uses
 `%LOCALAPPDATA%/precept/state/runtime` and endpoint `precept`; an explicit Start
 action launches the `preceptd.exe` beside the Desktop with the matching private
-daemon state directory. This never selects a Profile or enables writes. Linux
-local discovery and explicit start continue to use the packaged systemd user
-unit.
+daemon state directory. This never selects a Profile or enables writes. On Linux
+and macOS the local check uses `$XDG_STATE_HOME/precept/runtime` (default
+`~/.local/state`); explicit start uses the packaged systemd user unit when it is
+installed, otherwise the `preceptd` beside the Desktop (inside `Precept.app` on
+macOS) or in `~/.local/bin`, run in its own process group with the unit's
+state, runtime and endpoint arguments. The macOS app is an ad hoc signed
+preview built as a workflow artifact, not a release.
 
 On Windows, Desktop configuration (`connection.json`, `settings.toml`) lives in
 `%LOCALAPPDATA%/precept/config` and daemon state (project/startup records and the

@@ -688,7 +688,7 @@ text_catalog! {
     Connect => "连接", Connected => "已连接", AdvancedFields => "高级",
     HintSystemd => "在 /etc/wsl.conf 中启用 systemd（[boot] systemd=true），然后运行 wsl --shutdown。",
     HintService => "在该发行版中安装 precept 包。",
-    HintDaemonExecutable => "请将 preceptd.exe 安装到 Precept Desktop 同目录。",
+    HintDaemonExecutable => "请将 preceptd 安装到 Precept Desktop 同目录。",
     LocalStartFailed => "本机 Daemon 无法启动。请检查私有状态目录是否可用后重试。", CheckDaemonExecutable => "Daemon 可执行文件",
     HintStopped => "在此启动，或运行 systemctl --user start preceptd。",
     HintStoppedLocal => "可在此启动，运行后 Precept 会自动连接。", HintProfile => "连接后请在“Profile”标签页中设置 Profile。",

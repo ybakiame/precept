@@ -863,7 +863,7 @@ text_catalog! {
     Connect => "Connect", Connected => "Connected", AdvancedFields => "Advanced",
     HintSystemd => "Enable systemd in /etc/wsl.conf ([boot] systemd=true), then run wsl --shutdown.",
     HintService => "Install the precept package in this distribution.",
-    HintDaemonExecutable => "Install preceptd.exe beside Precept Desktop.",
+    HintDaemonExecutable => "Install preceptd beside Precept Desktop.",
     LocalStartFailed => "The local daemon could not start. Check that its private state is available, then try again.",
     CheckDaemonExecutable => "Daemon executable",
     HintStopped => "Start it here, or run systemctl --user start preceptd.",

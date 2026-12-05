@@ -100,6 +100,10 @@ pub struct Discovery {
     /// this process locally).
     pub release: String,
     pub daemon: DaemonStatus,
+    /// A `preceptd` beside this Desktop (local only; a WSL helper never
+    /// reports it): the daemon Start runs when no systemd unit is installed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub executable: bool,
 }
 impl Discovery {
     /// Fills the WSL fields of `draft` from this report. The draft still goes
@@ -289,6 +293,7 @@ mod tests {
             daemon: DaemonStatus::Ready {
                 profile_selected: false,
             },
+            executable: false,
         }
     }
     #[test]

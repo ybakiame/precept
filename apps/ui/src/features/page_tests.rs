@@ -1971,6 +1971,7 @@ fn setup_model() -> Model {
         daemon: DaemonStatus::Ready {
             profile_selected: true,
         },
+        executable: false,
     });
     initial.last_duration_ms = Some(96);
     *initial.profile_info = Some(ProfileInfo {
@@ -2097,8 +2098,10 @@ fn runtime_setup_is_status_led_listed_keyboard_reachable_and_chinese_fits() {
     app.wait_for("Precept is running").unwrap();
     app.wait_for("Connected to This computer · Profile selected · writes on")
         .unwrap();
-    // A local daemon on Windows has no systemd row and names its executable.
-    let service = if cfg!(target_os = "windows") {
+    // A local daemon on Windows and macOS has no systemd row and names its
+    // executable.
+    let executable_mode = cfg!(any(target_os = "windows", target_os = "macos"));
+    let service = if executable_mode {
         "Daemon executable"
     } else {
         "Daemon service"
@@ -2112,10 +2115,7 @@ fn runtime_setup_is_status_led_listed_keyboard_reachable_and_chinese_fits() {
     ] {
         assert!(app.screen().shows(text), "missing check {text}");
     }
-    assert_eq!(
-        app.screen().shows("systemd user session"),
-        !cfg!(target_os = "windows")
-    );
+    assert_eq!(app.screen().shows("systemd user session"), !executable_mode);
     assert!(
         !app.screen().shows("Version"),
         "separate Version row should be merged into Daemon service"
@@ -2160,7 +2160,7 @@ fn runtime_setup_is_status_led_listed_keyboard_reachable_and_chinese_fits() {
 
     let mut app =
         nsh_testing::Headless::start(desktop_config(Root::of::<RuntimeErrorWorkbench>())).unwrap();
-    app.wait_for("Install preceptd.exe beside Precept Desktop.")
+    app.wait_for("Install preceptd beside Precept Desktop.")
         .unwrap();
     assert!(app.screen().shows("Checks"));
 }

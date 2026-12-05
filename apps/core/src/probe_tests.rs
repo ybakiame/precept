@@ -13,6 +13,7 @@ fn report() -> Discovery {
         daemon: DaemonStatus::Ready {
             profile_selected: false,
         },
+        executable: false,
     }
 }
 #[test]

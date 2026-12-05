@@ -1,12 +1,14 @@
 //! Connection discovery: a fixed, read-only check of one daemon host, and the
 //! one explicit daemon start it may lead to.
 //!
-//! Inside Linux (the WSL helper's `--discover` / `--start-daemon` modes, or the
-//! Linux GUI in-process) it reads the conventional paths of the packaged unit
+//! On Linux and macOS (the WSL helper's `--discover` / `--start-daemon` modes, or
+//! the GUI in-process) it reads the conventional paths of the packaged unit
 //! (`$XDG_STATE_HOME/precept/runtime`, default `~/.local/state`), whether systemd and
-//! the unit exist and whether the daemon answers a health read. A Windows GUI checks
-//! `%LOCALAPPDATA%/precept/state/runtime` and can start the `preceptd.exe` beside itself
-//! with fixed arguments. WSL runs through `wsl.exe --exec`: no shell, TCP or credential
+//! the unit exist, whether a `preceptd` sits beside the Desktop and whether the
+//! daemon answers a health read. Start uses the systemd unit when it is installed,
+//! otherwise the `preceptd` beside the Desktop with the unit's fixed arguments. A
+//! Windows GUI checks `%LOCALAPPDATA%/precept/state/runtime` and can start the
+//! `preceptd.exe` beside itself with fixed arguments. WSL runs through `wsl.exe --exec`: no shell, TCP or credential
 //! in argv, environment or output.
 use precept_ui_core::connection::Discovery;
 #[cfg(target_os = "windows")]
@@ -41,6 +43,30 @@ mod host {
     pub fn systemd() -> bool {
         Path::new("/run/systemd/system").is_dir()
     }
+    /// The `preceptd` beside this Desktop (`Precept.app/Contents/MacOS` on
+    /// macOS, `bin/` of a portable archive), else the user-local install
+    /// (`~/.local/bin`, where the release installer puts it), if any. Never
+    /// the WSL helper's: its reports leave this off.
+    fn executable(helper: &str) -> Option<PathBuf> {
+        if !helper.is_empty() {
+            return None;
+        }
+        let exe = std::env::current_exe().ok();
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        executable_in(exe.as_deref().and_then(Path::parent), home.as_deref())
+    }
+    /// [`executable`]'s lookup: beside the Desktop first, then `~/.local/bin`.
+    pub(super) fn executable_in(
+        desktop_dir: Option<&Path>,
+        home: Option<&Path>,
+    ) -> Option<PathBuf> {
+        let beside = desktop_dir.map(|dir| dir.join("preceptd"));
+        let user_local = home.map(|home| home.join(".local/bin/preceptd"));
+        [beside, user_local]
+            .into_iter()
+            .flatten()
+            .find(|path| path.is_absolute() && path.is_file())
+    }
 
     /// The read-only report for the current user. `helper` is the answering
     /// executable (WSL) or empty (in-process).
@@ -69,6 +95,7 @@ mod host {
                 Err(_) => DaemonStatus::NotRunning,
             }
         };
+        let executable = executable(&helper).is_some();
         Discovery {
             version: DISCOVERY_VERSION,
             user,
@@ -79,16 +106,23 @@ mod host {
             unit_installed: unit_installed(),
             release: RELEASE.into(),
             daemon,
+            executable,
         }
     }
 
-    /// Starts the packaged user unit with a fixed argument vector, then waits up
-    /// to ten seconds for the daemon to answer. Never creates, selects or
-    /// write-enables a Profile; never edits the unit or any configuration.
+    /// Starts the packaged user unit with a fixed argument vector, or without
+    /// one the `preceptd` beside this Desktop with the unit's arguments, then
+    /// waits up to ten seconds for the daemon to answer. Never creates, selects
+    /// or write-enables a Profile; never edits the unit or any configuration.
     pub async fn start_daemon(helper: String) -> Result<Discovery, &'static str> {
         let before = report(helper.clone()).await;
         if before.ready() {
             return Ok(before);
+        }
+        if !(before.systemd && before.unit_installed)
+            && let Some(executable) = executable(&helper)
+        {
+            return start_beside(helper, executable).await;
         }
         if !before.systemd {
             return Err(NO_SYSTEMD);
@@ -112,6 +146,45 @@ mod host {
             return Err(START_FAILED);
         }
         for _ in 0..40 {
+            let now = report(helper.clone()).await;
+            if now.ready() {
+                return Ok(now);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        Err(START_TIMEOUT)
+    }
+
+    /// Runs `executable` in its own process group (it outlives the Desktop and
+    /// its terminal) with the unit's state, runtime and endpoint, after making
+    /// the private state directory; waits for it to answer like the unit.
+    async fn start_beside(helper: String, executable: PathBuf) -> Result<Discovery, &'static str> {
+        use std::os::unix::process::CommandExt;
+        let state = crate::paths::state_dir().ok_or(LOCAL_START_FAILED)?;
+        if let Some(parent) = state.parent()
+            && !parent.is_dir()
+        {
+            precept_ipc::transport::private_dir(parent, true).map_err(|_| LOCAL_START_FAILED)?;
+        }
+        precept_ipc::transport::private_dir(&state, true).map_err(|_| LOCAL_START_FAILED)?;
+        let runtime = state.join("runtime");
+        let mut child = std::process::Command::new(executable)
+            .arg("--state-dir")
+            .arg(&state)
+            .arg("--runtime-dir")
+            .arg(&runtime)
+            .arg("--endpoint")
+            .arg(runtime.join("control.sock"))
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .process_group(0)
+            .spawn()
+            .map_err(|_| LOCAL_START_FAILED)?;
+        for _ in 0..40 {
+            if child.try_wait().map_err(|_| LOCAL_START_FAILED)?.is_some() {
+                return Err(LOCAL_START_FAILED);
+            }
             let now = report(helper.clone()).await;
             if now.ready() {
                 return Ok(now);
@@ -164,6 +237,7 @@ mod windows_host {
             unit_installed: executable().is_some(),
             release: RELEASE.into(),
             daemon,
+            executable: executable().is_some(),
         }
     }
 
@@ -571,12 +645,21 @@ mod tests {
             unit_installed: true,
             release: RELEASE.into(),
             daemon: DaemonStatus::NotRunning,
+            executable: false,
         }
     }
     #[test]
     fn outcomes_round_trip_and_only_fixed_reasons_cross_the_boundary() {
         let ok = render_outcome(Ok(sample()));
         assert_eq!(parse_report(ok.as_bytes(), true), Ok(sample()));
+        // A helper's report never carries the local-only field, so Desktops
+        // and helpers of neighbouring releases still read each other.
+        assert!(!ok.contains("executable"));
+        let local = render_outcome(Ok(Discovery {
+            executable: true,
+            ..sample()
+        }));
+        assert!(parse_report(local.as_bytes(), false).unwrap().executable);
         for reason in [NO_SYSTEMD, NO_UNIT, START_FAILED, START_TIMEOUT] {
             let raw = render_outcome(Err(reason));
             assert_eq!(parse_report(raw.as_bytes(), true), Err(reason));
@@ -641,6 +724,24 @@ mod tests {
         assert_eq!(d.daemon, DaemonStatus::NotRunning);
         assert_eq!(d.user, "operator");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[cfg(unix)]
+    #[test]
+    fn the_daemon_beside_the_desktop_wins_over_the_user_local_one() {
+        use std::path::Path;
+        let root = precept_test_support::tempdir().unwrap();
+        let app = root.path().join("Precept.app/Contents/MacOS");
+        let home = root.path().join("home");
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::create_dir_all(home.join(".local/bin")).unwrap();
+        let find = |dir: &Path| host::executable_in(Some(dir), Some(&home));
+        assert_eq!(find(&app), None, "nothing installed");
+        std::fs::write(home.join(".local/bin/preceptd"), "").unwrap();
+        assert_eq!(find(&app), Some(home.join(".local/bin/preceptd")));
+        std::fs::write(app.join("preceptd"), "").unwrap();
+        assert_eq!(find(&app), Some(app.join("preceptd")));
+        // A relative location is never trusted.
+        assert_eq!(host::executable_in(Some(Path::new("bin")), None), None);
     }
     #[cfg(unix)]
     fn tempfile_dir() -> std::path::PathBuf {

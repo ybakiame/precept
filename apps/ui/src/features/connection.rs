@@ -3,8 +3,9 @@
 //! WSL (Windows): choose a detected distribution; a read-only check runs inside
 //! it (`precept-bridge --discover`) and reports systemd, the packaged user unit,
 //! the daemon and the Profile. This computer uses the platform's conventional
-//! runtime and an explicit Start action: the systemd user unit on Linux, or the
-//! `preceptd.exe` beside the Desktop on Windows. A missing or incompatible WSL
+//! runtime and an explicit Start action: the systemd user unit on Linux when it is
+//! installed, otherwise the `preceptd` beside the Desktop (always so on Windows
+//! and macOS). A missing or incompatible WSL
 //! daemon also offers an explicit install/update through the verified release archive.
 //! The manual fields stay available
 //! under Advanced for a non-standard install. The applied choice is saved privately
@@ -676,9 +677,21 @@ fn found(
 ) -> AnyElement {
     use BadgeVariant::{Danger, Neutral, Success, Warning};
     let m = model.get_untracked();
-    let windows_local = cfg!(target_os = "windows") && m.connection_draft.target == Target::Local;
+    // A local daemon runs as the `preceptd` beside the Desktop on Windows and
+    // macOS, and on Linux when no systemd unit is installed but the executable
+    // is there (a portable or source install): no systemd rows then.
+    let local = m.connection_draft.target == Target::Local;
+    let systemd_unit = d.systemd && d.unit_installed;
+    let executable_mode = local
+        && (cfg!(any(target_os = "windows", target_os = "macos"))
+            || (d.executable && !systemd_unit));
+    let executable_present = if cfg!(target_os = "windows") {
+        d.unit_installed
+    } else {
+        d.executable
+    };
     let wsl_target = m.connection_draft.target == Target::Wsl;
-    let systemd = (!windows_local).then(|| {
+    let systemd = (!executable_mode).then(|| {
         if d.systemd {
             row(
                 model,
@@ -699,12 +712,17 @@ fn found(
             )
         }
     });
-    let service_name = if windows_local {
+    let service_name = if executable_mode {
         Msg::CheckDaemonExecutable
     } else {
         Msg::CheckService
     };
-    let service = if d.unit_installed {
+    let installed = if executable_mode {
+        executable_present
+    } else {
+        d.unit_installed
+    };
+    let service = if installed {
         let label = if d.release.is_empty() {
             m.word(Msg::StateInstalled).to_owned()
         } else {
@@ -725,7 +743,7 @@ fn found(
             service_name,
             Msg::StateMissing,
             Warning,
-            Some(if windows_local {
+            Some(if executable_mode {
                 Msg::HintDaemonExecutable
             } else {
                 Msg::HintService
@@ -733,10 +751,10 @@ fn found(
             None,
         )
     };
-    let startable = if windows_local {
-        d.unit_installed
+    let startable = if executable_mode {
+        executable_present
     } else {
-        d.systemd && d.unit_installed
+        systemd_unit
     };
     let daemon = match d.daemon {
         DaemonStatus::Ready { .. } => {
@@ -761,7 +779,7 @@ fn found(
             Msg::CheckDaemon,
             Msg::StateStopped,
             Warning,
-            startable.then_some(if windows_local {
+            startable.then_some(if executable_mode {
                 Msg::HintStoppedLocal
             } else {
                 Msg::HintStopped
