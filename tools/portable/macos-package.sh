@@ -68,7 +68,8 @@ for f in "$app"/Contents/MacOS/*; do
   lipo -archs "$f" | grep -qx "$arch" || { echo "$f is not $arch" >&2; exit 1; }
 done
 
-# Smoke: the packaged daemon starts on macOS and answers the packaged CLI,
+# Smoke: the packaged daemon starts on macOS, answers the packaged CLI and
+# creates a Profile,
 # from a fresh private state like the Desktop's Start (x86_64 under Rosetta
 # on an Apple silicon runner; skipped with a warning where it is missing).
 if arch -"$arch" /usr/bin/true 2>/dev/null; then
@@ -88,14 +89,23 @@ if arch -"$arch" /usr/bin/true 2>/dev/null; then
     kill -0 "$daemon" 2>/dev/null || break
     sleep 0.25
   done
+  # The Profile is written with an atomic no-replace rename: create one in
+  # the private state and see it selected (the Desktop's first step).
+  created=
+  if [[ -n $ok ]] && "$app/Contents/MacOS/precept" --runtime-dir "$rt" --endpoint "$rt/control.sock" \
+    profile create "$smoke/state/profile.sqlite3" >"$smoke/create.log" 2>&1 &&
+    "$app/Contents/MacOS/precept" --runtime-dir "$rt" --endpoint "$rt/control.sock" profile info |
+    grep -q '"selected":true'; then
+    created=1
+  fi
   kill "$daemon" 2>/dev/null || true
   wait "$daemon" 2>/dev/null || true
-  if [[ -z $ok ]]; then
-    echo "::error::the packaged preceptd did not answer on macOS"
-    cat "$smoke/daemon.log" >&2
+  if [[ -z $ok || -z $created ]]; then
+    echo "::error::the packaged preceptd did not answer or create a Profile on macOS"
+    cat "$smoke/daemon.log" "$smoke/create.log" >&2 2>/dev/null || true
     exit 1
   fi
-  echo "smoke: preceptd answered"
+  echo "smoke: preceptd answered and created a Profile"
   rm -rf "$smoke"
 else
   echo "::warning::cannot run $arch binaries on this runner; daemon smoke skipped"
