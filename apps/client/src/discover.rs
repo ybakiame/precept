@@ -659,7 +659,9 @@ mod tests {
             executable: true,
             ..sample()
         }));
-        assert!(parse_report(local.as_bytes(), false).unwrap().executable);
+        // (Parsed as a WSL report: the sample's Unix paths are no local
+        // Windows paths; the field round-trips either way.)
+        assert!(parse_report(local.as_bytes(), true).unwrap().executable);
         for reason in [NO_SYSTEMD, NO_UNIT, START_FAILED, START_TIMEOUT] {
             let raw = render_outcome(Err(reason));
             assert_eq!(parse_report(raw.as_bytes(), true), Err(reason));
