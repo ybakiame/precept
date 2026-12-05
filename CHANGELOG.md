@@ -4,6 +4,26 @@ Precept follows [semantic versioning](https://semver.org/). While the version is
 0.x, a minor release may change the Profile schema or the local interfaces; move
 data between schemas with the versioned Profile export and import.
 
+## 0.7.0
+
+This release starts a new Profile schema (v3). Before upgrading, export your
+Profile with `precept profile export`, then import it into the new one; imported
+rules come back as suggestions to confirm again.
+
+- **Handoffs are gone; work sessions carry the work.** Saved Handoffs, the
+  `get_handoff` MCP tool, the Activity → Handoff page, Save as Handoff and the
+  `handoff`, `handoff-record` and `handoff-put` commands are removed. A work
+  session already holds the goal, items, constraints, decisions and stamped
+  checks, and another agent picks it up with `start_session`. An evidence log
+  that recorded an old Handoff read shows as broken at that line.
+- **Decisions can land.** Once a decision is written into its contract files,
+  `update_work_state` with `land` marks it landed: it stays readable, frees its
+  place and is not carried into a continuation. A session now holds up to 24
+  active decisions.
+- **No hand-copied agent configuration.** The Agents page's Advanced: manual
+  setup is removed; Precept writes each harness's entries itself, and other
+  agents connect with the `precept-connect` skill.
+
 ## 0.6.1
 
 - **Starting the daemon reconnects.** Starting a stopped daemon from
