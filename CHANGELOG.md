@@ -4,6 +4,21 @@ Precept follows [semantic versioning](https://semver.org/). While the version is
 0.x, a minor release may change the Profile schema or the local interfaces; move
 data between schemas with the versioned Profile export and import.
 
+## 0.6.1
+
+- **Starting the daemon reconnects.** Starting a stopped daemon from
+  Connection now brings the app back at once; before, Connect stayed hidden
+  and the app needed a restart. Connect also shows while the connection in
+  use cannot be read, and the Dashboard says the daemon is not answering
+  instead of offering setup again.
+- **Layout fixes.** Long repository rule paths stay inside the Rules column,
+  and the Checks by commit facts no longer run into each other in Chinese.
+- **Continued sessions read as finished.** A work session that a newer one
+  continued shows as Continued instead of Waiting for pickup.
+- **An Intel macOS preview.** Each release run also builds an unsigned macOS
+  x86_64 archive as a workflow artifact for trying Precept on macOS; it is
+  not part of the Release.
+
 ## 0.6.0
 
 - **A redesigned Desktop.** Every page is a calm list instead of a wall of
