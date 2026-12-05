@@ -22,7 +22,6 @@ pub const MAX_PROJECTS: usize = 256;
 pub const MAX_BUILTINS: usize = 128;
 const MAX_FILE: u64 = 256 * 1024;
 pub const PROJECTS: &str = "projects.json";
-pub const STARTUP: &str = "startup.json";
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -113,13 +112,6 @@ struct ProjectsFile {
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     builtin_defaults: BTreeSet<String>,
 }
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct StartupFile {
-    format: u32,
-    profile: PathBuf,
-}
-
 pub struct StateDir {
     dir: PathBuf,
 }
@@ -303,37 +295,6 @@ impl StateDir {
             &serde_json::to_vec_pretty(&file).map_err(|_| Error::Unavailable)?,
         )
     }
-
-    /// The Profile the operator explicitly chose to select at start.
-    pub fn load_startup(&self) -> Result<Option<PathBuf>> {
-        let Some(text) = self.read(STARTUP)? else {
-            return Ok(None);
-        };
-        let file: StartupFile = serde_json::from_str(&text).map_err(|_| Error::InvalidRequest)?;
-        if file.format != 2 || !file.profile.is_absolute() {
-            return Err(Error::InvalidRequest);
-        }
-        Ok(Some(file.profile))
-    }
-    pub fn save_startup(&self, profile: &Path) -> Result<()> {
-        if !profile.is_absolute() {
-            return Err(Error::InvalidRequest);
-        }
-        let file = StartupFile {
-            format: 2,
-            profile: profile.to_path_buf(),
-        };
-        self.write(
-            STARTUP,
-            &serde_json::to_vec_pretty(&file).map_err(|_| Error::Unavailable)?,
-        )
-    }
-    pub fn forget_startup(&self) -> Result<()> {
-        match std::fs::remove_file(self.dir.join(STARTUP)) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(Error::Unavailable),
-            _ => Ok(()),
-        }
-    }
 }
 
 fn retain_catalog_ids(ids: &mut BTreeSet<String>) -> Result<()> {
@@ -418,15 +379,6 @@ mod tests {
             1,
             "no temporary left"
         );
-        s.save_startup(Path::new("/home/u/profile.sqlite3"))
-            .unwrap();
-        assert_eq!(
-            s.load_startup().unwrap().unwrap(),
-            PathBuf::from("/home/u/profile.sqlite3")
-        );
-        s.forget_startup().unwrap();
-        s.forget_startup().unwrap();
-        assert!(s.load_startup().unwrap().is_none());
     }
     #[test]
     fn project_entries_with_only_builtins_keep_their_explicit_rules() {

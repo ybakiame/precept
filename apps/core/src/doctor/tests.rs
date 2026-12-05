@@ -270,7 +270,6 @@ fn unread_is_never_a_pass_and_each_state_has_its_fix() {
 
     *m.profile_info = Some(crate::operator::ProfileInfo {
         selected: true,
-        remembered: false,
         ..Default::default()
     });
     m.agents.project = Some("alpha".into());
@@ -397,10 +396,7 @@ fn unread_is_never_a_pass_and_each_state_has_its_fix() {
         assert_eq!(find(&cs, title).level, Level::Off, "{title:?}");
     }
     let profile = find(&cs, Msg::DoctorProfile);
-    assert_eq!(
-        (profile.level, profile.fix),
-        (Level::Attention, Some(Fix::Profile))
-    );
+    assert_eq!((profile.level, profile.fix), (Level::Ok, None));
     assert_eq!(find(&cs, (Msg::DoctorHookOf, "claude")).level, Level::Ok);
     assert_eq!(
         find(&cs, (Msg::DoctorHookOf, "codex")).level,

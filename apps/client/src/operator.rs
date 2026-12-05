@@ -52,8 +52,7 @@ pub async fn project_write_at(
 }
 
 impl crate::native::Inputs {
-    /// A project-set request: `project.check` / `profile.startup.forget`
-    /// (Operator) or `project.add` / `project.remove` (Operator writes), locally
+    /// A project-set request: `project.check` (Operator) or `project.add` / `project.remove` (Operator writes), locally
     /// or through the WSL bridge. Explicit user actions, so a lost bridge may be
     /// restarted. Only personal-sync apply has durable operation-id settlement;
     /// other lost writes remain unavailable until the operator inspects state.

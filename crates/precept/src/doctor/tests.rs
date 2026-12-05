@@ -290,7 +290,7 @@ fn profile_and_project_layers_keep_off_unknown_and_problem_distinct() {
     let startup_canary = "SECRET-STARTUP-ERROR-CANARY";
     let unselected = Some(Ok(json!({
         "selected":false,
-        "startup_failure":startup_canary
+        "failure":startup_canary
     })));
     let checks = profile_checks(
         &unselected,
@@ -299,13 +299,24 @@ fn profile_and_project_layers_keep_off_unknown_and_problem_distinct() {
     );
     assert_eq!(
         find(&checks, "profile.selected").reason,
-        Reason::ProfileStartupFailed
+        Reason::ProfileUnavailable
     );
     assert!(
         !serde_json::to_string(&checks)
             .unwrap()
             .contains(startup_canary)
     );
+    let incompatible = Some(Ok(
+        json!({"selected":false,"failure":"profile_incompatible"}),
+    ));
+    let checks = profile_checks(
+        &incompatible,
+        &Some(Ok(json!({"profile_selected":false,"schema":"Unselected"}))),
+        Blocker::None,
+    );
+    let check = find(&checks, "profile.selected");
+    assert_eq!(check.reason, Reason::ProfileIncompatible);
+    assert_eq!(check.remediation, Remediation::ExportImportProfile);
 
     let projects = Some(Ok(json!([{
         "name":"alpha","state":"ready","agents":true,"propose":true,"gate":true

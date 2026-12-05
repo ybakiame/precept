@@ -96,12 +96,12 @@ fn a_scan_suggests_and_the_operator_files_picks_as_suggestions() {
             .err(),
         Some(Error::InvalidRequest)
     );
-    f.daemon.kill();
-    f.daemon = Daemon::relaunch(f.temp.path(), "run-b");
-    f.daemon.ready();
-    f.daemon
-        .control("profile.select", json!({"path":f.db}))
-        .expect("imported suggestions verify");
+    f.restart("run-b");
+    assert_eq!(
+        f.daemon.control("profile.info", json!({})).unwrap()["selected"],
+        true,
+        "imported suggestions verify"
+    );
 }
 
 #[test]

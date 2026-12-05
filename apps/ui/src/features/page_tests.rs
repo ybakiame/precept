@@ -1947,8 +1947,7 @@ fn setup_model() -> Model {
             generation: "b".repeat(32),
             owner_epoch: 1,
         }),
-        remembered: true,
-        startup_profile: true,
+        path: Some("/home/u/.local/state/precept/profile.sqlite3".into()),
         ..Default::default()
     });
     initial.project_add.profile_selected = Some(true);
@@ -2070,13 +2069,7 @@ fn runtime_setup_is_status_led_listed_keyboard_reachable_and_chinese_fits() {
     } else {
         "Daemon service"
     };
-    for text in [
-        service,
-        "Daemon",
-        "Profile",
-        "Answering · 96 ms",
-        "Selected at every start",
-    ] {
+    for text in [service, "Daemon", "Profile", "Answering · 96 ms", "In use"] {
         assert!(app.screen().shows(text), "missing check {text}");
     }
     assert_eq!(app.screen().shows("systemd user session"), !executable_mode);
@@ -2109,8 +2102,9 @@ fn runtime_setup_is_status_led_listed_keyboard_reachable_and_chinese_fits() {
     // Changing the draft reveals Connect so the operator can apply the new coordinates.
     app.wait_for("id:connection.connect").unwrap();
     app.press("id:setup.profile").unwrap();
-    app.wait_for("Selected at every daemon start").unwrap();
-    app.wait_for("id:profile.forget-startup").unwrap();
+    app.wait_for("id:profile.copy-path").unwrap();
+    app.wait_for("/home/u/.local/state/precept/profile.sqlite3")
+        .unwrap();
 
     app.press_key("mod+l").unwrap();
     app.wait_for("已连接 本机 · 已选择 Profile").unwrap();

@@ -764,12 +764,9 @@ fn integration_reads_find_the_windows_home_without_home_var() {
         fs::create_dir(temp.path().join(name)).unwrap();
     }
     precept_ipc::transport::private_dir(&temp.path().join("state"), true).unwrap();
-    let mut daemon = Daemon::launch_without_home(temp.path(), "run-n", None);
-    daemon.ready();
     let db = temp.path().join("state/profile.sqlite3");
-    daemon
-        .control("profile.create", json!({"path": db}))
-        .unwrap();
+    let mut daemon = Daemon::launch_without_home(temp.path(), "run-n", Some(&db));
+    daemon.ready();
     let b = daemon.binding();
     daemon
         .mutate(

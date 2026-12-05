@@ -177,7 +177,7 @@ pub(super) fn profile_schema_check(health: &Option<Result<Value>>, blocker: Bloc
             "profile.schema",
             Status::Off,
             Reason::SchemaUnselected,
-            Remediation::SelectProfileExplicitly,
+            Remediation::ReviewProfileFile,
         ),
         Some(true) => match value.get("schema").and_then(Value::as_str) {
             Some(CURRENT_SCHEMA) => Check::new(
@@ -267,28 +267,30 @@ pub(super) fn profile_checks(
             selected: Some(true),
             ..Facts::default()
         }),
-        (Some(false), false) if !value.get("startup_failure").is_none_or(Value::is_null) => {
+        (Some(false), false) => {
+            // The daemon serves no Profile: its file is another release's, or
+            // failed a safety check. The fixed code is mapped, never echoed.
+            let incompatible =
+                value.get("failure").and_then(Value::as_str) == Some("profile_incompatible");
             Check::new(
                 "profile.selected",
                 Status::Problem,
-                Reason::ProfileStartupFailed,
-                Remediation::ReviewStartupProfile,
+                if incompatible {
+                    Reason::ProfileIncompatible
+                } else {
+                    Reason::ProfileUnavailable
+                },
+                if incompatible {
+                    Remediation::ExportImportProfile
+                } else {
+                    Remediation::ReviewProfileFile
+                },
             )
             .with_facts(Facts {
                 selected: Some(false),
                 ..Facts::default()
             })
         }
-        (Some(false), false) => Check::new(
-            "profile.selected",
-            Status::Off,
-            Reason::ProfileNotSelected,
-            Remediation::SelectProfileExplicitly,
-        )
-        .with_facts(Facts {
-            selected: Some(false),
-            ..Facts::default()
-        }),
         (Some(_), true) => Check::new(
             "profile.selected",
             Status::Problem,

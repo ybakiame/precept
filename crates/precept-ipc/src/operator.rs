@@ -7,14 +7,11 @@ use serde_json::Value;
 /// the GUI client and the WSL bridge all check. The daemon still authorizes each.
 pub const CONTROL_METHODS: &[&str] = &[
     "profile.info",
-    "profile.create",
-    "profile.select",
     "profile.preferences.list",
     "profile.preferences.get",
     "profile.review.queue",
     "profile.review.count",
     "profile.review.inspect",
-    "profile.startup.forget",
     "profile.sync.status",
     "profile.sync.invitation",
     "profile.sync.preview",

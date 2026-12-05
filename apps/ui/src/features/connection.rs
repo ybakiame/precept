@@ -566,7 +566,6 @@ fn checks(model: Signal<Model>, advanced_open: Signal<bool>) -> impl IntoElement
         // The probe is a snapshot; a Profile selected since it ran (observed
         // by the live `profile.info` read) must not still read "None selected".
         let selected = m.profile_info.as_ref().map(|i| i.selected);
-        let remembered = m.profile_info.as_ref().is_some_and(|i| i.remembered);
         let answer_ms = m.probe_duration_ms.or_else(|| {
             (m.live && m.connection == m.connection_draft)
                 .then_some(m.last_duration_ms)
@@ -589,14 +588,13 @@ fn checks(model: Signal<Model>, advanced_open: Signal<bool>) -> impl IntoElement
             m.probe.clone(),
             unchosen,
             selected,
-            remembered,
             answer_ms,
             installable,
             m.locale,
         )
     });
     let rows = dynamic(move || {
-        let (probe, unchosen, selected, remembered, answer_ms, installable, _) = state.get();
+        let (probe, unchosen, selected, answer_ms, installable, _) = state.get();
         let reveal = ui::motion::reveal();
         if let Probe::Found(d) = &probe {
             return view()
@@ -605,7 +603,6 @@ fn checks(model: Signal<Model>, advanced_open: Signal<bool>) -> impl IntoElement
                     model,
                     d,
                     selected,
-                    remembered,
                     answer_ms,
                     install_action(model, installable),
                 ))
@@ -671,7 +668,6 @@ fn found(
     model: Signal<Model>,
     d: &Discovery,
     observed: Option<bool>,
-    remembered: bool,
     answer_ms: Option<u64>,
     install: Option<AnyElement>,
 ) -> AnyElement {
@@ -806,11 +802,7 @@ fn found(
         } => row(
             model,
             Msg::CheckProfile,
-            if remembered {
-                Msg::StateSelectedAtStart
-            } else {
-                Msg::StateSelected
-            },
+            Msg::StateSelected,
             Success,
             None,
             None,
@@ -821,7 +813,7 @@ fn found(
             model,
             Msg::CheckProfile,
             Msg::StateUnselected,
-            Neutral,
+            Danger,
             Some(Msg::HintProfile),
             Some(
                 button(model, "")

@@ -1,16 +1,13 @@
 //! The Profile: one per daemon, shared by every project (application-wide).
 //!
-//! Set up once from a form shown where it is needed (Dashboard, Workspaces,
-//! Connection) while none is selected: the daemon suggests a path in its own
-//! private state folder; "Select at start" is on by default; nothing is created
-//! or selected before the operator's click. Once selected, the Connection page
-//! shows it with the startup choice and this run's writes. Writes can also be
-//! turned on in place by the action that needs them (Workspaces). The daemon
-//! checks every request again.
+//! The daemon creates and selects its own Profile file at start. This page
+//! shows where it is, or why the daemon serves none (a file of another
+//! release, or one in an unsafe place); nothing here creates, selects or
+//! replaces a Profile.
 use crate::*;
 use precept_ui_core::i18n::Msg;
 use tokens::palette;
-use ui::{ButtonSize, ButtonVariant, button, field, input, scale, surface};
+use ui::{ButtonSize, ButtonVariant, button, scale};
 
 fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
     move || model.get().word(key).into()
@@ -93,7 +90,6 @@ pub(crate) fn read(model: Signal<Model>) {
                     .expect("Profile epoch exhausted");
             }
             m.project_add.profile_selected = Some(info.selected);
-            m.profile_setup.suggest(info.suggested_path.as_deref());
             *m.profile_info = Some(info);
         },
     );
@@ -205,245 +201,91 @@ pub(crate) fn watch(model: Signal<Model>) {
     });
 }
 
-fn settle(m: &mut Model, r: Result<serde_json::Value, &'static str>) -> bool {
-    m.profile_setup.busy = false;
-    match r {
-        Ok(_) => {
-            m.profile_setup.error = None;
-            true
-        }
-        Err(code) => {
-            m.profile_setup.error = Some(code.into());
-            false
-        }
+/// Why the daemon serves no Profile, as a sentence.
+fn failure(m: &Model) -> Msg {
+    match m.profile_info.as_ref().and_then(|i| i.failure.as_deref()) {
+        Some("profile_incompatible") => Msg::ProfileIncompatible,
+        Some("profile_unsafe") => Msg::ProfileUnsafe,
+        _ => Msg::ProfileUnopened,
     }
 }
-/// After create/select: the snapshot changes (projects become served); the
-/// new read also re-reads the Profile (see `watch`).
-fn after_selection(
-    done: Msg,
-) -> impl FnOnce(Signal<Model>, &mut Model, Result<serde_json::Value, &'static str>) {
-    move |model, m, r| {
-        if settle(m, r) {
-            m.profile_read_epoch = m
-                .profile_read_epoch
-                .checked_add(1)
-                .expect("Profile read epoch exhausted");
-            ui::notify(ui::Tone::Success, m.word(done));
-        }
-        spawn(async move { load(model) });
-    }
-}
-/// After a write or startup change: only the Profile state changes.
-fn after_change(
-    done: Msg,
-) -> impl FnOnce(Signal<Model>, &mut Model, Result<serde_json::Value, &'static str>) {
-    move |model, m, r| {
-        if settle(m, r) {
-            ui::notify(ui::Tone::Success, m.word(done));
-        }
-        spawn(async move { read(model) });
-    }
+fn path(m: &Model) -> String {
+    m.profile_info
+        .as_ref()
+        .and_then(|i| i.path.clone())
+        .unwrap_or_default()
 }
 
-fn create_or_select(model: Signal<Model>, method: &'static str) {
-    let Some(params) = model.get().profile_setup.params() else {
-        return;
-    };
-    model.update(|m| {
-        m.profile_epoch = m
-            .profile_epoch
-            .checked_add(1)
-            .expect("Profile epoch exhausted");
-        m.profile_read_epoch = m
-            .profile_read_epoch
-            .checked_add(1)
-            .expect("Profile read epoch exhausted");
-        m.profile_info = Default::default();
-        m.project_add.profile_selected = None;
-        m.profile_setup.busy = true;
-        m.profile_setup.error = None;
-        m.rule_lint.invalidate();
-    });
-    let done = if method == "profile.create" {
-        Msg::ToastProfileCreated
-    } else {
-        Msg::ToastProfileSelected
-    };
-    call(model, method, params, after_selection(done));
-}
-
-fn forget(model: Signal<Model>) {
-    model.update(|m| m.profile_setup.busy = true);
-    call(
-        model,
-        "profile.startup.forget",
-        serde_json::json!({}),
-        after_change(Msg::ToastStartupForgotten),
-    );
-}
-
-fn error_note(model: Signal<Model>) -> impl IntoElement {
-    text(move || {
-        let m = model.get();
-        match m.profile_setup.error.as_deref() {
-            None => String::new(),
-            Some("Conflict") => m.word(Msg::ProfileExists).into(),
-            Some("NotFound" | "UnsafeRuntime" | "InvalidRequest") => {
-                m.word(Msg::ProfileRefused).into()
-            }
-            Some(code) => code.to_string(),
-        }
-    })
-    .text_size(scale::text::sized(scale::text::CAPTION))
-    .text_color(move || palette(model).error)
-}
-
-/// The first-run form: one explicit create (or select) of the Profile.
-pub(crate) fn setup(model: Signal<Model>, show_next: bool) -> impl IntoElement {
-    // A file already at the suggested path: offer to use it first.
-    let existing = move || {
-        let m = model.get();
-        m.profile_info.as_ref().is_some_and(|i| {
-            i.suggested_exists && i.suggested_path.as_deref() == Some(m.profile_setup.path.trim())
-        })
-    };
-    surface(model).title_fn(word(model, Msg::SetupTitle)).child(
-        view()
-            .gap_4()
-            .child(
-                text(move || model.get().word(Msg::SetupBody))
-                    .text_size(scale::text::sized(scale::text::BODY)),
-            )
-            .child(
-                field(
-                    model,
-                    word(model, Msg::ProfileFile),
-                    input(model, "")
-                        .test_id("profile.file")
-                        .label_fn(word(model, Msg::ProfileFile))
-                        .value(move || model.get().profile_setup.path.clone())
-                        .on_change(move |v: &str| {
-                            model.update(|m| m.profile_setup.set_path(v.into()))
-                        }),
-                )
-                .help(word(model, Msg::ProfileFileHelp)),
-            )
-            .child(view().items_start().child(ui::switch_id(
-                model,
-                "profile.remember",
-                word(model, Msg::SelectAtStart),
-                move || model.get().profile_setup.remember,
-                move || model.get().profile_setup.busy,
-                move |_| model.update(|m| m.profile_setup.remember = !m.profile_setup.remember),
-            )))
-            .child(caption(model, |m| {
-                m.profile_info
-                    .as_ref()
-                    .and_then(|i| i.startup_failure.as_deref())
-                    .map(precept_ui_core::projects::refusal)
-            }))
-            .child(error_note(model))
-            .child(
-                view()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(
-                        button(model, "")
-                            .test_id("profile.create-or-select")
-                            .label_fn(move || {
-                                model
-                                    .get()
-                                    .word(if existing() {
-                                        Msg::UseThisProfile
-                                    } else {
-                                        Msg::CreateProfileNow
-                                    })
-                                    .into()
-                            })
-                            .variant(if show_next {
-                                ButtonVariant::Primary
-                            } else {
-                                ButtonVariant::Default
-                            })
-                            .disabled(move || model.get().profile_setup.params().is_none())
-                            .loading(move || model.get().profile_setup.busy)
-                            .on_press(move || {
-                                create_or_select(
-                                    model,
-                                    if existing() {
-                                        "profile.select"
-                                    } else {
-                                        "profile.create"
-                                    },
-                                )
-                            }),
-                    )
-                    .child(
-                        view().style_when(existing, |s| s.hidden()).child(
-                            button(model, "")
-                                .test_id("profile.use-existing")
-                                .label_fn(word(model, Msg::UseExistingProfile))
-                                .disabled(move || model.get().profile_setup.params().is_none())
-                                .on_press(move || create_or_select(model, "profile.select")),
-                        ),
-                    ),
-            ),
-    )
-}
-
-/// The Runtime checks Profile tab: offline guidance when disconnected, setup
-/// while none is selected, otherwise the startup choice.
+/// The Runtime checks Profile tab: offline guidance when disconnected, the
+/// daemon's Profile file, or why it serves none.
 pub(crate) fn section(model: Signal<Model>, show_next: bool) -> impl IntoElement {
+    let file = move |unavailable: bool| {
+        ui::list(model).row(
+            ui::list_row(model)
+                .child(
+                    view()
+                        .text_color(move || {
+                            if unavailable {
+                                palette(model).error
+                            } else {
+                                palette(model).success
+                            }
+                        })
+                        .child(ui::icon::glyph(
+                            if unavailable {
+                                icons::ALERT
+                            } else {
+                                icons::CHECK
+                            },
+                            scale::icon::SM,
+                        )),
+                )
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_0p5()
+                        .child(text(move || {
+                            let m = model.get();
+                            if unavailable {
+                                m.word(failure(&m)).into()
+                            } else {
+                                m.word(Msg::ProfileInUse).to_owned()
+                            }
+                        }))
+                        .child(
+                            text(move || path(&model.get()))
+                                .test_id(if unavailable {
+                                    "profile.failed-path"
+                                } else {
+                                    "profile.path"
+                                })
+                                .text_size(scale::text::sized(scale::text::CAPTION))
+                                .text_color(move || palette(model).muted),
+                        ),
+                )
+                .trailing(
+                    button(model, "")
+                        .test_id(if unavailable {
+                            "profile.copy-failed-path"
+                        } else {
+                            "profile.copy-path"
+                        })
+                        .label_fn(word(model, Msg::CopyProfilePath))
+                        .size(ButtonSize::Small)
+                        .on_press(move || {
+                            drop(set_clipboard(path(&model.get())));
+                            ui::notify(ui::Tone::Success, model.get().word(Msg::CopiedShort));
+                        }),
+                ),
+        )
+    };
     let current = view()
         .gap_4()
         .child(
             ui::section_fn(model, word(model, Msg::ProfileSection))
-                .child(
-                    ui::list(model).row(
-                        ui::list_row(model)
-                            .child(
-                                view()
-                                    .text_color(move || palette(model).success)
-                                    .child(ui::icon::glyph(icons::CHECK, scale::icon::SM)),
-                            )
-                            .child(
-                                view()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .gap_0p5()
-                                    .child(text(move || model.get().word(Msg::OperatorSelected)))
-                                    .child(caption(model, |m| {
-                                        Some(
-                                            if m.profile_info.as_ref().is_some_and(|i| i.remembered)
-                                            {
-                                                Msg::SelectedAtStart
-                                            } else {
-                                                Msg::NotSelectedAtStart
-                                            },
-                                        )
-                                    })),
-                            )
-                            .trailing(dynamic(move || {
-                                if !model
-                                    .get()
-                                    .profile_info
-                                    .as_ref()
-                                    .is_some_and(|i| i.startup_profile)
-                                {
-                                    return crate::ui::nothing();
-                                }
-                                button(model, "")
-                                    .test_id("profile.forget-startup")
-                                    .label_fn(word(model, Msg::ForgetStartup))
-                                    .size(ButtonSize::Small)
-                                    .on_press(move || forget(model))
-                                    .into_element()
-                            })),
-                    ),
-                )
-                .child(error_note(model)),
+                .child(file(false))
+                .child(caption(model, |_| Some(Msg::ProfileInUseHelp))),
         )
         .child(
             view()
@@ -471,6 +313,14 @@ pub(crate) fn section(model: Signal<Model>, show_next: bool) -> impl IntoElement
                         }),
                 ),
         );
+    let unavailable = ui::section_fn(model, word(model, Msg::ProfileSection))
+        .child(file(true))
+        .child(caption(model, |m| {
+            Some(match failure(m) {
+                Msg::ProfileIncompatible => Msg::ProfileIncompatibleHelp,
+                _ => Msg::ProfileUnopenedHelp,
+            })
+        }));
     let offline = dynamic(move || {
         let m = model.get();
         ui::empty(model, m.word(Msg::ProfileOfflineTitle))
@@ -504,7 +354,7 @@ pub(crate) fn section(model: Signal<Model>, show_next: bool) -> impl IntoElement
                     move || !model.get().live || selected(&model.get()) != Some(false),
                     |s| s.hidden(),
                 )
-                .child(setup(model, show_next)),
+                .child(unavailable),
         )
         .child(
             view()

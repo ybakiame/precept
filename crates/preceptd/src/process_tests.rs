@@ -78,8 +78,8 @@ fn checkpoint_daemon_child() {
             state_dir: crate::test_state(
                 &base.join("daemon-state"),
                 &[("alpha", base.join("alpha").as_path())],
-                None,
             ),
+            profile: Some(base.join("state/profile.sqlite3")),
             mcp_executable: None,
         }))
         .unwrap();
@@ -120,9 +120,6 @@ fn s3_independent_daemon_admission_checkpoint() {
                 .unwrap(),
         };
         daemon.ready();
-        daemon
-            .control("profile.create", json!({"path":db}))
-            .unwrap();
         let binding = daemon.binding();
         let scope = json!({"kind":"project","name":"alpha"});
         for (operation, command) in [
@@ -241,9 +238,6 @@ fn n_independent_daemon_contract_source_changes_refuse_publication() {
                 .unwrap(),
         };
         daemon.ready();
-        daemon
-            .control("profile.create", json!({"path":db}))
-            .unwrap();
         let binding = daemon.binding();
         let credential = daemon.credential("operator.cap");
         for (operation, command) in [

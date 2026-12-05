@@ -62,9 +62,8 @@ pub fn logical(path: &Path) -> Vec<u8> {
     }
     hash.finalize().to_vec()
 }
-/// The daemon's state for this test: the projects (`base/<name>`) and, like
-/// an operator who asked for it, the Profile to select at start.
-pub fn daemon_state(base: &Path, names: &[&str], profile: Option<&Path>) -> std::path::PathBuf {
+/// The daemon's state for this test: the projects (`base/<name>`).
+pub fn daemon_state(base: &Path, names: &[&str]) -> std::path::PathBuf {
     let dir = base.join("daemon-state");
     precept_ipc::transport::private_dir(&dir, true).unwrap();
     let projects: Vec<Value> = names
@@ -79,15 +78,6 @@ pub fn daemon_state(base: &Path, names: &[&str], profile: Option<&Path>) -> std:
         &dir.join("projects.json"),
         json!({"format":1,"projects":projects}),
     );
-    match profile {
-        Some(profile) => replace_private(
-            &dir.join("startup.json"),
-            json!({"format":2,"profile":profile}),
-        ),
-        None => {
-            let _ = std::fs::remove_file(dir.join("startup.json"));
-        }
-    }
     dir
 }
 fn replace_private(path: &Path, value: Value) {
@@ -101,23 +91,25 @@ pub struct Daemon {
     pub runtime: tokio::runtime::Runtime,
 }
 impl Daemon {
-    pub fn launch(base: &Path, id: &str, database: Option<&Path>) -> Self {
-        daemon_state(base, &["alpha", "beta"], database);
-        Self::start(base, id, true)
+    /// A daemon serving `profile` (`--profile`), or the default Profile in its
+    /// state directory.
+    pub fn launch(base: &Path, id: &str, profile: Option<&Path>) -> Self {
+        daemon_state(base, &["alpha", "beta"]);
+        Self::start(base, id, profile, true)
     }
     /// A daemon whose environment has no `HOME`: on Windows the integration
     /// reads must still find the user home through `%USERPROFILE%`.
     #[allow(dead_code)] // Used by the Windows-only regression.
-    pub fn launch_without_home(base: &Path, id: &str, database: Option<&Path>) -> Self {
-        daemon_state(base, &["alpha", "beta"], database);
-        Self::start(base, id, false)
+    pub fn launch_without_home(base: &Path, id: &str, profile: Option<&Path>) -> Self {
+        daemon_state(base, &["alpha", "beta"]);
+        Self::start(base, id, profile, false)
     }
     /// Starts again on the state the previous daemon left (no rewrite).
     #[allow(dead_code)]
-    pub fn relaunch(base: &Path, id: &str) -> Self {
-        Self::start(base, id, true)
+    pub fn relaunch(base: &Path, id: &str, profile: Option<&Path>) -> Self {
+        Self::start(base, id, profile, true)
     }
-    fn start(base: &Path, id: &str, home: bool) -> Self {
+    fn start(base: &Path, id: &str, profile: Option<&Path>, home: bool) -> Self {
         let runtime_dir = base.join(id);
         let endpoint = if cfg!(windows) {
             format!("s2-{}-{id}", base.file_name().unwrap().to_string_lossy())
@@ -144,6 +136,9 @@ impl Daemon {
             // The fixture base is the daemon user's home for scope checks
             // (the daemon reads %USERPROFILE% on Windows).
             .env("USERPROFILE", base);
+        if let Some(profile) = profile {
+            command.arg("--profile").arg(profile);
+        }
         if home {
             command.env("HOME", base);
         }
@@ -245,7 +240,8 @@ pub struct Fixture {
     pub temp: precept_test_support::TempDir,
 }
 impl Fixture {
-    pub fn unselected() -> Self {
+    /// A daemon serving a fresh Profile it created at start.
+    pub fn created() -> Self {
         let temp = precept_test_support::Builder::new()
             .prefix("precept-s2-")
             .tempdir()
@@ -259,28 +255,16 @@ impl Fixture {
             .unwrap();
         }
         precept_ipc::transport::private_dir(&temp.path().join("state"), true).unwrap();
-        let mut daemon = Daemon::launch(temp.path(), "run-a", None);
-        daemon.ready();
         let db = temp.path().join("state/profile.sqlite3");
+        let mut daemon = Daemon::launch(temp.path(), "run-a", Some(&db));
+        daemon.ready();
         Self { daemon, db, temp }
     }
-    pub fn created() -> Self {
-        let f = Self::unselected();
-        f.daemon
-            .control("profile.create", json!({"path":f.db}))
-            .unwrap();
-        f
-    }
-    /// Stops the daemon and starts a new one under `id` that selects this
-    /// Profile again, as after an operator's remembered selection.
+    /// Stops the daemon and starts a new one under `id` on the same Profile.
     #[allow(dead_code)]
     pub fn restart(&mut self, id: &str) {
         self.daemon.kill();
-        replace_private(
-            &self.temp.path().join("daemon-state/startup.json"),
-            json!({"format":2,"profile":self.db}),
-        );
-        self.daemon = Daemon::relaunch(self.temp.path(), id);
+        self.daemon = Daemon::relaunch(self.temp.path(), id, Some(&self.db));
         self.daemon.ready();
     }
     pub fn register(&self, _binding: &Binding, name: &str) -> Value {

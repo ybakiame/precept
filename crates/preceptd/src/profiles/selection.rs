@@ -105,34 +105,20 @@ impl Profiles {
         self.state.lock().unwrap().selected.is_some()
     }
     pub(super) fn info(&self, s: &State) -> Result<Value> {
-        let startup = self.state_dir.load_startup().ok().flatten();
         let Some(selected) = &s.selected else {
-            // A suggestion for the operator's explicit create/select, inside the
-            // daemon's own private state directory (so its parent always exists
-            // and is private on this system). Never created or selected here.
-            let suggested = self.state_dir.path().join(SUGGESTED_PROFILE);
             return Ok(json!({
                 "selected":false,
-                "startup_profile":startup.is_some(),
-                "startup_failure":s.startup_failure,
-                "suggested_path":suggested,
-                "suggested_exists":suggested.exists(),
+                "path":self.profile_path,
+                "failure":s.profile_failure,
             }));
         };
-        let remembered = startup.as_deref() == Some(selected.path());
         let binding = selected
             .reader()
             .map_err(storage_error)?
             .metadata()
             .map_err(|_| Error::Unavailable)?
             .binding;
-        Ok(json!({
-            "selected":true,
-            "binding":binding,
-            "remembered":remembered,
-            "startup_profile":startup.is_some(),
-            "startup_failure":s.startup_failure,
-        }))
+        Ok(json!({"selected":true,"path":selected.path(),"binding":binding}))
     }
     /// The daemon stops (a service stop, an update): wait for admitted writes,
     /// then release the write owner.
@@ -156,8 +142,8 @@ impl Profiles {
             projects,
         }
     }
-    /// Creates (optionally) and selects `path` with every check of an explicit
-    /// selection. Used by `profile.create` / `profile.select` and at start.
+    /// Creates (optionally) and selects the daemon's Profile at start, with
+    /// every path and file check.
     pub(super) fn select_into(&self, s: &mut State, path: &Path, create: bool) -> Result<()> {
         if s.selected.is_some() {
             return Err(Error::RestartRequired);

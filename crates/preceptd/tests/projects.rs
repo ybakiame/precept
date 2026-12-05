@@ -1,4 +1,4 @@
-//! Daemon-owned projects and the remembered startup Profile, through real
+//! Daemon-owned projects and the daemon's own Profile, through real
 //! daemon processes and IPC (docs/architecture.md).
 #[allow(dead_code)]
 #[path = "support/mcp.rs"]
@@ -143,7 +143,7 @@ fn legacy_entries_without_root_identity_are_unavailable_without_repair() {
     fs::remove_file(&path).unwrap();
     private_bytes(&path, state.to_string().as_bytes());
     let before = fs::read(&path).unwrap();
-    let mut daemon = Daemon::relaunch(temp.path(), "legacy-b");
+    let mut daemon = Daemon::relaunch(temp.path(), "legacy-b", None);
     daemon.ready();
     assert_eq!(
         listed_states(&daemon),
@@ -192,7 +192,7 @@ fn a_replaced_root_is_unavailable_after_restart_even_at_the_same_path() {
     daemon.kill();
     fs::rename(temp.path().join("alpha"), temp.path().join("alpha-old")).unwrap();
     fs::create_dir(temp.path().join("alpha")).unwrap();
-    let mut daemon = Daemon::relaunch(temp.path(), "swap-a");
+    let mut daemon = Daemon::relaunch(temp.path(), "swap-a", None);
     daemon.ready();
     assert_eq!(
         listed_states(&daemon),
@@ -337,11 +337,8 @@ fn add_applies_at_once_persists_and_remove_revokes_without_touching_the_profile(
     let revoked_later = f.daemon.credential("agent-gamma.cap");
     // Persisted across a restart.
     f.daemon.kill();
-    f.daemon = Daemon::relaunch(&base, "run-b");
+    f.daemon = Daemon::relaunch(&base, "run-b", Some(&f.db));
     f.daemon.ready();
-    f.daemon
-        .control("profile.select", json!({"path":f.db}))
-        .unwrap();
     assert!(names(&f).contains(&("gamma".into(), "ready".into())));
     // Remove: the set and the credential go; the Profile is not written.
     f.daemon.binding();
@@ -389,59 +386,62 @@ fn add_applies_at_once_persists_and_remove_revokes_without_touching_the_profile(
 }
 
 #[test]
-fn a_remembered_profile_is_selected_at_start_until_forgotten() {
-    let mut f = Fixture::unselected();
+fn the_default_profile_is_created_once_in_the_state_directory_and_kept() {
+    let mut f = Fixture::created();
     let base = f.temp.path().to_path_buf();
-    let info = f
-        .daemon
-        .control("profile.create", json!({"path":f.db,"remember":true}))
-        .unwrap();
-    assert_eq!(info["remembered"], true);
-    f.daemon.binding();
     f.daemon.kill();
-    f.daemon = Daemon::relaunch(&base, "run-b");
-    f.daemon.ready();
-    let info = f.daemon.control("profile.info", json!({})).unwrap();
+    // Without --profile the daemon serves profile.sqlite3 in its state
+    // directory, creating it on the first start only.
+    let state = base.join("daemon-state").canonicalize().unwrap();
+    let default = state.join("profile.sqlite3");
+    let mut d = Daemon::relaunch(&base, "run-b", None);
+    d.ready();
+    let info = d.control("profile.info", json!({})).unwrap();
     assert_eq!(info["selected"], true);
-    assert_eq!(info["remembered"], true);
-    // Each run owns the Profile under a new epoch.
-    assert_eq!(info["binding"]["owner_epoch"], 2);
-
-    let info = f
-        .daemon
-        .control("profile.startup.forget", json!({}))
-        .unwrap();
-    assert_eq!(info["remembered"], false);
-    assert_eq!(info["startup_profile"], false);
-    f.daemon.kill();
-    f.daemon = Daemon::relaunch(&base, "run-d");
-    f.daemon.ready();
-    let info = f.daemon.control("profile.info", json!({})).unwrap();
+    assert_eq!(info["path"].as_str().unwrap(), default.to_str().unwrap());
+    let first = info["binding"].clone();
+    assert_eq!(first["owner_epoch"], 1);
+    d.kill();
+    let mut d = Daemon::relaunch(&base, "run-c", None);
+    d.ready();
+    let info = d.control("profile.info", json!({})).unwrap();
+    assert_eq!(info["binding"]["profile_id"], first["profile_id"]);
+    assert_eq!(info["binding"]["owner_epoch"], 2, "a new epoch per start");
+    d.kill();
+    // A file of another schema is left as it is; the daemon serves nothing.
+    let saved = base.join("set-aside.sqlite3");
+    fs::rename(&default, &saved).unwrap();
+    private_bytes(&default, b"");
+    let db = rusqlite::Connection::open(&default).unwrap();
+    db.pragma_update(None, "user_version", 99).unwrap();
+    drop(db);
+    let before = fs::read(&default).unwrap();
+    let mut d = Daemon::relaunch(&base, "run-d", None);
+    d.ready();
+    let info = d.control("profile.info", json!({})).unwrap();
     assert_eq!(info["selected"], false);
-    assert!(info["startup_failure"].is_null());
-    // A remembered Profile that moved starts unselected and says why.
-    f.daemon
-        .control("profile.select", json!({"path":f.db,"remember":true}))
-        .unwrap();
-    f.daemon.kill();
-    fs::rename(&f.db, base.join("state/moved.sqlite3")).unwrap();
-    f.daemon = Daemon::relaunch(&base, "run-e");
-    f.daemon.ready();
-    let info = f.daemon.control("profile.info", json!({})).unwrap();
-    assert_eq!(info["selected"], false);
-    assert_eq!(info["startup_failure"], "startup_missing");
-    assert!(!f.db.exists(), "never created again");
+    assert_eq!(info["failure"], "profile_incompatible");
+    assert_eq!(info["path"].as_str().unwrap(), default.to_str().unwrap());
+    d.kill();
+    assert_eq!(fs::read(&default).unwrap(), before, "never replaced");
+    // Set aside by the operator, the next start creates a fresh Profile.
+    fs::remove_file(&default).unwrap();
+    let mut d = Daemon::relaunch(&base, "run-e", None);
+    d.ready();
+    let info = d.control("profile.info", json!({})).unwrap();
+    assert_eq!(info["selected"], true);
+    assert_ne!(info["binding"]["profile_id"], first["profile_id"]);
 }
 
 #[test]
 fn damaged_state_refuses_to_start_and_is_left_as_is() {
-    let f = Fixture::unselected();
+    let f = Fixture::created();
     let base = f.temp.path().to_path_buf();
     drop(f.daemon);
     let projects = base.join("daemon-state/projects.json");
     fs::remove_file(&projects).unwrap();
     private_bytes(&projects, b"{\"format\":1,\"projects\":[],\"extra\":true}");
-    let mut d = Daemon::relaunch(&base, "run-b");
+    let mut d = Daemon::relaunch(&base, "run-b", Some(&f.db));
     let status = d.child.wait().unwrap();
     assert_eq!(status.code(), Some(2));
     assert_eq!(
@@ -459,12 +459,8 @@ fn a_vanished_root_is_listed_unavailable_never_served_and_removable() {
     add(&f, "gamma", &gamma).unwrap();
     f.daemon.kill();
     fs::rename(base.join("gamma"), base.join("gamma-moved")).unwrap();
-    f.daemon = Daemon::relaunch(&base, "run-b");
+    f.daemon = Daemon::relaunch(&base, "run-b", Some(&f.db));
     f.daemon.ready();
-    // The Profile still records gamma's old root: selection must not fail on it.
-    f.daemon
-        .control("profile.select", json!({"path":f.db}))
-        .unwrap();
     assert!(names(&f).contains(&("gamma".into(), "unavailable".into())));
     assert!(
         !f.daemon
@@ -485,12 +481,15 @@ fn a_vanished_root_is_listed_unavailable_never_served_and_removable() {
 }
 
 #[test]
-fn the_project_set_is_listed_before_any_profile_is_selected() {
-    let f = Fixture::unselected();
-    // An operator connecting to a fresh daemon gets a successful read.
-    let listed = f.daemon.control("project.list", json!({})).unwrap();
+fn the_project_set_is_listed_by_a_daemon_without_a_profile() {
+    let mut f = Fixture::created();
+    let base = f.temp.path().to_path_buf();
+    f.daemon.kill();
+    let unusable = base.join("missing-dir/profile.sqlite3");
+    let mut d = Daemon::relaunch(&base, "run-b", Some(&unusable));
+    d.ready();
+    let listed = d.control("project.list", json!({})).unwrap();
     assert_eq!(listed[0]["name"], "alpha");
-    assert_eq!(listed[0]["state"], "unregistered");
     assert_eq!(listed.as_array().unwrap().len(), 2);
 }
 
@@ -518,25 +517,6 @@ fn a_listed_project_is_registered_in_a_new_profile_by_the_operator_only() {
             .control("context.get", json!({"project":"alpha"}))
             .is_ok()
     );
-}
-
-#[test]
-fn an_unselected_daemon_suggests_a_profile_in_its_state_directory_and_never_creates_it() {
-    let f = Fixture::unselected();
-    let info = f.daemon.control("profile.info", json!({})).unwrap();
-    let suggested = Path::new(info["suggested_path"].as_str().unwrap()).to_path_buf();
-    assert_eq!(info["suggested_exists"], false);
-    assert!(suggested.starts_with(f.temp.path().join("daemon-state").canonicalize().unwrap()));
-    assert!(!suggested.exists(), "a suggestion is never created");
-    // The operator's explicit create at the suggestion works and is selected.
-    let created = f
-        .daemon
-        .control("profile.create", json!({"path":suggested,"remember":true}))
-        .unwrap();
-    assert_eq!(created["selected"], true);
-    let info = f.daemon.control("profile.info", json!({})).unwrap();
-    assert!(info.get("suggested_path").is_none());
-    assert_eq!(info["remembered"], true);
 }
 
 #[test]
@@ -602,7 +582,7 @@ fn agent_access_is_switched_per_project_and_persists_without_touching_the_profil
     assert_eq!(logical(&f.db), before, "switching never writes the Profile");
     // Persisted: a restart publishes no credential for it.
     f.daemon.kill();
-    f.daemon = Daemon::relaunch(&base, "run-b");
+    f.daemon = Daemon::relaunch(&base, "run-b", Some(&f.db));
     f.daemon.ready();
     let runtime = f.daemon.location.runtime_dir.clone();
     assert!(!runtime.join("agent-alpha.cap").exists());
@@ -610,9 +590,6 @@ fn agent_access_is_switched_per_project_and_persists_without_touching_the_profil
     // On again: a fresh credential works.
     f.daemon
         .control("project.agents", json!({"name":"alpha","enabled":true}))
-        .unwrap();
-    f.daemon
-        .control("profile.select", json!({"path":f.db}))
         .unwrap();
     let agent = f.daemon.credential("agent-alpha.cap");
     assert!(f.daemon.call(&agent, "daemon.health", json!({})).is_ok());
@@ -668,11 +645,8 @@ fn a_moved_project_is_relocated_keeping_its_name_records_and_switches() {
         .to_str()
         .unwrap()
         .to_owned();
-    f.daemon = Daemon::relaunch(&base, "run-b");
+    f.daemon = Daemon::relaunch(&base, "run-b", Some(&f.db));
     f.daemon.ready();
-    f.daemon
-        .control("profile.select", json!({"path":f.db}))
-        .unwrap();
     assert_eq!(listed(&f, "gamma")["state"], "unavailable");
     // Only a listed project moves.
     let b = f.daemon.binding();
@@ -750,11 +724,8 @@ fn a_moved_project_is_relocated_keeping_its_name_records_and_switches() {
     );
     // The move survives a restart, and the Profile verifies.
     f.daemon.kill();
-    f.daemon = Daemon::relaunch(&base, "run-c");
+    f.daemon = Daemon::relaunch(&base, "run-c", Some(&f.db));
     f.daemon.ready();
-    f.daemon
-        .control("profile.select", json!({"path":f.db}))
-        .unwrap();
     assert_eq!(listed(&f, "gamma")["state"], "ready");
     assert_eq!(listed(&f, "gamma")["root"], moved.as_str());
 }
@@ -805,7 +776,7 @@ fn a_display_name_is_the_operators_presentation_only() {
             .exists()
     );
     f.daemon.kill();
-    f.daemon = Daemon::relaunch(&base, "run-b");
+    f.daemon = Daemon::relaunch(&base, "run-b", Some(&f.db));
     f.daemon.ready();
     assert_eq!(listed(&f, "alpha")["label"], "Alpha · 主线");
     // Clearing it (or naming it its own name) shows the name again.
@@ -851,11 +822,8 @@ fn a_profile_left_at_a_moved_projects_old_root_is_selected_and_moved_by_the_oper
     // A second Profile records gamma at the same (old) root.
     let second = base.join("state/second.sqlite3");
     f.daemon.kill();
-    f.daemon = Daemon::relaunch(&base, "run-b");
+    f.daemon = Daemon::relaunch(&base, "run-b", Some(&second));
     f.daemon.ready();
-    f.daemon
-        .control("profile.create", json!({"path":second}))
-        .unwrap();
     let b = f.daemon.binding();
     f.register(&b, "gamma");
     // The folder moves; the first Profile and the daemon follow it.
@@ -868,21 +836,15 @@ fn a_profile_left_at_a_moved_projects_old_root_is_selected_and_moved_by_the_oper
         .to_str()
         .unwrap()
         .to_owned();
-    f.daemon = Daemon::relaunch(&base, "run-c");
+    f.daemon = Daemon::relaunch(&base, "run-c", Some(&f.db));
     f.daemon.ready();
-    f.daemon
-        .control("profile.select", json!({"path":f.db}))
-        .unwrap();
     f.daemon.binding();
     relocate(&f, "operator.cap", "gamma", &moved).unwrap();
     // The second Profile still names the old folder: selecting it works, and
     // gamma is listed as moved, unserved for it.
     f.daemon.kill();
-    f.daemon = Daemon::relaunch(&base, "run-d");
+    f.daemon = Daemon::relaunch(&base, "run-d", Some(&second));
     f.daemon.ready();
-    f.daemon
-        .control("profile.select", json!({"path":second}))
-        .unwrap();
     assert_eq!(listed(&f, "gamma")["state"], "moved");
     assert_eq!(listed(&f, "gamma")["root"], moved.as_str());
     assert!(names(&f).contains(&("alpha".into(), "unregistered".into())));
@@ -912,10 +874,7 @@ fn a_profile_left_at_a_moved_projects_old_root_is_selected_and_moved_by_the_oper
     assert_eq!(register("operator.cap"), Err(Error::Conflict));
     // It survives a restart.
     f.daemon.kill();
-    f.daemon = Daemon::relaunch(&base, "run-e");
+    f.daemon = Daemon::relaunch(&base, "run-e", Some(&second));
     f.daemon.ready();
-    f.daemon
-        .control("profile.select", json!({"path":second}))
-        .unwrap();
     assert_eq!(listed(&f, "gamma")["state"], "ready");
 }

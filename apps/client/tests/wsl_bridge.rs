@@ -199,11 +199,9 @@ fn suggest(b: &Binding, op: &str, key: &str) -> Mutation {
         },
     }
 }
-/// Fresh Profile + registered project, all through the bridge except the
-/// CLI-only registration.
+/// The daemon's fresh Profile with a registered project, all through the
+/// bridge except the CLI-only registration.
 fn writable(d: &Daemon, c: &Client) -> Binding {
-    let path = d.root.0.path().join("state/profile.sqlite3");
-    control(c, "profile.create", json!({"path": path})).unwrap();
     register(d, c)
 }
 /// CLI-only registration in the selected Profile.
@@ -220,9 +218,10 @@ fn operator_profile_and_review_parity_through_the_bridge() {
     let c = d.client();
     let connect = started.elapsed();
     let snapshot = |c: &Client| c.call(Op::Snapshot { project: None }, Duration::from_secs(20));
-    // Before a Profile exists the read still succeeds (a connected daemon is
-    // not "unreachable"): no navigable project, the daemon's set unregistered,
-    // and the bridge answers exactly as the local client (no fixture fallback).
+    // Before a project is registered the read still succeeds (a connected
+    // daemon is not "unreachable"): no navigable project, the daemon's set
+    // unregistered, and the bridge answers exactly as the local client (no
+    // fixture fallback).
     let local = precept_ui_client::native::Inputs {
         runtime_dir: Some(d.runtime.clone()),
         endpoint: Some(d.endpoint.clone()),
@@ -239,11 +238,10 @@ fn operator_profile_and_review_parity_through_the_bridge() {
         serde_json::to_value(&bridged.directory).unwrap(),
         serde_json::to_value(&before.directory).unwrap()
     );
-    // No implicit Profile or selection.
+    // The daemon serves the Profile it created at start.
     let info = control(&c, "profile.info", json!({})).unwrap();
-    assert_eq!(info["selected"], false);
-    let path = d.root.0.path().join("state/profile.sqlite3");
-    control(&c, "profile.create", json!({"path": path})).unwrap();
+    assert_eq!(info["selected"], true);
+    let path = std::path::PathBuf::from(info["path"].as_str().unwrap());
     let b = binding(&c);
     // A binding from another run is refused, never approved by the bridge.
     let earlier = Binding {
@@ -258,11 +256,8 @@ fn operator_profile_and_review_parity_through_the_bridge() {
         ),
         Err(CallError::Remote("Unauthorized"))
     );
-    // A second create is refused rather than silently replacing the Profile.
-    assert_eq!(
-        control(&c, "profile.create", json!({"path": path})),
-        Err(CallError::Remote("RestartRequired"))
-    );
+    // No request creates or replaces a Profile.
+    assert!(control(&c, "profile.create", json!({"path": info["path"]})).is_err());
     let b = register(&d, &c);
     // Dashboard snapshot over the bridge equals the local client's snapshot.
     let snap = snapshot(&c).unwrap();
@@ -433,7 +428,7 @@ fn helper_refuses_malformed_unknown_versioned_and_oversized_frames_without_leaki
     let ok = raw.reply();
     assert_eq!(
         (ok.id, ok.ok.unwrap()["selected"].clone()),
-        (10, json!(false))
+        (10, json!(true))
     );
     // Cancel of an unknown request is silent.
     raw.send(json!({"version":1,"id":11,"op":{"type":"cancel","target":999}}));
@@ -782,11 +777,6 @@ fn project_check_add_and_remove_through_the_bridge() {
         .unwrap()["reason"],
         "not_git_root"
     );
-    // No Profile selected yet: nothing to record the project in.
-    assert_eq!(
-        write("project.add", json!({"name":"gamma","root":gamma})),
-        Err(CallError::Remote("Unavailable"))
-    );
     writable(&d, &c);
     let added = write("project.add", json!({"name":"gamma","root":gamma})).unwrap();
     assert_eq!(added["added"], "gamma");
@@ -804,10 +794,5 @@ fn project_check_add_and_remove_through_the_bridge() {
     assert_eq!(
         write("profile.mutate", json!({})),
         Err(CallError::Remote("Unsupported"))
-    );
-    // Forgetting a startup Profile that was never remembered is harmless.
-    assert_eq!(
-        control(&c, "profile.startup.forget", json!({})).unwrap()["startup_profile"],
-        false
     );
 }

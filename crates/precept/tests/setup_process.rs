@@ -56,19 +56,20 @@ impl Fixture {
             runtime_dir: runtime,
             endpoint,
         };
-        let daemon = Self::launch(&home, &location, &state);
+        let profile = profile_dir.join("context.sqlite3");
+        let daemon = Self::launch(&home, &location, &state, &profile);
         let fixture = Self {
             _temp: temp,
             home,
             checkout,
-            profile: profile_dir.join("context.sqlite3"),
+            profile,
             location,
             daemon,
         };
         fixture.ready();
         fixture
     }
-    fn launch(home: &Path, location: &Location, state: &Path) -> Child {
+    fn launch(home: &Path, location: &Location, state: &Path, profile: &Path) -> Child {
         Command::new(product_exe("preceptd"))
             .arg("--runtime-dir")
             .arg(&location.runtime_dir)
@@ -76,6 +77,8 @@ impl Fixture {
             .arg(&location.endpoint)
             .arg("--state-dir")
             .arg(state)
+            .arg("--profile")
+            .arg(profile)
             .env("HOME", home)
             .env("USERPROFILE", home)
             .stdout(Stdio::null())
@@ -134,14 +137,10 @@ impl Fixture {
             command.arg("--plan");
         }
         command
-            .arg("--profile")
-            .arg(&self.profile)
             .arg("--project")
             .arg(&self.checkout)
             .arg("--name")
             .arg("alpha")
-            .arg("--remember")
-            .arg("false")
             .arg("--share")
             .arg("true")
             .arg("--propose")
@@ -243,7 +242,7 @@ fn doctor_json_reports_real_daemon_layers_without_echoing_private_paths() {
     assert_eq!(check("daemon.health")["status"], "ok");
     assert_eq!(check("daemon.api")["status"], "ok");
     assert_eq!(check("daemon.product")["status"], "ok");
-    assert_eq!(check("profile.selected")["status"], "off");
+    assert_eq!(check("profile.selected")["status"], "ok");
     assert_eq!(check("project.binding")["status"], "problem");
     assert_eq!(check("project.binding")["reason"], "project_not_found");
     assert_eq!(output.status.code(), Some(2));
@@ -449,7 +448,7 @@ fn cancelling_the_project_step_leaves_the_project_set_unchanged() {
             .unwrap()
             .success()
     );
-    let cancelled = fixture.setup(false, "yes\nno\n");
+    let cancelled = fixture.setup(false, "no\n");
     assert_eq!(cancelled.status.code(), Some(3));
     assert_eq!(stdout(&cancelled)["error"], "InvalidRequest");
     assert!(fixture.profile.exists());
@@ -505,19 +504,16 @@ fn first_activation_previews_cancels_and_reaches_context() {
     assert!(plan.status.success());
     let plan = stdout(&plan);
     assert_eq!(plan["status"], "planned");
-    assert_eq!(plan["profile"]["action"], "create");
     assert_eq!(plan["project"]["action"], "add");
-    assert!(!fixture.profile.exists());
     assert_eq!(fixture.json(&["projects"]), json!([]));
 
     let cancelled = fixture.setup(false, "no\n");
     assert_eq!(cancelled.status.code(), Some(3));
     assert_eq!(stdout(&cancelled)["error"], "InvalidRequest");
-    assert!(!fixture.profile.exists());
     assert_eq!(fixture.json(&["projects"]), json!([]));
 
     let started = Instant::now();
-    let applied = fixture.setup(false, "yes\nyes\nyes\nyes\nyes\n");
+    let applied = fixture.setup(false, "yes\nyes\nyes\nyes\n");
     let elapsed = started.elapsed();
     assert!(
         applied.status.success(),

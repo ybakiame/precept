@@ -39,10 +39,14 @@ mod worktree;
 struct Args {
     #[command(flatten)]
     location: Location,
-    /// The daemon's private state directory: the project set and the
-    /// remembered startup Profile live here, changed only through the daemon.
+    /// The daemon's private state directory: the project set and, unless
+    /// `--profile` names another file, the Profile live here.
     #[arg(long)]
     state_dir: PathBuf,
+    /// The Profile this daemon serves (default: `profile.sqlite3` in the state
+    /// directory); created when absent, never replaced.
+    #[arg(long)]
+    profile: Option<PathBuf>,
     /// The `precept-mcp` executable MCP clients are told to run (the Agents
     /// page's launch line); default: the one beside this daemon.
     #[arg(long)]
@@ -450,7 +454,11 @@ async fn stop() {
 async fn run(args: Args) -> precept_ipc::Result<()> {
     let state_dir = state::StateDir::open(&args.state_dir)?;
     let grants = precept_ipc::peer::Peers;
-    let profiles = Arc::new(profiles::Profiles::new(args.location.clone(), state_dir)?);
+    let profiles = Arc::new(profiles::Profiles::new(
+        args.location.clone(),
+        state_dir,
+        args.profile.clone(),
+    )?);
     #[cfg(test)]
     process_tests::install_checkpoint(&profiles);
     let mut lease = RuntimeLease::acquire(&args.location)?;
@@ -468,10 +476,10 @@ async fn run(args: Args) -> precept_ipc::Result<()> {
         memory: Arc::new(memory::Memory::new()),
         evidence: Arc::new(evidence::Evidence::new()),
     };
-    // The Profile the operator asked to select at start, if any.
+    // The daemon's Profile, created when absent.
     {
         let service = service.clone();
-        tokio::task::spawn_blocking(move || service.profiles.select_remembered())
+        tokio::task::spawn_blocking(move || service.profiles.select_default())
             .await
             .map_err(|_| Error::Unavailable)?;
     }
@@ -528,14 +536,10 @@ fn uncertain_mutation(method: &str) -> bool {
     )
 }
 
-/// Test state: writes the project set and the remembered startup Profile into
-/// a new private state directory, as the daemon would after operator actions.
+/// Test state: writes the project set into a new private state directory, as
+/// the daemon would after operator actions.
 #[cfg(test)]
-pub(crate) fn test_state(
-    dir: &std::path::Path,
-    projects: &[(&str, &std::path::Path)],
-    profile: Option<&std::path::Path>,
-) -> PathBuf {
+pub(crate) fn test_state(dir: &std::path::Path, projects: &[(&str, &std::path::Path)]) -> PathBuf {
     let state = state::StateDir::open(dir).unwrap();
     let set: std::collections::BTreeMap<String, std::path::PathBuf> = projects
         .iter()
@@ -553,9 +557,6 @@ pub(crate) fn test_state(
     state
         .save_projects(&set, &identities, &Default::default())
         .unwrap();
-    if let Some(profile) = profile {
-        state.save_startup(profile).unwrap();
-    }
     dir.to_path_buf()
 }
 #[cfg(test)]
@@ -591,6 +592,7 @@ mod tests {
                     .into(),
             },
             state_dir: state,
+            profile: None,
             mcp_executable: None,
         };
         assert_eq!(run(args).await, Err(Error::InvalidRequest));

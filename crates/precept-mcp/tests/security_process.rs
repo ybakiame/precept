@@ -34,9 +34,8 @@ fn exe(name: &str) -> PathBuf {
         .join("../../target/debug")
         .join(file)
 }
-/// The daemon's state directory for a test: its projects and, when given, the
-/// Profile the operator asked to select at start.
-fn daemon_state(dir: &Path, projects: &[(&str, &Path)], profile: Option<&Path>) -> PathBuf {
+/// The daemon's state directory for a test: its projects.
+fn daemon_state(dir: &Path, projects: &[(&str, &Path)]) -> PathBuf {
     precept_ipc::transport::private_dir(dir, true).unwrap();
     let list: Vec<serde_json::Value> = projects
         .iter()
@@ -56,12 +55,6 @@ fn daemon_state(dir: &Path, projects: &[(&str, &Path)], profile: Option<&Path>) 
         "projects.json",
         serde_json::json!({"format":1,"projects":list}),
     );
-    if let Some(profile) = profile {
-        write(
-            "startup.json",
-            serde_json::json!({"format":2,"profile":profile}),
-        );
-    }
     dir.to_path_buf()
 }
 struct Fixture {
@@ -121,9 +114,10 @@ impl Fixture {
                         ("alpha", &base.join("fixture/alpha")),
                         ("beta", &base.join("fixture/beta")),
                     ],
-                    Some(db),
                 )
             })
+            .arg("--profile")
+            .arg(db)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()

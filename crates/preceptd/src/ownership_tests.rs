@@ -47,9 +47,14 @@ async fn stop_drains_admitted_writes_and_releases_the_owner() {
     let mut runtime = RuntimeLease::acquire(&location).unwrap();
     let credentials = Arc::new(runtime.credentials(&[]).unwrap());
     let grants = precept_ipc::peer::Peers;
-    let state = test_state(&t.path().join("daemon-state"), &[], Some(&db));
+    let state = test_state(&t.path().join("daemon-state"), &[]);
     let profiles = Arc::new(
-        profiles::Profiles::new(location.clone(), state::StateDir::open(&state).unwrap()).unwrap(),
+        profiles::Profiles::new(
+            location.clone(),
+            state::StateDir::open(&state).unwrap(),
+            Some(db.clone()),
+        )
+        .unwrap(),
     );
     let service = Service {
         profiles: profiles.clone(),
@@ -62,7 +67,7 @@ async fn stop_drains_admitted_writes_and_releases_the_owner() {
         memory: Arc::new(crate::memory::Memory::new()),
         evidence: Arc::new(crate::evidence::Evidence::new()),
     };
-    profiles.select_remembered();
+    profiles.select_default();
     let (mut writer, ack) = open(&service, &credentials[0]).await;
     assert_eq!(ack["ready"], true);
     send(&mut writer, "info", "profile.info", json!({})).await;
@@ -133,11 +138,14 @@ async fn s3_root_drift_between_initial_check_and_final_admission_refuses_review(
         let state = test_state(
             &temp.path().join("daemon-state"),
             &[("alpha", root.as_path())],
-            Some(&db),
         );
         let profiles = Arc::new(
-            profiles::Profiles::new(location.clone(), state::StateDir::open(&state).unwrap())
-                .unwrap(),
+            profiles::Profiles::new(
+                location.clone(),
+                state::StateDir::open(&state).unwrap(),
+                Some(db.clone()),
+            )
+            .unwrap(),
         );
         let service = Service {
             profiles: profiles.clone(),
@@ -150,7 +158,7 @@ async fn s3_root_drift_between_initial_check_and_final_admission_refuses_review(
             memory: Arc::new(crate::memory::Memory::new()),
             evidence: Arc::new(crate::evidence::Evidence::new()),
         };
-        profiles.select_remembered();
+        profiles.select_default();
         let operator_credential = credentials
             .iter()
             .find(|credential| credential.access == Access::Operator)
@@ -288,9 +296,10 @@ async fn project_add_reopens_the_expected_root_after_the_state_lock_wait() {
     let mut runtime = RuntimeLease::acquire(&location).unwrap();
     let credentials = Arc::new(runtime.credentials(&[]).unwrap());
     let grants = precept_ipc::peer::Peers;
-    let state = test_state(&temp.path().join("daemon-state"), &[], Some(&db));
+    let state = test_state(&temp.path().join("daemon-state"), &[]);
     let state_dir = state::StateDir::open(&state).unwrap();
-    let profiles = Arc::new(profiles::Profiles::new(location.clone(), state_dir).unwrap());
+    let profiles =
+        Arc::new(profiles::Profiles::new(location.clone(), state_dir, Some(db.clone())).unwrap());
     let service = Service {
         profiles: profiles.clone(),
         lease: Arc::new(Mutex::new(runtime)),
@@ -302,7 +311,7 @@ async fn project_add_reopens_the_expected_root_after_the_state_lock_wait() {
         memory: Arc::new(crate::memory::Memory::new()),
         evidence: Arc::new(crate::evidence::Evidence::new()),
     };
-    profiles.select_remembered();
+    profiles.select_default();
     let operator_credential = credentials
         .iter()
         .find(|credential| credential.access == Access::Operator)

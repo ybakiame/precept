@@ -21,24 +21,21 @@ fn independent_daemons_lease_contention_process_kill_and_restart() {
     other.ready();
     let info = other.control("profile.info", json!({})).unwrap();
     assert_eq!(info["selected"], false);
-    assert_eq!(info["startup_failure"], "startup_refused");
+    assert_eq!(info["failure"], "profile_refused");
     assert!(start.elapsed() < Duration::from_secs(8));
     assert_eq!(logical(&f.db), before);
+    // Once the owner stops, the next daemon on that Profile owns it, one epoch
+    // later; the earlier run's credential is gone.
     f.daemon.kill();
-    other
-        .control("profile.select", json!({"path":alias}))
-        .unwrap();
+    other.kill();
+    let mut other = Daemon::relaunch(f.temp.path(), "run-c", Some(&alias));
+    other.ready();
     let next = other.binding();
     assert_eq!(next.owner_epoch, b.owner_epoch + 1);
     assert!(matches!(other.client(&old), Err(Error::Unauthorized)));
-    f.daemon = Daemon::launch(f.temp.path(), "run-a", Some(&f.db));
-    f.daemon.ready();
-    let info = f.daemon.control("profile.info", json!({})).unwrap();
-    assert_eq!(info["selected"], false);
     other.kill();
-    f.daemon
-        .control("profile.select", json!({"path":f.db}))
-        .unwrap();
+    f.daemon = Daemon::relaunch(f.temp.path(), "run-a", Some(&f.db));
+    f.daemon.ready();
     let third = f.daemon.binding();
     assert_eq!(third.owner_epoch, next.owner_epoch + 1);
     assert!(matches!(f.daemon.client(&old), Err(Error::Unauthorized)));
@@ -56,9 +53,7 @@ fn sqlite_contention_does_not_advance_epoch_or_mutate_data() {
     assert_eq!(info["selected"], false);
     assert_eq!(logical(&f.db), before);
     db.execute_batch("ROLLBACK").unwrap();
-    f.daemon
-        .control("profile.select", json!({"path":f.db}))
-        .unwrap();
+    f.restart("run-c");
     let b = f.daemon.binding();
     let before = logical(&f.db);
     db.execute_batch("BEGIN IMMEDIATE").unwrap();

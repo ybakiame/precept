@@ -382,7 +382,6 @@ pub struct Model {
     pub project_add: projects::AddDraft,
     pub project_remove: Option<String>,
     pub project_edit: Option<projects::EditDraft>,
-    pub profile_setup: profile::ProfileDraft,
     /// The Profile state the Set-up pages and Workspaces read. Kept apart from
     /// `operator.info`, which fences the review workspace's own requests: a
     /// write there would make an in-flight workspace reply stale (stuck wait).

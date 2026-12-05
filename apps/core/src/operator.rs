@@ -71,9 +71,6 @@ pub struct Operator {
     pub after_id: i64,
     /// Deprecated records are hidden in scoped lists unless explicitly shown.
     pub show_deprecated: bool,
-    pub path: String,
-    /// Create/select also remembers the Profile for every daemon start.
-    pub remember: bool,
     /// The note for the next decision (confirm, reject, retire or edit).
     pub note: String,
     /// Client-side filter text for the Review queue and scoped record lists.

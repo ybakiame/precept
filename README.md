@@ -165,11 +165,12 @@ passwords are never embedded in prepared templates.
 
 ## Operator model
 
-Create or select a Profile explicitly; the daemon writes to the selected Profile
-until it stops. The daemon never
-creates or adopts a Profile by itself. Each release reads exactly its own Profile schema, with no automatic
-discovery, migration, repair or direct-write fallback; move data between releases
-with `precept profile export` and `precept profile import`.
+The daemon keeps your Profile in its state directory (`profile.sqlite3`),
+creating it on first start, and writes to it until it stops. Each release reads
+exactly its own Profile schema, with no automatic discovery, migration, repair
+or direct-write fallback. To move to a release with a new schema, run `precept
+profile export` with the old release, set the old file aside, start the new
+daemon (it creates a fresh Profile) and run `precept profile import`.
 
 Add a project by choosing one checkout. The daemon validates that path and owns the
 registered project set; the UI and agents do not scan for repositories. Sharing a
@@ -199,7 +200,7 @@ workflow.
 | Runtime | `<state>/runtime` | `<state>/runtime` |
 
 Config holds `connection.json` and `settings.toml`. State holds daemon-private
-project/startup records and the suggested Profile; runtime holds credentials and
+project set and the Profile; runtime holds credentials and
 endpoint coordinates. Environment roots must be absolute. Durable state never
 uses a cache directory.
 

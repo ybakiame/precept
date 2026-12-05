@@ -126,7 +126,10 @@ Organize navigation around two main groups plus utilities:
   is active).
   **Runtime checks** unites **Connection** and **Profile** as two step
   tabs with live completion indicators and a one-line status sentence first
-  (for example `Connected to archlinux · Profile selected`).
+  (for example `Connected to archlinux · Profile selected`). The Profile tab
+  shows the daemon's Profile file with **Copy path**, or, when the daemon serves
+  none, why (another release's file, an unsafe place) and what to do; it never
+  creates, selects or replaces a Profile.
   Connection presents its target choices and checks as hairline lists with check
   icons and words for OK states (and status dots for warnings or errors);
   **Check again** and **Advanced** sit beside the Checks heading, **Daemon
@@ -169,7 +172,7 @@ daemon archive of the Desktop's own version: a release of another version asks t
 update the Desktop first. The archive is downloaded in WSL and must match the signed
 SHA-256 before user-local binaries and the user unit are installed and started. It never
 uses sudo, a package manager or a shell. The selected helper path is updated to the
-user-local bridge; no Profile is created or write-enabled.
+user-local bridge; the Profile is the daemon's own, created at its first start.
 
 A persistent scope indicator identifies the applied daemon target and selected
 project/worktree, plus the task when relevant. Personal scope is

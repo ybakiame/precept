@@ -7,8 +7,8 @@ enforcement or production activation.
 
 ## Threat model
 
-A trusted operator selects a Profile and explicitly configures trusted local
-clients. Repository content and agent protocol frames may be untrusted. Same-user
+A trusted operator runs the daemon on its own Profile and explicitly configures
+trusted local clients. Repository content and agent protocol frames may be untrusted. Same-user
 processes with filesystem access can bypass cooperative application controls; this
 is **not an OS sandbox** or a credential isolation boundary.
 
@@ -27,19 +27,20 @@ separate design with its own threat model.
 
 ## Current controls
 
-- Explicit fresh Profile creation/no overwrite or discovery; strict complete v3
+- One Profile per daemon at a fixed private path, created only when absent and
+  never overwritten, discovered or repaired; strict complete v3
   Schema/data validation and private owner/mode/DACL/path/file-identity checks.
 - Only the daemon writes through typed transactions, OS lease and epoch fencing.
   The write owner is held from Profile selection until the daemon stops, and a
   daemon stop drains admitted writes. Each start advances the owner epoch, and
   a mutation bound to an earlier epoch or another Profile is refused. Same-epoch receipts/CAS prevent silently changing or duplicating a request.
-- CLI/UI never receive writable SQLite or fall back to a retired runtime. Startup
-  selects a Profile only when the operator asked for that path and never adopts
-  incompatible prototype profiles. No write token exists or is persisted: the
+- CLI/UI never receive writable SQLite or fall back to a retired runtime. A file
+  at the Profile path that is not this release's schema is left untouched and the
+  daemon runs without a Profile, reporting why. No write token exists or is persisted: the
   local Operator credential, owner-only in the daemon's runtime directory, sends
   reads and writes alike. A same-user process that can read it could already
   read that directory, so a separate write credential protected nothing.
-- The daemon's project set and startup choice live in its private `--state-dir`
+- The daemon's project set and its Profile live in its private `--state-dir`
   (0700/0600, strict JSON, bounded to 256 projects, written atomically); a damaged
   file refuses start and is never repaired. Each project stores a persistent root
   identity (Unix device/inode or Windows volume/file index). Adding a project is an
@@ -84,8 +85,7 @@ separate design with its own threat model.
   file reads that refuse links and reparse points. Private state and CLI password
   files retain strict owner checks. Identity, trust, rotation, reset and export
   are Operator writes. Missing device identity is initialized only as part of
-  an explicit export or import action; Profile creation and
-  selection remain separate explicit operator actions.
+  an explicit export or import action.
   Apply requires the same current grant, persists pending state before the
   daemon-owned Profile write, and uses exact writer-request receipt lookup plus
   identical retry for crash recovery. A committed receipt can settle after

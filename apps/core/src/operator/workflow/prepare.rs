@@ -52,15 +52,6 @@ impl Model {
         };
         let draft = &self.rule_document.draft;
         let (method, params, mutation) = match action {
-            "create" | "select" if !info.selected => (
-                if action == "create" {
-                    "profile.create"
-                } else {
-                    "profile.select"
-                },
-                json!({"path":self.operator.path,"remember":self.operator.remember}),
-                None,
-            ),
             "import" if info.selected => {
                 let Some(review) = import::prepare(self, operation_id) else {
                     return false;

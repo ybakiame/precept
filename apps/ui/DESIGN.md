@@ -71,7 +71,7 @@ making them learn the navigation first.
 | Step | Required | Primary result | Reused workflow |
 | --- | --- | --- | --- |
 | 1 · Connection | Yes | A live daemon answers | Connection checks, Start and Connect |
-| 2 · Profile | Yes | One private Profile is selected | Profile create/select and startup choice |
+| 2 · Profile | Yes | The daemon serves its Profile | The Profile file, or why it is unavailable |
 | 3 · Workspace | Yes | One existing Git checkout is registered | Folder check and Add |
 | 4 · Agent access | No | The selected workspace is shared, or the operator continues without sharing | Existing per-project agent switch |
 | Done | — | A clear completion state before Dashboard | Open Dashboard |

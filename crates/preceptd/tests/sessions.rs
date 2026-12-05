@@ -496,12 +496,12 @@ fn a_sessions_calls_are_kept_as_a_chain_that_survives_restart_and_shows_edits() 
         ["context", "session"],
         "newest first, both of this session"
     );
-    f.daemon.kill();
-    f.daemon = Daemon::relaunch(f.temp.path(), "run-b");
-    f.daemon.ready();
-    f.daemon
-        .control("profile.select", json!({"path":f.db}))
-        .unwrap();
+    f.restart("run-b");
+    assert_eq!(
+        f.daemon.control("profile.info", json!({})).unwrap()["selected"],
+        true,
+        "the Profile verifies at start"
+    );
     let a = activity(&f);
     assert_eq!(a["chain"]["ok"], true);
     assert!(a["events"].as_array().unwrap().len() >= 3);

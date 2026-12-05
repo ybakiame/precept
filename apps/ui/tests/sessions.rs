@@ -154,9 +154,6 @@ fn contains(app: &mut nsh_testing::Headless, needle: &str) {
 #[test]
 fn an_agents_work_session_is_shown_and_deleted() {
     let f = Fixture::new();
-    let db = f.root.path().join("state/profile.sqlite3");
-    precept_ipc::transport::private_dir(db.parent().unwrap(), true).unwrap();
-    f.call("profile.create", json!({"path":db})).unwrap();
     f.register();
     f.call("project.propose", json!({"name":"alpha","enabled":true}))
         .unwrap();

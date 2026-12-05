@@ -40,16 +40,16 @@ struct State {
     /// Entries of the file whose root no longer resolves to the same directory:
     /// kept (and removable), never served.
     unavailable: Roots,
-    /// Why the remembered startup Profile was not selected, if it was not.
-    startup_failure: Option<&'static str>,
+    /// Why the daemon's Profile was not selected at start, if it was not.
+    profile_failure: Option<&'static str>,
     /// The operator's per-project switches (agents, suggestions, gate).
     switches: crate::state::Switches,
 }
 /// The longest agent suggestion value, in bytes.
 pub const MAX_AGENT_VALUE: usize = 4096;
 /// What the daemon does around a project-set change, outside the Profile.
-/// The file name offered (never created) for a first Profile in the state directory.
-pub const SUGGESTED_PROFILE: &str = "profile.sqlite3";
+/// The daemon's Profile file in its state directory, unless `--profile` names another.
+pub const DEFAULT_PROFILE: &str = "profile.sqlite3";
 
 pub trait Hooks {
     /// External agent access to a project was turned off: withdraw only its
@@ -70,15 +70,9 @@ pub struct Profiles {
     runtime: PathBuf,
     home: Option<PathBuf>,
     state_dir: StateDir,
+    /// The one Profile this daemon serves.
+    profile_path: PathBuf,
     sync_lock: Mutex<()>,
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PathParams {
-    path: PathBuf,
-    /// Select this Profile again when the daemon starts (explicit operator choice).
-    #[serde(default)]
-    remember: bool,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -149,6 +143,10 @@ pub fn storage_error(e: precept_write::Error) -> Error {
         precept_write::Error::InvalidCommand => Error::InvalidRequest,
         precept_write::Error::Collision => Error::EndpointCollision,
         precept_write::Error::UnsafeWorkspace => Error::UnsafeRuntime,
+        // Another release's Profile: reported, never opened for writing.
+        precept_write::Error::IncompatibleSchema | precept_write::Error::UnsupportedVersion => {
+            Error::Version
+        }
         _ => Error::Unavailable,
     }
 }
@@ -156,7 +154,8 @@ impl Profiles {
     /// Loads the project set from the state directory. Entries whose root no
     /// longer resolves to the same directory are kept as unavailable; a set
     /// that overlaps the runtime or itself refuses the start.
-    pub fn new(location: Location, state_dir: StateDir) -> Result<Self> {
+    pub fn new(location: Location, state_dir: StateDir, profile: Option<PathBuf>) -> Result<Self> {
+        let profile_path = profile.unwrap_or_else(|| state_dir.path().join(DEFAULT_PROFILE));
         let runtime = if location.runtime_dir.exists() {
             location.runtime_dir.canonicalize()
         } else {
@@ -209,13 +208,14 @@ impl Profiles {
                 projects,
                 identities,
                 unavailable,
-                startup_failure: None,
+                profile_failure: None,
                 switches,
             }),
             location,
             runtime,
             home,
             state_dir,
+            profile_path,
             sync_lock: Mutex::new(()),
         };
         {
@@ -224,27 +224,19 @@ impl Profiles {
         }
         Ok(this)
     }
-    /// Selects the Profile the operator asked to select at start, through the
-    /// same checks as `profile.select`. A failure starts unselected and is
-    /// reported by `profile.info`; nothing is created, scanned or replaced.
-    pub fn select_remembered(&self) {
-        let profile = match self.state_dir.load_startup() {
-            Ok(Some(profile)) => profile,
-            Ok(None) => return,
-            Err(_) => {
-                self.state.lock().unwrap().startup_failure = Some("startup_unreadable");
-                return;
-            }
-        };
+    /// Selects the daemon's Profile at start, creating the file only when it
+    /// is absent. A file that cannot be opened as this release's Profile is
+    /// left untouched: the daemon serves none and `profile.info` says why.
+    pub fn select_default(&self) {
         let mut s = self.state.lock().unwrap();
-        if std::fs::symlink_metadata(&profile).is_err() {
-            s.startup_failure = Some("startup_missing");
-            return;
-        }
-        s.startup_failure = match self.select_into(&mut s, &profile, false) {
+        let path = self.profile_path.clone();
+        let absent = std::fs::symlink_metadata(&path)
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+        s.profile_failure = match self.select_into(&mut s, &path, absent) {
             Ok(()) => None,
-            Err(Error::UnsafeRuntime) => Some("startup_unsafe"),
-            Err(_) => Some("startup_refused"),
+            Err(Error::Version) => Some("profile_incompatible"),
+            Err(Error::UnsafeRuntime) => Some("profile_unsafe"),
+            Err(_) => Some("profile_refused"),
         };
     }
     pub fn allowed(&self, name: &str) -> bool {

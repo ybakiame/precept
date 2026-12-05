@@ -3,23 +3,17 @@ use precept_ipc::{Access, Client, Error, Location, Result, load_credential, oper
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, Write},
-    path::{Path, PathBuf},
+    path::PathBuf,
 };
 
 #[derive(Args)]
 pub struct Options {
-    /// Exact Profile path to create (absent) or select (present).
-    #[arg(long)]
-    pub profile: Option<PathBuf>,
     /// Exact checkout to check and register; never scanned.
     #[arg(long)]
     pub project: Option<PathBuf>,
     /// Explicit project name; defaults to the daemon's suggestion.
     #[arg(long)]
     pub name: Option<String>,
-    /// Remember an explicitly created/selected Profile at daemon startup.
-    #[arg(long)]
-    pub remember: Option<bool>,
     /// Let this project's agents read context through MCP.
     #[arg(long)]
     pub share: Option<bool>,
@@ -32,32 +26,19 @@ pub struct Options {
     /// Turn on the cooperative pre-tool gate and preview its hooks.
     #[arg(long)]
     pub gate: Option<bool>,
-    /// Print the exact plan without creating, selecting or changing anything.
+    /// Print the exact plan without changing anything.
     #[arg(long)]
     pub plan: bool,
 }
 
 pub async fn run(location: &Location, options: &Options) -> Result<Value> {
+    // The daemon serves its own Profile; without one there is nothing to set up.
     let info = control(location, "profile.info", json!({})).await?;
-    let profile_path = if let Some(path) = &options.profile {
-        Some(path.clone())
-    } else if info["selected"] != true {
-        let suggested = info["suggested_path"].as_str().unwrap_or("").to_owned();
-        Some(PathBuf::from(prompt(
-            "Profile path (a new file will be created only after preview)",
-            (!suggested.is_empty()).then_some(suggested.as_str()),
-        )?))
-    } else {
-        None
-    };
-    let profile_action = profile_action(&info, profile_path.as_deref())?;
-    let remember = if profile_action == "keep" {
-        false
-    } else {
-        options
-            .remember
-            .unwrap_or_else(|| confirm("Remember this Profile for future daemon startups?", false))
-    };
+    if info["selected"] != true {
+        let failure = info["failure"].as_str().unwrap_or("profile_unavailable");
+        eprintln!("setup: the daemon serves no Profile ({failure}); see `precept doctor`");
+        return Err(Error::Unavailable);
+    }
 
     let project_root = if let Some(root) = &options.project {
         root.clone()
@@ -123,7 +104,6 @@ pub async fn run(location: &Location, options: &Options) -> Result<Value> {
     let plan = json!({
         "status":"planned",
         "product_version":env!("CARGO_PKG_VERSION"),
-        "profile":{"action":profile_action,"path":profile_path,"remember":remember},
         "project":{"name":name,"root":root,"action":project_action},
         "access":{"share":share,"propose":propose},
         "integrations":{"mcp_and_session_start":integrate,"cooperative_gate":gate},
@@ -138,32 +118,6 @@ pub async fn run(location: &Location, options: &Options) -> Result<Value> {
         serde_json::to_string_pretty(&plan).map_err(|_| Error::Unavailable)?
     );
 
-    if profile_action != "keep"
-        && confirm(
-            &format!(
-                "Apply Profile {} for the exact path shown above?",
-                profile_action
-            ),
-            false,
-        )
-    {
-        control(
-            location,
-            if profile_action == "create" {
-                "profile.create"
-            } else {
-                "profile.select"
-            },
-            json!({"path":profile_path,"remember":remember}),
-        )
-        .await?;
-    } else if profile_action != "keep" {
-        return Err(Error::InvalidRequest);
-    }
-    let info = control(location, "profile.info", json!({})).await?;
-    if info["selected"] != true {
-        return Err(Error::Unavailable);
-    }
     if project_action != "keep"
         && confirm(
             &format!(
@@ -271,21 +225,6 @@ async fn operator_request(location: &Location, method: &str, params: Value) -> R
     }
     let mut client = Client::connect(location, &credential).await?;
     client.request(method, params).await
-}
-
-fn profile_action(info: &Value, path: Option<&Path>) -> Result<&'static str> {
-    if info["selected"] == true {
-        return if path.is_some() {
-            Err(Error::RestartRequired)
-        } else {
-            Ok("keep")
-        };
-    }
-    match path {
-        None => Err(Error::InvalidRequest),
-        Some(path) if path.exists() => Ok("select"),
-        Some(_) => Ok("create"),
-    }
 }
 
 fn project_action(projects: &Value, root: &str, name: &str) -> Result<String> {
@@ -462,26 +401,6 @@ fn confirm(label: &str, default: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn profile_actions_never_adopt_or_overwrite_implicitly() {
-        let absent = json!({"selected":false});
-        let selected = json!({"selected":true});
-        assert_eq!(
-            profile_action(&absent, Some(Path::new("new"))).unwrap(),
-            "create"
-        );
-        assert_eq!(
-            profile_action(&absent, Some(Path::new("."))).unwrap(),
-            "select"
-        );
-        assert_eq!(profile_action(&selected, None).unwrap(), "keep");
-        assert_eq!(
-            profile_action(&selected, Some(Path::new("other"))),
-            Err(Error::RestartRequired)
-        );
-        assert_eq!(profile_action(&absent, None), Err(Error::InvalidRequest));
-    }
 
     #[test]
     fn project_actions_distinguish_add_register_keep_and_conflict() {

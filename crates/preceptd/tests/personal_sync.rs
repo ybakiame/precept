@@ -571,16 +571,13 @@ fn sync_requests_refuse_a_different_profile_binding() {
 
 #[test]
 fn identity_and_trust_survive_a_daemon_restart() {
-    let mut a = support::Fixture::unselected();
-    a.daemon
-        .control("profile.create", json!({"path":a.db,"remember":true}))
-        .unwrap();
+    let mut a = support::Fixture::created();
     let _ = a.daemon.binding();
     write_call(&a, "profile.sync.init", json!({}));
     let before: Value = a.daemon.control("profile.sync.status", json!({})).unwrap();
     let base = a.temp.path().to_path_buf();
     a.daemon.kill();
-    a.daemon = support::Daemon::relaunch(&base, "run-a");
+    a.daemon = support::Daemon::relaunch(&base, "run-a", Some(&a.db));
     a.daemon.ready();
     let after: Value = a.daemon.control("profile.sync.status", json!({})).unwrap();
     assert_eq!(before["device_id"], after["device_id"]);
@@ -756,14 +753,7 @@ fn independent_devices_merge_password_files_in_both_directions_without_changing_
 #[test]
 fn deleting_an_imported_preference_does_not_prevent_daemon_restart() {
     let source = support::Fixture::created();
-    let mut destination = support::Fixture::unselected();
-    destination
-        .daemon
-        .control(
-            "profile.create",
-            json!({"path":destination.db,"remember":true}),
-        )
-        .unwrap();
+    let mut destination = support::Fixture::created();
     let source_binding = source.daemon.binding();
     let destination_binding = destination.daemon.binding();
     confirm_global(&source, &source_binding, "imported", "Imported.", true);
@@ -797,7 +787,7 @@ fn deleting_an_imported_preference_does_not_prevent_daemon_restart() {
 
     let base = destination.temp.path().to_path_buf();
     destination.daemon.kill();
-    destination.daemon = support::Daemon::relaunch(&base, "run-a");
+    destination.daemon = support::Daemon::relaunch(&base, "run-a", Some(&destination.db));
     destination.daemon.ready();
     assert!(confirmed(&destination, "imported").is_none());
     destination

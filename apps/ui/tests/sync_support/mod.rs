@@ -95,9 +95,6 @@ impl Fixture {
     }
 
     pub fn prepare_profile(&self, value: &str) {
-        let db = self.root.path().join("state/profile.sqlite3");
-        precept_ipc::transport::private_dir(db.parent().unwrap(), true).unwrap();
-        self.call("profile.create", json!({"path": db})).unwrap();
         let binding: operator::Binding = serde_json::from_value(
             self.call("profile.info", json!({})).unwrap()["binding"].clone(),
         )

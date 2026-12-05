@@ -171,9 +171,6 @@ fn workspace_read(app: &mut nsh_testing::Headless) {
 #[test]
 fn a_personal_preference_is_saved_then_confirmed_as_the_exact_record() {
     let f = Fixture::new();
-    let db = f.root.path().join("state/profile.sqlite3");
-    precept_ipc::transport::private_dir(db.parent().unwrap(), true).unwrap();
-    f.call("profile.create", json!({"path":db})).unwrap();
     let global = |f: &Fixture| {
         f.call(
             "profile.preferences.list",

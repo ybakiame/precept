@@ -35,21 +35,8 @@ impl ScopeArgs {
 }
 #[derive(Subcommand)]
 pub enum Profile {
-    Create {
-        path: PathBuf,
-        /// Select this Profile again whenever the daemon starts.
-        #[arg(long)]
-        remember: bool,
-    },
-    Select {
-        path: PathBuf,
-        /// Select this Profile again whenever the daemon starts.
-        #[arg(long)]
-        remember: bool,
-    },
+    /// The daemon's Profile: its file, binding, or why none is served.
     Info,
-    /// Stop selecting a remembered Profile at start.
-    ForgetStartup,
     /// Write every preference of the selected Profile to a new private file
     /// (versioned JSON; never overwrites).
     Export {
@@ -234,14 +221,7 @@ pub async fn profile(location: &Location, command: Profile) -> Result<Value> {
             let operation_prefix = operation_prefix.ok_or(Error::InvalidRequest)?;
             return crate::transfer::import(location, &export, &operation_prefix).await;
         }
-        Profile::Create { path, remember } => {
-            ("profile.create", json!({"path":path,"remember":remember}))
-        }
-        Profile::Select { path, remember } => {
-            ("profile.select", json!({"path":path,"remember":remember}))
-        }
         Profile::Info => ("profile.info", json!({})),
-        Profile::ForgetStartup => ("profile.startup.forget", json!({})),
     };
     precept_ipc::operator::control(location, method, params).await
 }

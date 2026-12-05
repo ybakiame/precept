@@ -275,12 +275,12 @@ fn applies_to_priority_and_the_switch_shape_what_agents_receive() {
 
     // A new daemon re-verifies the whole Profile when it is selected again.
     let mut f = f;
-    f.daemon.kill();
-    f.daemon = Daemon::relaunch(f.temp.path(), "run-a");
-    f.daemon.ready();
-    f.daemon
-        .control("profile.select", json!({"path":f.db}))
-        .expect("the switched Profile verifies");
+    f.restart("run-a");
+    assert_eq!(
+        f.daemon.control("profile.info", json!({})).unwrap()["selected"],
+        true,
+        "the switched Profile verifies"
+    );
 }
 
 #[test]
@@ -536,7 +536,7 @@ fn builtins_persist_resolve_gate_and_export_with_real_daemon() {
 
     // Persistence across daemon restart.
     f.daemon.kill();
-    f.daemon = Daemon::relaunch(f.temp.path(), "run-a");
+    f.daemon = Daemon::relaunch(f.temp.path(), "run-a", Some(&f.db));
     f.daemon.ready();
     let list_after = f.daemon.control("project.list", json!({})).unwrap();
     let alpha_after = list_after

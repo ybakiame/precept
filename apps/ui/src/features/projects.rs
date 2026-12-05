@@ -675,10 +675,7 @@ pub(crate) fn add_dialog(model: Signal<Model>) -> impl IntoElement {
         .confirm_fn(move || model.get().word(Msg::AddConfirm).into())
         .confirm_disabled(move || {
             let m = model.get();
-            !has_profile()
-                || m.project_add.ready().is_none()
-                || m.profile_setup.busy
-                || m.project_add.busy
+            !has_profile() || m.project_add.ready().is_none() || m.project_add.busy
         })
         .action_ids("workspace.add.cancel", "workspace.add.confirm")
         .open(move || model.get().project_add.open)
@@ -900,7 +897,7 @@ pub(crate) fn edit_dialog(model: Signal<Model>) -> impl IntoElement {
         .confirm_fn(move || model.get().word(Msg::SaveProject).into())
         .confirm_disabled(move || {
             let m = model.get();
-            m.profile_setup.busy || !m.project_edit.as_ref().is_some_and(EditDraft::ready)
+            !m.project_edit.as_ref().is_some_and(EditDraft::ready)
         })
         .action_ids("workspace.edit.cancel", "workspace.edit.save")
         .open(move || model.get().project_edit.is_some())

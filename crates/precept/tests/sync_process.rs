@@ -13,7 +13,6 @@ use std::{
 struct Fixture {
     _temp: precept_test_support::TempDir,
     home: PathBuf,
-    profile: PathBuf,
     location: Location,
     daemon: Child,
 }
@@ -55,6 +54,7 @@ impl Fixture {
             runtime_dir: runtime,
             endpoint,
         };
+        let profile = profile_dir.join("context.sqlite3");
         let daemon = Command::new(product_exe("preceptd"))
             .arg("--runtime-dir")
             .arg(&location.runtime_dir)
@@ -62,6 +62,8 @@ impl Fixture {
             .arg(&location.endpoint)
             .arg("--state-dir")
             .arg(&state)
+            .arg("--profile")
+            .arg(&profile)
             .env("HOME", &home)
             .env("USERPROFILE", &home)
             .stdout(Stdio::null())
@@ -71,12 +73,10 @@ impl Fixture {
         let fixture = Self {
             _temp: temp,
             home,
-            profile: profile_dir.join("context.sqlite3"),
             location,
             daemon,
         };
         fixture.ready();
-        fixture.json(["profile", "create", fixture.profile.to_str().unwrap()]);
         fixture
     }
 

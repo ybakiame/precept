@@ -59,11 +59,13 @@ contracts. Code/contract disagreements require explicit human resolution.
   their own session records. No agent, prompt or session record can confirm, reject,
   edit, delete or enable a reviewed record, register a project or change an
   integration.
-- Profile creation and selection are explicit operator actions. Never discover,
-  adopt, migrate, reset, delete or overwrite a Profile automatically. Startup
-  selection occurs only for the explicitly requested path. The daemon owns
-  writes to the Profile it selected for as long as it runs; no write token is
-  persisted.
+- Each daemon serves one Profile: `profile.sqlite3` in its private state
+  directory, or the path its `--profile` argument names. It creates that file
+  only when it is absent and selects it at every start. It never discovers,
+  adopts, migrates, resets, deletes or overwrites a Profile: a file it cannot
+  open as its own schema is left untouched and the daemon runs without a
+  Profile, saying why. The daemon owns writes to its Profile for as long as it
+  runs; no write token is persisted.
 - Projects live in daemon-private state and change only through operator
   `project.add` / `project.remove` after a daemon-side check of the chosen path.
   No GUI, bridge or agent scans directories.

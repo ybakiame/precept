@@ -297,9 +297,6 @@ pub fn refusal(code: &str) -> crate::i18n::Msg {
         "Capacity" => ProjectCapacity,
         "OutcomeUnknown" => ProjectOutcomeUnknown,
         "Unauthorized" => RequestUnauthorized,
-        "startup_missing" => StartupMissing,
-        "startup_unsafe" => StartupUnsafe,
-        "startup_unreadable" | "startup_refused" => StartupRefused,
         _ => ProjectFailed,
     }
 }

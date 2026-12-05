@@ -301,28 +301,6 @@ impl Profiles {
                 crate::decode::<crate::Empty>(params)?;
                 self.info(&self.state.lock().unwrap())
             }
-            "profile.create" | "profile.select" => {
-                let p: PathParams = crate::decode(params)?;
-                let mut s = self.state.lock().unwrap();
-                self.select_into(&mut s, &p.path, method == "profile.create")?;
-                s.startup_failure = None;
-                // Remembering is part of the same explicit choice. If it cannot
-                // be saved, the selection stands and `remembered` says so.
-                if p.remember {
-                    let path = s.selected.as_ref().map(|x| x.path().to_path_buf());
-                    if let Some(path) = path {
-                        let _ = self.state_dir.save_startup(&path);
-                    }
-                }
-                self.info(&s)
-            }
-            "profile.startup.forget" => {
-                crate::decode::<crate::Empty>(params)?;
-                self.state_dir.forget_startup()?;
-                let mut s = self.state.lock().unwrap();
-                s.startup_failure = None;
-                self.info(&s)
-            }
             "project.check" => {
                 let p: RootParams = crate::decode(params)?;
                 let scope = {

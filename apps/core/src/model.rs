@@ -39,7 +39,6 @@ impl Model {
             project_add: Default::default(),
             project_remove: None,
             project_edit: None,
-            profile_setup: Default::default(),
             profile_info: Default::default(),
             review_count: None,
             review_count_personal: None,
@@ -253,8 +252,6 @@ impl Model {
         self.builtin_busy = false;
         self.builtin_error = None;
         self.builtin_recommend_preview.clear();
-        self.profile_setup.busy = false;
-        self.profile_setup.error = None;
         self.project_add.profile_selected = None;
         // Connecting again to the connection in use keeps the chosen project:
         // only another target or daemon starts from its first project.

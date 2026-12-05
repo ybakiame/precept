@@ -95,18 +95,16 @@ fn agents_suggest_only_where_allowed_while_a_profile_is_selected_and_never_confi
             .any(|e| e["kind"] == "suggested" && e["outcome"] == "ok")
     );
 
-    // The switch persists; without a selected Profile nothing is accepted
-    // or queued.
+    // The switch persists; a daemon without a Profile (here one it cannot
+    // create) accepts and queues nothing.
     f.daemon.kill();
-    let _ = std::fs::remove_file(f.temp.path().join("daemon-state/startup.json"));
-    f.daemon = Daemon::relaunch(f.temp.path(), "run-b");
+    let unusable = f.temp.path().join("missing-dir/profile.sqlite3");
+    f.daemon = Daemon::relaunch(f.temp.path(), "run-b", Some(&unusable));
     f.daemon.ready();
     let listed = f.daemon.control("project.list", json!({})).unwrap();
     assert_eq!(listed[0]["propose"], true);
     assert_eq!(suggest(&f, rule("after-restart")), Err(Error::Unauthorized));
-    f.daemon
-        .control("profile.select", json!({"path":f.db}))
-        .unwrap();
+    f.restart("run-c");
     assert!(
         suggest(&f, rule("after-restart")).is_ok(),
         "accepted once the Profile is selected"

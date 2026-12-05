@@ -155,9 +155,6 @@ where
 #[test]
 fn rules_settings_and_repository_export_apply_after_operator_actions() {
     let f = Fixture::new();
-    let db = f.root.path().join("state/profile.sqlite3");
-    precept_ipc::transport::private_dir(db.parent().unwrap(), true).unwrap();
-    f.call("profile.create", json!({"path":db})).unwrap();
     f.register();
     let scope = operator::Scope::Project {
         name: "alpha".into(),

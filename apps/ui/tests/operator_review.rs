@@ -245,28 +245,18 @@ fn real_components_review_queue_detail_history_deprecate_and_delete() {
     let mut cfg = EngineConfig::new(Root::of::<precept_ui::App>());
     cfg.viewport = Size::new(px(1180.0), px(780.0));
     let mut app = nsh_testing::Headless::start(cfg).unwrap();
-    app.sees("No Profile selected").unwrap();
-    // Profile setup lives in Runtime checks -> Profile: the daemon suggests a
-    // path in its private state folder; nothing exists until the operator's click.
+    // The daemon created and selected its Profile at start; Runtime checks ->
+    // Profile shows where it is.
+    assert_eq!(f.info()["selected"], true);
     app.presses("Runtime checks").unwrap();
     app.presses("Profile").unwrap();
-    app.sees("Set up your Profile").unwrap();
-    let suggested = app
-        .screen()
-        .input_text("Profile file")
-        .unwrap()
-        .unwrap()
-        .to_owned();
-    assert!(suggested.ends_with("profile.sqlite3"));
-    assert!(!std::path::Path::new(&suggested).exists());
-    assert_eq!(f.info()["selected"], false);
-    app.presses("Create Profile").unwrap();
-    app.sees("Selected at every daemon start").unwrap();
-    assert_eq!(f.info()["selected"], true);
-    assert_eq!(
-        f.info()["remembered"],
-        true,
-        "select at start is on by default"
+    app.sees("Your Profile").unwrap();
+    app.sees("id:profile.copy-path").unwrap();
+    assert!(
+        f.info()["path"]
+            .as_str()
+            .unwrap()
+            .ends_with("profile.sqlite3")
     );
     app.press_key("alt+o").unwrap();
     workspace_read(&mut app);

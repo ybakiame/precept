@@ -174,13 +174,13 @@ fn set_up_profile_reads_never_fence_an_in_flight_workspace_request() {
     let read = m.operator_read("profile.info").unwrap();
     // The Set-up pages record their own Profile state while it is in flight.
     *m.profile_info = m.operator.info.clone();
-    m.profile_info.as_mut().unwrap().remembered = !m.operator.info.as_ref().unwrap().remembered;
+    m.profile_info.as_mut().unwrap().failure = Some("profile_refused".into());
     assert!(
         m.operator_current(&read),
         "the workspace reply still settles"
     );
     // Whereas changing the workspace's own observation does fence it.
-    m.operator.info.as_mut().unwrap().remembered ^= true;
+    m.operator.info.as_mut().unwrap().failure = Some("profile_refused".into());
     assert!(!m.operator_current(&read));
 }
 

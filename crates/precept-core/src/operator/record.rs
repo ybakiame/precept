@@ -45,19 +45,10 @@ pub struct ProfileInfo {
     pub selected: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub binding: Option<Binding>,
-    /// The selected Profile is the one selected at every daemon start.
-    #[serde(default)]
-    pub remembered: bool,
-    /// A Profile is remembered for start (selected now or not).
-    #[serde(default)]
-    pub startup_profile: bool,
-    /// Why the remembered Profile was not selected at start, as a fixed code.
+    /// The daemon's Profile file, selected or not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub startup_failure: Option<String>,
-    /// While none is selected: where the daemon suggests a first Profile (its
-    /// private state directory) and whether a file is already there.
+    pub path: Option<String>,
+    /// Why the daemon serves no Profile, as a fixed code.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub suggested_path: Option<String>,
-    #[serde(default)]
-    pub suggested_exists: bool,
+    pub failure: Option<String>,
 }

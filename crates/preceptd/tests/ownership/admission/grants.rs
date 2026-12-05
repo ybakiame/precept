@@ -8,7 +8,7 @@ fn refused_at_start(f: &mut Fixture, id: &str, before: &[u8]) {
     f.restart(id);
     let info = f.daemon.control("profile.info", json!({})).unwrap();
     assert_eq!(info["selected"], false);
-    assert_ne!(info["startup_failure"], Value::Null);
+    assert_ne!(info["failure"], Value::Null);
     assert_eq!(logical(&f.db), before);
 }
 

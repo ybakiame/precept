@@ -33,15 +33,9 @@ fn cli_mutate(f: &Fixture, b: &precept_write::Binding, op: &str, args: &[&str]) 
 }
 #[test]
 fn native_cli_lifecycle_seven_commands_preview_cas_and_exact_retry() {
-    let f = Fixture::unselected();
-    assert_eq!(cli(&f, &["profile", "info"]).1["selected"], false);
-    assert!(cli(&f, &["profile", "create", f.db.to_str().unwrap()]).0);
+    let f = Fixture::created();
     let info = cli(&f, &["profile", "info"]).1;
-    assert!(info.get("write_enabled").is_none());
-    assert_eq!(
-        cli(&f, &["profile", "select", f.db.to_str().unwrap()]).1["error"],
-        "RestartRequired"
-    );
+    assert_eq!(info["selected"], true);
     let b: precept_write::Binding = serde_json::from_value(info["binding"].clone()).unwrap();
     let root = f.temp.path().join("alpha").canonicalize().unwrap();
     assert!(

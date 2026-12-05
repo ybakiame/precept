@@ -15,7 +15,7 @@ flowchart LR
     Core["precept-core"]
     Writer["precept-write"]
     Store["precept-store<br/>read-only"]
-    Profile[("Explicit local<br/>Rust-native Profile v3")]
+    Profile[("Daemon-private<br/>Rust-native Profile v3")]
     Agent["Trusted agent"]
     MCP["precept-mcp<br/>reads + permitted agent writes"]
 
@@ -91,8 +91,8 @@ state, runtime and endpoint arguments. The macOS app is an ad hoc signed
 preview built as a workflow artifact, not a release.
 
 On Windows, Desktop configuration (`connection.json`, `settings.toml`) lives in
-`%LOCALAPPDATA%/precept/config` and daemon state (project/startup records and the
-suggested Profile) in `%LOCALAPPDATA%/precept/state`; runtime coordinates and
+`%LOCALAPPDATA%/precept/config` and daemon state (the project set and the
+Profile) in `%LOCALAPPDATA%/precept/state`; runtime coordinates and
 credentials live in `state/runtime`. On Unix, configuration uses
 `$XDG_CONFIG_HOME/precept` (default `~/.config/precept`) and state uses
 `$XDG_STATE_HOME/precept` (default `~/.local/state/precept`), with runtime in
@@ -117,8 +117,8 @@ or move existing data automatically.
 | Session constraints and claims | Historical local records | Frozen references/content versions describe history, not live policy or execution authority |
 | Provenance/evidence | Minimal local records with reporter/observer/verifier attribution | No raw transcript or credential store; export requires explicit selection |
 
-The daemon's private state contains the registered project set and optional startup
-Profile choice. Each project entry stores its canonical root and persistent filesystem
+The daemon's private state contains the registered project set and its Profile
+(`profile.sqlite3`). Each project entry stores its canonical root and persistent filesystem
 identity (Unix device/inode or Windows volume/file index). Registration is not
 permission to discover or share every project. The daemon checks only the path chosen
 by the operator and refuses system, control and otherwise ineligible roots; Unix
@@ -142,9 +142,10 @@ There are no legacy readers, in-place migrations, downgrades, repair paths or
 runtime fallbacks. Moving data between schemas uses only the operator's explicit,
 versioned Profile export and import; imported rules still require exact review.
 
-Profile creation is explicit and never overwrites an existing file. Startup selects
-a Profile only when the operator requested that exact path. Selecting a Profile
-takes its write owner for the rest of the run and advances the owner epoch;
+The daemon creates its Profile only when the file is absent, never overwrites an
+existing one, and selects it at every start. A file that is not this release's
+schema, or fails a safety check, is left untouched; the daemon then serves no
+Profile and `profile.info` names the reason. Selecting the Profile takes its write owner for the rest of the run and advances the owner epoch;
 mutations bind the Profile id, generation and that epoch.
 
 Only the daemon links and invokes `precept-write`. The Operator capability sends

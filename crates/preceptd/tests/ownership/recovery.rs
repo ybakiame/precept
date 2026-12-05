@@ -1,10 +1,10 @@
 use super::*;
 
 #[test]
-fn missing_legacy_and_unsafe_startup_never_create_or_repair() {
+fn unopenable_and_unsafe_profiles_are_never_created_replaced_or_repaired() {
     let f = Fixture::created();
     let parent = f.db.parent().unwrap();
-    let mut cases = vec![parent.join("missing")];
+    let mut cases = vec![parent.join("missing-dir/profile.sqlite3")];
     for version in [1, 2] {
         let path = parent.join(format!("legacy-{version}"));
         private_bytes(&path, b"");
@@ -19,13 +19,26 @@ fn missing_legacy_and_unsafe_startup_never_create_or_repair() {
     cases.push(linked);
     for (n, path) in cases.iter().enumerate() {
         let before = fs::read(path).ok();
-        // A remembered Profile that fails its checks never stops the daemon and
-        // is never created or repaired: it starts unselected and says why.
+        // A Profile that fails its checks never stops the daemon and is never
+        // created, replaced or repaired: it serves none and says why.
         let mut d = Daemon::launch(f.temp.path(), &format!("bad-{n}"), Some(path));
         d.ready();
         let info = d.control("profile.info", json!({})).unwrap();
         assert_eq!(info["selected"], false, "{n}");
-        assert!(info["startup_failure"].is_string(), "{n}: {info}");
+        let failure = info["failure"].as_str().unwrap_or_default();
+        if n == 1 || n == 2 {
+            assert_eq!(failure, "profile_incompatible", "{n}: {info}");
+        } else {
+            assert!(failure.starts_with("profile_"), "{n}: {info}");
+        }
+        // Without a Profile: the project set is listed, Profile reads and
+        // writes are unavailable.
+        assert!(d.control("project.list", json!({})).is_ok());
+        let agent = d.credential("agent-alpha.cap");
+        assert_eq!(
+            d.call(&agent, "context.get", json!({})),
+            Err(precept_ipc::Error::Unavailable)
+        );
         d.kill();
         assert!(
             fs::read(path).ok() == before,

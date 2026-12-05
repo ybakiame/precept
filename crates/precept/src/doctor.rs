@@ -90,8 +90,8 @@ enum Reason {
     ProductIncompatible,
     ProductUnknown,
     ProfileSelected,
-    ProfileNotSelected,
-    ProfileStartupFailed,
+    ProfileIncompatible,
+    ProfileUnavailable,
     ProfileStateMismatch,
     ProfileStateUnknown,
     SchemaCompatible,
@@ -179,8 +179,10 @@ enum Remediation {
     RestartDaemonExplicitly,
     RepairOperatorCredential,
     ReinstallMatchingRelease,
-    SelectProfileExplicitly,
-    ReviewStartupProfile,
+    /// Another release's Profile: export it with that release, set it aside
+    /// and import into the fresh one.
+    ExportImportProfile,
+    ReviewProfileFile,
     RegisterProjectExplicitly,
     RestoreProjectPath,
     ReviewProject,

@@ -132,12 +132,12 @@ fn notes_stay_with_decisions_and_an_edit_replaces_a_suggestion_in_one_write() {
     );
 
     // A new daemon re-verifies the whole Profile.
-    f.daemon.kill();
-    f.daemon = Daemon::relaunch(f.temp.path(), "run-b");
-    f.daemon.ready();
-    f.daemon
-        .control("profile.select", json!({"path":f.db}))
-        .expect("notes and replacements verify");
+    f.restart("run-b");
+    assert_eq!(
+        f.daemon.control("profile.info", json!({})).unwrap()["selected"],
+        true,
+        "notes and replacements verify"
+    );
 }
 
 #[test]
@@ -240,12 +240,12 @@ fn an_edit_of_a_confirmed_record_takes_its_place_and_keeps_the_earlier_text() {
         Some(Error::InvalidTransition)
     );
     // A new daemon re-verifies the whole Profile.
-    f.daemon.kill();
-    f.daemon = Daemon::relaunch(f.temp.path(), "run-b");
-    f.daemon.ready();
-    f.daemon
-        .control("profile.select", json!({"path":f.db}))
-        .expect("an edited confirmed record verifies");
+    f.restart("run-b");
+    assert_eq!(
+        f.daemon.control("profile.info", json!({})).unwrap()["selected"],
+        true,
+        "an edited confirmed record verifies"
+    );
 }
 
 #[test]
@@ -330,10 +330,10 @@ fn a_batch_decides_exact_suggestions_all_or_nothing() {
             .err(),
         Some(Error::InvalidRequest)
     );
-    f.daemon.kill();
-    f.daemon = Daemon::relaunch(f.temp.path(), "run-b");
-    f.daemon.ready();
-    f.daemon
-        .control("profile.select", json!({"path":f.db}))
-        .expect("batch decisions verify");
+    f.restart("run-b");
+    assert_eq!(
+        f.daemon.control("profile.info", json!({})).unwrap()["selected"],
+        true,
+        "batch decisions verify"
+    );
 }

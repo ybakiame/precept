@@ -160,8 +160,8 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     let gamma = f.root.path().join("gamma");
     std::fs::create_dir_all(gamma.join(".git")).unwrap();
     std::fs::write(gamma.join("AGENTS.md"), "Synthetic contract.\n").unwrap();
-    // A fresh daemon: no Profile, no writes. Everything below is the GUI.
-    assert_eq!(f.info()["selected"], false);
+    // A fresh daemon serves the Profile it created; everything below is the GUI.
+    assert_eq!(f.info()["selected"], true);
     precept_ui::INPUTS
         .set(precept_ui_client::native::Inputs {
             runtime_dir: Some(f.location.runtime_dir.clone()),
@@ -199,29 +199,6 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     app.presses("Check").unwrap();
     contains(&mut app, "This folder can be added.");
     assert_eq!(app.screen().input_text("Name").unwrap(), Some("gamma"));
-    contains(&mut app, "Set up your Profile first");
-    // The add dialog waits for a Profile; close it to set one up.
-    app.presses("id:workspace.add.cancel").unwrap();
-    // Profile setup lives cleanly in the Profile tab of Runtime checks.
-    app.presses("Go to Profile").unwrap();
-    app.sees("Set up your Profile").unwrap();
-    app.presses("Create Profile").unwrap();
-    let start = Instant::now();
-    while f.info()["selected"] != true {
-        assert!(start.elapsed() < patience::PATIENCE);
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    assert_eq!(
-        f.info()["remembered"],
-        true,
-        "select at start is on by default"
-    );
-    app.presses("Workspaces").unwrap();
-    app.presses("id:workspace.add-page").unwrap();
-    app.type_text("Folder", gamma.canonicalize().unwrap().to_str().unwrap())
-        .unwrap();
-    app.presses("Check").unwrap();
-    contains(&mut app, "This folder can be added.");
     app.presses("Add").unwrap();
     // The daemon's list now has gamma, ready, and its agent credential.
     contains(&mut app, "gamma");

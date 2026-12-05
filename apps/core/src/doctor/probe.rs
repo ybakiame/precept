@@ -53,22 +53,12 @@ fn profile(m: &Model) -> Vec<Check> {
             Some(Fix::Profile),
         )];
     }
-    let selected = if info.remembered {
-        check(
-            Msg::DoctorProfile,
-            Level::Ok,
-            m.word(Msg::DoctorProfileOk),
-            None,
-        )
-    } else {
-        check(
-            Msg::DoctorProfile,
-            Level::Attention,
-            m.word(Msg::DoctorProfileRunOnly),
-            Some(Fix::Profile),
-        )
-    };
-    vec![selected]
+    vec![check(
+        Msg::DoctorProfile,
+        Level::Ok,
+        m.word(Msg::DoctorProfileOk),
+        None,
+    )]
 }
 
 fn workspace(m: &Model) -> Vec<Check> {

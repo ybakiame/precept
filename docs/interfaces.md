@@ -3,19 +3,23 @@
 ## Native local operator
 
 `precept` talks to an explicitly addressed native daemon through authenticated
-IPC v2. It supports Profile create/select/info, exact scoped Preference
-previews and typed mutations. Use its command help for current syntax. Once a
-Profile is selected the daemon holds its write owner for the rest of the run, and
-the Operator credential sends both reads and writes. Every mutation names the
+IPC v2. It supports Profile info, exact scoped Preference previews and typed
+mutations. Use its command help for current syntax. The daemon serves one Profile,
+`profile.sqlite3` in its `--state-dir` unless `--profile PATH` names another: it
+creates the file when absent and selects it at start, holding its write owner for
+the rest of the run. A file it cannot open as its own schema is left untouched;
+the daemon then serves no Profile and `profile.info` reports `{selected:false,
+path, failure}` with `failure` one of `profile_incompatible`, `profile_unsafe`
+or `profile_refused`. Otherwise it reports `{selected:true, path, binding}`. The
+Operator credential sends both reads and writes. Every mutation names the
 binding `profile.info` reports (profile_id, generation, owner_epoch); the epoch
 advances on every daemon start, so a request prepared for another Profile or an
 earlier run is `Unauthorized`. Only the daemon invokes the private writer. No
-SQL/JSON patch, default Profile, generic bridge forwarding or direct database
+SQL/JSON patch, Profile switching, generic bridge forwarding or direct database
 fallback.
 
 `precept setup` is a guided first-activation flow over those same methods. It
-checks one explicitly chosen checkout, then previews Profile creation/selection,
-project add/register, agent read/propose choices and
+checks one explicitly chosen checkout, then previews project add/register, agent read/propose choices and
 optional MCP/hook/gate changes before each confirmed action. `--plan` performs
 only reads and prints the plan. Missing interactive choices are never assumed:
 project registration and configuration changes default to refusal. Setup
@@ -1163,5 +1167,5 @@ explicit inputs; project, task and request data never appear in argv.
   unavailable state. Closing the GUI or leaving the WSL target closes the helper
   (stdin EOF; in-flight work finishes briefly) without stopping the WSL daemon or
   touching Profile, auth or runtime files.
-- **Non-goals:** no implicit daemon start, Profile selection, agent
+- **Non-goals:** no implicit daemon start, agent
   launch or authentication by the bridge; no MCP writes.

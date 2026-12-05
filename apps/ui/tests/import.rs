@@ -167,9 +167,6 @@ fn workspace_read(app: &mut nsh_testing::Headless) {
 #[test]
 fn rules_in_the_projects_files_are_picked_and_filed_as_suggestions() {
     let f = Fixture::new();
-    let db = f.root.path().join("state/profile.sqlite3");
-    precept_ipc::transport::private_dir(db.parent().unwrap(), true).unwrap();
-    f.call("profile.create", json!({"path":db})).unwrap();
     f.register();
     std::fs::write(
         f.root.path().join("alpha/AGENTS.md"),
