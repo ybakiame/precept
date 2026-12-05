@@ -10,6 +10,11 @@ This release starts a new Profile schema (v3). Before upgrading, export your
 Profile with `precept profile export`, then import it into the new one; imported
 rules come back as suggestions to confirm again.
 
+- **A rule you write is saved confirmed.** In the rule editor, **Save** (and
+  `precept preference-add`) creates the rule and confirms it in one step, with
+  the confirm decision in its history; agents receive it from their next read.
+  Rules from agents and imports still wait in Review, and choosing "Agent" as
+  the source records an idea as a suggestion as before.
 - **No separate write switch.** Once a Profile is selected, the daemon writes to
   it for as long as it runs: the Profile page's Writes switch, "Enable writes
   and add", `precept profile write enable|disable` and the second credential
