@@ -23,7 +23,7 @@ pub(super) fn check(model: Signal<Model>) {
         let inputs = precept_ui_client::native::Inputs::from_connection(&model.get().connection);
         // Detached: navigating away must not cancel a read whose stale reply the
         // Model already knows how to refuse.
-        Owner::detached().run(|| {
+        crate::background().run(|| {
             spawn(async move {
                 let result =
                     blocking(move || inputs.and_then(|i| i.project_call("rules.lint", params)))

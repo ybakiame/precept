@@ -78,7 +78,7 @@ fn busy(state: &Signal<Phase>) -> bool {
 #[cfg(all(feature = "ipc", not(test)))]
 fn check(state: Signal<Phase>) {
     state.set(Phase::Checking);
-    Owner::detached().run(|| {
+    crate::background().run(|| {
         spawn(async move {
             let result = blocking(precept_ui_client::update::check)
                 .await
@@ -107,7 +107,7 @@ fn download(state: Signal<Phase>, update: Update) {
             worker_progress.store(received, Ordering::Relaxed);
         })
     });
-    Owner::detached().run(|| {
+    crate::background().run(|| {
         spawn(async move {
             while !task.is_finished() {
                 let received = progress.load(Ordering::Relaxed);
@@ -133,7 +133,7 @@ fn download(state: Signal<Phase>, _: Update) {
 #[cfg(all(feature = "ipc", not(test)))]
 fn install(state: Signal<Phase>, update: DownloadedUpdate) {
     state.set(Phase::Installing(update.clone()));
-    Owner::detached().run(|| {
+    crate::background().run(|| {
         spawn(async move {
             let result = blocking(move || precept_ui_client::update::install(&update))
                 .await

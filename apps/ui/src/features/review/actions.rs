@@ -36,7 +36,7 @@ pub(super) fn send(model: Signal<Model>, request: Review) {
     // Anchor the in-flight request to a detached owner: a read launched from a
     // button inside a re-rendering region must still settle when that region
     // rebuilds. The shared model's guard fences any stale completion.
-    Owner::detached().run(|| {
+    crate::background().run(|| {
         spawn(async move {
             #[cfg(feature = "ipc")]
             let result = {

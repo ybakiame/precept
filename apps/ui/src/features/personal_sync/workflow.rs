@@ -81,7 +81,7 @@ pub(super) fn refresh(model: Signal<Model>) {
 }
 
 fn after_change(model: Signal<Model>) {
-    Owner::detached().run(|| {
+    crate::background().run(|| {
         spawn(async move {
             crate::features::profile::read(model);
             refresh(model);

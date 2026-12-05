@@ -58,7 +58,7 @@ fn calls(
         let inputs = precept_ui_client::native::Inputs::from_connection(&model.get().connection);
         // Detached: a call started from a dialog must settle after the dialog
         // closes (closing disposes the dialog's owner and its tasks).
-        Owner::detached().run(|| {
+        crate::background().run(|| {
             spawn(async move {
                 let result = blocking(move || {
                     let inputs = inputs?;
@@ -388,7 +388,7 @@ fn save_now(model: Signal<Model>) {
 /// Re-reads once the change settled (the list comes from the daemon).
 fn reload_after(model: Signal<Model>) {
     // Detached for the same reason as `call`: Remove starts it from a dialog.
-    Owner::detached().run(|| {
+    crate::background().run(|| {
         spawn(async move {
             for _ in 0..100 {
                 let m = model.get_untracked();

@@ -65,7 +65,7 @@ fn check(model: Signal<Model>, start: bool) {
     model.update(|m| epoch = m.begin_probe(start));
     let draft = model.get().connection_draft.clone();
     #[cfg(feature = "ipc")]
-    Owner::detached().run(|| {
+    crate::background().run(|| {
         // Starting rebuilds the dynamic result region and its Start button;
         // the probe must outlive that region rather than be cancelled with it.
         spawn(async move {
@@ -114,7 +114,7 @@ fn install(model: Signal<Model>) {
     model.update(|m| epoch = m.begin_probe(true));
     let draft = model.get().connection_draft.clone();
     let user = draft.user.clone();
-    Owner::detached().run(|| {
+    crate::background().run(|| {
         spawn(async move {
             let result = blocking(move || {
                 precept_ui_client::discover::wsl_install_update(&draft.distribution, &draft.user)

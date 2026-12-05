@@ -44,7 +44,7 @@ fn sync(manager: Stored<ToastManager<u64, Item>>, shown: Signal<Shown>) {
 /// a detached owner (a closing dialog or menu must not cancel it).
 pub fn notify(tone: Tone, text: impl Into<SharedString>) {
     let text = text.into();
-    Owner::detached().run(|| {
+    crate::background().run(|| {
         spawn(async move { show(tone, text) });
     });
 }

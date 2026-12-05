@@ -34,7 +34,7 @@ pub(crate) fn call(
     #[cfg(feature = "ipc")]
     {
         let inputs = precept_ui_client::native::Inputs::from_connection(&model.get().connection);
-        Owner::detached().run(|| {
+        crate::background().run(|| {
             spawn(async move {
                 let result = blocking(move || inputs.and_then(|i| i.project_call(method, params)))
                     .await
@@ -140,7 +140,7 @@ pub(crate) fn count(model: Signal<Model>) {
             m.review_count = Some(personal);
             // The project's count is read after this update returns: `call`
             // reads the model, which is not readable while it is updated.
-            Owner::detached().run(|| {
+            crate::background().run(|| {
                 spawn(async move {
                     call(
                         model,

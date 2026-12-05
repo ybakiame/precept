@@ -17,6 +17,26 @@ pub use features::brand_preview;
 use features::review;
 use ui::{icons, tokens};
 pub static DESKTOP_RUNTIME: std::sync::OnceLock<(String, String)> = std::sync::OnceLock::new();
+thread_local! {
+    static APP_OWNER: std::cell::Cell<Option<Owner>> = const { std::cell::Cell::new(None) };
+}
+
+/// The owner background work runs under: the app root's, so a request still
+/// running when the window closes ends with the app instead of writing to a
+/// model that is gone; detached where no app root exists (headless pages).
+/// Work started from a popup or menu outlives that component either way.
+pub(crate) fn background() -> Owner {
+    APP_OWNER
+        .get()
+        .filter(Owner::is_live)
+        .unwrap_or_else(Owner::detached)
+}
+
+/// Records the app root as the owner of background work.
+pub(crate) fn own_background() {
+    APP_OWNER.set(Some(Owner::current()));
+}
+
 pub static PROBE_STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 /// Set by the desktop binary: the operator's settings are read
 /// from and written to the private `settings.toml`. Tests and previews never
@@ -65,10 +85,10 @@ fn load(model: Signal<Model>) {
         request = m.begin_read().ok();
     });
     let Some(request) = request else { return };
-    // Detached: a switch from the sidebar's project menu starts this read,
-    // and the menu's owner is disposed when it closes. The epoch fences a
-    // late completion instead.
-    Owner::detached().run(|| {
+    // The app's owner, not the caller's: a switch from the sidebar's project
+    // menu starts this read, and the menu's owner is disposed when it closes.
+    // The epoch fences a late completion.
+    background().run(|| {
         spawn(async move {
             #[cfg(feature = "ipc")]
             let selected = request.clone();
