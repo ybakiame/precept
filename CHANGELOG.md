@@ -10,6 +10,14 @@ This release starts a new Profile schema (v3). Before upgrading, export your
 Profile with `precept profile export`, then import it into the new one; imported
 rules come back as suggestions to confirm again.
 
+- **No separate write switch.** Once a Profile is selected, the daemon writes to
+  it for as long as it runs: the Profile page's Writes switch, "Enable writes
+  and add", `precept profile write enable|disable` and the second credential
+  file are gone. Every change still names the Profile and daemon run it was
+  prepared for, so a request from before a restart is refused. Agents may
+  suggest rules wherever the project allows suggestions; what they suggest still
+  waits for your review. A remembered startup Profile from 0.6 must be selected
+  again once.
 - **Handoffs are gone; work sessions carry the work.** Saved Handoffs, the
   `get_handoff` MCP tool, the Activity → Handoff page, Save as Handoff and the
   `handoff`, `handoff-record` and `handoff-put` commands are removed. A work
