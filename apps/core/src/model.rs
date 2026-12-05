@@ -152,6 +152,17 @@ impl Model {
     }
     /// A discovery result. Ignored if a newer check started since; a valid
     /// report fills the draft's coordinates for its target.
+    /// Whether the last check found a running daemon for the connection in
+    /// use (the draft is that connection): an explicit start just made it
+    /// reachable, so the app may read again.
+    pub fn started_connection_in_use(&self) -> bool {
+        self.live
+            && self.connection_draft == self.connection
+            && matches!(
+                &self.probe,
+                Probe::Found(d) if matches!(d.daemon, connection::DaemonStatus::Ready { .. })
+            )
+    }
     pub fn finish_probe(
         &mut self,
         epoch: u64,

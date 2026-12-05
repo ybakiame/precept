@@ -81,3 +81,26 @@ fn wsl_probes_record_per_distribution_notes_and_duration() {
         Some(&DistributionNote::Daemon(RELEASE.into()))
     );
 }
+
+#[test]
+fn a_start_for_the_connection_in_use_reads_again_but_a_draft_never_applies() {
+    let mut m = Model::loading();
+    m.select_target(Target::Wsl, Some("archlinux"));
+    let epoch = m.begin_probe(true);
+    m.finish_probe(epoch, Ok(report()));
+    // The draft is not the connection in use: nothing is applied implicitly.
+    assert!(!m.started_connection_in_use());
+    m.connection = m.connection_draft.clone();
+    m.live = true;
+    assert!(m.started_connection_in_use());
+    // A stopped daemon, or a check that did not find one, reads nothing.
+    let epoch = m.begin_probe(true);
+    m.finish_probe(
+        epoch,
+        Ok(Discovery {
+            daemon: DaemonStatus::NotRunning,
+            ..report()
+        }),
+    );
+    assert!(!m.started_connection_in_use());
+}

@@ -74,10 +74,17 @@ fn check(model: Signal<Model>, start: bool) {
                 .await
                 .unwrap_or(Err(wsl_status::LAUNCH_FAILED));
             let elapsed_ms = started.elapsed().as_millis() as u64;
+            let mut resume = false;
             model.update(|m| {
                 m.finish_probe(epoch, result);
                 m.record_probe_duration(epoch, elapsed_ms);
+                resume = start && m.started_connection_in_use();
             });
+            // The daemon of the connection in use now runs: read again, so
+            // the app comes back without a Connect step or a restart.
+            if resume {
+                crate::reconnect(model);
+            }
         });
     });
     #[cfg(not(feature = "ipc"))]
@@ -838,10 +845,11 @@ fn actions(model: Signal<Model>, show_next: bool) -> impl IntoElement {
     let busy = move || matches!(model.get().probe, Probe::Checking | Probe::Starting);
     let applied = move || {
         let m = model.get();
-        m.live && m.connection == m.connection_draft
+        m.live && m.connection == m.connection_draft && m.phase != Phase::Unavailable
     };
     // When already connected with these exact settings, Check again in the
-    // Checks header covers re-probing; only show Connect for an unapplied draft.
+    // Checks header covers re-probing; Connect shows for an unapplied draft,
+    // or while the connection in use cannot be read.
     view()
         .flex_row()
         .items_center()

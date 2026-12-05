@@ -331,7 +331,7 @@ msg_keys! {
     WorkspaceSwitchSpoken, WorktreeCleanShort, WorktreeChangesShort, WorktreeCleanLower, WorktreeChangesLower,
     DashboardNeedsOne, DashboardNeedsMany, DashboardNeedsSummary, DashboardNeedsSetupSummary,
     DashboardNothingNeedsTitle, DashboardNothingNeedsBody,
-    AttentionSetupConnectionTitle, AttentionSetupConnectionBody,
+    AttentionSetupConnectionTitle, AttentionDaemonDownTitle, AttentionDaemonDownBody, AttentionSetupConnectionBody,
     AttentionSetupProfileTitle, AttentionSetupProfileBody,
     AttentionSetupWorkspaceTitle, AttentionSetupWorkspaceBody,
     AttentionReviewOneTitle, AttentionReviewManyTitle, AttentionReviewBody, AttentionReviewAction,

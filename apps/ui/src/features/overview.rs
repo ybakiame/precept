@@ -65,16 +65,27 @@ pub(crate) fn attention_section(model: Signal<Model>) -> impl IntoElement {
         m.word(Msg::DashboardNeedsSummary)
     };
 
+    let daemon_down = m.live && m.phase == Phase::Unavailable && !m.permission_denied;
     let mut rows = list(model);
     for (index, item) in items.into_iter().enumerate() {
         let primary = index == 0;
         let row = match item {
+            // A saved connection whose daemon does not answer is not a setup
+            // step: say so, and lead to the Start action in Connection.
             Attention::Setup(OnboardingStep::Connection) => attention_row(
                 model,
                 icons::CONNECTION,
                 AttentionTone::Accent,
-                m.word(Msg::AttentionSetupConnectionTitle),
-                m.word(Msg::AttentionSetupConnectionBody),
+                m.word(if daemon_down {
+                    Msg::AttentionDaemonDownTitle
+                } else {
+                    Msg::AttentionSetupConnectionTitle
+                }),
+                m.word(if daemon_down {
+                    Msg::AttentionDaemonDownBody
+                } else {
+                    Msg::AttentionSetupConnectionBody
+                }),
                 m.word(Msg::GoToConnection),
                 move || shell::go_setup(model, SetupTab::Connection),
             )
