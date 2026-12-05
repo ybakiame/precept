@@ -246,13 +246,15 @@ in the matrix footer's **Not set up** chip strip (`+`) and join the matrix when 
   Precept does not offer a compaction reminder there.
 - **Repository** lists the fixed `AGENTS.md` pointer switch (previewed before writing)
   and **Keep Qoder's file out of Git** (Precept's lines in `.git/info/exclude`, previewed
-  before adding or removing, with Git status caption) as hairline rows, followed by the
-  `precept skill --out <skills>/precept-connect` hint for other harnesses.
+  before adding or removing, with Git status caption) as hairline rows, followed by a
+  muted footnote naming the precept-connect skill and its
+  `precept skill --out <skills>/precept-connect` command for other harnesses.
 
 When the daemon reports outdated or broken integration entries, one **Update entries…**
 action beside the matrix heading pairs with an inline warning row listing each affected
 entry (agent, project, event, old and new program). Manual
-setup — JSON/TOML snippets for Windows or other MCP clients and the exact
+setup — the agent chosen from one **Agent** menu (each harness and other MCP
+clients), where the client runs (Windows or inside WSL), its JSON/TOML snippet and the exact
 hook command (`--vendor <claude|codex|kimi|antigravity|qoder|qoder_cn|workbuddy|workbuddy_ai|codebuddy>`) — is folded under
 **Advanced: manual setup**, whose open state persists across tab switches.
 Settings with only two states use switches, not button pairs.

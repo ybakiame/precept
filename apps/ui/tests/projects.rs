@@ -300,7 +300,8 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
             .any(|t| t.contains(token.trim())),
         "never a token on screen"
     );
-    app.presses("role:tab[Codex]").unwrap();
+    app.presses("id:agents.manual.client").unwrap();
+    app.presses("role:menuitemradio[Codex]").unwrap();
     contains(&mut app, "[mcp_servers.\"precept\"]");
     app.presses("Copy").unwrap();
     app.sees("Copied").unwrap();

@@ -4,16 +4,27 @@ use super::*;
 use ui::tabs;
 
 pub(super) fn configure(model: Signal<Model>) -> impl IntoElement {
-    let mut client_tabs = tabs(model);
+    let client_label = move |client: Client| -> SharedString {
+        match client {
+            Client::Agent(agent) => agent.label.into(),
+            Client::Json => model.get().word(Msg::ClientJson).into(),
+        }
+    };
+    // Ten clients do not fit one segmented row: a menu holds the choice.
+    let mut client_menu = ui::menu(model, move || client_label(model.get().agents.client))
+        .test_id("agents.manual.client")
+        .spoken(move || {
+            let m = model.get();
+            format!(
+                "{}: {}",
+                m.word(Msg::ManualClient),
+                client_label(m.agents.client)
+            )
+            .into()
+        });
     for client in Client::all() {
-        let label = move || -> SharedString {
-            match client {
-                Client::Agent(agent) => agent.label.into(),
-                Client::Json => model.get().word(Msg::ClientJson).into(),
-            }
-        };
-        client_tabs = client_tabs.add_fn(
-            label,
+        client_menu = client_menu.item(
+            client_label(client),
             move || model.get().agents.client == client,
             move || {
                 model.update(|m| {
@@ -23,6 +34,16 @@ pub(super) fn configure(model: Signal<Model>) -> impl IntoElement {
             },
         );
     }
+    let client_row = view()
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .child(
+            text(move || model.get().word(Msg::ManualClient))
+                .text_size(px(scale::text::BODY))
+                .text_color(move || palette(model).muted),
+        )
+        .child(view().w(px(scale::layout::POPUP + 48.0)).child(client_menu));
     let host_tabs = tabs(model)
         .add_fn(
             word(model, Msg::ClientOnWindows),
@@ -52,7 +73,7 @@ pub(super) fn configure(model: Signal<Model>) -> impl IntoElement {
         .child(
             view()
                 .gap_3()
-                .child(client_tabs)
+                .child(client_row)
                 .child(
                     view()
                         .style_when(

@@ -435,14 +435,25 @@ pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
                 .row(pointer_tile(model))
                 .row(exclude_tile(model)),
         )
-        .child({
-            let shown = computed(move || model.get().locale);
-            dynamic(move || {
-                let _ = shown.get();
-                let words = model.get_untracked().word(Msg::OtherAgentsShort).to_owned();
-                ui::markdown_view(model, words).into_element()
-            })
-        });
+        // A footnote like the matrix's: muted caption, the command in mono.
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_1p5()
+                .child(
+                    text(move || model.get().word(Msg::OtherAgentsShort))
+                        .text_size(px(scale::text::CAPTION))
+                        .text_color(move || palette(model).muted),
+                )
+                .child(
+                    text("precept skill --out <skills>/precept-connect")
+                        .font_family(crate::ui::fonts::UI_MONO)
+                        .text_size(px(scale::text::CAPTION))
+                        .text_color(move || palette(model).text),
+                ),
+        );
 
     view().gap_6().child(harnesses_section).child(repo_section)
 }
