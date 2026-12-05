@@ -61,24 +61,13 @@ impl Model {
                 json!({"path":self.operator.path,"remember":self.operator.remember}),
                 None,
             ),
-            "enable" if info.selected && !info.write_enabled => {
-                let Some(b) = &info.binding else {
-                    return false;
-                };
-                (
-                    "profile.write.enable",
-                    json!({"profile_id":b.profile_id,"generation":b.generation,"confirm":true}),
-                    None,
-                )
-            }
-            "disable" if info.write_enabled => ("profile.write.disable", json!({}), None),
-            "import" if info.write_enabled => {
+            "import" if info.selected => {
                 let Some(review) = import::prepare(self, operation_id) else {
                     return false;
                 };
                 review
             }
-            "batch_confirm" | "batch_reject" if info.write_enabled => {
+            "batch_confirm" | "batch_reject" if info.selected => {
                 let Some(binding) = info.binding.clone() else {
                     return false;
                 };
@@ -124,7 +113,7 @@ impl Model {
             }
             "suggest" | "confirm" | "reject" | "deprecate" | "delete" | "switch_on"
             | "switch_off" | "revise"
-                if info.write_enabled =>
+                if info.selected =>
             {
                 let Some(binding) = info.binding.clone() else {
                     return false;
@@ -324,15 +313,9 @@ impl Model {
         {
             return None;
         }
-        // A locally revoked write grant refuses a prepared mutation before any
+        // A Profile no longer selected refuses a prepared mutation before any
         // submit. An absent info (uncertain outcome) stays daemon-authoritative.
-        if review.mutation.is_some()
-            && self
-                .operator
-                .info
-                .as_ref()
-                .is_some_and(|i| !i.write_enabled)
-        {
+        if review.mutation.is_some() && self.operator.info.as_ref().is_some_and(|i| !i.selected) {
             return None;
         }
         // A destructive apply rechecks the arm at submit time: a cleared or

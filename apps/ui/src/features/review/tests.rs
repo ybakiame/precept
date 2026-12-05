@@ -59,7 +59,6 @@ fn queue_model() -> Model {
     m.operator.info = Some(ProfileInfo {
         selected: true,
         binding: Some(binding()),
-        write_enabled: true,
         ..Default::default()
     });
     m.operator.queue = Some(ReviewQueue {

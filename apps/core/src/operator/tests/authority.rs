@@ -24,13 +24,11 @@ fn no_implicit_grant_or_cross_target_writes() {
     assert!(m.operator_read("profile.info").is_some());
     m.operator.busy = false;
     m.connection = local;
-    m.operator.info.as_mut().unwrap().write_enabled = false;
+    m.operator.info.as_mut().unwrap().selected = false;
     assert!(!m.operator_review("confirm", "synthetic-op"));
-    assert!(m.operator_review("enable", "synthetic-op"));
-    assert!(!m.operator.info.as_ref().unwrap().write_enabled);
-    let request = m.operator_confirm().unwrap();
-    assert_eq!(request.method, "profile.write.enable");
-    assert!(request.mutation.is_none());
+    // There is no separate write switch to turn on.
+    assert!(!m.operator_review("enable", "synthetic-op"));
+    assert!(!m.operator_review("disable", "synthetic-op"));
 }
 #[test]
 fn an_unsubmitted_retry_keeps_the_uncertainty_and_the_exact_request() {
@@ -138,16 +136,7 @@ fn malformed_preview_and_wrong_scope_fail_closed() {
     assert_eq!(m.operator.error.as_deref(), Some("InvalidRequest"));
 }
 #[test]
-fn disable_ack_and_explicit_denial_never_report_success() {
-    let mut m = model();
-    assert!(m.operator_review("disable", "unused"));
-    let r = m.operator_confirm().unwrap();
-    assert!(
-        m.operator.info.as_ref().unwrap().write_enabled,
-        "not disabled until ack"
-    );
-    assert!(m.complete_operator(&r, Ok(json!({"write_enabled":false}))));
-    assert!(!m.operator.info.as_ref().unwrap().write_enabled);
+fn explicit_denial_never_reports_success() {
     for error in [
         "Unauthorized",
         "Busy",
@@ -185,13 +174,12 @@ fn set_up_profile_reads_never_fence_an_in_flight_workspace_request() {
     let read = m.operator_read("profile.info").unwrap();
     // The Set-up pages record their own Profile state while it is in flight.
     *m.profile_info = m.operator.info.clone();
-    m.profile_info.as_mut().unwrap().write_enabled =
-        !m.operator.info.as_ref().unwrap().write_enabled;
+    m.profile_info.as_mut().unwrap().remembered = !m.operator.info.as_ref().unwrap().remembered;
     assert!(
         m.operator_current(&read),
         "the workspace reply still settles"
     );
     // Whereas changing the workspace's own observation does fence it.
-    m.operator.info.as_mut().unwrap().write_enabled ^= true;
+    m.operator.info.as_mut().unwrap().remembered ^= true;
     assert!(!m.operator_current(&read));
 }

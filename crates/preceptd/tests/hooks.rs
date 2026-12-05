@@ -43,7 +43,7 @@ fn run_with(cmd: &str, input: &Value) -> String {
 #[test]
 fn hooks_switch_on_brief_inside_the_project_only_and_switch_off() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     let status = f
         .daemon
@@ -139,7 +139,7 @@ fn hooks_switch_on_brief_inside_the_project_only_and_switch_off() {
 #[test]
 fn one_mcp_entry_per_client_serves_the_project_of_the_session_folder() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     f.register(&b, "beta");
     // An older per-project entry is removed by the switch.
@@ -451,7 +451,7 @@ fn gate_command(f: &Fixture, vendor: &str) -> String {
 #[test]
 fn the_gate_denies_calls_that_break_a_committed_hard_rule_only_while_switched_on() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     let root = f.temp.path().join("alpha");
     git(&root, &["init", "-q"]);
@@ -598,7 +598,7 @@ fn the_gate_denies_calls_that_break_a_committed_hard_rule_only_while_switched_on
 #[test]
 fn reading_a_document_whose_committed_claims_fail_warns_the_agent() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     let root = f.temp.path().join("alpha");
     git(&root, &["init", "-q"]);
@@ -686,7 +686,7 @@ fn reading_a_document_whose_committed_claims_fail_warns_the_agent() {
 #[test]
 fn prompt_hook_status_apply_and_refresh_follow_the_catalog() {
     let f = Fixture::created();
-    let binding = f.daemon.enable();
+    let binding = f.daemon.binding();
     f.register(&binding, "alpha");
     let status = || {
         f.daemon
@@ -770,7 +770,7 @@ fn integration_reads_find_the_windows_home_without_home_var() {
     daemon
         .control("profile.create", json!({"path": db}))
         .unwrap();
-    let b = daemon.enable();
+    let b = daemon.binding();
     daemon
         .mutate(
             &b,
@@ -801,7 +801,7 @@ fn integration_reads_find_the_windows_home_without_home_var() {
 #[test]
 fn entries_left_by_a_moved_installation_are_previewed_and_refreshed_in_one_write() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     // An entry written by an earlier installation whose programs are gone,
     // beside a hook of another tool that must stay as it is.
@@ -887,7 +887,7 @@ fn entries_left_by_a_moved_installation_are_previewed_and_refreshed_in_one_write
 #[test]
 fn qoder_refresh_never_reuses_an_unpreviewed_user_digest_after_cleanup_conflict() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     f.register(&b, "beta");
     let settings = f.temp.path().join(".qoder/settings.json");
@@ -957,7 +957,7 @@ fn qoder_refresh_never_reuses_an_unpreviewed_user_digest_after_cleanup_conflict(
 #[test]
 fn qoder_refresh_retries_pending_cleanup_for_a_current_project_entry() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     let launch = f
         .daemon
@@ -1017,7 +1017,7 @@ fn qoder_refresh_retries_pending_cleanup_for_a_current_project_entry() {
 #[test]
 fn qoder_project_mcp_migrates_user_entries_and_refreshes_without_self_conflict() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     let stale_hook = "/old/usr/bin/precept-hook --vendor qoder --project alpha --root /x --runtime-dir /x --endpoint /x --capability-file /x";
     let settings = f.temp.path().join(".qoder/settings.json");
@@ -1143,7 +1143,7 @@ fn qoder_project_mcp_migrates_user_entries_and_refreshes_without_self_conflict()
 #[test]
 fn mcp_entry_without_agent_is_reported_outdated_and_refreshed() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     let launch = f
         .daemon

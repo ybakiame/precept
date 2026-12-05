@@ -87,7 +87,7 @@ The first launch without a saved connection opens an independent **launch guide*
 instead of the workspace shell. It presents four ordered steps: Connection,
 Profile, one Workspace and optional Agent access. The first three must be observed
 complete before Finish; Agent sharing may be deferred. The guide reuses the normal
-setup actions and their explicit write grants, creates nothing on its own and may
+setup actions, creates nothing on its own and may
 be skipped at any time. Completing or skipping records presentation state only.
 Runtime checks offers **Reopen launch guide…** at the first incomplete required
 step.
@@ -126,7 +126,7 @@ Organize navigation around two main groups plus utilities:
   is active).
   **Runtime checks** unites **Connection** and **Profile** as two step
   tabs with live completion indicators and a one-line status sentence first
-  (for example `Connected to archlinux · Profile selected · writes on`).
+  (for example `Connected to archlinux · Profile selected`).
   Connection presents its target choices and checks as hairline lists with check
   icons and words for OK states (and status dots for warnings or errors);
   **Check again** and **Advanced** sit beside the Checks heading, **Daemon
@@ -204,7 +204,7 @@ target.
 
 Add one existing checkout through an OS folder chooser or explicit path field. The
 daemon checks the chosen path and returns a fixed reason; Check, Add and Remove are
-distinct states. Add requires the appropriate Profile write grant. Removing a
+distinct states. Add requires a selected Profile. Removing a
 project is destructive confirmation and does not claim to erase its Profile
 records.
 
@@ -266,9 +266,8 @@ Rule lint's secondary explanatory copy lives in info popovers rather than
 dense banners.
 
 Below project sharing, the suggestion switch's info popover notes that
-suggestions need writes on and stay inactive until confirmed in Review (where
-they carry the `agent` origin badge); Doctor reports the switch and warns when
-writes are off.
+suggestions stay inactive until confirmed in Review (where they carry the
+`agent` origin badge); Doctor reports the switch.
 
 **Sessions** (under **Activity**) lists the selected project's work sessions as
 hairline rows. The open and closed counts and **Show closed** sit beside the
@@ -340,7 +339,7 @@ their owner-only checks. File selection is bound to the originating Profile,
 connection, page and picker generation. No existing output is overwritten.
 
 The first explicit export or import may initialize a device's daemon-owned sync
-identity through OperatorWrite. It never creates or changes the selected Profile.
+identity through an Operator write. It never creates or changes the selected Profile.
 An existing identity, its trust list and local preferences are preserved. Password
 imports may cross independent owners, but successful decryption and an enclosed
 signature are not claims of sender identity. The preview explains that the
@@ -356,7 +355,7 @@ shown as deletion; only an explicit tombstone is described as a delete. Version
 clocks survive a round trip so independent edits can merge in both directions.
 
 Apply names the selected keys and their conflict choices before one Profile-
-scoped OperatorWrite request. Exact operation ids and destination versions remain
+scoped Operator request. Exact operation ids and destination versions remain
 in the guarded request and CLI templates rather than the ordinary form. Passwords remain transient,
 are masked in native accessibility, and are never persisted in settings, templates,
 logs or the app's clipboard. Form passwords are cleared on success, page exit or
@@ -366,10 +365,6 @@ its exact encrypted file, local versions, selections, commit, operation id and
 password for deliberate identical retry. New file imports are disabled until it
 settles or is explicitly aborted. Changed inputs require a fresh preview. Abort
 reports whether a receipt settled or a proven-uncommitted operation was discarded.
-Writes are restored only for a remembered startup Profile after explicit operator
-enablement and an exact profile_id/generation match. An identity mismatch stays
-read-only and is explained in Profile and Doctor. Disabling writes or forgetting
-startup clears restoration.
 
 ### Preferences and review
 

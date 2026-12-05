@@ -50,8 +50,10 @@ contracts. Code/contract disagreements require explicit human resolution.
   private `precept-write` implementation. `precept-store` remains read-only.
 - UI, `precept`, MCP and agents never receive writable SQLite connections or raw
   SQL access. There is no daemon-unavailable direct-write fallback.
-- Operator writes require a separately versioned, typed, profile-scoped local IPC
-  capability. Operator read grants do not imply write authority.
+- Operator writes travel only over the authenticated local Operator capability as
+  typed, versioned requests bound to the selected Profile's identity and the
+  daemon's write-owner epoch; a request bound to another Profile or an earlier
+  epoch is refused. Agent capabilities never carry operator writes.
 - MCP tools are project-bound; tool arguments never widen scope. Agents may read
   and, with the operator-granted `propose` capability, create suggestions and
   their own session records. No agent, prompt or session record can confirm, reject,
@@ -59,12 +61,10 @@ contracts. Code/contract disagreements require explicit human resolution.
   integration.
 - Profile creation and selection are explicit operator actions. Never discover,
   adopt, migrate, reset, delete or overwrite a Profile automatically. Startup
-  selection occurs only for the explicitly requested path. Only an operator's
-  explicit write enablement for that remembered Profile is restored on later
-  runs, and only while its saved profile_id and generation match exactly;
-  otherwise the Profile stays read-only. Disabling writes or forgetting startup
-  clears restoration, and no write token is persisted.
-- Projects live in daemon-private state and change only through operator-write
+  selection occurs only for the explicitly requested path. The daemon owns
+  writes to the Profile it selected for as long as it runs; no write token is
+  persisted.
+- Projects live in daemon-private state and change only through operator
   `project.add` / `project.remove` after a daemon-side check of the chosen path.
   No GUI, bridge or agent scans directories.
 - Rule proposals, including automatically mined ones, start as suggested.

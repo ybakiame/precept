@@ -31,7 +31,7 @@ fn write_call(fixture: &support::Fixture, method: &str, params: Value) -> Value 
     fixture
         .daemon
         .call(
-            &fixture.daemon.credential("operator-write.cap"),
+            &fixture.daemon.credential("operator.cap"),
             method,
             bound_params(fixture, params),
         )
@@ -60,8 +60,8 @@ fn pair() -> (
 ) {
     let a = support::Fixture::created();
     let b = support::Fixture::created();
-    let _ = a.daemon.enable();
-    let _ = b.daemon.enable();
+    let _ = a.daemon.binding();
+    let _ = b.daemon.binding();
     let a_invitation: PersonalSyncInvitation =
         serde_json::from_value(write_call(&a, "profile.sync.init", json!({}))).unwrap();
     let b_invitation: PersonalSyncInvitation = serde_json::from_value(write_call(
@@ -71,12 +71,6 @@ fn pair() -> (
     ))
     .unwrap();
     write_call(&a, "profile.sync.trust", trust_params(&b_invitation));
-    a.daemon
-        .control("profile.write.disable", json!({}))
-        .unwrap();
-    b.daemon
-        .control("profile.write.disable", json!({}))
-        .unwrap();
     (a, b, a_invitation, b_invitation)
 }
 
@@ -318,7 +312,7 @@ fn confirmed(fixture: &support::Fixture, key: &str) -> Option<Value> {
 #[test]
 fn paired_devices_round_trip_disabled_entries_and_replay_without_duplicates() {
     let (a, b, a_invitation, b_invitation) = pair();
-    let a_binding = a.daemon.enable();
+    let a_binding = a.daemon.binding();
     confirm_global(&a, &a_binding, "tone", "Concise answers.", true);
     confirm_global(&a, &a_binding, "quiet", "No filler.", false);
     let envelope = export(&a, &b_invitation.age_recipient);
@@ -326,7 +320,7 @@ fn paired_devices_round_trip_disabled_entries_and_replay_without_duplicates() {
     assert_eq!(preview.items.len(), 2);
     assert!(preview.items.iter().all(|item| item.selected));
 
-    let _ = b.daemon.enable();
+    let _ = b.daemon.binding();
     let submit = submission(&preview, &envelope, None, operation("import"));
     let result = apply(&b, submit.clone());
     assert_eq!(result["changed"], 2);
@@ -353,14 +347,14 @@ fn paired_devices_round_trip_disabled_entries_and_replay_without_duplicates() {
 #[test]
 fn selective_import_can_resume_and_tombstones_delete_only_the_named_key() {
     let (a, b, _, b_invitation) = pair();
-    let a_binding = a.daemon.enable();
+    let a_binding = a.daemon.binding();
     confirm_global(&a, &a_binding, "one", "First.", true);
     confirm_global(&a, &a_binding, "two", "Second.", true);
     let envelope = export(&a, &b_invitation.age_recipient);
     let preview = open_preview(&b, &envelope);
     let mut first = submission(&preview, &envelope, None, operation("partial"));
     first.selections.retain(|selection| selection.key == "two");
-    let _ = b.daemon.enable();
+    let _ = b.daemon.binding();
     apply(&b, first);
     assert!(confirmed(&b, "one").is_none());
     assert!(confirmed(&b, "two").is_some());
@@ -423,31 +417,32 @@ fn selective_import_can_resume_and_tombstones_delete_only_the_named_key() {
 #[test]
 fn authority_tampering_and_revocation_are_refused() {
     let (a, b, _, b_invitation) = pair();
-    let a_binding = a.daemon.enable();
+    let a_binding = a.daemon.binding();
     confirm_global(&a, &a_binding, "tone", "Concise.", true);
     let envelope = export(&a, &b_invitation.age_recipient);
     let preview = open_preview(&b, &envelope);
-    assert!(
-        std::fs::symlink_metadata(b.daemon.location.runtime_dir.join("operator-write.cap"))
-            .is_err()
-    );
+    let device = a.daemon.control("profile.sync.status", json!({})).unwrap()["device_id"].clone();
+    // Agents never send sync writes.
+    let agent = b.daemon.credential("agent-alpha.cap");
+    for (method, params) in [
+        ("profile.sync.revoke", json!({"device_id":device})),
+        ("profile.sync.apply", json!({})),
+    ] {
+        assert_eq!(
+            b.daemon.call(&agent, method, params),
+            Err(Error::Unauthorized)
+        );
+    }
+    // A write bound to another Profile is refused.
     assert_eq!(
         b.daemon.call(
             &b.daemon.credential("operator.cap"),
             "profile.sync.revoke",
-            json!({"device_id":a.daemon.control("profile.sync.status", json!({})).unwrap()["device_id"]}),
+            json!({"device_id":device,"expected_binding":{
+                "profile_id":a_binding.profile_id,"generation":a_binding.generation}}),
         ),
         Err(Error::Unauthorized)
     );
-    assert_eq!(
-        b.daemon.call(
-            &b.daemon.credential("operator.cap"),
-            "profile.sync.apply",
-            json!({}),
-        ),
-        Err(Error::Unauthorized)
-    );
-    let _ = b.daemon.enable();
     let attacker = precept_sync::generate_identity_for_owner(&b_invitation.owner_id).unwrap();
     let attacker = precept_sync::invitation(&attacker).unwrap();
     let mut forged_pair = trust_params(&attacker);
@@ -455,7 +450,7 @@ fn authority_tampering_and_revocation_are_refused() {
         json!(precept_sync::invitation_fingerprint(&b_invitation).unwrap());
     assert_eq!(
         b.daemon.call(
-            &b.daemon.credential("operator-write.cap"),
+            &b.daemon.credential("operator.cap"),
             "profile.sync.trust",
             bound_params(&b, forged_pair),
         ),
@@ -465,19 +460,11 @@ fn authority_tampering_and_revocation_are_refused() {
     forged.envelope.ciphertext.push('x');
     assert_eq!(
         b.daemon.call(
-            &b.daemon.credential("operator-write.cap"),
+            &b.daemon.credential("operator.cap"),
             "profile.sync.apply",
             bound_params(&b, serde_json::to_value(forged).unwrap()),
         ),
         Err(Error::InvalidRequest)
-    );
-    assert_eq!(
-        b.daemon.call(
-            &b.daemon.credential("operator-write.cap"),
-            "profile.sync.status",
-            json!({}),
-        ),
-        Err(Error::Unauthorized)
     );
 
     let mut tampered = envelope.clone();
@@ -500,8 +487,8 @@ fn authority_tampering_and_revocation_are_refused() {
 #[test]
 fn conflict_keep_local_advances_the_clock_and_does_not_prompt_again() {
     let (a, b, a_invitation, b_invitation) = pair();
-    let a_binding = a.daemon.enable();
-    let b_binding = b.daemon.enable();
+    let a_binding = a.daemon.binding();
+    let b_binding = b.daemon.binding();
     confirm_global(&a, &a_binding, "tone", "initial", true);
     let envelope = export(&a, &b_invitation.age_recipient);
     apply(
@@ -543,8 +530,8 @@ fn conflict_keep_local_advances_the_clock_and_does_not_prompt_again() {
 #[test]
 fn a_local_edit_after_preview_refuses_the_stale_apply() {
     let (a, b, _, b_invitation) = pair();
-    let a_binding = a.daemon.enable();
-    let b_binding = b.daemon.enable();
+    let a_binding = a.daemon.binding();
+    let b_binding = b.daemon.binding();
     confirm_global(&a, &a_binding, "tone", "remote", true);
     let envelope = export(&a, &b_invitation.age_recipient);
     let preview = open_preview(&b, &envelope);
@@ -552,7 +539,7 @@ fn a_local_edit_after_preview_refuses_the_stale_apply() {
     let submit = submission(&preview, &envelope, None, operation("stale"));
     assert_eq!(
         b.daemon.call(
-            &b.daemon.credential("operator-write.cap"),
+            &b.daemon.credential("operator.cap"),
             "profile.sync.apply",
             bound_params(&b, serde_json::to_value(submit).unwrap()),
         ),
@@ -563,11 +550,11 @@ fn a_local_edit_after_preview_refuses_the_stale_apply() {
 #[test]
 fn sync_requests_refuse_a_different_profile_binding() {
     let fixture = support::Fixture::created();
-    fixture.daemon.enable();
+    fixture.daemon.binding();
     let wrong = json!({"profile_id":"f".repeat(32),"generation":"e".repeat(32)});
     assert_eq!(
         fixture.daemon.call(
-            &fixture.daemon.credential("operator-write.cap"),
+            &fixture.daemon.credential("operator.cap"),
             "profile.sync.export",
             json!({"recipient":null,"passphrase":null,"keys":null,"expected_binding":wrong}),
         ),
@@ -588,7 +575,7 @@ fn identity_and_trust_survive_a_daemon_restart() {
     a.daemon
         .control("profile.create", json!({"path":a.db,"remember":true}))
         .unwrap();
-    let _ = a.daemon.enable();
+    let _ = a.daemon.binding();
     write_call(&a, "profile.sync.init", json!({}));
     let before: Value = a.daemon.control("profile.sync.status", json!({})).unwrap();
     let base = a.temp.path().to_path_buf();
@@ -604,8 +591,8 @@ fn identity_and_trust_survive_a_daemon_restart() {
 #[test]
 fn rotated_keys_replace_trust_only_after_explicit_revocation() {
     let (a, b, _, b_invitation) = pair();
-    let a_binding = a.daemon.enable();
-    let _ = b.daemon.enable();
+    let a_binding = a.daemon.binding();
+    let _ = b.daemon.binding();
     confirm_global(&a, &a_binding, "tone", "Rotated.", true);
     let rotated: PersonalSyncInvitation =
         serde_json::from_value(write_call(&a, "profile.sync.rotate", json!({}))).unwrap();
@@ -613,7 +600,7 @@ fn rotated_keys_replace_trust_only_after_explicit_revocation() {
         a.daemon.control("profile.sync.status", json!({})).unwrap()["device_id"].clone();
     assert_eq!(
         b.daemon.call(
-            &b.daemon.credential("operator-write.cap"),
+            &b.daemon.credential("operator.cap"),
             "profile.sync.trust",
             bound_params(&b, trust_params(&rotated)),
         ),
@@ -633,7 +620,7 @@ fn rotated_keys_replace_trust_only_after_explicit_revocation() {
 #[test]
 fn passphrase_bundles_use_the_same_sender_trust_and_apply_path() {
     let (a, b, _, _) = pair();
-    let a_binding = a.daemon.enable();
+    let a_binding = a.daemon.binding();
     confirm_global(&a, &a_binding, "tone", "passphrase", true);
     let passphrase = "correct horse battery staple";
     let envelope = write_call(
@@ -645,7 +632,7 @@ fn passphrase_bundles_use_the_same_sender_trust_and_apply_path() {
         preview_call(&b, json!({"envelope":envelope,"passphrase":passphrase})).unwrap(),
     )
     .unwrap();
-    let _ = b.daemon.enable();
+    let _ = b.daemon.binding();
     apply(
         &b,
         submission(
@@ -662,8 +649,8 @@ fn passphrase_bundles_use_the_same_sender_trust_and_apply_path() {
 fn independent_devices_merge_password_files_in_both_directions_without_changing_identity() {
     let home = support::Fixture::created();
     let work = support::Fixture::created();
-    let home_binding = home.daemon.enable();
-    let work_binding = work.daemon.enable();
+    let home_binding = home.daemon.binding();
+    let work_binding = work.daemon.binding();
     confirm_global(&home, &home_binding, "home-only", "Home.", true);
     confirm_global(&home, &home_binding, "shared", "Home version.", true);
     confirm_global(&work, &work_binding, "work-only", "Work.", true);
@@ -777,8 +764,8 @@ fn deleting_an_imported_preference_does_not_prevent_daemon_restart() {
             json!({"path":destination.db,"remember":true}),
         )
         .unwrap();
-    let source_binding = source.daemon.enable();
-    let destination_binding = destination.daemon.enable();
+    let source_binding = source.daemon.binding();
+    let destination_binding = destination.daemon.binding();
     confirm_global(&source, &source_binding, "imported", "Imported.", true);
     write_call(&destination, "profile.sync.init", json!({}));
     let password = "synthetic-restart-password";
@@ -822,7 +809,7 @@ fn deleting_an_imported_preference_does_not_prevent_daemon_restart() {
 #[test]
 fn direct_writer_sync_commands_cannot_bypass_sidecar_recovery() {
     let (a, _, _, _) = pair();
-    let binding = a.daemon.enable();
+    let binding = a.daemon.binding();
     let content = PersonalSyncContent {
         key: "tone".into(),
         value: "Concise.".into(),

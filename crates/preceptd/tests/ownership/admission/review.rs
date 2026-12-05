@@ -8,7 +8,7 @@ use serde_json::json;
 #[test]
 fn review_queue_inspect_and_digest_binding_are_exact_and_operator_only() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     f.register(&b, "beta");
     for i in 0..14 {
@@ -194,7 +194,7 @@ fn review_queue_inspect_and_digest_binding_are_exact_and_operator_only() {
             .iter()
             .all(|r| r["id"] != 1 && r["id"] != 2)
     );
-    for name in ["agent-alpha.cap", "operator-write.cap"] {
+    for name in ["agent-alpha.cap"] {
         let cap = f.daemon.credential(name);
         for (method, params) in [
             ("profile.review.queue", json!({"scope":global,"after_id":0})),

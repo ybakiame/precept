@@ -129,7 +129,7 @@ No default DB, user auth, external project or model is accessed. Exact children
 are reaped before their owned temporary files are removed. A crash can leave owned
 temporary artifacts; never clean unrelated directories or retained credentials.
 
-The default run retains the S2 create/grant/Busy, exact review/delete,
+The default run retains the S2 create/Busy, exact review/delete,
 keyboard, locale and restoration flow, then runs independent fresh S3 fixtures.
 A failed fixture is recorded and reaped without suppressing later independent
 cells.
@@ -140,10 +140,10 @@ cells.
 | Exact row/provenance, Confirm/Reject/Deprecate/Delete, peer demotion, bounded history | Retained real Alt/Tab/Enter/Space flow; exact daemon inspect and decision/receipt checks; valid lifecycle history is at most two rows, never fabricated to reach eight |
 | Wrong ID, blind Enter, Escape/reopen, exact ID, deletion privacy | Native destructive modal and native initial-focus/retype probes; unchanged transaction sequence for refusals; deleted inspect is NotFound and observed delete receipt is identity-only |
 | Selection, scope, project, live source, draft source, target | Real selection/field/navigation/settings input invalidates inspected or prepared authority; independent CLI checks no transaction. Scope controls are concealed while prepared, so scope switching exercises a current exact inspection, not a fictional reachable prepared control |
-| Epoch, revocation, status/CAS | Independent CLI changes grant epoch, revokes between inspect/apply or rejects the prepared target; actual UI apply refuses and CLI proves no unintended transaction |
+| Epoch, status/CAS | A contained relay sends the prepared mutation under another owner epoch, or the independent CLI rejects the prepared target; actual UI apply refuses and CLI proves no unintended transaction |
 | Generation binding | Contained relay changes only the generation in an actual UI mutation; the real daemon refuses Unauthorized before writer admission. This is process-level fault injection, not typing or an in-place generation change |
 | Delayed read after navigation | Relay holds a real inspect reply until actual project navigation, then releases it within the existing read deadline; UI discards the old inspected identity |
-| OutcomeUnknown, no automatic replay, exact replay, changed bytes, stale epoch | Relay consumes a real committed Confirm reply. A bounded 500 ms observation records exactly one submission/decision. Actual explicit retry hashes immutable params/operation ID, compares the original receipt and unchanged decision history; a contained changed-channel request returns real IdempotencyConflict; an independently advanced epoch refuses old retry |
+| OutcomeUnknown, no automatic replay, exact replay, changed bytes, stale epoch | Relay consumes a real committed Confirm reply. A bounded 500 ms observation records exactly one submission/decision. Actual explicit retry hashes immutable params/operation ID, compares the original receipt and unchanged decision history; a contained changed-channel request returns real IdempotencyConflict; a retry relayed under another epoch is refused |
 | EN/zh-CN × Light/Dark × compact/large | Real settings/language input and owned captures for every combination; no headless or callback substitute |
 
 `ledger.json` declares every required cell as PASS/FAIL/BLOCKED/NOT_RUN and
@@ -185,9 +185,9 @@ For deletion, Desktop waits for native `on_open` with a mounted initial-focus
 reference, not merely an armed model flag. Input waits require fresh retype-length
 and readiness probes; no typed ID or proposal value is logged. It cancels
 the destructive tier with Escape, retain the workspace and reopen with fresh consent.
-The locale pass re-reads retained content/history in zh-CN, then explicitly enables
-the synthetic grant, reloads selection/inspection in its new epoch, and exercises
-compact wrong-ID refusal without a preference write. GUI startup logs the owned
+The locale pass re-reads retained content/history in zh-CN, reloads
+selection/inspection, and exercises compact wrong-ID refusal without a preference
+write. GUI startup logs the owned
 PID and title nonce.
 
 Owned captures use a two-second composition/nonuniform-frame readiness budget;

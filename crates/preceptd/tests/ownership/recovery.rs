@@ -26,7 +26,6 @@ fn missing_legacy_and_unsafe_startup_never_create_or_repair() {
         let info = d.control("profile.info", json!({})).unwrap();
         assert_eq!(info["selected"], false, "{n}");
         assert!(info["startup_failure"].is_string(), "{n}: {info}");
-        assert_eq!(info["write_enabled"], false);
         d.kill();
         assert!(
             fs::read(path).ok() == before,
@@ -86,8 +85,8 @@ fn missing_legacy_and_unsafe_startup_never_create_or_repair() {
 #[test]
 fn real_ipc_disconnected_response_preserves_same_epoch_receipt_replay_and_v1_refusal() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
-    let write = f.daemon.credential("operator-write.cap");
+    let b = f.daemon.binding();
+    let write = f.daemon.credential("operator.cap");
     let token = serde_json::to_value(&write).unwrap()["token"].clone();
     let payload = request(&b, "lost-response", suggest());
     f.daemon.runtime.block_on(async {

@@ -36,7 +36,6 @@ pub const CELLS: &[&str] = &[
     "status-change",
     "stale-revision",
     "altered-digest",
-    "revoke-inspect-apply",
     "disconnect",
     "delayed-read-navigation",
     "unknown-no-auto-replay",

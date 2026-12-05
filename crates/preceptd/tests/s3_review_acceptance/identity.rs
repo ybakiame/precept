@@ -29,7 +29,7 @@ fn directory_link(target: &Path, link: &Path) {
 #[test]
 fn s3_symlink_or_junction_swapped_root_and_foreign_registration_refuse() {
     let f = Fixture::created();
-    let binding = f.daemon.enable();
+    let binding = f.daemon.binding();
     f.register(&binding, "alpha");
     let alpha = f.temp.path().join("alpha");
     let beta = f.temp.path().join("beta");
@@ -80,7 +80,7 @@ fn s3_symlink_or_junction_swapped_root_and_foreign_registration_refuse() {
 fn s3_contained_identity_corruption_never_rebinds_an_existing_writer() {
     for field in ["profile_id", "generation"] {
         let f = Fixture::created();
-        let binding = f.daemon.enable();
+        let binding = f.daemon.binding();
         let original = if field == "profile_id" {
             &binding.profile_id
         } else {

@@ -68,34 +68,7 @@ fn profile(m: &Model) -> Vec<Check> {
             Some(Fix::Profile),
         )
     };
-    let writes = if info.write_enabled {
-        check(
-            Msg::DoctorWrites,
-            Level::Ok,
-            m.word(Msg::DoctorWritesOn),
-            None,
-        )
-    } else if let Some(reason) = &info.write_restore_failure {
-        let message = if reason == "identity_mismatch" {
-            Msg::DoctorWriteRestoreIdentityMismatch
-        } else {
-            Msg::DoctorWriteRestoreFailed
-        };
-        check(
-            Msg::DoctorWrites,
-            Level::Attention,
-            m.word(message),
-            Some(Fix::Profile),
-        )
-    } else {
-        check(
-            Msg::DoctorWrites,
-            Level::Off,
-            m.word(Msg::DoctorWritesOff),
-            Some(Fix::Profile),
-        )
-    };
-    vec![selected, writes]
+    vec![selected]
 }
 
 fn workspace(m: &Model) -> Vec<Check> {
@@ -160,21 +133,14 @@ fn workspace(m: &Model) -> Vec<Check> {
             Some(Fix::Agents),
         )
     };
-    let writes = m.profile_info.as_ref().map(|i| i.write_enabled);
-    let suggest = match (entry.propose, writes) {
-        (false, _) => check(
+    let suggest = match entry.propose {
+        false => check(
             Msg::DoctorSuggest,
             Level::Off,
             m.word(Msg::DoctorSuggestOff),
             Some(Fix::Agents),
         ),
-        (true, Some(false)) => check(
-            Msg::DoctorSuggest,
-            Level::Attention,
-            m.word(Msg::DoctorSuggestWritesOff),
-            Some(Fix::Profile),
-        ),
-        (true, _) => check(
+        true => check(
             Msg::DoctorSuggest,
             Level::Ok,
             m.word(Msg::DoctorSuggestOn),

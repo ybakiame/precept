@@ -77,7 +77,7 @@ fn prompt_correction_matches_locally_and_sends_only_a_title_index_read() {
     use std::time::Duration;
 
     let f = Fixture::created();
-    let binding = f.daemon.enable();
+    let binding = f.daemon.binding();
     f.register(&binding, "alpha");
     f.daemon
         .control("project.propose", json!({"name":"alpha","enabled":true}))
@@ -240,7 +240,7 @@ fn prompt_correction_matches_locally_and_sends_only_a_title_index_read() {
 #[test]
 fn session_start_briefing_reaches_each_harness_shape_and_fails_open() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     let receipt = f
         .daemon
@@ -416,7 +416,7 @@ fn session_start_briefing_reaches_each_harness_shape_and_fails_open() {
 #[test]
 fn pre_compact_reminds_the_agent_to_keep_its_work_session_current() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     f.daemon
         .control("project.propose", json!({"name":"alpha","enabled":true}))

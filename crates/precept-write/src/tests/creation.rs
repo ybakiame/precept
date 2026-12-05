@@ -49,12 +49,7 @@ fn explicit_creation_never_overwrites_existing_objects_or_sidecars() {
         fs::remove_file(target).unwrap();
     }
     assert!(Profile::create(Path::new("relative")).is_err());
-    for name in [
-        "daemon.lock",
-        "operator.cap",
-        "operator-write.cap",
-        "daemon.sock",
-    ] {
+    for name in ["daemon.lock", "operator.cap", "daemon.sock"] {
         assert!(Profile::create(&t.path().join(name)).is_err());
     }
 }
@@ -69,7 +64,6 @@ fn windows_mixed_case_reservations_and_collisions_preserve_neighbors() {
         "Daemon.Lock",
         "DAEMON.SOCK",
         "Operator.Cap",
-        "OPERATOR-Write.CAP",
         ".Precept-Create-synthetic",
         "profile-WaL",
         "profile-ShM",
@@ -83,7 +77,6 @@ fn windows_mixed_case_reservations_and_collisions_preserve_neighbors() {
         "Daemon.Lock",
         "DAEMON.SOCK",
         "Operator.Cap",
-        "OPERATOR-Write.CAP",
         "target-WaL",
         "target-ShM",
         "target-JoUrNaL",

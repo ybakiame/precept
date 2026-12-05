@@ -49,7 +49,7 @@ fn localized_summary(m: &Model, rule: &BuiltinRule) -> String {
 }
 
 fn writes_ready(m: &Model) -> bool {
-    m.live && m.project_add.write_enabled == Some(true) && !m.builtin_busy
+    m.live && !m.builtin_busy
 }
 
 fn apply_builtins(model: Signal<Model>, method: &'static str, params: Value, toast: String) {
@@ -468,8 +468,6 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                         let m = model.get();
                         m.word(if !m.live {
                             Msg::BuiltinOfflineHelp
-                        } else if m.project_add.write_enabled != Some(true) {
-                            Msg::BuiltinWritesOff
                         } else {
                             Msg::BuiltinIntro
                         })

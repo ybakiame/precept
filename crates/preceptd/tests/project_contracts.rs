@@ -57,7 +57,7 @@ fn commit(f: &Fixture) {
 }
 fn setup() -> (Fixture, Binding) {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     f.register(&b, "beta");
     (f, b)
@@ -162,17 +162,6 @@ fn assert_safe(v: &Value) {
 #[test]
 fn operator_rule_lint_is_project_bound_redacted_and_read_only() {
     let (f, _) = setup();
-    assert_eq!(
-        f.daemon.call(
-            &f.daemon.credential("operator-write.cap"),
-            "rules.lint",
-            json!({"project":"alpha"})
-        ),
-        Err(precept_ipc::Error::Unauthorized)
-    );
-    f.daemon
-        .control("profile.write.disable", json!({}))
-        .unwrap();
     assert_eq!(
         f.daemon
             .control("rules.lint", json!({"project":"alpha"}))

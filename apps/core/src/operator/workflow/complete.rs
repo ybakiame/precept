@@ -299,22 +299,10 @@ impl Model {
                     // commit; the receipt alone remains as identity-only proof.
                     self.operator.clear_review_snapshots();
                 }
-                "profile.write.disable" => {
-                    if v.get("write_enabled").and_then(Value::as_bool) != Some(false) {
-                        return Err("OutcomeUnknown");
-                    }
-                    if let Some(info) = &mut self.operator.info {
-                        info.write_enabled = false;
-                    }
-                    self.operator.page = None;
-                    self.operator.clear_review_snapshots();
-                }
                 _ => {
                     let info: ProfileInfo =
                         serde_json::from_value(v).map_err(|_| "InvalidRequest")?;
-                    if info.selected != info.binding.is_some()
-                        || (!info.selected && info.write_enabled)
-                    {
+                    if info.selected != info.binding.is_some() {
                         return Err("InvalidRequest");
                     }
                     if self.operator.info.as_ref().and_then(|i| i.binding.as_ref())

@@ -255,7 +255,6 @@ impl Model {
         self.builtin_recommend_preview.clear();
         self.profile_setup.busy = false;
         self.profile_setup.error = None;
-        self.project_add.write_enabled = None;
         self.project_add.profile_selected = None;
         // Connecting again to the connection in use keeps the chosen project:
         // only another target or daemon starts from its first project.

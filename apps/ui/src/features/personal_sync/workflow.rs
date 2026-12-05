@@ -11,14 +11,6 @@ use precept_ui_core::{
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
-pub(super) fn writes_on(model: Signal<Model>) -> bool {
-    model
-        .get()
-        .profile_info
-        .as_ref()
-        .is_some_and(|info| info.write_enabled)
-}
-
 pub(super) fn ready(model: Signal<Model>) -> bool {
     let m = model.get();
     m.live
@@ -109,15 +101,7 @@ fn write(
         return;
     }
     let params = scoped_params(params, &guard);
-    if writes_on(model) {
-        write_now(model, guard, method, params, done);
-    } else {
-        crate::features::profile::enable_writes(model, move |model| {
-            if guard.matches(&model.get()) {
-                write_now(model, guard, method, params, done);
-            }
-        });
-    }
+    write_now(model, guard, method, params, done);
 }
 
 fn write_now(
@@ -294,15 +278,7 @@ pub(super) fn apply(model: Signal<Model>, retry: bool) {
     }
     let operation_id = apply.submission.operation_id.clone();
     let params = scoped_params(apply.params(), &guard);
-    if writes_on(model) {
-        apply_now(model, guard, params, operation_id);
-    } else {
-        crate::features::profile::enable_writes(model, move |model| {
-            if guard.matches(&model.get()) {
-                apply_now(model, guard, params, operation_id);
-            }
-        });
-    }
+    apply_now(model, guard, params, operation_id);
 }
 
 fn outcome_unknown(m: &mut Model) {

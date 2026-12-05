@@ -157,12 +157,6 @@ fn agents_notes_are_shown_restored_pinned_and_deleted() {
     let db = f.root.path().join("state/profile.sqlite3");
     precept_ipc::transport::private_dir(db.parent().unwrap(), true).unwrap();
     f.call("profile.create", json!({"path":db})).unwrap();
-    let b = f.info()["binding"].clone();
-    f.call(
-        "profile.write.enable",
-        json!({"profile_id":b["profile_id"],"generation":b["generation"],"confirm":true}),
-    )
-    .unwrap();
     f.register();
     f.call("project.propose", json!({"name":"alpha","enabled":true}))
         .unwrap();

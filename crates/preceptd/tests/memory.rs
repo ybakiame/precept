@@ -16,7 +16,7 @@ use support::*;
 #[test]
 fn replacement_and_dispute_change_delivery_without_erasing_operator_history() {
     let f = Fixture::created();
-    let binding = f.daemon.enable();
+    let binding = f.daemon.binding();
     f.register(&binding, "alpha");
     f.register(&binding, "beta");
     for name in ["alpha", "beta"] {
@@ -138,7 +138,7 @@ fn replacement_and_dispute_change_delivery_without_erasing_operator_history() {
 #[test]
 fn session_start_suggests_titles_matching_current_work() {
     let f = Fixture::created();
-    let binding = f.daemon.enable();
+    let binding = f.daemon.binding();
     f.register(&binding, "alpha");
     f.daemon
         .control("project.propose", json!({"name":"alpha","enabled":true}))
@@ -229,7 +229,7 @@ fn session_start_suggests_titles_matching_current_work() {
 #[test]
 fn agents_keep_project_memory_and_the_operator_governs_it() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     let agent = f.daemon.credential("agent-alpha.cap");
     let call = |method: &str, params: Value| f.daemon.call(&agent, method, params);
@@ -372,7 +372,7 @@ fn agents_keep_project_memory_and_the_operator_governs_it() {
 #[test]
 fn a_note_that_keeps_holding_is_filed_once_as_a_suggested_rule() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     f.daemon
         .control("project.propose", json!({"name":"alpha","enabled":true}))
@@ -424,7 +424,7 @@ fn a_note_that_keeps_holding_is_filed_once_as_a_suggested_rule() {
 #[test]
 fn a_lesson_marks_the_attempt_it_resolves_and_recall_shows_the_counts() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     f.daemon
         .control("project.propose", json!({"name":"alpha","enabled":true}))
@@ -480,7 +480,7 @@ fn a_lesson_marks_the_attempt_it_resolves_and_recall_shows_the_counts() {
 #[test]
 fn memory_upkeep_recoverable_forget_and_tidy_prompt_work_end_to_end() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     f.daemon
         .control("project.propose", json!({"name":"alpha","enabled":true}))
@@ -591,11 +591,6 @@ fn memory_upkeep_recoverable_forget_and_tidy_prompt_work_end_to_end() {
     let request = json!({"project":"alpha","id":dup});
     assert_eq!(
         f.daemon
-            .control("memories.forgotten.restore", request.clone()),
-        Err(Error::Unauthorized)
-    );
-    assert_eq!(
-        f.daemon
             .call(&agent_cred, "memories.forgotten.delete", request),
         Err(Error::Unauthorized)
     );
@@ -603,7 +598,7 @@ fn memory_upkeep_recoverable_forget_and_tidy_prompt_work_end_to_end() {
     let restored = f
         .daemon
         .call(
-            &f.daemon.credential("operator-write.cap"),
+            &f.daemon.credential("operator.cap"),
             "memories.forgotten.restore",
             json!({"project":"alpha","id": dup}),
         )
@@ -625,7 +620,7 @@ fn memory_upkeep_recoverable_forget_and_tidy_prompt_work_end_to_end() {
     );
     f.daemon
         .call(
-            &f.daemon.credential("operator-write.cap"),
+            &f.daemon.credential("operator.cap"),
             "memories.forgotten.delete",
             json!({"project":"alpha","id": dup}),
         )

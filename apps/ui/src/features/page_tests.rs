@@ -229,7 +229,6 @@ fn BuiltinRulesView() -> impl IntoElement {
     let mut initial = Model::fixture();
     initial.live = true;
     initial.section = Section::Rules;
-    initial.project_add.write_enabled = Some(true);
     let snapshot = Arc::make_mut(initial.data.as_mut().unwrap());
     snapshot.directory = vec![precept_ui_core::ProjectEntry {
         name: "alpha".into(),
@@ -1270,7 +1269,6 @@ fn RulesRedesignWorkbench() -> impl IntoElement {
     initial.live = true;
     initial.section = Section::Rules;
     initial.select(0);
-    initial.project_add.write_enabled = Some(true);
     let snapshot = Arc::make_mut(initial.data.as_mut().unwrap());
     snapshot.directory = vec![precept_ui_core::ProjectEntry {
         name: "alpha".into(),
@@ -1943,13 +1941,11 @@ fn setup_model() -> Model {
             generation: "b".repeat(32),
             owner_epoch: 1,
         }),
-        write_enabled: true,
         remembered: true,
         startup_profile: true,
         ..Default::default()
     });
     initial.project_add.profile_selected = Some(true);
-    initial.project_add.write_enabled = Some(true);
     let snapshot = Arc::make_mut(initial.data.as_mut().unwrap());
     snapshot.directory = vec![
         precept_ui_core::ProjectEntry {
@@ -2058,7 +2054,7 @@ fn runtime_setup_is_status_led_listed_keyboard_reachable_and_chinese_fits() {
     let mut app =
         nsh_testing::Headless::start(desktop_config(Root::of::<SetupWorkbench>())).unwrap();
     app.wait_for("Precept is running").unwrap();
-    app.wait_for("Connected to This computer · Profile selected · writes on")
+    app.wait_for("Connected to This computer · Profile selected")
         .unwrap();
     // A local daemon on Windows and macOS has no systemd row and names its
     // executable.
@@ -2108,17 +2104,11 @@ fn runtime_setup_is_status_led_listed_keyboard_reachable_and_chinese_fits() {
     app.wait_for("id:connection.connect").unwrap();
     app.press("id:setup.profile").unwrap();
     app.wait_for("Selected at every daemon start").unwrap();
-    app.wait_for("id:profile.writes").unwrap();
     app.wait_for("id:profile.forget-startup").unwrap();
 
     app.press_key("mod+l").unwrap();
-    app.wait_for("已连接 本机 · 已选择 Profile · 写入已开启")
-        .unwrap();
-    app.wait_for("写入已开启").unwrap();
-    assert_horizontal_fit(
-        &app,
-        &["id:setup.status", "id:setup.profile", "id:profile.writes"],
-    );
+    app.wait_for("已连接 本机 · 已选择 Profile").unwrap();
+    assert_horizontal_fit(&app, &["id:setup.status", "id:setup.profile"]);
 
     let mut app =
         nsh_testing::Headless::start(desktop_config(Root::of::<RuntimeErrorWorkbench>())).unwrap();
@@ -2203,7 +2193,7 @@ fn personal_sync_forms_status_errors_offline_recovery_and_chinese_fit() {
     app.wait_for("Precept is running").unwrap();
     app.press("id:nav.personal-sync").unwrap();
     app.wait_for("Move preferences between devices").unwrap();
-    app.wait_for("Connected to This computer · Profile selected · writes on. Export or import an encrypted preferences file.")
+    app.wait_for("Connected to This computer · Profile selected. Export or import an encrypted preferences file.")
         .unwrap();
     for id in [
         "id:sync.export.password",

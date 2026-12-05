@@ -1,4 +1,4 @@
-use super::actions::{available, disarm, refresh, review, write_grant};
+use super::actions::{available, disarm, refresh, review, writable};
 use super::formatting::{origin_label, scope_label};
 use super::records::status_word;
 use super::*;
@@ -341,7 +341,7 @@ pub(super) fn pick(model: Signal<Model>, r: &PreferenceRecord) -> AnyElement {
                 .into()
         },
         move || model.get().operator.batch.binary_search(&id).is_ok(),
-        move || !write_grant(model) || model.get().operator.busy,
+        move || !writable(model) || model.get().operator.busy,
         move |_| model.update(|m| m.operator.toggle_batch(id)),
     )
     .into_element()
@@ -359,7 +359,7 @@ pub(super) fn batch_bar(model: Signal<Model>) -> impl IntoElement {
                 .into()
         }
     };
-    let ready = move || available(model) && write_grant(model) && !model.get().operator.busy;
+    let ready = move || available(model) && writable(model) && !model.get().operator.busy;
     view()
         .style_when(move || count() == 0, |s| s.hidden())
         .gap_2()

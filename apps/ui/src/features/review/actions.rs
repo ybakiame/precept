@@ -9,13 +9,13 @@ pub(super) fn available(model: Signal<Model>) -> bool {
         && !m.operator.busy
         && !m.operator.outcome_unknown
 }
-pub(super) fn write_grant(model: Signal<Model>) -> bool {
+pub(super) fn writable(model: Signal<Model>) -> bool {
     model
         .get()
         .operator
         .info
         .as_ref()
-        .is_some_and(|i| i.write_enabled)
+        .is_some_and(|i| i.selected)
 }
 pub(super) fn status_is(model: Signal<Model>, status: &str) -> bool {
     model
@@ -181,7 +181,7 @@ pub(super) fn retype_mismatch(model: Signal<Model>) -> bool {
 }
 /// Open the destructive tier for the exact selected record (never auto-armed).
 pub(super) fn open_delete(model: Signal<Model>, delete_open: Signal<bool>) {
-    if !available(model) || !write_grant(model) {
+    if !available(model) || !writable(model) {
         return;
     }
     if !ensure_inspected(model) {
@@ -217,7 +217,7 @@ pub(super) fn disarm(model: Signal<Model>, delete_open: Signal<bool>) {
 /// Prepare the destructive delete only when exactly armed; the shared model
 /// rechecks the arm again at submit. A blind activation prepares nothing.
 pub(super) fn commit_delete(model: Signal<Model>, delete_open: Signal<bool>) {
-    if delete_open.get() && delete_armed(model) && available(model) && write_grant(model) {
+    if delete_open.get() && delete_armed(model) && available(model) && writable(model) {
         review(model, "delete");
         delete_open.set(false);
     }

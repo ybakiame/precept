@@ -11,7 +11,7 @@ mod revocation;
 mod support;
 
 use precept_core::operator::Channel;
-use precept_ipc::{Access, Error};
+use precept_ipc::Error;
 use precept_write::{Command, Expected, Request, Scope};
 use serde_json::{Value, json};
 use std::{

@@ -1,8 +1,8 @@
-use super::workflow::{prepare, ready, writes_on};
+use super::workflow::prepare;
 use crate::*;
 use precept_ui_core::{i18n::Msg, operator::PersonalSyncMerge, personal_sync::*};
 use tokens::palette;
-use ui::{BadgeVariant, ButtonSize, ButtonVariant, badge, button, scale, surface};
+use ui::{BadgeVariant, ButtonVariant, badge, button, scale, surface};
 
 fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
     move || model.get().word(key).into()
@@ -498,12 +498,8 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                             SharedString::from(m.word(Msg::SyncConnectFirst))
                         } else if !m.profile_info.as_ref().is_some_and(|info| info.selected) {
                             m.word(Msg::SyncNoProfile).into()
-                        } else if writes_on(model) {
-                            m.word(Msg::SyncStatusReady)
-                                .replace("{target}", &crate::features::setup::target_name(&m))
-                                .into()
                         } else {
-                            m.word(Msg::SyncStatusWritesOff)
+                            m.word(Msg::SyncStatusReady)
                                 .replace("{target}", &crate::features::setup::target_name(&m))
                                 .into()
                         }
@@ -568,22 +564,6 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                                 .label_fn(word(model, Msg::GoToProfile))
                                 .on_press(move || {
                                     shell::go_setup(model, precept_ui_core::SetupTab::Profile)
-                                }),
-                        ),
-                )
-                .child(
-                    view()
-                        .style_when(move || !ready(model) || writes_on(model), |s| s.hidden())
-                        .accessibility_elements_hidden(move || !ready(model) || writes_on(model))
-                        .child(
-                            button(model, "")
-                                .test_id("sync.enable-writes")
-                                .label_fn(word(model, Msg::SyncEnableWrites))
-                                .size(ButtonSize::Small)
-                                .disabled(move || !ready(model) || model.get().profile_setup.busy)
-                                .loading(move || model.get().profile_setup.busy)
-                                .on_press(move || {
-                                    crate::features::profile::enable_writes(model, |_| {})
                                 }),
                         ),
                 ),

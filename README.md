@@ -120,7 +120,7 @@ cargo build --manifest-path apps/Cargo.toml --workspace \
 With an explicitly started daemon and its `--runtime-dir` / `--endpoint` arguments,
 `precept setup --plan` previews first activation without changing anything, and
 `precept setup` asks before each Profile, project, access or integration change.
-It disables any write grant it enabled by default. Use `precept setup --help` for
+Use `precept setup --help` for
 the available choices.
 
 With the daemon already addressed by `--runtime-dir` and `--endpoint`,
@@ -139,8 +139,8 @@ by all projects (`--enable`, `--disable`, `--recommended`).
 `precept project builtins PROJECT` lists the rule catalog and sets project
 overrides (`--enable`, `--disable`, `--inherit`).
 `precept lint-rules PROJECT` reports redacted, read-only repository-rule diagnostics
-with stable codes and line/column positions. It uses the registered project root,
-requires no write grant, and is also available to the Desktop Rules page.
+with stable codes and line/column positions. It uses the registered project root
+and is also available to the Desktop Rules page.
 
 For manual personal sync, the Desktop exports one password-encrypted `.age` file
 and imports it by selecting the file and entering its password. Preview the exact
@@ -149,7 +149,7 @@ can merge personal preferences without resetting identity or pairing first.
 The file preserves version relationships for changes made on either device;
 import never treats a missing entry as deletion or silently trusts the sender.
 
-For headless use, enable writes for the operator run, then use `precept sync export
+For headless use, run `precept sync export
 --out PREFERENCES.age --passphrase-file PASSWORD.txt` and `precept sync preview
 PREFERENCES.age --passphrase-file PASSWORD.txt --out PREPARED.json`. The password
 file must be private. Export and first import initialize missing device sync state
@@ -165,9 +165,8 @@ passwords are never embedded in prepared templates.
 
 ## Operator model
 
-Create or select a Profile explicitly. Startup selection and write enablement
-are separate choices; a remembered Profile restores writes only after explicit
-operator enablement, while disable/forget clears restoration. The daemon never
+Create or select a Profile explicitly; the daemon writes to the selected Profile
+until it stops. The daemon never
 creates or adopts a Profile by itself. Each release reads exactly its own Profile schema, with no automatic
 discovery, migration, repair or direct-write fallback; move data between releases
 with `precept profile export` and `precept profile import`.
@@ -213,10 +212,10 @@ and update any explicit GUI, shortcut or MCP `--runtime-dir` arguments to
 
 ### Authority and privacy
 
-- Only the native daemon writes Profile state, through typed local IPC and an
-  independent epoch-bound write grant. CLI and UI clients never open writable
+- Only the native daemon writes Profile state, through typed local IPC requests
+  bound to the selected Profile and its write-owner epoch. CLI and UI clients never open writable
   SQLite connections.
-- Operator control, operator writes and agent reads use distinct authority. One grant never implies another.
+- Operators and agents use distinct authority; an agent capability never carries operator writes.
 - Document bodies require explicit opt-in and bounded, allowlisted reads.
 - Agent-reported actions, daemon observations and independent verification are
   different claims. A saved PASS is not a current PASS.

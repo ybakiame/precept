@@ -8,10 +8,7 @@ mod sync;
 
 use crate::state::StateDir;
 use precept_core::repo_fs::{Repository, RootIdentity};
-use precept_ipc::{
-    Error, Location, Result,
-    write_grant::{Grant, Registry},
-};
+use precept_ipc::{Error, Location, Result};
 use precept_write::{
     Scope,
     owner::{Owner, Selected},
@@ -34,8 +31,8 @@ struct State {
     /// (moved while another Profile was selected): unserved until the
     /// operator's `project.register` moves the record.
     moved: BTreeSet<String>,
+    /// The selected Profile's write owner, held from selection until stop.
     owner: Option<Owner>,
-    grant: Option<Arc<Grant>>,
     /// The daemon-owned project set (`projects.json`): name → canonical root.
     projects: Roots,
     /// Persistent identity for every listed entry, including unavailable ones.
@@ -45,8 +42,6 @@ struct State {
     unavailable: Roots,
     /// Why the remembered startup Profile was not selected, if it was not.
     startup_failure: Option<&'static str>,
-    /// Why an explicitly remembered write grant could not be restored.
-    write_restore_failure: Option<&'static str>,
     /// The operator's per-project switches (agents, suggestions, gate).
     switches: crate::state::Switches,
 }
@@ -76,7 +71,6 @@ pub struct Profiles {
     home: Option<PathBuf>,
     state_dir: StateDir,
     sync_lock: Mutex<()>,
-    pub grants: Registry,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -107,13 +101,6 @@ struct AgentsParams {
 struct AddParams {
     name: String,
     root: PathBuf,
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Enable {
-    profile_id: String,
-    generation: String,
-    confirm: bool,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -169,7 +156,7 @@ impl Profiles {
     /// Loads the project set from the state directory. Entries whose root no
     /// longer resolves to the same directory are kept as unavailable; a set
     /// that overlaps the runtime or itself refuses the start.
-    pub fn new(location: Location, state_dir: StateDir, grants: Registry) -> Result<Self> {
+    pub fn new(location: Location, state_dir: StateDir) -> Result<Self> {
         let runtime = if location.runtime_dir.exists() {
             location.runtime_dir.canonicalize()
         } else {
@@ -219,12 +206,10 @@ impl Profiles {
                 roots: Roots::new(),
                 moved: BTreeSet::new(),
                 owner: None,
-                grant: None,
                 projects,
                 identities,
                 unavailable,
                 startup_failure: None,
-                write_restore_failure: None,
                 switches,
             }),
             location,
@@ -232,7 +217,6 @@ impl Profiles {
             home,
             state_dir,
             sync_lock: Mutex::new(()),
-            grants,
         };
         {
             let s = this.state.lock().unwrap();
@@ -244,8 +228,8 @@ impl Profiles {
     /// same checks as `profile.select`. A failure starts unselected and is
     /// reported by `profile.info`; nothing is created, scanned or replaced.
     pub fn select_remembered(&self) {
-        let startup = match self.state_dir.load_startup() {
-            Ok(Some(startup)) => startup,
+        let profile = match self.state_dir.load_startup() {
+            Ok(Some(profile)) => profile,
             Ok(None) => return,
             Err(_) => {
                 self.state.lock().unwrap().startup_failure = Some("startup_unreadable");
@@ -253,29 +237,15 @@ impl Profiles {
             }
         };
         let mut s = self.state.lock().unwrap();
-        if std::fs::symlink_metadata(&startup.profile).is_err() {
+        if std::fs::symlink_metadata(&profile).is_err() {
             s.startup_failure = Some("startup_missing");
             return;
         }
-        let failure = match self.select_into(&mut s, &startup.profile, false) {
+        s.startup_failure = match self.select_into(&mut s, &profile, false) {
             Ok(()) => None,
             Err(Error::UnsafeRuntime) => Some("startup_unsafe"),
             Err(_) => Some("startup_refused"),
         };
-        s.startup_failure = failure;
-        if failure.is_some() || !startup.write_enabled {
-            return;
-        }
-        let binding = s.selected.as_ref().map(|selected| selected.binding());
-        let identity_matches = binding.as_ref().is_some_and(|binding| {
-            startup.profile_id.as_deref() == Some(binding.profile_id.as_str())
-                && startup.generation.as_deref() == Some(binding.generation.as_str())
-        });
-        if !identity_matches {
-            s.write_restore_failure = Some("identity_mismatch");
-        } else if self.enable_selected(&mut s).is_err() {
-            s.write_restore_failure = Some("write_restore_failed");
-        }
     }
     pub fn allowed(&self, name: &str) -> bool {
         self.state.lock().unwrap().projects.contains_key(name)
@@ -398,20 +368,14 @@ impl Profiles {
         let s = self.state.lock().unwrap();
         s.projects.contains_key(project) || s.unavailable.contains_key(project)
     }
-    /// Admit a project sidecar write under the current Profile's operator grant.
-    /// Keep admission held until the sidecar operation settles.
+    /// Admit an operator write to a listed project's private sidecar, holding
+    /// the project set until the write settles.
     pub fn write_project_sidecar<T>(
         &self,
-        authority: &precept_ipc::peer::Peer,
         project: &str,
         write: impl FnOnce(&StateDir) -> Result<T>,
     ) -> Result<T> {
         let state = self.state.lock().unwrap();
-        authority.check()?;
-        let grant = state.grant.as_ref().ok_or(Error::Unauthorized)?;
-        if grant.access() != authority.access() {
-            return Err(Error::Unauthorized);
-        }
         if !state.projects.contains_key(project) && !state.unavailable.contains_key(project) {
             return Err(Error::NotFound);
         }

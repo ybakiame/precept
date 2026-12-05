@@ -1,4 +1,4 @@
-use super::actions::{available, open_delete, refresh, review, status_is, write_grant};
+use super::actions::{available, open_delete, refresh, review, status_is, writable};
 use super::formatting::{disguising, literal, origin_label, scope_label};
 use super::records::status_word;
 use super::*;
@@ -312,7 +312,7 @@ pub(super) fn detail_footer(model: Signal<Model>, delete_open: Signal<bool>) -> 
                     .size(ui::ButtonSize::Small)
                     .disabled(move || {
                         !(available(model)
-                            && write_grant(model)
+                            && writable(model)
                             && model
                                 .get()
                                 .operator
@@ -356,7 +356,7 @@ pub(super) fn detail_footer(model: Signal<Model>, delete_open: Signal<bool>) -> 
                 .size(ui::ButtonSize::Small)
                 .disabled(move || {
                     !(available(model)
-                        && write_grant(model)
+                        && writable(model)
                         && model.get().operator.record().is_some())
                 })
                 .on_press(move || open_delete(model, delete_open)),
@@ -371,9 +371,7 @@ pub(super) fn detail_footer(model: Signal<Model>, delete_open: Signal<bool>) -> 
                         .label_fn(move || model.get().word(Msg::OperatorReject).into())
                         .variant(ui::ButtonVariant::Default)
                         .disabled(move || {
-                            !(available(model)
-                                && write_grant(model)
-                                && status_is(model, "suggested"))
+                            !(available(model) && writable(model) && status_is(model, "suggested"))
                         })
                         .on_press(move || review(model, "reject")),
                 )
@@ -383,9 +381,7 @@ pub(super) fn detail_footer(model: Signal<Model>, delete_open: Signal<bool>) -> 
                         .label_fn(move || model.get().word(Msg::OperatorConfirm).into())
                         .variant(ui::ButtonVariant::Primary)
                         .disabled(move || {
-                            !(available(model)
-                                && write_grant(model)
-                                && status_is(model, "suggested"))
+                            !(available(model) && writable(model) && status_is(model, "suggested"))
                         })
                         .on_press(move || review(model, "confirm")),
                 );
@@ -396,7 +392,7 @@ pub(super) fn detail_footer(model: Signal<Model>, delete_open: Signal<bool>) -> 
                     .label_fn(move || model.get().word(Msg::ReviewDeprecate).into())
                     .variant(ui::ButtonVariant::Default)
                     .disabled(move || {
-                        !(available(model) && write_grant(model) && status_is(model, "confirmed"))
+                        !(available(model) && writable(model) && status_is(model, "confirmed"))
                     })
                     .on_press(move || review(model, "deprecate")),
             );

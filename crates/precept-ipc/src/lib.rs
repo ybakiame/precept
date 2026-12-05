@@ -13,7 +13,6 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub mod operator;
 pub mod peer;
 pub mod transport;
-pub mod write_grant;
 pub const API_VERSION: u32 = 2;
 pub const MAX_FRAME: usize = 1024 * 1024;
 pub const MAX_PEERS: usize = 16;
@@ -111,15 +110,7 @@ pub fn valid_project(p: &str) -> bool {
 #[serde(tag = "role", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Access {
     Operator,
-    #[serde(rename = "operator_write")]
-    OperatorWrite {
-        profile_id: String,
-        generation: String,
-        owner_epoch: i64,
-    },
-    Agent {
-        project: String,
-    },
+    Agent { project: String },
 }
 // Deliberately no Debug: never log a token-bearing DTO.
 #[derive(Clone, Serialize, Deserialize)]
@@ -250,12 +241,7 @@ pub fn load_credential(location: &Location, path: &Path) -> Result<Credential> {
         .read_to_end(&mut raw)
         .map_err(|_| Error::Unauthorized)?;
     let c: Credential = serde_json::from_slice(&raw).map_err(|_| Error::Unauthorized)?;
-    let valid_format = match (&c.access, c.format) {
-        (Access::Operator | Access::Agent { .. }, 1) => true,
-        (access, 3) => write_grant::binding_valid(access),
-        _ => false,
-    };
-    if !valid_format || matches!(&c.access,Access::Agent{project} if !valid_project(project)) {
+    if c.format != 1 || matches!(&c.access,Access::Agent{project} if !valid_project(project)) {
         return Err(Error::Unauthorized);
     }
     Ok(c)
@@ -337,7 +323,6 @@ impl RuntimeLease {
         let path = self.location.credential_path(match &access {
             Access::Operator => None,
             Access::Agent { project } => Some(project),
-            Access::OperatorWrite { .. } => return Err(Error::Unauthorized),
         })?;
         if path.exists() {
             let _ = load_credential(&self.location, &path)?;

@@ -1,4 +1,4 @@
-//! Operator read/control and OperatorWrite requests: local IPC or the WSL bridge.
+//! Operator reads, controls and writes: local IPC or the WSL bridge.
 use precept_core::operator::Mutation;
 use precept_ui_core::operator::Review;
 use serde_json::Value;
@@ -23,7 +23,7 @@ pub fn operator_error(e: precept_ipc::Error) -> &'static str {
     }
 }
 
-/// One Operator read/control request or one OperatorWrite mutation against the
+/// One Operator read/control request or one Operator mutation against the
 /// daemon at `location`. Authorization stays entirely daemon-side.
 pub async fn operator_at(
     location: &precept_ipc::Location,
@@ -53,7 +53,7 @@ pub async fn project_write_at(
 
 impl crate::native::Inputs {
     /// A project-set request: `project.check` / `profile.startup.forget`
-    /// (Operator) or `project.add` / `project.remove` (OperatorWrite), locally
+    /// (Operator) or `project.add` / `project.remove` (Operator writes), locally
     /// or through the WSL bridge. Explicit user actions, so a lost bridge may be
     /// restarted. Only personal-sync apply has durable operation-id settlement;
     /// other lost writes remain unavailable until the operator inspects state.

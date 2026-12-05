@@ -4,7 +4,7 @@ use precept_ipc::Error;
 use serde_json::json;
 
 #[test]
-fn unselected_bootstrap_strict_selection_and_no_implicit_grant() {
+fn unselected_bootstrap_strict_selection_and_one_writer_per_run() {
     let f = Fixture::unselected();
     assert_eq!(
         f.daemon.control("daemon.health", json!({})).unwrap()["profile_selected"],
@@ -53,15 +53,9 @@ fn unselected_bootstrap_strict_selection_and_no_implicit_grant() {
         .daemon
         .control("profile.create", json!({"path":f.db}))
         .unwrap();
-    assert_eq!(info["binding"]["owner_epoch"], 0);
-    assert_eq!(info["write_enabled"], false);
-    assert!(
-        !f.daemon
-            .location
-            .runtime_dir
-            .join("operator-write.cap")
-            .exists()
-    );
+    // Selecting takes the write owner for this run: the first epoch.
+    assert_eq!(info["binding"]["owner_epoch"], 1);
+    assert!(info.get("write_enabled").is_none());
     denied(
         &f,
         "profile.select",
@@ -74,16 +68,5 @@ fn unselected_bootstrap_strict_selection_and_no_implicit_grant() {
         json!({"path":f.db}),
         Error::RestartRequired,
     );
-    denied(
-        &f,
-        "profile.write.enable",
-        json!({"profile_id":info["binding"]["profile_id"],"generation":info["binding"]["generation"],"confirm":false}),
-        Error::InvalidRequest,
-    );
-    denied(
-        &f,
-        "profile.write.enable",
-        json!({"profile_id":"00000000000000000000000000000000","generation":info["binding"]["generation"],"confirm":true}),
-        Error::Unauthorized,
-    );
+    denied(&f, "profile.write.enable", json!({}), Error::Unsupported);
 }

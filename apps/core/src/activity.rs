@@ -160,7 +160,7 @@ impl crate::Model {
             ("suggested", true) => self.word(Msg::ActivitySuggested).to_owned(),
             ("suggested", false) => match e.outcome.as_str() {
                 "Unauthorized" => self.word(Msg::ActivitySuggestOff),
-                "Unavailable" => self.word(Msg::ActivitySuggestWritesOff),
+                "Unavailable" => self.word(Msg::ActivitySuggestNoProfile),
                 "Conflict" => self.word(Msg::ActivitySuggestDuplicate),
                 "Capacity" => self.word(Msg::ActivitySuggestLimit),
                 _ => self.word(Msg::ActivitySuggestFailed),

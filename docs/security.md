@@ -30,22 +30,20 @@ separate design with its own threat model.
 - Explicit fresh Profile creation/no overwrite or discovery; strict complete v3
   Schema/data validation and private owner/mode/DACL/path/file-identity checks.
 - Only the daemon writes through typed transactions, OS lease and epoch fencing.
-  Operator read/control and write grants are separate; disabling drains admitted
-  writes. Same-epoch receipts/CAS prevent silently changing or duplicating a request.
+  The write owner is held from Profile selection until the daemon stops, and a
+  daemon stop drains admitted writes. Each start advances the owner epoch, and
+  a mutation bound to an earlier epoch or another Profile is refused. Same-epoch receipts/CAS prevent silently changing or duplicating a request.
 - CLI/UI never receive writable SQLite or fall back to a retired runtime. Startup
   selects a Profile only when the operator asked for that path and never adopts
-  incompatible prototype profiles. Only the operator's explicit write enablement
-  for that remembered Profile is restored on later runs, and only while its saved
-  profile_id and generation match exactly; otherwise the Profile stays read-only.
-  A fresh epoch-bound credential is issued each time, no token is persisted, and
-  disabling writes or forgetting startup clears restoration. A daemon stop (a
-  service stop or an update) revokes the credential but is not a disable: it
-  leaves the operator's recorded choice as it was.
+  incompatible prototype profiles. No write token exists or is persisted: the
+  local Operator credential, owner-only in the daemon's runtime directory, sends
+  reads and writes alike. A same-user process that can read it could already
+  read that directory, so a separate write credential protected nothing.
 - The daemon's project set and startup choice live in its private `--state-dir`
   (0700/0600, strict JSON, bounded to 256 projects, written atomically); a damaged
   file refuses start and is never repaired. Each project stores a persistent root
   identity (Unix device/inode or Windows volume/file index). Adding a project is an
-  operator-write action on one chosen path, checked daemon-side (Git root inside the
+  operator action on one chosen path, checked daemon-side (Git root inside the
   daemon user's home; system and control paths refused). Unix also requires the
   home's filesystem and the daemon uid; Windows does not claim token-owner or
   cross-volume enforcement. Startup, Profile selection, reads and write admission verify that identity;
@@ -85,8 +83,8 @@ separate design with its own threat model.
   External ciphertext accepts ordinary file permissions through bounded regular-
   file reads that refuse links and reparse points. Private state and CLI password
   files retain strict owner checks. Identity, trust, rotation, reset and export
-  require OperatorWrite. Missing device identity is initialized only as part of
-  an explicit export or import action through that grant; Profile creation and
+  are Operator writes. Missing device identity is initialized only as part of
+  an explicit export or import action; Profile creation and
   selection remain separate explicit operator actions.
   Apply requires the same current grant, persists pending state before the
   daemon-owned Profile write, and uses exact writer-request receipt lookup plus
@@ -171,10 +169,10 @@ separate design with its own threat model.
   administrative previews, decisions, context-driven approval or tool-supplied
   project selector. `suggest_rule` is accepted only for a project whose agents
   the operator allowed to suggest (`project.propose`, off by default, persisted in
-  daemon state) and only while the operator has writes on for the daemon run; it
+  daemon state) and only while a Profile is selected; it
   can create nothing but a `suggested` record with origin `agent` in its own
   project or the personal scope, with duplicates refused. There is no separate
-  per-run or waiting-queue count limit. Nothing is queued while writes are off.
+  per-run or waiting-queue count limit. Nothing is queued without a Profile.
 - Work sessions are agents' own coordination notes: one goal plus a bounded,
   flat list of milestone/task items with explicit state, dependencies, owner and
   blocked reason. Single-item operations and required revision checks prevent
@@ -198,7 +196,7 @@ separate design with its own threat model.
   and routine recall searches. Only the operator may settle a dispute. Agent
   forgetting moves an unprotected note into a private list of up to 64 notes.
   The daemon excludes expired entries after 14 days and discards them on the
-  next memory access. Forgotten notes are invisible to agents. OperatorWrite
+  next memory access. Forgotten notes are invisible to agents. Only the operator
   authorizes restoration or permanent deletion from that list. Agents cannot
   forget pinned or operator-edited notes. Nothing in memory confirms, enables
   or outranks a rule.
@@ -212,11 +210,11 @@ separate design with its own threat model.
   each component descriptor-relative with no-follow semantics, refuses links and
   Windows reparse points, never recurses, bounds entries/files/bytes/output, and
   reports only closed skip reasons without OS errors, absolute paths or link
-  targets. Agents and OperatorWrite peers cannot scan. Imported text is untrusted:
+  targets. Agents cannot scan. Imported text is untrusted:
   front matter is strictly bounded, unsupported activation/applicability is
   disclosed rather than guessed, and selected items can become only suggestions.
 - Operator rule lint uses the same project-bound, bounded no-follow rule inventory.
-  It accepts no caller root, path or source text, needs no write grant, opens only the
+  It accepts no caller root, path or source text, opens only the
   persisted expected root identity, and is unavailable to agents/MCP. Diagnostics carry
   only repository-relative filenames, stable codes, fixed messages and positions;
   source lines, values, rule keys, absolute roots, commands, link targets and raw

@@ -12,10 +12,6 @@ pub async fn import(location: &Location, export: &Export, prefix: &str) -> Resul
         return Err(Error::InvalidRequest);
     }
     let (mut report, before) = preflight_inner(location, export).await?;
-    // Writes must be on: refuse up front rather than skip every record.
-    if !before.write_enabled {
-        return Err(Error::Unauthorized);
-    }
     let after = observe(location).await?;
     if !same_destination(&before, &after) {
         return Err(Error::Conflict);

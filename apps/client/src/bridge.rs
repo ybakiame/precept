@@ -3,7 +3,7 @@
 //! One long-lived helper per WSL connection, launched with
 //! `wsl.exe --distribution D --user U --exec /abs/precept-bridge --runtime-dir R --endpoint E`.
 //! The helper speaks a versioned, length-framed JSON protocol on stdio and accepts
-//! only a fixed set of typed requests. It loads Operator/OperatorWrite capabilities
+//! only a fixed set of typed requests. It loads the Operator capability
 //! inside WSL and calls the same daemon-authorized functions as a local client; it
 //! never validates or approves mutations itself, opens SQLite or links the Writer.
 //! Capability tokens never appear in argv, environment, frames, stdout or stderr.
@@ -87,7 +87,7 @@ pub enum Op {
     Mutate {
         mutation: Box<Mutation>,
     },
-    /// `project.add` / `project.remove` (OperatorWrite; the daemon checks the grant).
+    /// `project.add` / `project.remove` (Operator writes; the daemon checks them).
     ProjectWrite {
         method: String,
         params: Value,

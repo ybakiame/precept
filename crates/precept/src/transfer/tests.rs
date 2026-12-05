@@ -197,7 +197,6 @@ fn memory_plans_are_selective_sequential_and_redacted() {
             generation: "1".repeat(32),
             owner_epoch: 1,
         },
-        write_enabled: false,
         projects: vec!["alpha".into()],
         existing: vec![],
         commit_sequence: 0,

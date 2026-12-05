@@ -150,7 +150,7 @@ where
         .block_on(f())
 }
 /// The workspace has read the Profile and its list (the list loads only after
-/// the Profile reply), and writes are on: no "Writes are off" notice.
+/// the Profile reply).
 
 #[test]
 fn rules_settings_and_repository_export_apply_after_operator_actions() {
@@ -158,12 +158,6 @@ fn rules_settings_and_repository_export_apply_after_operator_actions() {
     let db = f.root.path().join("state/profile.sqlite3");
     precept_ipc::transport::private_dir(db.parent().unwrap(), true).unwrap();
     f.call("profile.create", json!({"path":db})).unwrap();
-    let b = f.info()["binding"].clone();
-    f.call(
-        "profile.write.enable",
-        json!({"profile_id":b["profile_id"],"generation":b["generation"],"confirm":true}),
-    )
-    .unwrap();
     f.register();
     let scope = operator::Scope::Project {
         name: "alpha".into(),

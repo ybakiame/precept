@@ -55,6 +55,32 @@ impl Drop for Fixture {
     }
 }
 impl Fixture {
+    /// A new daemon run on the same state: the Profile is selected again
+    /// under a new owner epoch.
+    fn restart(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        self.child = Command::new(bin("preceptd"))
+            .arg("--runtime-dir")
+            .arg(&self.location.runtime_dir)
+            .arg("--endpoint")
+            .arg(&self.location.endpoint)
+            .arg("--state-dir")
+            .arg(self.root.path().join("daemon-state"))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let start = Instant::now();
+        loop {
+            if self.call("profile.info", json!({})).is_ok() {
+                break;
+            }
+            assert!(self.child.try_wait().unwrap().is_none());
+            assert!(start.elapsed() < patience::PATIENCE);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
     fn new() -> Self {
         let root = precept_test_support::Builder::new()
             .prefix("precept-s2-review-ui-")
@@ -192,15 +218,14 @@ fn contains(app: &mut nsh_testing::Headless, needle: &str) {
 /// NSH components over a real owned daemon, headless; these are not native
 /// input or visual acceptance.
 /// The workspace has read the Profile and its list (the list loads only after
-/// the Profile reply), and writes are on: no "Writes are off" notice.
-fn writes_on(app: &mut nsh_testing::Headless) {
-    app.wait_until("workspace read with writes on", patience::PATIENCE, |s| {
+/// the Profile reply).
+fn workspace_read(app: &mut nsh_testing::Headless) {
+    app.wait_until("workspace read", patience::PATIENCE, |s| {
         let t = s.texts().join("\n");
         (t.contains("No pending suggestions")
             || t.contains("No records in this exact scope")
             || t.contains("No records match this filter")
             || t.contains(" · r"))
-            && !t.contains("Writes are off for this daemon run")
             && !t.contains("Waiting for Daemon acknowledgement")
     })
     .unwrap();
@@ -243,23 +268,15 @@ fn real_components_review_queue_detail_history_deprecate_and_delete() {
         true,
         "select at start is on by default"
     );
-    assert_eq!(
-        f.info()["write_enabled"],
-        false,
-        "creation never enables writes"
-    );
-    app.presses("Writes").unwrap();
-    app.sees("Writes on").unwrap();
-    assert_eq!(f.info()["write_enabled"], true);
     app.press_key("alt+o").unwrap();
-    writes_on(&mut app);
+    workspace_read(&mut app);
     f.register();
     app.press_key("mod+r").unwrap();
     // The newly registered project becomes the current one; reviewed rules
     // are a separate destination from the pending queue.
     app.presses("Rules").unwrap();
     app.presses("Project conventions · alpha").unwrap();
-    writes_on(&mut app);
+    workspace_read(&mut app);
     // Rules → Effective, then its Project conventions tab: alpha's records.
     manage_project(&mut app);
     // Add record #1 (editor): saved as a suggestion, then it opens to confirm.
@@ -370,7 +387,7 @@ fn real_components_review_queue_detail_history_deprecate_and_delete() {
     app.sees("审阅").unwrap();
     app.sees("没有待审建议").unwrap();
     drop(app);
-    keyboard_review_and_revoked_delete(&f);
+    keyboard_review_and_restarted_delete(&mut f);
     changed_root_refuses_reviewed_apply(&f);
     f.child.kill().unwrap();
     f.child.wait().unwrap();
@@ -381,7 +398,7 @@ fn manage_project(app: &mut nsh_testing::Headless) {
     app.press_key("alt+3").unwrap();
     app.sees("id:rules.filter.applies").unwrap();
     app.presses("Project conventions · alpha").unwrap();
-    writes_on(app);
+    workspace_read(app);
 }
 /// Add convention: saved as a suggestion (prepared; Apply commits it).
 fn add(app: &mut nsh_testing::Headless, key: &str, value: &str) {
@@ -408,12 +425,12 @@ fn open_row(app: &mut nsh_testing::Headless, row: &str) {
     app.sees("Show full digest").unwrap();
 }
 
-fn keyboard_review_and_revoked_delete(f: &Fixture) {
+fn keyboard_review_and_restarted_delete(f: &mut Fixture) {
     // The review shortcuts end to end, through the desktop channel.
     let mut cfg = EngineConfig::new(Root::of::<precept_ui::App>());
     cfg.viewport = Size::new(px(1180.0), px(780.0));
     let mut app = nsh_testing::Headless::start(cfg).unwrap();
-    writes_on(&mut app);
+    workspace_read(&mut app);
     manage_project(&mut app);
     add(&mut app, "keyboard-editor", "keyboard-value");
     app.press_key("alt+shift+v").unwrap();
@@ -456,24 +473,18 @@ fn keyboard_review_and_revoked_delete(f: &Fixture) {
     // The exact request names the desktop channel.
     app.presses("Show request").unwrap();
     contains(&mut app, "\"channel\":\"desktop\"");
-    // Revoke externally between inspection/consent and submit. The real IPC
-    // adapter/daemon must refuse rather than accept an obsolete UI grant.
-    f.call("profile.write.disable", json!({})).unwrap();
+    // A daemon restart between inspection/consent and submit starts a new
+    // run. The real IPC adapter/daemon must refuse the earlier binding.
+    f.restart();
     app.press_key("alt+shift+v").unwrap();
     contains(&mut app, "Unauthorized");
     assert_eq!(f.inspect(3, 3)["record"]["status"], "deprecated");
     app.press_key("alt+shift+r").unwrap();
-    app.sees("Writes are off for this daemon run").unwrap();
-    // A new grant from Runtime checks -> Profile, then back to the records.
-    app.presses("Runtime checks").unwrap();
-    app.presses("Profile").unwrap();
-    app.presses("Writes").unwrap();
-    app.sees("Writes on").unwrap();
     manage_project(&mut app);
     open_row(&mut app, "#3 · keyboard-editor · deprecated · r3");
     app.press_key("alt+shift+q").unwrap();
     app.sees("Delete project alpha preference #3?").unwrap();
-    // Revocation and the new grant must not retain the preceding exact text.
+    // The new run must not retain the preceding exact text.
     app.sees("Type the ID exactly to arm deletion").unwrap();
     app.press_key("alt+shift+v").unwrap();
     assert_eq!(f.inspect(3, 3)["record"]["status"], "deprecated");
@@ -508,7 +519,7 @@ fn changed_root_refuses_reviewed_apply(f: &Fixture) {
     let mut cfg = EngineConfig::new(Root::of::<precept_ui::App>());
     cfg.viewport = Size::new(px(1180.0), px(780.0));
     let mut app = nsh_testing::Headless::start(cfg).unwrap();
-    writes_on(&mut app);
+    workspace_read(&mut app);
     manage_project(&mut app);
     add(&mut app, "root-bound-review", "synthetic");
     app.press_key("alt+shift+v").unwrap();

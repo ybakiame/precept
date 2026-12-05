@@ -7,7 +7,7 @@ use std::fs;
 fn selected_file_and_lease_substitution_refuse_valid_private_replacements() {
     for replace_db in [true, false] {
         let f = Fixture::created();
-        let b = f.daemon.enable();
+        let b = f.daemon.binding();
         let original = if replace_db {
             f.db.clone()
         } else {
@@ -54,8 +54,5 @@ fn selected_file_and_lease_substitution_refuse_valid_private_replacements() {
             );
         }
         assert_eq!(logical(&f.db), before);
-        f.daemon
-            .control("profile.write.disable", json!({}))
-            .unwrap();
     }
 }

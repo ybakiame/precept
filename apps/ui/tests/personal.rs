@@ -156,21 +156,16 @@ fn contains(app: &mut nsh_testing::Headless, needle: &str) {
     .unwrap();
 }
 /// The workspace has read the Profile and its list (the list loads only after
-/// the Profile reply), and writes are on: no "Writes are off" notice.
-fn writes_on(app: &mut nsh_testing::Headless) {
-    app.wait_until(
-        "workspace read with writes on",
-        Duration::from_secs(30),
-        |s| {
-            let t = s.texts().join("\n");
-            (t.contains("No pending suggestions")
-                || t.contains("No records in this exact scope")
-                || t.contains("No records match this filter")
-                || t.contains(" · r"))
-                && !t.contains("Writes are off for this daemon run")
-                && !t.contains("Waiting for Daemon acknowledgement")
-        },
-    )
+/// the Profile reply).
+fn workspace_read(app: &mut nsh_testing::Headless) {
+    app.wait_until("workspace read", Duration::from_secs(30), |s| {
+        let t = s.texts().join("\n");
+        (t.contains("No pending suggestions")
+            || t.contains("No records in this exact scope")
+            || t.contains("No records match this filter")
+            || t.contains(" · r"))
+            && !t.contains("Waiting for Daemon acknowledgement")
+    })
     .unwrap();
 }
 #[test]
@@ -179,12 +174,6 @@ fn a_personal_preference_is_saved_then_confirmed_as_the_exact_record() {
     let db = f.root.path().join("state/profile.sqlite3");
     precept_ipc::transport::private_dir(db.parent().unwrap(), true).unwrap();
     f.call("profile.create", json!({"path":db})).unwrap();
-    let b = f.info()["binding"].clone();
-    f.call(
-        "profile.write.enable",
-        json!({"profile_id":b["profile_id"],"generation":b["generation"],"confirm":true}),
-    )
-    .unwrap();
     let global = |f: &Fixture| {
         f.call(
             "profile.preferences.list",
@@ -207,11 +196,11 @@ fn a_personal_preference_is_saved_then_confirmed_as_the_exact_record() {
     app.sees("Daemon status").unwrap();
     app.presses("Rules").unwrap();
     app.presses("Personal").unwrap();
-    writes_on(&mut app);
+    workspace_read(&mut app);
     // A daemon read finishing afterwards keeps the chosen tab (it must not
     // revert Personal back to To review).
     app.presses("Reconnect").unwrap();
-    writes_on(&mut app);
+    workspace_read(&mut app);
     app.sees("Add preference").unwrap();
     // The scope is fixed to personal (global): no inbox scope switch here.
     assert!(!app.screen().texts().contains(&"Global scope"));

@@ -34,7 +34,7 @@ async fn send(stream: &mut tokio::io::DuplexStream, id: &str, method: &str, para
     .unwrap();
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn revoke_closes_admissions_drains_and_preserves_admitted_committed_response() {
+async fn stop_drains_admitted_writes_and_releases_the_owner() {
     let t = precept_test_support::tempdir().unwrap();
     let state = t.path().join("state");
     precept_ipc::transport::private_dir(&state, true).unwrap();
@@ -46,15 +46,10 @@ async fn revoke_closes_admissions_drains_and_preserves_admitted_committed_respon
     };
     let mut runtime = RuntimeLease::acquire(&location).unwrap();
     let credentials = Arc::new(runtime.credentials(&[]).unwrap());
-    let grants = precept_ipc::peer::Peers::default();
+    let grants = precept_ipc::peer::Peers;
     let state = test_state(&t.path().join("daemon-state"), &[], Some(&db));
     let profiles = Arc::new(
-        profiles::Profiles::new(
-            location.clone(),
-            state::StateDir::open(&state).unwrap(),
-            grants.writes.clone(),
-        )
-        .unwrap(),
+        profiles::Profiles::new(location.clone(), state::StateDir::open(&state).unwrap()).unwrap(),
     );
     let service = Service {
         profiles: profiles.clone(),
@@ -68,17 +63,10 @@ async fn revoke_closes_admissions_drains_and_preserves_admitted_committed_respon
         evidence: Arc::new(crate::evidence::Evidence::new()),
     };
     profiles.select_remembered();
-    let (mut operator, ack) = open(&service, &credentials[0]).await;
+    let (mut writer, ack) = open(&service, &credentials[0]).await;
     assert_eq!(ack["ready"], true);
-    send(&mut operator, "info", "profile.info", json!({})).await;
-    let info = read_frame(&mut operator).await.unwrap()["result"].clone();
-    send(&mut operator,"enable","profile.write.enable",json!({"profile_id":info["binding"]["profile_id"],"generation":info["binding"]["generation"],"confirm":true})).await;
-    let enabled = read_frame(&mut operator).await.unwrap()["result"].clone();
-    let c =
-        precept_ipc::load_credential(&location, &location.runtime_dir.join("operator-write.cap"))
-            .unwrap();
-    let (mut writer, ack) = open(&service, &c).await;
-    assert_eq!(ack["ready"], true);
+    send(&mut writer, "info", "profile.info", json!({})).await;
+    let info = read_frame(&mut writer).await.unwrap()["result"].clone();
     let (reached, observed) = std::sync::mpsc::channel();
     let release = Arc::new(Barrier::new(2));
     let barrier = release.clone();
@@ -86,37 +74,27 @@ async fn revoke_closes_admissions_drains_and_preserves_admitted_committed_respon
         reached.send(()).unwrap();
         barrier.wait();
     }));
-    let mutation = json!({"version":2,"binding":enabled["binding"],"operation_id":"admitted","command":{"command":"suggest_preference","scope":{"kind":"global"},"key":"synthetic","value":"synthetic","tags":["synthetic"],"origin":"agent","expected":{"kind":"absent"}}});
+    let mutation = json!({"version":2,"binding":info["binding"],"operation_id":"admitted","command":{"command":"suggest_preference","scope":{"kind":"global"},"key":"synthetic","value":"synthetic","tags":["synthetic"],"origin":"agent","expected":{"kind":"absent"}}});
     send(&mut writer, "write", "profile.mutate", mutation.clone()).await;
     tokio::task::spawn_blocking(move || observed.recv_timeout(Duration::from_secs(2)).unwrap())
         .await
         .unwrap();
-    send(&mut operator, "disable", "profile.write.disable", json!({})).await;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
-    loop {
-        let (_, ack) = open(&service, &c).await;
-        if ack["error"] == "Unauthorized" {
-            break;
-        }
-        assert!(tokio::time::Instant::now() < deadline);
-        tokio::time::sleep(Duration::from_millis(1)).await;
-    }
-    let mut disabled = Box::pin(read_frame(&mut operator));
-    assert!(
-        tokio::time::timeout(Duration::from_millis(20), &mut disabled)
-            .await
-            .is_err()
-    );
+    // A daemon stop waits for the admitted write before releasing the owner.
+    let stopping = tokio::task::spawn_blocking({
+        let profiles = profiles.clone();
+        move || profiles.release_for_stop()
+    });
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert!(!stopping.is_finished());
     release.wait();
     let committed = read_frame(&mut writer).await.unwrap();
     assert_eq!(committed["error"], Value::Null);
     assert_eq!(committed["result"]["operation_id"], "admitted");
-    assert_eq!(disabled.await.unwrap()["result"]["write_enabled"], false);
-    assert!(!location.runtime_dir.join("operator-write.cap").exists());
+    stopping.await.unwrap();
     send(&mut writer, "after", "profile.mutate", mutation).await;
     assert_eq!(
         read_frame(&mut writer).await.unwrap()["error"],
-        "Unauthorized"
+        "Unavailable"
     );
     let metadata = precept_store::SqliteStore::open(&db)
         .unwrap()
@@ -124,7 +102,7 @@ async fn revoke_closes_admissions_drains_and_preserves_admitted_committed_respon
         .unwrap();
     assert_eq!(metadata.commit_sequence, 1);
     assert_eq!(metadata.next_preference_id, 2);
-    // Disable has drained the transaction and released the lease.
+    // The stop has drained the transaction and released the lease.
     precept_write::owner::Selected::select(&db)
         .unwrap()
         .acquire()
@@ -151,19 +129,15 @@ async fn s3_root_drift_between_initial_check_and_final_admission_refuses_review(
         };
         let mut runtime = RuntimeLease::acquire(&location).unwrap();
         let credentials = Arc::new(runtime.credentials(&["alpha".into()]).unwrap());
-        let grants = precept_ipc::peer::Peers::default();
+        let grants = precept_ipc::peer::Peers;
         let state = test_state(
             &temp.path().join("daemon-state"),
             &[("alpha", root.as_path())],
             Some(&db),
         );
         let profiles = Arc::new(
-            profiles::Profiles::new(
-                location.clone(),
-                state::StateDir::open(&state).unwrap(),
-                grants.writes.clone(),
-            )
-            .unwrap(),
+            profiles::Profiles::new(location.clone(), state::StateDir::open(&state).unwrap())
+                .unwrap(),
         );
         let service = Service {
             profiles: profiles.clone(),
@@ -177,32 +151,15 @@ async fn s3_root_drift_between_initial_check_and_final_admission_refuses_review(
             evidence: Arc::new(crate::evidence::Evidence::new()),
         };
         profiles.select_remembered();
-        let operator = credentials
+        let operator_credential = credentials
             .iter()
             .find(|credential| credential.access == Access::Operator)
             .unwrap();
-        let (mut operator, ack) = open(&service, operator).await;
+        let (mut operator, ack) = open(&service, operator_credential).await;
         assert_eq!(ack["ready"], true);
         send(&mut operator, "info", "profile.info", json!({})).await;
         let info = read_frame(&mut operator).await.unwrap()["result"].clone();
-        send(
-            &mut operator,
-            "enable",
-            "profile.write.enable",
-            json!({
-                "profile_id":info["binding"]["profile_id"],
-                "generation":info["binding"]["generation"],
-                "confirm":true
-            }),
-        )
-        .await;
-        let enabled = read_frame(&mut operator).await.unwrap()["result"].clone();
-        let credential = precept_ipc::load_credential(
-            &location,
-            &location.runtime_dir.join("operator-write.cap"),
-        )
-        .unwrap();
-        let (mut writer, ack) = open(&service, &credential).await;
+        let (mut writer, ack) = open(&service, operator_credential).await;
         assert_eq!(ack["ready"], true);
         let scope = json!({"kind":"project","name":"alpha"});
         for (operation, command) in [
@@ -222,7 +179,7 @@ async fn s3_root_drift_between_initial_check_and_final_admission_refuses_review(
                 &mut writer,
                 operation,
                 "profile.mutate",
-                json!({"version":2,"binding":enabled["binding"],
+                json!({"version":2,"binding":info["binding"],
                     "operation_id":operation,"command":command}),
             )
             .await;
@@ -242,7 +199,7 @@ async fn s3_root_drift_between_initial_check_and_final_admission_refuses_review(
                 &mut writer,
                 "confirm",
                 "profile.mutate",
-                json!({"version":2,"binding":enabled["binding"],"operation_id":"confirm",
+                json!({"version":2,"binding":info["binding"],"operation_id":"confirm",
                     "command":{"command":"confirm_preference","scope":scope,"id":1,
                     "proposal_digest":digest,"channel":"cli",
                     "expected":{"kind":"revision","revision":1}}}),
@@ -265,7 +222,7 @@ async fn s3_root_drift_between_initial_check_and_final_admission_refuses_review(
             &mut writer,
             "drift",
             "profile.mutate",
-            json!({"version":2,"binding":enabled["binding"],"operation_id":"drift",
+            json!({"version":2,"binding":info["binding"],"operation_id":"drift",
                 "command":{"command":format!("{action}_preference"),"scope":scope,"id":1,
                 "proposal_digest":digest,"channel":"desktop",
                 "expected":{"kind":"revision","revision":revision}}}),
@@ -289,11 +246,6 @@ async fn s3_root_drift_between_initial_check_and_final_admission_refuses_review(
         let result = read_frame(&mut operator).await.unwrap();
         assert_eq!(result["error"], Value::Null);
         assert_eq!(result["result"]["record"]["revision"], revision);
-        send(&mut operator, "disable", "profile.write.disable", json!({})).await;
-        assert_eq!(
-            read_frame(&mut operator).await.unwrap()["error"],
-            Value::Null
-        );
     }
 }
 
@@ -335,12 +287,10 @@ async fn project_add_reopens_the_expected_root_after_the_state_lock_wait() {
     };
     let mut runtime = RuntimeLease::acquire(&location).unwrap();
     let credentials = Arc::new(runtime.credentials(&[]).unwrap());
-    let grants = precept_ipc::peer::Peers::default();
+    let grants = precept_ipc::peer::Peers;
     let state = test_state(&temp.path().join("daemon-state"), &[], Some(&db));
     let state_dir = state::StateDir::open(&state).unwrap();
-    let profiles = Arc::new(
-        profiles::Profiles::new(location.clone(), state_dir, grants.writes.clone()).unwrap(),
-    );
+    let profiles = Arc::new(profiles::Profiles::new(location.clone(), state_dir).unwrap());
     let service = Service {
         profiles: profiles.clone(),
         lease: Arc::new(Mutex::new(runtime)),
@@ -353,27 +303,16 @@ async fn project_add_reopens_the_expected_root_after_the_state_lock_wait() {
         evidence: Arc::new(crate::evidence::Evidence::new()),
     };
     profiles.select_remembered();
-    let operator = credentials
+    let operator_credential = credentials
         .iter()
         .find(|credential| credential.access == Access::Operator)
         .unwrap();
-    let (mut operator, ack) = open(&service, operator).await;
+    let (mut operator, ack) = open(&service, operator_credential).await;
     assert_eq!(ack["ready"], true);
     send(&mut operator, "info", "profile.info", json!({})).await;
     let info = read_frame(&mut operator).await.unwrap()["result"].clone();
-    send(
-        &mut operator,
-        "enable",
-        "profile.write.enable",
-        json!({"profile_id":info["binding"]["profile_id"],"generation":info["binding"]["generation"],"confirm":true}),
-    )
-    .await;
-    let enabled = read_frame(&mut operator).await.unwrap()["result"].clone();
-    assert_eq!(enabled["write_enabled"], true);
-    let credential =
-        precept_ipc::load_credential(&location, &location.runtime_dir.join("operator-write.cap"))
-            .unwrap();
-    let (mut writer, ack) = open(&service, &credential).await;
+    assert_eq!(info["selected"], true);
+    let (mut writer, ack) = open(&service, operator_credential).await;
     assert_eq!(ack["ready"], true);
     let projects_path = state.join(state::PROJECTS);
     let before = std::fs::read(&projects_path).ok();
@@ -399,9 +338,4 @@ async fn project_add_reopens_the_expected_root_after_the_state_lock_wait() {
     assert!(root.join(".git").is_dir());
     assert_eq!(std::fs::read(&projects_path).ok(), before);
     *profiles.before_add_admission.lock().unwrap() = None;
-    send(&mut operator, "disable", "profile.write.disable", json!({})).await;
-    assert_eq!(
-        read_frame(&mut operator).await.unwrap()["error"],
-        Value::Null
-    );
 }

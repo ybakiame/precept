@@ -270,7 +270,6 @@ fn unread_is_never_a_pass_and_each_state_has_its_fix() {
 
     *m.profile_info = Some(crate::operator::ProfileInfo {
         selected: true,
-        write_enabled: false,
         remembered: false,
         ..Default::default()
     });
@@ -402,7 +401,6 @@ fn unread_is_never_a_pass_and_each_state_has_its_fix() {
         (profile.level, profile.fix),
         (Level::Attention, Some(Fix::Profile))
     );
-    assert_eq!(find(&cs, Msg::DoctorWrites).level, Level::Off);
     assert_eq!(find(&cs, (Msg::DoctorHookOf, "claude")).level, Level::Ok);
     assert_eq!(
         find(&cs, (Msg::DoctorHookOf, "codex")).level,
@@ -533,21 +531,6 @@ fn workspace_sharing_and_activity_name_the_break() {
     assert_eq!(a.level, Level::Ok);
     assert!(a.detail.contains("01:00:00 UTC"));
     assert!(a.detail.contains("Qoder · hook"));
-}
-
-#[test]
-fn profile_identity_mismatch_is_explained_as_read_only() {
-    let mut m = ready();
-    *m.profile_info = Some(crate::operator::ProfileInfo {
-        selected: true,
-        write_enabled: false,
-        remembered: true,
-        write_restore_failure: Some("identity_mismatch".into()),
-        ..Default::default()
-    });
-    let check = find(&checks(&m), Msg::DoctorWrites).clone();
-    assert_eq!(check.level, Level::Attention);
-    assert!(check.detail.contains("identity no longer matches"));
 }
 
 #[test]

@@ -17,7 +17,6 @@ pub(in crate::transfer) struct ExistingNote {
 #[derive(Clone, PartialEq, Eq)]
 pub(in crate::transfer) struct Observation {
     pub(in crate::transfer) binding: Binding,
-    pub(in crate::transfer) write_enabled: bool,
     pub(in crate::transfer) projects: Vec<String>,
     pub(in crate::transfer) existing: Vec<PreferenceIdentity>,
     pub(in crate::transfer) commit_sequence: i64,
@@ -91,7 +90,6 @@ pub(super) async fn observe(location: &Location) -> Result<Observation> {
     }
     Ok(Observation {
         binding,
-        write_enabled: info["write_enabled"] == json!(true),
         projects,
         existing,
         commit_sequence: count.commit_sequence,
@@ -331,7 +329,6 @@ pub async fn preflight(location: &Location, export: &Export) -> Result<Value> {
 
 pub(super) fn same_destination(a: &Observation, b: &Observation) -> bool {
     a.binding == b.binding
-        && a.write_enabled == b.write_enabled
         && a.projects == b.projects
         && a.existing == b.existing
         && a.commit_sequence == b.commit_sequence

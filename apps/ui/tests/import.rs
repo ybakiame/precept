@@ -152,15 +152,14 @@ fn contains(app: &mut nsh_testing::Headless, needle: &str) {
     .unwrap();
 }
 /// The workspace has read the Profile and its list (the list loads only after
-/// the Profile reply), and writes are on: no "Writes are off" notice.
-fn writes_on(app: &mut nsh_testing::Headless) {
-    app.wait_until("workspace read with writes on", patience::PATIENCE, |s| {
+/// the Profile reply).
+fn workspace_read(app: &mut nsh_testing::Headless) {
+    app.wait_until("workspace read", patience::PATIENCE, |s| {
         let t = s.texts().join("\n");
         (t.contains("No pending suggestions")
             || t.contains("No records in this exact scope")
             || t.contains("No records match this filter")
             || t.contains(" · r"))
-            && !t.contains("Writes are off for this daemon run")
             && !t.contains("Waiting for Daemon acknowledgement")
     })
     .unwrap();
@@ -171,12 +170,6 @@ fn rules_in_the_projects_files_are_picked_and_filed_as_suggestions() {
     let db = f.root.path().join("state/profile.sqlite3");
     precept_ipc::transport::private_dir(db.parent().unwrap(), true).unwrap();
     f.call("profile.create", json!({"path":db})).unwrap();
-    let b = f.info()["binding"].clone();
-    f.call(
-        "profile.write.enable",
-        json!({"profile_id":b["profile_id"],"generation":b["generation"],"confirm":true}),
-    )
-    .unwrap();
     f.register();
     std::fs::write(
         f.root.path().join("alpha/AGENTS.md"),
@@ -230,7 +223,7 @@ fn rules_in_the_projects_files_are_picked_and_filed_as_suggestions() {
     let mut app = nsh_testing::Headless::start(cfg).unwrap();
     app.sees("Daemon status").unwrap();
     app.press_key("alt+o").unwrap();
-    writes_on(&mut app);
+    workspace_read(&mut app);
     app.presses("Import rule files…").unwrap();
     app.sees("Import rule files from alpha").unwrap();
     contains(&mut app, "agents-commits");

@@ -15,7 +15,6 @@ pub(in crate::operator) fn model() -> Model {
             generation: "b".repeat(32),
             owner_epoch: 1,
         }),
-        write_enabled: true,
         ..Default::default()
     });
     let binding = m.operator.info.as_ref().unwrap().binding.clone().unwrap();
@@ -228,7 +227,7 @@ pub(super) fn change_review_context(m: &mut Model, change: usize) {
                 .unwrap()
                 .owner_epoch += 1
         }
-        3 => m.operator.info.as_mut().unwrap().write_enabled = false,
+        3 => m.operator.info.as_mut().unwrap().selected = false,
         4 => m.operator.selected_id = Some(8),
         5 => m.operator.queue_after_id += 1,
         6 => m.operator.inspect_revision += 1,

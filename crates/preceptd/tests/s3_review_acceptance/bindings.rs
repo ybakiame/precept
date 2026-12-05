@@ -6,9 +6,9 @@ use serde_json::json;
 #[test]
 fn s3_stale_request_bindings_refuse_before_replay_and_strict_decode() {
     let f = Fixture::created();
-    let binding = f.daemon.enable();
+    let binding = f.daemon.binding();
     let original = envelope(&binding, "committed", suggest());
-    let write = f.daemon.credential("operator-write.cap");
+    let write = f.daemon.credential("operator.cap");
     f.daemon
         .call(&write, "profile.mutate", original.clone())
         .unwrap();

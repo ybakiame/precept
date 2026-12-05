@@ -1,6 +1,5 @@
 use super::*;
 use crate::scope;
-use precept_ipc::Access;
 use precept_store::SqliteStore;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -114,101 +113,32 @@ impl Profiles {
             let suggested = self.state_dir.path().join(SUGGESTED_PROFILE);
             return Ok(json!({
                 "selected":false,
-                "write_enabled":false,
                 "startup_profile":startup.is_some(),
                 "startup_failure":s.startup_failure,
-                "write_restore_failure":s.write_restore_failure,
                 "suggested_path":suggested,
                 "suggested_exists":suggested.exists(),
             }));
         };
-        let remembered = startup
-            .as_ref()
-            .is_some_and(|startup| startup.profile == selected.path());
+        let remembered = startup.as_deref() == Some(selected.path());
         let binding = selected
             .reader()
             .map_err(storage_error)?
             .metadata()
             .map_err(|_| Error::Unavailable)?
             .binding;
-        let access = Access::OperatorWrite {
-            profile_id: binding.profile_id.clone(),
-            generation: binding.generation.clone(),
-            owner_epoch: binding.owner_epoch,
-        };
-        Ok(
-            json!({"selected":true,"binding":binding,"write_enabled":s.grant.as_ref().is_some_and(|g|g.check().is_ok() && g.access()==access),"remembered":remembered,"startup_profile":startup.is_some(),"startup_failure":s.startup_failure,"write_restore_failure":s.write_restore_failure}),
-        )
+        Ok(json!({
+            "selected":true,
+            "binding":binding,
+            "remembered":remembered,
+            "startup_profile":startup.is_some(),
+            "startup_failure":s.startup_failure,
+        }))
     }
-    pub(super) fn enable_selected(&self, s: &mut State) -> Result<()> {
-        if s.owner.is_some() {
-            return Err(Error::Busy);
-        }
-        let selected = s.selected.as_ref().ok_or(Error::Unavailable)?;
-        let owner = selected.acquire().map_err(storage_error)?;
-        let binding = owner.binding();
-        let grant = self.grants.issue(
-            &self.location,
-            Access::OperatorWrite {
-                profile_id: binding.profile_id,
-                generation: binding.generation,
-                owner_epoch: binding.owner_epoch,
-            },
-        )?;
-        s.owner = Some(owner);
-        s.grant = Some(grant);
-        Ok(())
-    }
-    pub(super) fn persist_write(&self, s: &State, enabled: bool) -> Result<()> {
-        let Some(selected) = &s.selected else {
-            return Ok(());
-        };
-        let Some(startup) = self.state_dir.load_startup()? else {
-            return Ok(());
-        };
-        if startup.profile == selected.path() {
-            let binding = selected.binding();
-            self.state_dir.save_startup(
-                selected.path(),
-                enabled,
-                Some(&binding.profile_id),
-                Some(&binding.generation),
-            )?;
-        }
-        Ok(())
-    }
-    /// The operator turns writes off: revoke the grant and record it, so a
-    /// restart does not restore writes.
-    pub fn disable(&self) -> Result<Value> {
-        self.revoke(true)
-    }
-    /// The daemon stops (a service stop, an update): revoke the grant and
-    /// release the write owner, but keep the operator's recorded choice, so
-    /// the next start restores writes under the usual identity checks.
-    pub fn release_for_stop(&self) -> Result<Value> {
-        self.revoke(false)
-    }
-    fn revoke(&self, record: bool) -> Result<Value> {
+    /// The daemon stops (a service stop, an update): wait for admitted writes,
+    /// then release the write owner.
+    pub fn release_for_stop(&self) {
         let _sync = self.sync_lock.lock().unwrap();
-        self.grants.close(); // Close before waiting for already-admitted work.
-        let mut s = self.state.lock().unwrap();
-        self.grants.close();
-        let cleanup = self.grants.finish_revoke(&self.location);
-        s.grant = None;
-        s.owner = None; // Only after credential cleanup; no lock-file unlink.
-        s.write_restore_failure = None;
-        // Revocation never waits on the startup record. If it cannot record
-        // that writes are off, it forgets startup restoration altogether so a
-        // restart cannot restore them; either failure is still reported.
-        let persisted = if record {
-            self.persist_write(&s, false)
-                .or_else(|e| self.state_dir.forget_startup().and(Err(e)))
-        } else {
-            Ok(())
-        };
-        cleanup?;
-        persisted?;
-        Ok(json!({"write_enabled":false}))
+        self.state.lock().unwrap().owner = None;
     }
     /// The scope context for a candidate root: home, the daemon's directories,
     /// the selected Profile's directory and every other project root.
@@ -255,6 +185,9 @@ impl Profiles {
             let selected = Arc::new(Selected::select(path).map_err(storage_error)?);
             let (roots, moved) = self.selected_roots(&selected, &projects, &s.identities)?;
             selected.reader().map_err(storage_error)?;
+            // The daemon owns writes to the Profile it serves; each selection
+            // advances the owner epoch, fencing requests from an earlier run.
+            s.owner = Some(selected.acquire().map_err(storage_error)?);
             s.selected = Some(selected);
             s.roots = roots;
             s.moved = moved;

@@ -4,7 +4,7 @@ use super::support::{Fixture, suggest};
 #[test]
 fn s3_concurrent_cli_cas_and_identical_replay_commit_one_decision() {
     let f = Fixture::created();
-    let binding = f.daemon.enable();
+    let binding = f.daemon.binding();
     for same_operation in [false, true] {
         let proposed = f
             .daemon

@@ -64,33 +64,17 @@ pub enum Profile {
         with_environment: bool,
     },
     /// Suggest every confirmed or pending preference of an export into the
-    /// selected Profile (writes must be on). Each arrives as a suggestion to
+    /// selected Profile. Each arrives as a suggestion to
     /// confirm again; a repeat with the same prefix replays, adding nothing.
     Import {
         file: PathBuf,
-        /// Print the redacted read-only plan; do not enable writes or import.
+        /// Print the redacted read-only plan; do not import.
         #[arg(long)]
         preflight: bool,
         /// Operation-id prefix (letters, digits, - and _); keep it to retry.
         #[arg(long, required_unless_present = "preflight")]
         operation_prefix: Option<String>,
     },
-    Write {
-        #[command(subcommand)]
-        command: Write,
-    },
-}
-#[derive(Subcommand)]
-pub enum Write {
-    Enable {
-        #[arg(long)]
-        profile_id: String,
-        #[arg(long)]
-        generation: String,
-        #[arg(long)]
-        confirm: bool,
-    },
-    Disable,
 }
 #[derive(Subcommand)]
 pub enum Preferences {
@@ -232,20 +216,6 @@ pub async fn profile(location: &Location, command: Profile) -> Result<Value> {
         }
         Profile::Info => ("profile.info", json!({})),
         Profile::ForgetStartup => ("profile.startup.forget", json!({})),
-        Profile::Write {
-            command:
-                Write::Enable {
-                    profile_id,
-                    generation,
-                    confirm,
-                },
-        } => (
-            "profile.write.enable",
-            json!({"profile_id":profile_id,"generation":generation,"confirm":confirm}),
-        ),
-        Profile::Write {
-            command: Write::Disable,
-        } => ("profile.write.disable", json!({})),
     };
     precept_ipc::operator::control(location, method, params).await
 }
@@ -293,8 +263,8 @@ fn add_recommended(enable: &mut Vec<String>, disable: &[String], inherit: &[Stri
     }
 }
 
-/// The daemon's project set. `check` is a read; `add` and `remove` need the
-/// current Profile's write grant (`profile write enable`).
+/// The daemon's project set. `check` is a read; `add` and `remove` need a
+/// selected Profile.
 #[derive(Subcommand)]
 pub enum Project {
     /// Whether a directory may become a project, and its suggested name.

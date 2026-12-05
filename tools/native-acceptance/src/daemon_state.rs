@@ -24,7 +24,7 @@ pub fn write(dir: &Path, projects: &[(&str, &Path)], startup: Option<&Path>) {
         put(
             dir,
             "startup.json",
-            serde_json::json!({"format":1,"profile":profile}),
+            serde_json::json!({"format":2,"profile":profile}),
         );
     }
 }

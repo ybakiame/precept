@@ -94,7 +94,7 @@ impl Service {
             request.method.as_str(),
             "memories.forgotten.restore" | "memories.forgotten.delete"
         ) {
-            if !matches!(access, Access::OperatorWrite { .. }) {
+            if access != Access::Operator {
                 return Err(Error::Unauthorized);
             }
             #[derive(Deserialize)]
@@ -104,17 +104,15 @@ impl Service {
                 id: String,
             }
             let p: ForgottenWrite = decode(params)?;
-            return self
-                .profiles
-                .write_project_sidecar(authority, &p.project, |state| {
-                    if request.method == "memories.forgotten.restore" {
-                        let entry = self.memory.restore_forgotten(state, &p.project, &p.id)?;
-                        Ok(json!({"entry": entry.view(memory::now_ms())}))
-                    } else {
-                        self.memory.delete_forgotten(state, &p.project, &p.id)?;
-                        Ok(json!({"deleted": p.id}))
-                    }
-                });
+            return self.profiles.write_project_sidecar(&p.project, |state| {
+                if request.method == "memories.forgotten.restore" {
+                    let entry = self.memory.restore_forgotten(state, &p.project, &p.id)?;
+                    Ok(json!({"entry": entry.view(memory::now_ms())}))
+                } else {
+                    self.memory.delete_forgotten(state, &p.project, &p.id)?;
+                    Ok(json!({"deleted": p.id}))
+                }
+            });
         }
         if request.method == "memories.forgotten.list" {
             if access != Access::Operator {
@@ -137,9 +135,6 @@ impl Service {
                 "entries": entries.iter().map(|f| f.view(now)).collect::<Vec<_>>(),
                 "retention_days": memory::FORGOTTEN_RETENTION_DAYS,
             }));
-        }
-        if matches!(access, Access::OperatorWrite { .. }) {
-            return Err(Error::Unauthorized);
         }
         if request.method == "daemon.health" {
             // An MCP server's first health check names its client for the

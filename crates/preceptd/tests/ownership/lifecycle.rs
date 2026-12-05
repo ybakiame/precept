@@ -37,45 +37,12 @@ fn native_cli_lifecycle_seven_commands_preview_cas_and_exact_retry() {
     assert_eq!(cli(&f, &["profile", "info"]).1["selected"], false);
     assert!(cli(&f, &["profile", "create", f.db.to_str().unwrap()]).0);
     let info = cli(&f, &["profile", "info"]).1;
-    assert_eq!(info["write_enabled"], false);
+    assert!(info.get("write_enabled").is_none());
     assert_eq!(
         cli(&f, &["profile", "select", f.db.to_str().unwrap()]).1["error"],
         "RestartRequired"
     );
-    let b0: precept_write::Binding = serde_json::from_value(info["binding"].clone()).unwrap();
-    let state = logical(&f.db);
-    assert_eq!(
-        cli(
-            &f,
-            &[
-                "profile",
-                "write",
-                "enable",
-                "--profile-id",
-                &b0.profile_id,
-                "--generation",
-                &b0.generation
-            ]
-        )
-        .1["error"],
-        "InvalidRequest"
-    );
-    assert_eq!(logical(&f.db), state);
-    let info = cli(
-        &f,
-        &[
-            "profile",
-            "write",
-            "enable",
-            "--profile-id",
-            &b0.profile_id,
-            "--generation",
-            &b0.generation,
-            "--confirm",
-        ],
-    );
-    assert!(info.0);
-    let b: precept_write::Binding = serde_json::from_value(info.1["binding"].clone()).unwrap();
+    let b: precept_write::Binding = serde_json::from_value(info["binding"].clone()).unwrap();
     let root = f.temp.path().join("alpha").canonicalize().unwrap();
     assert!(
         cli_mutate(
@@ -394,14 +361,17 @@ fn native_cli_lifecycle_seven_commands_preview_cas_and_exact_retry() {
         )
         .0
     );
-    assert!(cli(&f, &["profile", "write", "disable"]).0);
-    assert_eq!(cli(&f, &["profile", "info"]).1["write_enabled"], false);
+    // A binding from another run is refused.
+    let stale = precept_write::Binding {
+        owner_epoch: b.owner_epoch + 1,
+        ..b.clone()
+    };
     let state = logical(&f.db);
     assert!(
         !cli_mutate(
             &f,
-            &b,
-            "cli-disabled",
+            &stale,
+            "cli-stale",
             &[
                 "preference-suggest",
                 "--scope",

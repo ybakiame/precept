@@ -106,19 +106,19 @@ or move existing data automatically.
 | --- | --- | --- |
 | Personal preferences, including project-scoped choices | Human-reviewed user-local SQLite | Explicit operator action; never tracked Profile files |
 | Project switches (`propose`, `gate`) | Daemon-private `projects.json` | Explicit operator action per project (`project.propose`, `project.gate`). Both default off |
-| Built-in rule activation | Daemon-private `projects.json` | Operator-write `builtins.defaults` and `project.builtins` set personal defaults and project overrides |
-| Personal sync identity, trust, clocks, tombstones and apply recovery | Daemon-private per-Profile sidecar (`personal-sync-<profile_id>.json`, format 1) | Explicit OperatorWrite pairing/trust/export; preference changes use the current OperatorWrite grant and daemon-owned writer |
+| Built-in rule activation | Daemon-private `projects.json` | Operator `builtins.defaults` and `project.builtins` set personal defaults and project overrides |
+| Personal sync identity, trust, clocks, tombstones and apply recovery | Daemon-private per-Profile sidecar (`personal-sync-<profile_id>.json`, format 1) | Explicit operator pairing/trust/export; preference changes go through the daemon-owned writer |
 | Project contracts | Repository-owned AGENTS/docs and reviewed engineering configuration | Bounded live reads; no automatic prose interpretation or file creation |
 | Work sessions | Daemon-private state (`sessions-<project>.json`, format 2) | Agent `session.*` with flat structured items, single-item operations and required CAS; open, handover (waiting for pickup) and closed, with explicit takeover and session continuation (`continues_session` carrying open items as `continues` links, constraints and up to 24 recent active decisions as `carried`, outside the new session's cap, with mutual links); compact update replies (`rev`, changes, warnings); superseded decisions and decisions landed in their contract files stay readable without counting toward the active cap; claims keep the latest per check with `runs`; agents' claims and reported developer decisions stay reported and daemon-stamped, while observed, enforced and verified levels are attached by the daemon at close; operator `sessions.delete` and `assess.get`; format 1 coordination lists normalize on read |
-| Project memory (environment, cautions, lessons, attempts) | Daemon-private state (`memory-<project>.json`); agents' notes, unreviewed, below rules and code | Agent `memory.*` where the operator allows agent writes, with `mine`/`since_ms`/`upkeep` recall filters, a 14-day recoverable agent `forget`, and a read-only `memory.index` for correction hooks; operator `memories.*` edits, restores, pins, deletes, clears and manages recently forgotten notes (`memories.forgotten.*`); confirmed environment notes move in by one operator-write |
-| Project registration | User-local Profile plus daemon-private project state | Operator-write `project.add` / `project.remove` after checking one chosen path; `project.register` records a listed project in a newly selected Profile at its pinned root, or moves a record that Profile kept at a project's old root (listed `moved`); `project.relocate` moves a listed project to another checked root, keeping its name and everything scoped to it; the operator's display name (`project.label`) is daemon-private presentation, never an identity |
+| Project memory (environment, cautions, lessons, attempts) | Daemon-private state (`memory-<project>.json`); agents' notes, unreviewed, below rules and code | Agent `memory.*` where the operator allows agent writes, with `mine`/`since_ms`/`upkeep` recall filters, a 14-day recoverable agent `forget`, and a read-only `memory.index` for correction hooks; operator `memories.*` edits, restores, pins, deletes, clears and manages recently forgotten notes (`memories.forgotten.*`); confirmed environment notes move in by one operator write |
+| Project registration | User-local Profile plus daemon-private project state | Operator `project.add` / `project.remove` after checking one chosen path; `project.register` records a listed project in a newly selected Profile at its pinned root, or moves a record that Profile kept at a project's old root (listed `moved`); `project.relocate` moves a listed project to another checked root, keeping its name and everything scoped to it; the operator's display name (`project.label`) is daemon-private presentation, never an identity |
 | Suggestions and reviews | User-local SQLite proposal/review records | Approval binds exact content, revision and scope; repository changes still need repository review |
 | Effective context | Derived from current sources and review state | Any cache requires source versions and invalidation; never outranks sources |
 | Session constraints and claims | Historical local records | Frozen references/content versions describe history, not live policy or execution authority |
 | Provenance/evidence | Minimal local records with reporter/observer/verifier attribution | No raw transcript or credential store; export requires explicit selection |
 
 The daemon's private state contains the registered project set and optional startup
-Profile choice with its explicit write-restoration choice. Each project entry stores its canonical root and persistent filesystem
+Profile choice. Each project entry stores its canonical root and persistent filesystem
 identity (Unix device/inode or Windows volume/file index). Registration is not
 permission to discover or share every project. The daemon checks only the path chosen
 by the operator and refuses system, control and otherwise ineligible roots; Unix
@@ -143,15 +143,12 @@ runtime fallbacks. Moving data between schemas uses only the operator's explicit
 versioned Profile export and import; imported rules still require exact review.
 
 Profile creation is explicit and never overwrites an existing file. Startup selects
-a Profile only when the operator requested that exact path. Write enablement is
-independent and bounded to the Profile/generation/owner epoch. The startup record
-remembers the operator's explicit choice to restore writes and binds it to the
-Profile id and generation; missing or changed identity stays read-only. Each run
-issues a fresh credential, and disabling writes or forgetting startup clears
-restoration.
+a Profile only when the operator requested that exact path. Selecting a Profile
+takes its write owner for the rest of the run and advances the owner epoch;
+mutations bind the Profile id, generation and that epoch.
 
-Only the daemon links and invokes `precept-write`. Operator read/control and write
-capabilities are separate. Transactions use exact typed commands, expected
+Only the daemon links and invokes `precept-write`. The Operator capability sends
+reads and writes; agent capabilities never carry operator writes. Transactions use exact typed commands, expected
 revisions or absence, immutable operation IDs, request digests, same-epoch receipts
 and strict preference transitions. Disabling writes drains admitted work and
 prevents new admission. An uncertain transport result may already have committed;
@@ -225,7 +222,7 @@ repository rules and contracts, HEAD/branch/worktree-clean facts and claim
 stamps come from the worktree's checkout (exposing only the worktree's folder
 name and branch, never a private absolute path), while memory, work sessions,
 suggestions and grants remain shared across the project. Local IPC
-separates operator, operator-write and project-bound agent capabilities; OS
+separates operator and project-bound agent capabilities; OS
 user identity alone does not grant an operator role. Unix sockets and Windows
 named pipes remain local, without a browser gateway.
 

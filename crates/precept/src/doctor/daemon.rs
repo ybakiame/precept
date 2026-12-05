@@ -232,32 +232,21 @@ pub(super) fn profile_checks(
     blocker: Blocker,
 ) -> Vec<Check> {
     let Some(profile) = profile else {
-        return vec![
-            not_checked("profile.selected", blocker.clone()),
-            not_checked("profile.writes", blocker.clone()),
-        ];
+        return vec![not_checked("profile.selected", blocker.clone())];
     };
     let value = match profile {
         Ok(value) => value,
         Err(error) => {
-            return vec![
-                Check::new(
-                    "profile.selected",
-                    if matches!(error, Error::Unavailable | Error::Timeout) {
-                        Status::Unknown
-                    } else {
-                        Status::Problem
-                    },
-                    Reason::ProfileStateUnknown,
-                    daemon_failure(error.clone()).1,
-                ),
-                Check::new(
-                    "profile.writes",
-                    Status::Unknown,
-                    Reason::WritesUnknown,
-                    daemon_failure(error.clone()).1,
-                ),
-            ];
+            return vec![Check::new(
+                "profile.selected",
+                if matches!(error, Error::Unavailable | Error::Timeout) {
+                    Status::Unknown
+                } else {
+                    Status::Problem
+                },
+                Reason::ProfileStateUnknown,
+                daemon_failure(error.clone()).1,
+            )];
         }
     };
     let selected = value.get("selected").and_then(Value::as_bool);
@@ -313,33 +302,5 @@ pub(super) fn profile_checks(
             Remediation::ReinstallMatchingRelease,
         ),
     };
-    let writes_check = match value.get("write_enabled").and_then(Value::as_bool) {
-        Some(true) => Check::new(
-            "profile.writes",
-            Status::Ok,
-            Reason::WritesEnabled,
-            Remediation::None,
-        )
-        .with_facts(Facts {
-            write_enabled: Some(true),
-            ..Facts::default()
-        }),
-        Some(false) => Check::new(
-            "profile.writes",
-            Status::Off,
-            Reason::WritesDisabled,
-            Remediation::ReviewWriteGrant,
-        )
-        .with_facts(Facts {
-            write_enabled: Some(false),
-            ..Facts::default()
-        }),
-        None => Check::new(
-            "profile.writes",
-            Status::Problem,
-            Reason::ResponseInvalid,
-            Remediation::ReinstallMatchingRelease,
-        ),
-    };
-    vec![selected_check, writes_check]
+    vec![selected_check]
 }

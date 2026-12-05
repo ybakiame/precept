@@ -5,8 +5,8 @@
 //! checked by the daemon (`project.check`); the GUI never reads the filesystem.
 //! On Windows with a WSL daemon the dialog starts in the distribution's home and
 //! a returned `\\wsl.localhost\<distro>\…` path maps to its Linux path; anything
-//! else is refused before a request. Adding, moving and removing need the
-//! Profile's write grant; the daemon checks it again. A display name is the
+//! else is refused before a request. Adding, moving and removing need a
+//! selected Profile; the daemon checks it. A display name is the
 //! operator's presentation only: the name stays the project's identity.
 use crate::*;
 use precept_ui_core::{
@@ -78,11 +78,6 @@ fn calls(
         let _ = requests;
         model.update(|m| done(m, Err("Unavailable")));
     }
-}
-
-/// Whether this run's writes are on (adding or removing turns them on first).
-fn writes_on(model: Signal<Model>) -> bool {
-    model.get().project_add.write_enabled == Some(true)
 }
 
 fn check(model: Signal<Model>) {
@@ -157,17 +152,11 @@ fn pick_folder(
     });
 }
 
-/// Add; with writes off, the operator's one click turns them on first (the
-/// label says so), then adds.
 fn add(model: Signal<Model>) {
     if model.get().project_add.ready().is_none() {
         return;
     }
-    if writes_on(model) {
-        add_now(model);
-    } else {
-        super::profile::enable_writes(model, add_now);
-    }
+    add_now(model);
 }
 fn add_now(model: Signal<Model>) {
     let Some((name, root)) = model.get().project_add.ready() else {
@@ -198,14 +187,9 @@ fn add_now(model: Signal<Model>) {
     reload_after(model);
 }
 
-/// Records a listed project in the selected Profile; with writes off, the
-/// one click turns them on first, as Add does.
+/// Records a listed project in the selected Profile.
 fn register(model: Signal<Model>, name: String) {
-    if writes_on(model) {
-        register_now(model, name);
-    } else {
-        super::profile::enable_writes(model, move |model| register_now(model, name));
-    }
+    register_now(model, name);
 }
 fn register_now(model: Signal<Model>, name: String) {
     model.update(|m| {
@@ -234,11 +218,7 @@ fn remove(model: Signal<Model>) {
     if model.get().project_remove.is_none() {
         return;
     }
-    if writes_on(model) {
-        remove_now(model);
-    } else {
-        super::profile::enable_writes(model, remove_now);
-    }
+    remove_now(model);
 }
 fn remove_now(model: Signal<Model>) {
     let Some(name) = model.get().project_remove.clone() else {
@@ -308,15 +288,6 @@ fn edit_choose(model: Signal<Model>) {
         }),
     });
 }
-/// Whether saving moves the project (an operator write).
-fn edit_moves(model: Signal<Model>) -> bool {
-    model
-        .get()
-        .project_edit
-        .as_ref()
-        .is_some_and(|e| e.relocation().is_some())
-}
-/// Save; a move with writes off turns them on first (the label says so).
 fn save(model: Signal<Model>) {
     if !model
         .get()
@@ -326,11 +297,7 @@ fn save(model: Signal<Model>) {
     {
         return;
     }
-    if edit_moves(model) && !writes_on(model) {
-        super::profile::enable_writes(model, save_now);
-    } else {
-        save_now(model);
-    }
+    save_now(model);
 }
 fn save_now(model: Signal<Model>) {
     let Some(draft) = model.get().project_edit.clone() else {
@@ -517,15 +484,9 @@ fn row_menu(model: Signal<Model>, entry: &ProjectEntry) -> AnyElement {
             move || {
                 let m = model.get();
                 let action = if moved {
-                    if writes_on(model) {
-                        m.word(Msg::UseCurrentFolderSpoken)
-                    } else {
-                        m.word(Msg::EnableAndUseCurrentFolder)
-                    }
-                } else if writes_on(model) {
-                    m.word(Msg::RegisterProjectSpoken)
+                    m.word(Msg::UseCurrentFolderSpoken)
                 } else {
-                    m.word(Msg::EnableAndRegisterSpoken)
+                    m.word(Msg::RegisterProjectSpoken)
                 };
                 format!("{action} {label_name}").into()
             },
@@ -706,24 +667,12 @@ pub(crate) fn add_dialog(model: Signal<Model>) -> impl IntoElement {
                 }))
                 .child(note(model, move |m| match m.project_add.profile_selected {
                     Some(false) => Some(Msg::NeedsProfile),
-                    Some(true) if m.project_add.write_enabled != Some(true) => {
-                        Some(Msg::NeedsWrite)
-                    }
                     _ => None,
                 }))
                 .into_element()
         })
         .cancel_fn(word(model, Msg::Cancel))
-        .confirm_fn(move || {
-            model
-                .get()
-                .word(if writes_on(model) {
-                    Msg::AddConfirm
-                } else {
-                    Msg::EnableAndAdd
-                })
-                .into()
-        })
+        .confirm_fn(move || model.get().word(Msg::AddConfirm).into())
         .confirm_disabled(move || {
             let m = model.get();
             !has_profile()
@@ -821,16 +770,7 @@ pub(crate) fn remove_dialog(model: Signal<Model>) -> impl IntoElement {
             .into()
         })
         .cancel_fn(word(model, Msg::Cancel))
-        .confirm_fn(move || {
-            model
-                .get()
-                .word(if writes_on(model) {
-                    Msg::RemoveConfirm
-                } else {
-                    Msg::EnableAndRemove
-                })
-                .into()
-        })
+        .confirm_fn(move || model.get().word(Msg::RemoveConfirm).into())
         .confirm_disabled(move || model.get().project_add.busy)
         .action_ids("workspace.remove.cancel", "workspace.remove.confirm")
         .open(move || model.get().project_remove.is_some())
@@ -957,16 +897,7 @@ pub(crate) fn edit_dialog(model: Signal<Model>) -> impl IntoElement {
                 .into_element()
         })
         .cancel_fn(word(model, Msg::Cancel))
-        .confirm_fn(move || {
-            model
-                .get()
-                .word(if edit_moves(model) && !writes_on(model) {
-                    Msg::EnableAndSave
-                } else {
-                    Msg::SaveProject
-                })
-                .into()
-        })
+        .confirm_fn(move || model.get().word(Msg::SaveProject).into())
         .confirm_disabled(move || {
             let m = model.get();
             m.profile_setup.busy || !m.project_edit.as_ref().is_some_and(EditDraft::ready)

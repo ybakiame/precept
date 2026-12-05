@@ -3,28 +3,23 @@
 ## Native local operator
 
 `precept` talks to an explicitly addressed native daemon through authenticated
-IPC v2. It supports Profile create/select/info, independent write enable/disable,
-exact scoped Preference previews and typed mutations. Use its command help
-for current syntax. Operator control/read is distinct from the
-profile/generation/epoch-bound write credential. Only the daemon invokes the
-private writer. No SQL/JSON patch, default Profile, implicit grant,
-generic bridge forwarding or direct database fallback. A remembered startup
-Profile restores writes only after explicit operator enablement for that Profile
-and only while its saved profile_id and generation match exactly; otherwise it
-stays read-only. Each run issues a fresh epoch-bound credential, and
-disable/forget clears restoration; a daemon stop revokes the credential without
-changing the recorded choice. `profile.info` reports
-`write_restore_failure: identity_mismatch` for an identity mismatch and
-`write_restore_failed` for other issuance failures.
+IPC v2. It supports Profile create/select/info, exact scoped Preference
+previews and typed mutations. Use its command help for current syntax. Once a
+Profile is selected the daemon holds its write owner for the rest of the run, and
+the Operator credential sends both reads and writes. Every mutation names the
+binding `profile.info` reports (profile_id, generation, owner_epoch); the epoch
+advances on every daemon start, so a request prepared for another Profile or an
+earlier run is `Unauthorized`. Only the daemon invokes the private writer. No
+SQL/JSON patch, default Profile, generic bridge forwarding or direct database
+fallback.
 
 `precept setup` is a guided first-activation flow over those same methods. It
 checks one explicitly chosen checkout, then previews Profile creation/selection,
-project add/register, per-run write enablement, agent read/propose choices and
+project add/register, agent read/propose choices and
 optional MCP/hook/gate changes before each confirmed action. `--plan` performs
 only reads and prints the plan. Missing interactive choices are never assumed:
-writes, project registration and configuration changes default to refusal, and
-a write grant enabled by setup is disabled again by default at the end. Setup
-never remembers write access, starts a daemon, scans for projects or claims that
+project registration and configuration changes default to refusal. Setup
+never starts a daemon, scans for projects or claims that
 a cooperative gate achieved enforcement. Its final `context.get` is the first
 useful-context check; the result distinguishes configured gate state from any
 enforcement claim.
@@ -51,7 +46,7 @@ matching `precept` executable available to `wsl.exe`; the script never installs 
 
 Preview methods `profile.preferences.list` and `profile.preferences.get` are
 Operator-only, bounded and exact-scope/revision. They are not exposed to agents,
-OperatorWrite peers or MCP.
+MCP.
 
 `suggest_preference` carries `key`, `value`, `tags` and `origin`. `tags` is one to
 ten canonical tags, sorted with no repeats: lowercase letters (any script), digits
@@ -248,11 +243,11 @@ Gate entry status is under `gate_hooks`, with `gate` for the project's switch.
 Operator-only `project.gate {name, enabled}` turns the gate on or off (off by default;
 persisted in daemon state; a project rejoins with it off).
 
-- Operator-write `builtins.defaults {enable?, disable?}` sets the personal
+- Operator `builtins.defaults {enable?, disable?}` sets the personal
   default built-in rule IDs for every current and future project. Both optional
   lists take catalog IDs. Defaults start empty. With no changes, it reads the
   current set. Reply is `{defaults: [id]}`.
-- Operator-write `project.builtins {name, enable?, disable?, inherit?}` sets
+- Operator `project.builtins {name, enable?, disable?, inherit?}` sets
   explicit on or off overrides or clears overrides to inherit the default.
   Each optional list takes catalog IDs and at least one list must be nonempty.
   Reply is `{name, builtins: [id], overrides: {on: [id], off: [id]}, defaults: [id]}`.
@@ -283,7 +278,7 @@ carry `written_on` (the current body; each history entry keeps its own) and
 have none; old evidence entries keep their hashes.
 
 A project's name is its identity: credentials, scoped preferences,
-work sessions, memory and evidence are keyed by it. Operator-write
+work sessions, memory and evidence are keyed by it. Operator
 `project.relocate {name, root}` points a listed project (served or unavailable,
 typically after its folder moved) at another root, which must be the canonical
 root `project.check` returned and must not overlap another project. The selected
@@ -291,7 +286,7 @@ Profile's record moves with it (`relocate_project`, CAS on the project's
 revision; `profile.mutate` refuses that command), then the daemon's set; an
 unavailable project is served again. Another Profile keeps the old root: when it
 is selected later, selection succeeds and `project.list` reports that project as
-`moved`, unserved for this Profile, until operator-write `project.register
+`moved`, unserved for this Profile, until operator `project.register
 {name}` moves the record to the daemon's pinned root (the same CAS command;
 `project.register` otherwise records a project the Profile does not name). Switches, the name and every scoped record
 stay. Integration entries still carry the old `--root`: `integration.refresh`
@@ -406,7 +401,7 @@ the served projects' memory (project, kind, title, body, pinned), cautions,
 lessons and attempts only; `--with-environment` adds this machine's environment
 notes. Export omits replaced and disputed notes. Work sessions are not carried.
 `precept profile import FILE --preflight` is a
-read-only, redacted plan and needs no write grant. It reports source format/version,
+read-only, redacted plan. It reports source format/version,
 destination Profile binding/schema and commit watermark, every record's original
 `file_index` and planned action, duplicates/other skips, unserved projects,
 retired `environment`-scope omissions, environment-memory omission and
@@ -414,10 +409,10 @@ per-note memory changes. It exposes no preference values, memory bodies, paths, 
 receipts are not readable by preflight, and apply-time authority/capacity/storage
 refusals remain authoritative.
 
-`precept profile import FILE --operation-prefix P` needs writes on and only ever creates
+`precept profile import FILE --operation-prefix P` only ever creates
 suggestions through the ordinary reviewed write path (`<P>-<file_index>` operation
 ids, so an uncertain write can be retried exactly). Import reruns preflight and
-refuses a changed destination binding, write state, project set, records, memory or
+refuses a changed destination binding, project set, records, memory or
 commit watermark before its first write. It skips other statuses, records
 the Profile already holds (same scope, key, value and tags) and project records
 whose project is not served; the operator confirms imported suggestions again.
@@ -445,9 +440,9 @@ daemon checks them before decrypting. `profile.sync.init`, `profile.sync.pair`,
 expected_invitation_fingerprint}`, `profile.sync.revoke {device_id}`,
 `profile.sync.rotate`, `profile.sync.reset {confirm}`,
 `profile.sync.export {recipient?, passphrase?, keys?}`,
-`profile.sync.abort {operation_id}` and `profile.sync.apply` require the current OperatorWrite
-capability and the same expected Profile binding. The native write client checks
-that binding against its credential before connecting, so a stale request is not
+`profile.sync.abort {operation_id}` and `profile.sync.apply` are Operator writes
+bound to the selected Profile (`expected_binding`, or the selected one when
+omitted). A request bound to another Profile is refused, so a stale request is not
 sent to a newly selected Profile. These operations change identity, trust or clock
 state; abort does not require the original envelope or passphrase.
 Pairing verifies the invitation signature and the operator's out-of-band owner
@@ -487,7 +482,7 @@ versions and destination commit. Equal-clock drift and concurrent edits are
 conflicts; absence never means deletion. Only explicit tombstones delete.
 Keeping local or merging manually creates a clock that dominates both inputs.
 
-`profile.sync.apply` requires the current OperatorWrite capability and accepts an
+`profile.sync.apply` is an Operator write and accepts an
 immutable operation id, the original signed envelope and optional passphrase,
 plus compact previewed local version references, selections and destination
 commit. The daemon reopens the age ciphertext and verifies the enclosed signature on
@@ -497,11 +492,11 @@ It persists a pending record before calling the writer, rechecks destination
 state, and commits compact typed `apply_personal_sync` changes only when Profile
 content changes. A writer receipt finalizes the sidecar. Recovery first looks up
 the exact original writer request digest: a committed receipt settles across
-write-disable/restart epochs, while a proven-uncommitted request may be rebound
+restart epochs, while a proven-uncommitted request may be rebound
 only when the destination commit is unchanged. Uncertain results still require
 an identical retry; a changed destination safely abandons the pending operation.
 Revocation blocks new imports but permits an already admitted pending operation
-to settle. Clock-only/no-op applications require OperatorWrite but do not invent
+to settle. Clock-only/no-op applications are Operator writes but do not invent
 a Profile receipt. Direct `profile.mutate` use of the internal sync command is refused. A
 stale destination commit or local digest refuses the whole apply. Partial
 selection is recorded per `(bundle_id, key, digest)`, so skipped entries can be
@@ -516,9 +511,8 @@ The `precept sync` CLI exposes `status`, `init`, `invitation`, `pair`, `trust`,
 files use `precept-personal-sync-invitation` v1 and contain only public identity
 material plus the complete-invitation fingerprint. Pair/trust refuse a file whose
 embedded fingerprint, supplied fingerprint or owner fingerprint does not match.
-The CLI requires an enabled OperatorWrite grant for every sync mutation.
 An explicit export initializes missing sync identity as part of that write; the
-CLI and Desktop also initialize missing identity through OperatorWrite before the
+CLI and Desktop also initialize missing identity through an Operator write before the
 first import preview. Existing identity and Profile preferences are preserved.
 The default Desktop workflow enters passwords directly in masked native fields;
 the headless CLI retains private `--passphrase-file` inputs. Decryption, preview
@@ -597,7 +591,7 @@ tags, where it applies, priority and enforcement; `key` may be left out.
 Confirming it demotes the rule it updates. The daemon accepts it only when the
 operator allowed suggestions for the project (`project.propose {name, enabled}`,
 Operator; `precept project suggestions NAME on|off`; off by default, listed as
-`propose` in `project.list`) and writes are on for this run; otherwise
+`propose` in `project.list`) and a Profile is selected; otherwise
 `Unauthorized` or `Unavailable`, and nothing is queued. The record is created as
 `suggested` with origin `agent` (an untagged one is tagged `agent`; priority 0). The same scope, key and value already suggested
 or confirmed is `Conflict`. There is no separate per-run or waiting-queue count
@@ -630,7 +624,7 @@ continues_session?, expected_rev?, items?, constraints?}`, `update_work_state
 expected_rev, outcome?, summary?, claims?}` and `get_work_session {session_id}`
 call agent `session.start` / `session.update` / `session.close` / `session.get`.
 They are accepted only where the operator allows the project's agents to write
-(`project.propose`), need no write grant and never touch the Profile. Each
+(`project.propose`) and never touch the Profile. Each
 `precept-mcp` process generates one random conversation key (`mcp-<16 lowercase
 hex>`) at start and sends it as `conversation` on `start_session` and
 `get_effective_context` whenever the caller omits `conversation_id` (an explicit
@@ -805,7 +799,7 @@ without counting a recall), `reaffirm {id, basis?}`, `dispute {id, reason}` and
 `memory.reaffirm` / `memory.dispute` / `memory.forget`. Kinds: `environment`
 (facts about this machine), `caution`, `lesson`, `attempt`. Memory is agents'
 own notes, unreviewed: accepted only where the operator allows the project's
-agents to write (`project.propose`), needing no write grant, kept in the
+agents to write (`project.propose`), kept in the
 daemon's private state (`memory-<project>.json`) and never in the Profile.
 Bounds: title 120 characters, body 2000, 300 notes per project (past it the
 lightest unpinned, undisputed note eligible for eviction goes). `remember` with a kind and title (compared without
@@ -866,7 +860,7 @@ may state a `basis` (at most 300 characters: what verified the note), kept on
 the note until a correction. A caution, lesson or attempt confirmed three times is filed once
 as a suggested project rule through the agent-suggestion path (key from its
 title, its text as the value, tags `<kind>` and `memory`; only where agents may
-suggest and writes are on; never confirmed); the note records it as `proposed`.
+suggest; never confirmed); the note records it as `proposed`.
 Agent and operator `context.get` add `memory`: counts by kind, every
 environment note (at most 8) and the five heaviest others that are not fading,
 at most 2.5 KiB of text, resolved attempts left out; the session-start briefing renders it as **Project
@@ -880,7 +874,7 @@ agent-forgotten notes (with `forgotten_ms`, `forgotten_by`, `expires_ms`),
 `memories.forgotten.restore {project, id}` restores one back to active memory
 (`Conflict` if the same kind and normalized title already exists, `Capacity` if
 at 300), and `memories.forgotten.delete {project, id}` removes one permanently.
-Both use the current OperatorWrite grant. Operator
+Both are Operator writes. Operator
 `memories.import {project, entries:[{kind, title, body,
 pinned?}]}` (at most 300) keeps each note as `remember` would, author `import`,
 pins kept. Agent calls are in the activity log as `memory`.
@@ -1004,7 +998,7 @@ raw typed explanations. No repository files are
 created or modified by this read path.
 
 Operator-only `rules.lint {project}` (CLI `precept lint-rules PROJECT`) reads the
-registered project's `.precept/rules` without a write grant and returns the
+registered project's `.precept/rules` and returns the
 versioned `precept-rules-lint` report. It accepts no caller-supplied root, path,
 source text or selector. The daemon opens only the persisted expected project-root
 identity, uses the same bounded descriptor-relative no-follow inventory as context
@@ -1133,7 +1127,7 @@ explicit inputs; project, task and request data never appear in argv.
   8 in flight. `op.type` is exactly one of `snapshot`, `control` (the shared
   `precept_ipc::operator::CONTROL_METHODS` Operator read/control allowlist, including
   Profile review, project/integration reads, `rules.lint`, import, personal-sync
-  control/preview and session/memory reads), `mutate` (one OperatorWrite `Mutation`), `project_write`
+  control/preview and session/memory reads), `mutate` (one Operator `Mutation`), `project_write`
   (`project.add|register|relocate|remove` and personal-sync
   init/pair/trust/revoke/rotate/reset/export/abort/apply), `health` (daemon health with the Operator
   credential, for the GUI's live WSL status) or `cancel` (abandon an in-flight id;
@@ -1143,9 +1137,9 @@ explicit inputs; project, task and request data never appear in argv.
   exactly one of the two. Error codes are a fixed vocabulary; the Windows side maps
   anything else to `Unavailable` and never displays helper text verbatim. An
   unsolicited, mismatched or ambiguous reply ends the bridge.
-- **Authority:** capabilities load inside WSL. Operator control and the exact
-  Profile/generation/owner-epoch-bound OperatorWrite capability stay separate. The
-  helper never validates or approves a mutation, opens SQLite or links the Writer.
+- **Authority:** capabilities load inside WSL; the Operator credential never
+  crosses the bridge. A mutation stays bound to its Profile/generation/owner
+  epoch, which the daemon checks. The helper never validates or approves a mutation, opens SQLite or links the Writer.
 - **Uncertainty:** a mutation whose bridge times out or is lost after the request
   may have been delivered is `OutcomeUnknown`. Nothing is retried automatically.
   Only the explicit identical retry (same operation ID, binding and epoch) settles
@@ -1161,5 +1155,5 @@ explicit inputs; project, task and request data never appear in argv.
   unavailable state. Closing the GUI or leaving the WSL target closes the helper
   (stdin EOF; in-flight work finishes briefly) without stopping the WSL daemon or
   touching Profile, auth or runtime files.
-- **Non-goals:** no implicit daemon start, Profile selection, write enable, agent
+- **Non-goals:** no implicit daemon start, Profile selection, agent
   launch or authentication by the bridge; no MCP writes.

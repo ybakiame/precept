@@ -83,7 +83,7 @@ fn run_hook(
 #[test]
 fn linked_worktree_serves_checkout_state_shares_project_state_and_hooks_work() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     let alpha_root = f.temp.path().join("alpha").canonicalize().unwrap();
     init_repo(&alpha_root);
     let main_head = git(&alpha_root, &["rev-parse", "HEAD"]);
@@ -276,7 +276,7 @@ fn linked_worktree_serves_checkout_state_shares_project_state_and_hooks_work() {
 #[test]
 fn worktree_security_refuses_forged_mismatched_symlinked_foreign_and_unregistered() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     // Canonical and plain already (see the test above).
     let base = f.temp.path().to_path_buf();
     let alpha_root = base.join("alpha");

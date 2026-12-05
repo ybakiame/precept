@@ -10,7 +10,7 @@ use support::*;
 #[test]
 fn pointer_is_previewed_guarded_reversible_and_operator_only() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     let file = f.temp.path().join("alpha/AGENTS.md");
     let original = fs::read_to_string(&file).unwrap();
@@ -85,7 +85,7 @@ fn pointer_is_previewed_guarded_reversible_and_operator_only() {
 #[test]
 fn git_exclude_block_reports_git_and_is_guarded_reversible_and_operator_only() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     let root = f.temp.path().join("alpha");
     let init = std::process::Command::new("git")

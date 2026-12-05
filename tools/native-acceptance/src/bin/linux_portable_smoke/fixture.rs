@@ -175,13 +175,6 @@ impl Fixture {
                 .join("agent-synthetic.cap")
                 .exists()
         );
-        assert!(
-            !self
-                .location
-                .runtime_dir
-                .join("operator-write.cap")
-                .exists()
-        );
         // The stable coordination file is retained; acquiring it proves release.
         let _lease = precept_ipc::RuntimeLease::acquire(&self.location).unwrap();
     }

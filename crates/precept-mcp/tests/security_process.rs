@@ -59,7 +59,7 @@ fn daemon_state(dir: &Path, projects: &[(&str, &Path)], profile: Option<&Path>) 
     if let Some(profile) = profile {
         write(
             "startup.json",
-            serde_json::json!({"format":1,"profile":profile}),
+            serde_json::json!({"format":2,"profile":profile}),
         );
     }
     dir.to_path_buf()
@@ -92,16 +92,18 @@ impl Fixture {
             endpoint,
         };
         let db = temp.path().join("fixture/state/context.sqlite3");
-        let before = fs::read(&db).unwrap();
         let daemon = Self::launch(&location, &db);
-        let f = Self {
+        let mut f = Self {
             _temp: temp,
             location,
             db,
-            before,
+            before: Vec::new(),
             daemon,
         };
         f.ready();
+        // Selecting the Profile at start advanced its owner epoch; nothing
+        // after this point may change the file.
+        f.before = fs::read(&f.db).unwrap();
         f
     }
     fn launch(location: &Location, db: &Path) -> Child {
@@ -176,6 +178,7 @@ impl Fixture {
         self.daemon.wait().unwrap();
         self.daemon = Self::launch(&self.location, &self.db);
         self.ready();
+        self.before = fs::read(&self.db).unwrap();
     }
 }
 impl Drop for Fixture {

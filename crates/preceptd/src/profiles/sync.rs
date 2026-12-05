@@ -12,9 +12,10 @@ fn bind_profile(params: Value, binding: &precept_write::Binding) -> Result<Value
     let Value::Object(mut fields) = params else {
         return Err(Error::InvalidRequest);
     };
-    let expected = fields
-        .remove("expected_binding")
-        .ok_or(Error::InvalidRequest)?;
+    // No expected binding means the selected Profile.
+    let Some(expected) = fields.remove("expected_binding") else {
+        return Ok(Value::Object(fields));
+    };
     let expected: PersonalSyncProfileScope = crate::decode(expected)?;
     if !expected.valid()
         || expected.profile_id != binding.profile_id
@@ -42,34 +43,15 @@ impl Profiles {
         );
         let _sync = self.sync_lock.lock().unwrap();
         let state = self.state.lock().unwrap();
-        authority.check()?;
         let selected = state.selected.clone().ok_or(Error::Unauthorized)?;
         let store = selected.reader().map_err(|_| Error::Unavailable)?;
         if write {
-            if !matches!(authority.access(), Access::OperatorWrite { .. }) {
+            if authority.access() != Access::Operator {
                 return Err(Error::Unauthorized);
             }
-            let grant = state.grant.as_ref().ok_or(Error::Unauthorized)?;
-            if grant.access() != authority.access() || grant.check().is_err() {
-                return Err(Error::Unauthorized);
-            }
-            let owner = state.owner.as_ref().ok_or(Error::Unauthorized)?;
+            let owner = state.owner.as_ref().ok_or(Error::Unavailable)?;
             let metadata = store.metadata().map_err(|_| Error::Unavailable)?;
             let binding = &metadata.binding;
-            let Access::OperatorWrite {
-                profile_id,
-                generation,
-                owner_epoch,
-            } = authority.access()
-            else {
-                unreachable!()
-            };
-            if binding.profile_id != profile_id
-                || binding.generation != generation
-                || binding.owner_epoch != owner_epoch
-            {
-                return Err(Error::Unauthorized);
-            }
             params = bind_profile(params, binding)?;
             let lookup = |request: &precept_write::Request| {
                 store
@@ -90,15 +72,7 @@ impl Profiles {
                     submission,
                     &personal_sync::current_globals(&store)?,
                     metadata.commit_sequence,
-                    |request| {
-                        owner
-                            .execute(request, &|| {
-                                grant
-                                    .check()
-                                    .map_err(|_| precept_write::Error::Unauthorized)
-                            })
-                            .map_err(storage_error)
-                    },
+                    |request| owner.execute(request, &|| Ok(())).map_err(storage_error),
                     lookup,
                 )
                 .and_then(|result| serde_json::to_value(result).map_err(|_| Error::Unavailable));

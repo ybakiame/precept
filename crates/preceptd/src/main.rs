@@ -254,10 +254,6 @@ async fn peer(mut stream: Stream, service: Service, permit: Arc<OwnedSemaphorePe
             let _ = write_frame(&mut stream, &Response::error(Some(id), e)).await;
             return;
         }
-        if let Err(e) = authority.check() {
-            let _ = write_frame(&mut stream, &Response::error(Some(id), e)).await;
-            return;
-        }
         let method = request.method.clone();
         let began = std::time::Instant::now();
         let client = request
@@ -292,9 +288,6 @@ async fn peer(mut stream: Stream, service: Service, permit: Arc<OwnedSemaphorePe
             // A timed-out blocking job retains its admission slot.
             let job = tokio::task::spawn_blocking(move || {
                 let _held = held;
-                if let Err(e) = auth.check() {
-                    return (Err(e), None);
-                }
                 let checkout = match worktree_raw {
                     None => None,
                     Some(Value::String(path)) => match auth.access() {
@@ -340,13 +333,6 @@ async fn peer(mut stream: Stream, service: Service, permit: Arc<OwnedSemaphorePe
                     None,
                 ),
             }
-        };
-        // Mutation dispatch itself establishes admission. A later revocation
-        // cannot turn an admitted committed write into an authorization error.
-        let result = if uncertain_mutation(&method) {
-            result
-        } else {
-            authority.check().and(result)
         };
         if let Access::Agent { project } = &access {
             let kind = match method.as_str() {
@@ -463,16 +449,11 @@ async fn stop() {
 }
 async fn run(args: Args) -> precept_ipc::Result<()> {
     let state_dir = state::StateDir::open(&args.state_dir)?;
-    let grants = precept_ipc::peer::Peers::default();
-    let profiles = Arc::new(profiles::Profiles::new(
-        args.location.clone(),
-        state_dir,
-        grants.writes.clone(),
-    )?);
+    let grants = precept_ipc::peer::Peers;
+    let profiles = Arc::new(profiles::Profiles::new(args.location.clone(), state_dir)?);
     #[cfg(test)]
     process_tests::install_checkpoint(&profiles);
     let mut lease = RuntimeLease::acquire(&args.location)?;
-    grants.writes.cleanup_stale(&args.location)?;
     let mut listener = precept_ipc::transport::Listener::bind(&args.location).await?;
     // Agent credentials only for projects shared with external agents.
     let credentials = Arc::new(RwLock::new(lease.credentials(&profiles.shared_names())?));
@@ -514,7 +495,6 @@ async fn run(args: Args) -> precept_ipc::Result<()> {
     }
     tasks.abort_all();
     while tasks.join_next().await.is_some() {}
-    service.grants.writes.close();
     let profiles = service.profiles.clone();
     let _ = tokio::task::spawn_blocking(move || profiles.release_for_stop()).await;
     drop(listener);
@@ -574,7 +554,7 @@ pub(crate) fn test_state(
         .save_projects(&set, &identities, &Default::default())
         .unwrap();
     if let Some(profile) = profile {
-        state.save_startup(profile, false, None, None).unwrap();
+        state.save_startup(profile).unwrap();
     }
     dir.to_path_buf()
 }

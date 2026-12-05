@@ -35,7 +35,7 @@ fn names(f: &Fixture) -> Vec<(String, String)> {
 }
 fn remove(f: &Fixture, name: &str) -> precept_ipc::Result<Value> {
     f.daemon.call(
-        &f.daemon.credential("operator-write.cap"),
+        &f.daemon.credential("operator.cap"),
         "project.remove",
         json!({"name":name}),
     )
@@ -156,134 +156,9 @@ fn legacy_entries_without_root_identity_are_unavailable_without_repair() {
 }
 
 #[test]
-fn startup_write_restoration_requires_the_exact_profile_identity() {
-    let mut f = Fixture::unselected();
-    let base = f.temp.path().to_path_buf();
-    f.daemon
-        .control("profile.create", json!({"path":f.db,"remember":true}))
-        .unwrap();
-    let original = f.daemon.enable();
-    f.daemon.kill();
-    fs::rename(&f.db, base.join("state/original.sqlite3")).unwrap();
-    precept_write::Profile::create(&f.db).unwrap();
-
-    f.daemon = Daemon::relaunch(&base, "run-b");
-    f.daemon.ready();
-    let info = f.daemon.control("profile.info", json!({})).unwrap();
-    assert_eq!(info["selected"], true);
-    assert_eq!(info["write_enabled"], false);
-    assert_eq!(info["write_restore_failure"], "identity_mismatch");
-    assert!(
-        !f.daemon
-            .location
-            .runtime_dir
-            .join("operator-write.cap")
-            .exists()
-    );
-
-    let rebound = f.daemon.enable();
-    assert_ne!(rebound.profile_id, original.profile_id);
-    f.daemon.kill();
-    f.daemon = Daemon::relaunch(&base, "run-c");
-    f.daemon.ready();
-    let info = f.daemon.control("profile.info", json!({})).unwrap();
-    assert_eq!(info["write_enabled"], true);
-    assert!(info["write_restore_failure"].is_null());
-
-    f.daemon
-        .control("profile.write.disable", json!({}))
-        .unwrap();
-    f.daemon.kill();
-    f.daemon = Daemon::relaunch(&base, "run-d");
-    f.daemon.ready();
-    let info = f.daemon.control("profile.info", json!({})).unwrap();
-    assert_eq!(info["write_enabled"], false);
-    assert!(
-        !f.daemon
-            .location
-            .runtime_dir
-            .join("operator-write.cap")
-            .exists()
-    );
-}
-
-#[test]
-fn disabling_writes_revokes_them_even_when_the_startup_record_is_damaged() {
-    let f = Fixture::unselected();
-    let base = f.temp.path().to_path_buf();
-    f.daemon
-        .control("profile.create", json!({"path":f.db,"remember":true}))
-        .unwrap();
-    f.daemon.enable();
-    let startup = base.join("daemon-state/startup.json");
-    fs::remove_file(&startup).unwrap();
-    fs::create_dir(&startup).unwrap();
-    // Revocation never depends on saving the startup record; the error is
-    // reported, but writes are off and the capability is gone.
-    assert!(
-        f.daemon
-            .control("profile.write.disable", json!({}))
-            .is_err()
-    );
-    let info = f.daemon.control("profile.info", json!({})).unwrap();
-    assert_eq!(info["write_enabled"], false);
-    assert!(
-        !f.daemon
-            .location
-            .runtime_dir
-            .join("operator-write.cap")
-            .exists()
-    );
-}
-
-#[test]
-fn startup_record_save_failure_never_grants_or_reports_writes() {
-    let mut f = Fixture::unselected();
-    let base = f.temp.path().to_path_buf();
-    fs::create_dir(base.join("daemon-state/startup.json")).unwrap();
-    let info = f
-        .daemon
-        .control("profile.create", json!({"path":f.db,"remember":true}))
-        .unwrap();
-    assert_eq!(info["selected"], true);
-    assert_eq!(info["remembered"], false);
-    let binding = &info["binding"];
-    assert!(
-        f.daemon
-            .control(
-                "profile.write.enable",
-                json!({
-                    "profile_id":binding["profile_id"],
-                    "generation":binding["generation"],
-                    "confirm":true,
-                }),
-            )
-            .is_err()
-    );
-    let info = f.daemon.control("profile.info", json!({})).unwrap();
-    assert_eq!(info["selected"], true);
-    assert_eq!(info["write_enabled"], false);
-    assert!(
-        !f.daemon
-            .location
-            .runtime_dir
-            .join("operator-write.cap")
-            .exists()
-    );
-
-    f.daemon.kill();
-    f.daemon = Daemon::relaunch(&base, "run-b");
-    f.daemon.ready();
-    let info = f.daemon.control("profile.info", json!({})).unwrap();
-    assert_eq!(info["selected"], false);
-    assert_eq!(info["write_enabled"], false);
-    assert_eq!(info["startup_failure"], "startup_unreadable");
-}
-
-#[test]
 fn a_replaced_root_is_unavailable_to_metadata_and_agent_reads_without_restart() {
     let f = Fixture::created();
-    let binding = f.daemon.enable();
+    let binding = f.daemon.binding();
     f.register(&binding, "alpha");
     let root = f.temp.path().join("alpha");
     let moved = f.temp.path().join("alpha-old");
@@ -330,7 +205,7 @@ fn a_replaced_root_is_unavailable_after_restart_even_at_the_same_path() {
 
 fn add(f: &Fixture, name: &str, root: &str) -> precept_ipc::Result<Value> {
     f.daemon.call(
-        &f.daemon.credential("operator-write.cap"),
+        &f.daemon.credential("operator.cap"),
         "project.add",
         json!({"name":name,"root":root}),
     )
@@ -339,9 +214,9 @@ fn add(f: &Fixture, name: &str, root: &str) -> precept_ipc::Result<Value> {
 #[test]
 fn new_projects_inherit_builtin_defaults_and_removal_clears_overrides() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
-    let write = f.daemon.credential("operator-write.cap");
+    let write = f.daemon.credential("operator.cap");
     let apply = |method, params| f.daemon.call(&write, method, params).unwrap();
     let default = "destructive-git-guard";
     let project_only = "retry-memory-discipline";
@@ -389,8 +264,8 @@ fn add_applies_at_once_persists_and_remove_revokes_without_touching_the_profile(
     let mut f = Fixture::created();
     let base = f.temp.path().to_path_buf();
     let gamma = repository(&base, "gamma");
-    // The operator read credential cannot add or remove; agents never can.
-    for credential in ["operator.cap", "agent-alpha.cap"] {
+    // Agents never add or remove a project.
+    for credential in ["agent-alpha.cap"] {
         let c = f.daemon.credential(credential);
         for (method, params) in [
             ("project.add", json!({"name":"gamma","root":gamma})),
@@ -403,7 +278,7 @@ fn add_applies_at_once_persists_and_remove_revokes_without_touching_the_profile(
             );
         }
     }
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     // Only the canonical root `project.check` returned is accepted.
     // (A `..` alias: Windows verbatim paths do not resolve it at all.)
     let alias = add(&f, "gamma", &format!("{gamma}/../gamma"));
@@ -469,7 +344,7 @@ fn add_applies_at_once_persists_and_remove_revokes_without_touching_the_profile(
         .unwrap();
     assert!(names(&f).contains(&("gamma".into(), "ready".into())));
     // Remove: the set and the credential go; the Profile is not written.
-    f.daemon.enable();
+    f.daemon.binding();
     let before = logical(&f.db);
     assert_eq!(remove(&f, "gamma").unwrap(), json!({"removed":"gamma"}));
     assert!(!names(&f).iter().any(|(n, _)| n == "gamma"));
@@ -513,35 +388,8 @@ fn add_applies_at_once_persists_and_remove_revokes_without_touching_the_profile(
     );
 }
 
-/// A stop by the service manager (an update, a reboot) is not the operator
-/// turning writes off: the next start restores them.
-#[cfg(unix)]
 #[test]
-fn a_clean_daemon_stop_keeps_the_remembered_write_enablement() {
-    let mut f = Fixture::unselected();
-    let base = f.temp.path().to_path_buf();
-    f.daemon
-        .control("profile.create", json!({"path":f.db,"remember":true}))
-        .unwrap();
-    f.daemon.enable();
-    f.daemon.terminate();
-    assert!(
-        !f.daemon
-            .location
-            .runtime_dir
-            .join("operator-write.cap")
-            .exists(),
-        "a stopped daemon leaves no write credential behind"
-    );
-    f.daemon = Daemon::relaunch(&base, "run-b");
-    f.daemon.ready();
-    let info = f.daemon.control("profile.info", json!({})).unwrap();
-    assert_eq!(info["write_enabled"], true, "{info}");
-    assert!(info["write_restore_failure"].is_null());
-}
-
-#[test]
-fn a_remembered_profile_restores_only_explicitly_enabled_writes_until_disabled_or_forgotten() {
+fn a_remembered_profile_is_selected_at_start_until_forgotten() {
     let mut f = Fixture::unselected();
     let base = f.temp.path().to_path_buf();
     let info = f
@@ -549,27 +397,16 @@ fn a_remembered_profile_restores_only_explicitly_enabled_writes_until_disabled_o
         .control("profile.create", json!({"path":f.db,"remember":true}))
         .unwrap();
     assert_eq!(info["remembered"], true);
-    f.daemon.enable();
+    f.daemon.binding();
     f.daemon.kill();
     f.daemon = Daemon::relaunch(&base, "run-b");
     f.daemon.ready();
     let info = f.daemon.control("profile.info", json!({})).unwrap();
     assert_eq!(info["selected"], true);
     assert_eq!(info["remembered"], true);
-    assert_eq!(info["write_enabled"], true);
-    assert!(info["write_restore_failure"].is_null());
+    // Each run owns the Profile under a new epoch.
+    assert_eq!(info["binding"]["owner_epoch"], 2);
 
-    f.daemon
-        .control("profile.write.disable", json!({}))
-        .unwrap();
-    f.daemon.kill();
-    f.daemon = Daemon::relaunch(&base, "run-c");
-    f.daemon.ready();
-    let info = f.daemon.control("profile.info", json!({})).unwrap();
-    assert_eq!(info["selected"], true);
-    assert_eq!(info["write_enabled"], false);
-
-    f.daemon.enable();
     let info = f
         .daemon
         .control("profile.startup.forget", json!({}))
@@ -581,7 +418,6 @@ fn a_remembered_profile_restores_only_explicitly_enabled_writes_until_disabled_o
     f.daemon.ready();
     let info = f.daemon.control("profile.info", json!({})).unwrap();
     assert_eq!(info["selected"], false);
-    assert_eq!(info["write_enabled"], false);
     assert!(info["startup_failure"].is_null());
     // A remembered Profile that moved starts unselected and says why.
     f.daemon
@@ -619,7 +455,7 @@ fn a_vanished_root_is_listed_unavailable_never_served_and_removable() {
     let mut f = Fixture::created();
     let base = f.temp.path().to_path_buf();
     let gamma = repository(&base, "gamma");
-    f.daemon.enable();
+    f.daemon.binding();
     add(&f, "gamma", &gamma).unwrap();
     f.daemon.kill();
     fs::rename(base.join("gamma"), base.join("gamma-moved")).unwrap();
@@ -641,7 +477,7 @@ fn a_vanished_root_is_listed_unavailable_never_served_and_removable() {
         f.daemon.control("context.get", json!({"project":"gamma"})),
         Err(Error::Unauthorized)
     );
-    f.daemon.enable();
+    f.daemon.binding();
     remove(&f, "gamma").unwrap();
     assert!(!names(&f).iter().any(|(n, _)| n == "gamma"));
     let saved = fs::read_to_string(base.join("daemon-state/projects.json")).unwrap();
@@ -670,21 +506,13 @@ fn a_listed_project_is_registered_in_a_new_profile_by_the_operator_only() {
     };
     // A fresh Profile knows none of the daemon's projects.
     assert!(names(&f).contains(&("alpha".into(), "unregistered".into())));
-    assert_eq!(register("operator.cap", "alpha"), Err(Error::Unauthorized));
-    f.daemon.enable();
-    assert_eq!(
-        register("operator-write.cap", "gamma"),
-        Err(Error::NotFound)
-    );
-    let done = register("operator-write.cap", "alpha").unwrap();
+    assert_eq!(register("operator.cap", "gamma"), Err(Error::NotFound));
+    let done = register("operator.cap", "alpha").unwrap();
     assert_eq!(done["registered"], "alpha");
     assert!(names(&f).contains(&("alpha".into(), "ready".into())));
     assert!(names(&f).contains(&("beta".into(), "unregistered".into())));
     // Once is enough; the Profile now names it.
-    assert_eq!(
-        register("operator-write.cap", "alpha"),
-        Err(Error::Conflict)
-    );
+    assert_eq!(register("operator.cap", "alpha"), Err(Error::Conflict));
     assert!(
         f.daemon
             .control("context.get", json!({"project":"alpha"}))
@@ -819,7 +647,7 @@ fn a_moved_project_is_relocated_keeping_its_name_records_and_switches() {
     let mut f = Fixture::created();
     let base = f.temp.path().to_path_buf();
     let gamma = repository(&base, "gamma");
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     add(&f, "gamma", &gamma).unwrap();
     f.daemon
         .control("project.propose", json!({"name":"gamma","enabled":true}))
@@ -846,14 +674,10 @@ fn a_moved_project_is_relocated_keeping_its_name_records_and_switches() {
         .control("profile.select", json!({"path":f.db}))
         .unwrap();
     assert_eq!(listed(&f, "gamma")["state"], "unavailable");
-    // Only the write credential moves a project, and only a listed one.
+    // Only a listed project moves.
+    let b = f.daemon.binding();
     assert_eq!(
-        relocate(&f, "operator.cap", "gamma", &moved),
-        Err(Error::Unauthorized)
-    );
-    let b = f.daemon.enable();
-    assert_eq!(
-        relocate(&f, "operator-write.cap", "delta", &moved),
+        relocate(&f, "operator.cap", "delta", &moved),
         Err(Error::NotFound)
     );
     // The new root is checked like an added one: canonical, and no other
@@ -863,7 +687,7 @@ fn a_moved_project_is_relocated_keeping_its_name_records_and_switches() {
     assert_eq!(
         relocate(
             &f,
-            "operator-write.cap",
+            "operator.cap",
             "gamma",
             alpha.join("nested").to_str().unwrap()
         ),
@@ -872,7 +696,7 @@ fn a_moved_project_is_relocated_keeping_its_name_records_and_switches() {
     // Only the canonical root `project.check` returns (the refusal differs
     // by platform: Windows does not resolve `..` in a verbatim path).
     let dotted = base.join("gamma-moved").join("..").join("gamma-moved");
-    assert!(relocate(&f, "operator-write.cap", "gamma", dotted.to_str().unwrap()).is_err());
+    assert!(relocate(&f, "operator.cap", "gamma", dotted.to_str().unwrap()).is_err());
     assert_eq!(listed(&f, "gamma")["state"], "unavailable");
     // A generic Profile mutation cannot move a project behind the set's back.
     assert_eq!(
@@ -887,7 +711,7 @@ fn a_moved_project_is_relocated_keeping_its_name_records_and_switches() {
         ),
         Err(Error::InvalidRequest)
     );
-    let done = relocate(&f, "operator-write.cap", "gamma", &moved).unwrap();
+    let done = relocate(&f, "operator.cap", "gamma", &moved).unwrap();
     assert_eq!(done["relocated"], "gamma");
     assert_eq!(done["root"], moved.as_str());
     assert!(done["receipt"]["commit_sequence"].is_number());
@@ -921,7 +745,7 @@ fn a_moved_project_is_relocated_keeping_its_name_records_and_switches() {
     assert_eq!(records, 1);
     // Its own current folder is a listed project's folder like any other.
     assert_eq!(
-        relocate(&f, "operator-write.cap", "gamma", &moved),
+        relocate(&f, "operator.cap", "gamma", &moved),
         Err(Error::UnsafeRuntime)
     );
     // The move survives a restart, and the Profile verifies.
@@ -1008,7 +832,7 @@ fn an_agent_session_started_before_its_project_existed_is_served_once_it_does() 
     assert_eq!(call(&mut server)["result"]["isError"], true);
     // The operator registers (or moves) the project there: the running
     // server serves it at the next call, without restarting the client.
-    f.daemon.enable();
+    f.daemon.binding();
     add(&f, "gamma", &gamma).unwrap();
     let reply = call(&mut server);
     assert_eq!(reply["result"]["isError"], false, "{reply}");
@@ -1022,7 +846,7 @@ fn a_profile_left_at_a_moved_projects_old_root_is_selected_and_moved_by_the_oper
     let mut f = Fixture::created();
     let base = f.temp.path().to_path_buf();
     let gamma = repository(&base, "gamma");
-    f.daemon.enable();
+    f.daemon.binding();
     add(&f, "gamma", &gamma).unwrap();
     // A second Profile records gamma at the same (old) root.
     let second = base.join("state/second.sqlite3");
@@ -1032,7 +856,7 @@ fn a_profile_left_at_a_moved_projects_old_root_is_selected_and_moved_by_the_oper
     f.daemon
         .control("profile.create", json!({"path":second}))
         .unwrap();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "gamma");
     // The folder moves; the first Profile and the daemon follow it.
     f.daemon.kill();
@@ -1049,8 +873,8 @@ fn a_profile_left_at_a_moved_projects_old_root_is_selected_and_moved_by_the_oper
     f.daemon
         .control("profile.select", json!({"path":f.db}))
         .unwrap();
-    f.daemon.enable();
-    relocate(&f, "operator-write.cap", "gamma", &moved).unwrap();
+    f.daemon.binding();
+    relocate(&f, "operator.cap", "gamma", &moved).unwrap();
     // The second Profile still names the old folder: selecting it works, and
     // gamma is listed as moved, unserved for it.
     f.daemon.kill();
@@ -1076,9 +900,7 @@ fn a_profile_left_at_a_moved_projects_old_root_is_selected_and_moved_by_the_oper
             json!({"name":"gamma"}),
         )
     };
-    assert_eq!(register("operator.cap"), Err(Error::Unauthorized));
-    f.daemon.enable();
-    let done = register("operator-write.cap").unwrap();
+    let done = register("operator.cap").unwrap();
     assert_eq!(done["registered"], "gamma");
     assert!(done["receipt"]["commit_sequence"].is_number());
     assert_eq!(listed(&f, "gamma")["state"], "ready");
@@ -1087,7 +909,7 @@ fn a_profile_left_at_a_moved_projects_old_root_is_selected_and_moved_by_the_oper
             .control("context.get", json!({"project":"gamma"}))
             .is_ok()
     );
-    assert_eq!(register("operator-write.cap"), Err(Error::Conflict));
+    assert_eq!(register("operator.cap"), Err(Error::Conflict));
     // It survives a restart.
     f.daemon.kill();
     f.daemon = Daemon::relaunch(&base, "run-e");

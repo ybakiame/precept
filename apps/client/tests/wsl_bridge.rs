@@ -199,25 +199,18 @@ fn suggest(b: &Binding, op: &str, key: &str) -> Mutation {
         },
     }
 }
-/// Fresh Profile + write grant + registered project, all through the bridge
-/// except the CLI-only registration.
+/// Fresh Profile + registered project, all through the bridge except the
+/// CLI-only registration.
 fn writable(d: &Daemon, c: &Client) -> Binding {
     let path = d.root.0.path().join("state/profile.sqlite3");
     control(c, "profile.create", json!({"path": path})).unwrap();
-    grant_and_register(d, c)
+    register(d, c)
 }
-/// Explicit write grant for the selected Profile, then CLI-only registration.
-fn grant_and_register(d: &Daemon, c: &Client) -> Binding {
+/// CLI-only registration in the selected Profile.
+fn register(d: &Daemon, c: &Client) -> Binding {
     let b = binding(c);
-    control(
-        c,
-        "profile.write.enable",
-        json!({"profile_id":b.profile_id,"generation":b.generation,"confirm":true}),
-    )
-    .unwrap();
-    // Register with the CURRENT binding; a pre-grant binding is stale and refused.
-    d.register(&binding(c));
-    binding(c)
+    d.register(&b);
+    b
 }
 
 #[test]
@@ -246,25 +239,21 @@ fn operator_profile_and_review_parity_through_the_bridge() {
         serde_json::to_value(&bridged.directory).unwrap(),
         serde_json::to_value(&before.directory).unwrap()
     );
-    // No implicit Profile, selection or write grant.
+    // No implicit Profile or selection.
     let info = control(&c, "profile.info", json!({})).unwrap();
-    assert_eq!(
-        (info["selected"].clone(), info["write_enabled"].clone()),
-        (json!(false), json!(false))
-    );
+    assert_eq!(info["selected"], false);
     let path = d.root.0.path().join("state/profile.sqlite3");
     control(&c, "profile.create", json!({"path": path})).unwrap();
-    // Creation/selection never enables writes.
-    assert_eq!(
-        control(&c, "profile.info", json!({})).unwrap()["write_enabled"],
-        false
-    );
     let b = binding(&c);
-    // No OperatorWrite capability yet: a mutation is refused, never approved by the bridge.
+    // A binding from another run is refused, never approved by the bridge.
+    let earlier = Binding {
+        owner_epoch: b.owner_epoch + 1,
+        ..b.clone()
+    };
     assert_eq!(
         mutate(
             &c,
-            &suggest(&b, "s1b-op-early", "k0"),
+            &suggest(&earlier, "s1b-op-early", "k0"),
             Duration::from_secs(15)
         ),
         Err(CallError::Remote("Unauthorized"))
@@ -274,7 +263,7 @@ fn operator_profile_and_review_parity_through_the_bridge() {
         control(&c, "profile.create", json!({"path": path})),
         Err(CallError::Remote("RestartRequired"))
     );
-    let b = grant_and_register(&d, &c);
+    let b = register(&d, &c);
     // Dashboard snapshot over the bridge equals the local client's snapshot.
     let snap = snapshot(&c).unwrap();
     assert_eq!(snap["projects"][0]["name"], "alpha");
@@ -335,12 +324,6 @@ fn operator_profile_and_review_parity_through_the_bridge() {
         json!({"scope":scope,"after_id":0}),
     );
     assert!(list.is_ok(), "{list:?}");
-    // Revoke: the same request now lacks OperatorWrite authority.
-    control(&c, "profile.write.disable", json!({})).unwrap();
-    assert_eq!(
-        mutate(&c, &suggest(&b, "s1b-op-3", "k3"), Duration::from_secs(15)),
-        Err(CallError::Remote("Unauthorized"))
-    );
     // Ordinary request latency over the persistent bridge (no process per call).
     let pid = c.process_id();
     let t = Instant::now();
@@ -799,10 +782,10 @@ fn project_check_add_and_remove_through_the_bridge() {
         .unwrap()["reason"],
         "not_git_root"
     );
-    // No write grant yet: the helper finds no write credential.
+    // No Profile selected yet: nothing to record the project in.
     assert_eq!(
         write("project.add", json!({"name":"gamma","root":gamma})),
-        Err(CallError::Remote("Unauthorized"))
+        Err(CallError::Remote("Unavailable"))
     );
     writable(&d, &c);
     let added = write("project.add", json!({"name":"gamma","root":gamma})).unwrap();
@@ -819,7 +802,7 @@ fn project_check_add_and_remove_through_the_bridge() {
     assert!(!d.runtime.join("agent-gamma.cap").exists());
     // Only the two project writes travel as ProjectWrite.
     assert_eq!(
-        write("profile.write.disable", json!({})),
+        write("profile.mutate", json!({})),
         Err(CallError::Remote("Unsupported"))
     );
     // Forgetting a startup Profile that was never remembered is harmless.

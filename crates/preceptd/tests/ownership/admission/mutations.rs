@@ -8,7 +8,7 @@ use serde_json::json;
 #[test]
 fn seven_real_ipc_commands_scope_cas_transitions_and_denials() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     assert_eq!(b.owner_epoch, 1);
     f.register(&b, "alpha");
     f.register(&b, "beta");
@@ -110,7 +110,7 @@ fn seven_real_ipc_commands_scope_cas_transitions_and_denials() {
     f.daemon
         .mutate(&b, "project-beta", project_suggest("beta"))
         .unwrap();
-    let c = f.daemon.credential("operator-write.cap");
+    let c = f.daemon.credential("operator.cap");
     for (op, command, error) in [
         (
             "bad-transition",

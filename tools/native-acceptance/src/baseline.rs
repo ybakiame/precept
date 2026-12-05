@@ -50,14 +50,13 @@ pub(super) fn run(surface: &str, out: &Path, window_script: &str, development: b
     )));
     evidence::event("owned-ui", json!({"pid":ui.pid(),"nonce":nonce}));
     ui.key("alt+o");
-    ui.wait("selected=false grant=false busy=false");
+    ui.wait("selected=false busy=false");
     ui.field("alt+p", f.db.to_str().unwrap());
     ui.key("alt+shift+u");
     ui.wait("review=true");
     ui.capture("create-review", out);
     ui.key("alt+shift+v");
-    ui.wait("selected=true grant=false busy=false");
-    assert_eq!(f.query(&["profile", "info"]).1["write_enabled"], false);
+    ui.wait("selected=true busy=false");
     let competitor_run = f.root.path().join("competitor");
     let competitor_endpoint = if cfg!(windows) {
         format!("s5-competitor-{nonce}")
@@ -84,40 +83,12 @@ pub(super) fn run(surface: &str, out: &Path, window_script: &str, development: b
         assert!(Instant::now() < end);
         thread::sleep(Duration::from_millis(20));
     };
-    let b = &info["binding"];
-    assert!(
-        f.query_at(
-            &competitor_run,
-            &competitor_endpoint,
-            &[
-                "profile",
-                "write",
-                "enable",
-                "--profile-id",
-                b["profile_id"].as_str().unwrap(),
-                "--generation",
-                b["generation"].as_str().unwrap(),
-                "--confirm"
-            ]
-        )
-        .0
-    );
-    ui.apply("alt+shift+e", "error=Busy");
-    ui.capture("busy", out);
-    assert_eq!(f.query(&["profile", "info"]).1["write_enabled"], false);
-    assert!(
-        f.query_at(
-            &competitor_run,
-            &competitor_endpoint,
-            &["profile", "write", "disable"]
-        )
-        .0
-    );
+    // A second daemon cannot own the Profile the first one serves.
+    assert_eq!(info["selected"], false);
+    assert_eq!(info["startup_failure"], "startup_refused");
     drop(competitor);
     ui.key("alt+shift+r");
-    ui.wait("selected=true grant=false busy=false");
-    ui.apply("alt+shift+e", "selected=true grant=true busy=false");
-    assert_eq!(f.query(&["profile", "info"]).1["write_enabled"], true);
+    ui.wait("selected=true busy=false");
     evidence::finish("PASS");
     for name in ["alpha", "beta"] {
         let root = f.root.path().join(name).canonicalize().unwrap();
@@ -226,7 +197,7 @@ pub(super) fn run(surface: &str, out: &Path, window_script: &str, development: b
     )
     .unwrap();
     ui.key("alt+shift+r");
-    ui.wait("selected=true grant=true busy=false");
+    ui.wait("selected=true busy=false");
     ui.key("alt+shift+l");
     ui.wait("rows=3");
     ui.key("alt+shift+i");
@@ -267,12 +238,12 @@ pub(super) fn run(surface: &str, out: &Path, window_script: &str, development: b
     ui.capture("stale-conflict", out);
     evidence::finish("PASS");
     ui.key("alt+shift+r");
-    ui.wait("selected=true grant=true busy=false");
+    ui.wait("selected=true busy=false");
     ui.key("alt+shift+s");
     ui.wait("review=true");
     ui.key("escape");
     ui.key("alt+o");
-    ui.wait("selected=true grant=true busy=false");
+    ui.wait("selected=true busy=false");
     ui.key("alt+shift+s");
     ui.wait("review=true");
     ui.key("ctrl+p");
@@ -283,7 +254,7 @@ pub(super) fn run(surface: &str, out: &Path, window_script: &str, development: b
     thread::sleep(Duration::from_millis(200));
     assert_eq!(f.rows().len(), 3);
     ui.key("alt+shift+r");
-    ui.wait("selected=true grant=true busy=false");
+    ui.wait("selected=true busy=false");
     // ---- S2 review workspace: Queue / Detail / History tabs, deprecate and the
     // destructive delete tier, driven by real chords on both surfaces. A dedicated
     // suggestion (#4) walks the whole lifecycle and demonstrates atomic demotion
@@ -654,14 +625,6 @@ pub(super) fn run(surface: &str, out: &Path, window_script: &str, development: b
     // ---- end S2 review workspace ----
     // The tall viewport stays until the existing compact/restore resize below
     // returns the surface to its normal size.
-    ui.apply("alt+shift+x", "selected=true grant=false busy=false");
-    assert_eq!(f.query(&["profile", "info"]).1["write_enabled"], false);
-    ui.apply("alt+shift+e", "selected=true grant=true busy=false");
-    assert!(f.query(&["profile", "write", "disable"]).0);
-    ui.field("alt+k", "editor");
-    ui.apply("alt+shift+s", "error=Unauthorized");
-    assert_eq!(f.rows().len(), 3);
-    ui.capture("revoked-grant", out);
     for (n, section) in [
         (1, "Dashboard"),
         (2, "Projects"),
@@ -698,11 +661,6 @@ pub(super) fn run(surface: &str, out: &Path, window_script: &str, development: b
     ui.tab_nav(1);
     ui.wait("review_tab=History");
     ui.capture("review-zh-history", out);
-    ui.key("alt+shift+e");
-    ui.wait("review=true");
-    ui.key("alt+shift+v");
-    ui.wait("selected=true grant=true busy=false");
-    // A grant-epoch change deliberately clears selection and inspection.
     ui.key("alt+shift+l");
     ui.wait("rows=3");
     ui.key("alt+shift+i");
@@ -725,9 +683,8 @@ pub(super) fn run(surface: &str, out: &Path, window_script: &str, development: b
     }
     ui.resize(1080, 760);
     ui.key("ctrl+l");
-    ui.apply("alt+shift+x", "selected=true grant=false busy=false");
     ui.key("alt+shift+r");
-    ui.wait("selected=true grant=false busy=false");
+    ui.wait("selected=true busy=false");
     f.stop_daemon();
     evidence::begin("disconnect", "actual-os-input + owned-daemon-stop");
     ui.key("alt+shift+r");

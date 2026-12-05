@@ -21,9 +21,9 @@ fn propose(f: &Fixture, enabled: bool) -> Value {
 }
 
 #[test]
-fn agents_suggest_only_where_allowed_while_writes_are_on_and_never_confirm() {
+fn agents_suggest_only_where_allowed_while_a_profile_is_selected_and_never_confirm() {
     let mut f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     // Off by default.
     let listed = f.daemon.control("project.list", json!({})).unwrap();
@@ -94,20 +94,21 @@ fn agents_suggest_only_where_allowed_while_writes_are_on_and_never_confirm() {
             .any(|e| e["kind"] == "suggested" && e["outcome"] == "ok")
     );
 
-    // The switch persists; with writes off nothing is accepted or queued.
+    // The switch persists; without a selected Profile nothing is accepted
+    // or queued.
     f.daemon.kill();
+    let _ = std::fs::remove_file(f.temp.path().join("daemon-state/startup.json"));
     f.daemon = Daemon::relaunch(f.temp.path(), "run-b");
     f.daemon.ready();
+    let listed = f.daemon.control("project.list", json!({})).unwrap();
+    assert_eq!(listed[0]["propose"], true);
+    assert_eq!(suggest(&f, rule("after-restart")), Err(Error::Unauthorized));
     f.daemon
         .control("profile.select", json!({"path":f.db}))
         .unwrap();
-    let listed = f.daemon.control("project.list", json!({})).unwrap();
-    assert_eq!(listed[0]["propose"], true);
-    assert_eq!(suggest(&f, rule("after-restart")), Err(Error::Unavailable));
-    f.daemon.enable();
     assert!(
         suggest(&f, rule("after-restart")).is_ok(),
-        "writes explicitly enabled for this run"
+        "accepted once the Profile is selected"
     );
     propose(&f, false);
     assert_eq!(suggest(&f, rule("off-again")), Err(Error::Unauthorized));
@@ -116,7 +117,7 @@ fn agents_suggest_only_where_allowed_while_writes_are_on_and_never_confirm() {
 #[test]
 fn an_agent_proposes_an_update_of_a_confirmed_rule_for_review() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     propose(&f, true);
     let env = json!({"kind":"project","name":"alpha"});

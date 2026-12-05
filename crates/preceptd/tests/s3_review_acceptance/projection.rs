@@ -146,7 +146,7 @@ fn assert_projected_context(context: &Value, project: &str, private_markers: &[S
 #[test]
 fn s3_only_confirmed_rows_and_their_tags_reach_real_ipc_or_mcp() {
     let f = Fixture::created();
-    let binding = f.daemon.enable();
+    let binding = f.daemon.binding();
     f.register(&binding, "alpha");
     f.register(&binding, "beta");
     let mut private_markers = Vec::new();

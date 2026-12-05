@@ -155,7 +155,7 @@ pub(super) fn prepare(
     operation_id: &str,
 ) -> Option<(&'static str, Value, Option<Mutation>)> {
     let info = model.operator.info.as_ref()?;
-    if !info.write_enabled {
+    if !info.selected {
         return None;
     }
     let binding = info.binding.clone()?;

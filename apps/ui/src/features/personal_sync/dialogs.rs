@@ -1,4 +1,3 @@
-use super::workflow::writes_on;
 use crate::*;
 use precept_ui_core::{i18n::Msg, personal_sync::Dialog};
 use tokens::palette;
@@ -84,8 +83,7 @@ fn apply_dialog(model: Signal<Model>) -> impl IntoElement {
                 Some(apply) if apply.result.is_some() => Msg::SyncDone,
                 Some(apply) if apply.uncertain => Msg::SyncRetry,
                 Some(apply) if apply.error.is_some() => Msg::SyncDone,
-                _ if writes_on(model) => Msg::SyncApplyConfirm,
-                _ => Msg::SyncEnableAndApply,
+                _ => Msg::SyncApplyConfirm,
             };
             m.word(key).into()
         })

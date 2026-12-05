@@ -271,7 +271,6 @@ fn guided_setup_applies_previewed_integrations_and_mcp_returns_context() {
     );
     let applied = stdout(&applied);
     assert_eq!(applied["status"], "ready");
-    assert_eq!(applied["write_enabled"], false);
     assert_eq!(applied["cooperative_gate"], true);
     assert_eq!(applied["enforcement_claimed"], false);
     assert_eq!(applied["changes"].as_array().unwrap().len(), 28);
@@ -369,8 +368,7 @@ fn guided_setup_applies_previewed_integrations_and_mcp_returns_context() {
             .clone()
     };
     assert_eq!(check("daemon.health")["status"], "ok");
-    assert_eq!(check("profile.writes")["status"], "off");
-    assert_eq!(check("profile.writes")["reason"], "writes_disabled");
+    assert_eq!(check("profile.selected")["status"], "ok");
     assert_eq!(check("project.state")["status"], "ok");
     assert_eq!(check("integration.gate.claude")["status"], "ok");
     assert_eq!(check("integration.gate.codex")["status"], "ok");
@@ -439,7 +437,7 @@ fn guided_setup_applies_previewed_integrations_and_mcp_returns_context() {
 }
 
 #[test]
-fn cancelling_after_write_enable_revokes_the_grant() {
+fn cancelling_the_project_step_leaves_the_project_set_unchanged() {
     let fixture = Fixture::new();
     assert!(
         Command::new("git")
@@ -451,41 +449,15 @@ fn cancelling_after_write_enable_revokes_the_grant() {
             .unwrap()
             .success()
     );
-    let cancelled = fixture.setup(false, "yes\nyes\nno\n");
+    let cancelled = fixture.setup(false, "yes\nno\n");
     assert_eq!(cancelled.status.code(), Some(3));
     assert_eq!(stdout(&cancelled)["error"], "InvalidRequest");
     assert!(fixture.profile.exists());
     assert_eq!(fixture.json(&["projects"]), json!([]));
-    assert_eq!(fixture.json(&["profile", "info"])["write_enabled"], false);
 }
 
 #[test]
-fn setup_revokes_its_write_grant_when_confirmation_input_ends() {
-    let fixture = Fixture::new();
-    assert!(
-        Command::new("git")
-            .args(["init", "--quiet"])
-            .current_dir(&fixture.checkout)
-            .env("HOME", &fixture.home)
-            .env("USERPROFILE", &fixture.home)
-            .status()
-            .unwrap()
-            .success()
-    );
-    let applied = fixture.setup(false, "yes\nyes\nyes\nyes\n");
-    assert!(
-        applied.status.success(),
-        "{}",
-        String::from_utf8_lossy(&applied.stderr)
-    );
-    let applied = stdout(&applied);
-    assert_eq!(applied["status"], "ready");
-    assert_eq!(applied["write_enabled"], false);
-    assert_eq!(fixture.json(&["profile", "info"])["write_enabled"], false);
-}
-
-#[test]
-fn first_activation_previews_cancels_and_reaches_context_without_remembering_writes() {
+fn first_activation_previews_cancels_and_reaches_context() {
     let fixture = Fixture::new();
     fs::create_dir_all(fixture.checkout.join(".precept/rules")).unwrap();
     fs::write(
@@ -535,7 +507,6 @@ fn first_activation_previews_cancels_and_reaches_context_without_remembering_wri
     assert_eq!(plan["status"], "planned");
     assert_eq!(plan["profile"]["action"], "create");
     assert_eq!(plan["project"]["action"], "add");
-    assert_eq!(plan["write"]["action"], "enable");
     assert!(!fixture.profile.exists());
     assert_eq!(fixture.json(&["projects"]), json!([]));
 
@@ -559,7 +530,6 @@ fn first_activation_previews_cancels_and_reaches_context_without_remembering_wri
     assert_eq!(applied["agent_read"], true);
     assert_eq!(applied["agent_propose"], false);
     assert_eq!(applied["cooperative_gate"], false);
-    assert_eq!(applied["write_enabled"], false);
     assert!(elapsed < Duration::from_secs(600));
     assert!(fixture.profile.exists());
     let projects = fixture.json(&["projects"]);
@@ -570,6 +540,4 @@ fn first_activation_previews_cancels_and_reaches_context_without_remembering_wri
     assert_eq!(context["project"], "alpha");
     assert_eq!(context["repository_rules"][0]["key"], "setup.benchmark");
     assert!(context["contract_resolution"]["status"].is_string());
-    let info = fixture.json(&["profile", "info"]);
-    assert_eq!(info["write_enabled"], false);
 }

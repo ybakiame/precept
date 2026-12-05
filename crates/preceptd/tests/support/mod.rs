@@ -82,7 +82,7 @@ pub fn daemon_state(base: &Path, names: &[&str], profile: Option<&Path>) -> std:
     match profile {
         Some(profile) => replace_private(
             &dir.join("startup.json"),
-            json!({"format":1,"profile":profile}),
+            json!({"format":2,"profile":profile}),
         ),
         None => {
             let _ = std::fs::remove_file(dir.join("startup.json"));
@@ -199,15 +199,9 @@ impl Daemon {
     pub fn control(&self, method: &str, params: Value) -> precept_ipc::Result<Value> {
         self.call(&self.credential("operator.cap"), method, params)
     }
-    pub fn enable(&self) -> Binding {
+    /// The selected Profile's write binding for this daemon run.
+    pub fn binding(&self) -> Binding {
         let info = self.control("profile.info", json!({})).unwrap();
-        let b = &info["binding"];
-        let info = self
-            .control(
-                "profile.write.enable",
-                json!({"profile_id":b["profile_id"],"generation":b["generation"],"confirm":true}),
-            )
-            .unwrap();
         serde_json::from_value(info["binding"].clone()).unwrap()
     }
     pub fn mutate(&self, b: &Binding, op: &str, command: Command) -> precept_ipc::Result<Value> {
@@ -218,7 +212,7 @@ impl Daemon {
             command,
         };
         self.call(
-            &self.credential("operator-write.cap"),
+            &self.credential("operator.cap"),
             "profile.mutate",
             serde_json::to_value(request).unwrap(),
         )
@@ -277,10 +271,22 @@ impl Fixture {
             .unwrap();
         f
     }
+    /// Stops the daemon and starts a new one under `id` that selects this
+    /// Profile again, as after an operator's remembered selection.
+    #[allow(dead_code)]
+    pub fn restart(&mut self, id: &str) {
+        self.daemon.kill();
+        replace_private(
+            &self.temp.path().join("daemon-state/startup.json"),
+            json!({"format":2,"profile":self.db}),
+        );
+        self.daemon = Daemon::relaunch(self.temp.path(), id);
+        self.daemon.ready();
+    }
     pub fn register(&self, _binding: &Binding, name: &str) -> Value {
         self.daemon
             .call(
-                &self.daemon.credential("operator-write.cap"),
+                &self.daemon.credential("operator.cap"),
                 "project.register",
                 json!({"name":name}),
             )

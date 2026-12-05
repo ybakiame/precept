@@ -98,16 +98,6 @@ impl Fixture {
         let db = self.root.path().join("state/profile.sqlite3");
         precept_ipc::transport::private_dir(db.parent().unwrap(), true).unwrap();
         self.call("profile.create", json!({"path": db})).unwrap();
-        let info = self.call("profile.info", json!({})).unwrap();
-        self.call(
-            "profile.write.enable",
-            json!({
-                "profile_id": info["binding"]["profile_id"],
-                "generation": info["binding"]["generation"],
-                "confirm": true
-            }),
-        )
-        .unwrap();
         let binding: operator::Binding = serde_json::from_value(
             self.call("profile.info", json!({})).unwrap()["binding"].clone(),
         )

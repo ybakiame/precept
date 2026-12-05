@@ -48,7 +48,7 @@ fn claims_handover_takeover_and_assess_keep_levels_apart() {
     git(&root, &["add", "-A"]);
     git(&root, &["commit", "-q", "-m", "synthetic"]);
     let first = git(&root, &["rev-parse", "HEAD"]);
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     let agent = f.daemon.credential("agent-alpha.cap");
     let call = |method: &str, params: Value| f.daemon.call(&agent, method, params);

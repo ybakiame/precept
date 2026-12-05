@@ -1,4 +1,4 @@
-use super::{available, review, write_grant};
+use super::{available, review, writable};
 use crate::*;
 use precept_ui_core::{i18n::Msg, operator::Scope, presentation::sanitize};
 use tokens::palette;
@@ -222,7 +222,7 @@ pub(super) fn import_dialog(model: Signal<Model>) -> impl IntoElement {
                 .replace("{n}", &count().to_string())
                 .into()
         })
-        .confirm_disabled(move || count() == 0 || !available(model) || !write_grant(model))
+        .confirm_disabled(move || count() == 0 || !available(model) || !writable(model))
         .open(move || {
             let m = model.get();
             m.operator.open && m.operator.import.is_some() && m.operator.review.is_none()

@@ -1,4 +1,4 @@
-use super::actions::{available, disarm, refresh, review, submit, write_grant};
+use super::actions::{available, disarm, refresh, review, submit, writable};
 use super::detail::{detail_footer, detail_tab};
 use super::formatting::{origin_label, scope_label};
 use super::history::history_tab;
@@ -74,20 +74,13 @@ pub(super) fn record_scope_tabs(model: Signal<Model>) -> impl IntoElement {
 pub(super) fn writes_notice(model: Signal<Model>) -> impl IntoElement {
     let state = computed(move || {
         let m = model.get();
-        (
-            m.locale,
-            m.operator
-                .info
-                .as_ref()
-                .map(|i| (i.selected, i.write_enabled)),
-        )
+        (m.locale, m.operator.info.as_ref().map(|i| i.selected))
     });
     dynamic(move || {
         let (_, info) = state.get();
         let m = model.get_untracked();
         let key = match info {
-            Some((false, _)) => Msg::OperatorUnselected,
-            Some((true, false)) => Msg::WritesOffNotice,
+            Some(false) => Msg::OperatorUnselected,
             // Hidden, so the page's gap does not count it.
             _ => return view().hidden().into_element(),
         };
@@ -230,7 +223,7 @@ pub(super) fn page_toolbar(model: Signal<Model>) -> impl IntoElement {
                         .size(ui::ButtonSize::Small)
                         .disabled(move || {
                             !available(model)
-                                || !write_grant(model)
+                                || !writable(model)
                                 || model.get().selected_project.is_none()
                         })
                         .on_press(move || import::open_import(model)),
@@ -253,7 +246,7 @@ pub(super) fn page_toolbar(model: Signal<Model>) -> impl IntoElement {
                         .disabled(move || {
                             let m = model.get();
                             !available(model)
-                                || !write_grant(model)
+                                || !writable(model)
                                 || (m.operator.mode == ReviewMode::Project
                                     && m.selected_project.is_none())
                         })
@@ -527,7 +520,7 @@ pub(super) fn delivered_switch(model: Signal<Model>) -> impl IntoElement {
             move || record().is_some_and(|r| r.enabled),
             move || {
                 let m = model.get();
-                m.operator.busy || !m.operator_inspected() || !write_grant(model)
+                m.operator.busy || !m.operator_inspected() || !writable(model)
             },
             move |on| {
                 review(model, if on { "switch_on" } else { "switch_off" });

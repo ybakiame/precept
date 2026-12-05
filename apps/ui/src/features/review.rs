@@ -27,7 +27,7 @@ mod records;
 #[cfg(test)]
 mod tests;
 
-use actions::{available, refresh, review, write_grant};
+use actions::{available, refresh, review, writable};
 pub(crate) use detail::export_dialog;
 pub(crate) use panel::panel;
 pub(crate) use records::rules_tabs;

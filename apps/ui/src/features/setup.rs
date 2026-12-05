@@ -24,14 +24,6 @@ pub(crate) fn target_name(m: &Model) -> String {
     }
 }
 
-fn writes_word(m: &Model) -> Msg {
-    if m.profile_info.as_ref().is_some_and(|i| i.write_enabled) {
-        Msg::RuntimeWritesOn
-    } else {
-        Msg::RuntimeWritesOff
-    }
-}
-
 fn tab_label(tab: SetupTab) -> Msg {
     match tab {
         SetupTab::Connection => Msg::Connection,
@@ -61,10 +53,9 @@ fn step_tab(model: Signal<Model>, tab: SetupTab, number: u8) -> impl IntoElement
             let m = model.get();
             match tab {
                 SetupTab::Connection => shell::target_words(&m).into(),
-                SetupTab::Profile if m.profile_info.as_ref().is_some_and(|i| i.selected) => m
-                    .word(Msg::RuntimeProfileDetail)
-                    .replace("{writes}", m.word(writes_word(&m)))
-                    .into(),
+                SetupTab::Profile if m.profile_info.as_ref().is_some_and(|i| i.selected) => {
+                    m.word(Msg::RuntimeProfileDetail).into()
+                }
                 _ => m.word(Msg::RuntimeProfilePending).into(),
             }
         },
@@ -112,7 +103,6 @@ fn heading(model: Signal<Model>) -> impl IntoElement {
                         m.word(Msg::RuntimeStatusConnected)
                             .replace("{target}", &target_name(&m))
                             .replace("{profile}", m.word(profile))
-                            .replace("{writes}", m.word(writes_word(&m)))
                             .into()
                     })
                     .test_id("setup.status")

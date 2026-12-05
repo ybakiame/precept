@@ -5,24 +5,20 @@ use std::{collections::BTreeSet, path::Path};
 
 impl Profiles {
     /// Records `name` at the canonical `root` in the selected Profile through
-    /// the owner, re-checking the write grant and the root at admission.
+    /// the owner, re-checking the root at admission.
     pub(super) fn register_root(
         s: &State,
-        grant: &Grant,
-        access: &Access,
         name: &str,
         root: &Path,
         identity: &RootIdentity,
     ) -> Result<Value> {
         let command = json!({"command":"register_project","name":name,"root":root,"expected":{"kind":"absent"}});
-        Self::write_root(s, grant, access, command, root, identity)
+        Self::write_root(s, command, root, identity)
     }
     /// Records `name`'s new canonical `root` in the selected Profile, against
     /// the revision read before (`relocate_project`).
     fn relocate_root(
         s: &State,
-        grant: &Grant,
-        access: &Access,
         name: &str,
         root: &Path,
         identity: &RootIdentity,
@@ -30,40 +26,27 @@ impl Profiles {
     ) -> Result<Value> {
         let command = json!({"command":"relocate_project","name":name,"root":root,
             "expected":{"kind":"revision","revision":revision}});
-        Self::write_root(s, grant, access, command, root, identity)
+        Self::write_root(s, command, root, identity)
     }
     fn write_root(
         s: &State,
-        grant: &Grant,
-        access: &Access,
         command: Value,
         root: &Path,
         identity: &RootIdentity,
     ) -> Result<Value> {
-        let Access::OperatorWrite {
-            profile_id,
-            generation,
-            owner_epoch,
-        } = access
-        else {
-            return Err(Error::Unauthorized);
-        };
+        let owner = s.owner.as_ref().ok_or(Error::Unavailable)?;
         let request = precept_write::Request::from_json(
             &serde_json::to_vec(&json!({
                 "version": 2,
-                "binding": {"profile_id":profile_id,"generation":generation,"owner_epoch":owner_epoch},
+                "binding": owner.binding(),
                 "operation_id": precept_ipc::operator::operation_id()?,
                 "command": command,
             }))
             .map_err(|_| Error::InvalidRequest)?,
         )
         .map_err(storage_error)?;
-        let owner = s.owner.as_ref().ok_or(Error::Unauthorized)?;
         let receipt = owner
             .execute(&request, &|| {
-                grant
-                    .check()
-                    .map_err(|_| precept_write::Error::Unauthorized)?;
                 // The root must still be the same directory at admission.
                 match Repository::open_expected(root, identity) {
                     Ok(repository) if repository.path() == root => Ok(()),
@@ -82,16 +65,12 @@ impl Profiles {
     /// stay as they are.
     pub(super) fn register(&self, authority: &Peer, params: Value) -> Result<Value> {
         let access = authority.access();
-        if !matches!(access, Access::OperatorWrite { .. }) {
+        if access != Access::Operator {
             return Err(Error::Unauthorized);
         }
         let p: NameParams = crate::decode(params)?;
         let mut s = self.state.lock().unwrap();
-        authority.check()?;
-        let grant = s.grant.as_ref().ok_or(Error::Unauthorized)?.clone();
-        if grant.access() != access || grant.check().is_err() {
-            return Err(Error::Unauthorized);
-        }
+        s.owner.as_ref().ok_or(Error::Unavailable)?;
         let root = s.projects.get(&p.name).cloned().ok_or(Error::NotFound)?;
         if s.roots.contains_key(&p.name) {
             return Err(Error::Conflict);
@@ -115,10 +94,10 @@ impl Profiles {
                 let revision = reader
                     .project_revision(&p.name)
                     .map_err(|_| Error::Unavailable)?;
-                Self::relocate_root(&s, &grant, &access, &p.name, &root, identity, revision)?
+                Self::relocate_root(&s, &p.name, &root, identity, revision)?
             }
             Err(precept_store::Error::UnknownProject) => {
-                Self::register_root(&s, &grant, &access, &p.name, &root, identity)?
+                Self::register_root(&s, &p.name, &root, identity)?
             }
             Err(_) => return Err(Error::Unavailable),
         };
@@ -132,16 +111,12 @@ impl Profiles {
     /// set, applies it and publishes the agent credential, without a restart.
     pub(super) fn add(&self, authority: &Peer, params: Value, hooks: &dyn Hooks) -> Result<Value> {
         let access = authority.access();
-        if !matches!(access, Access::OperatorWrite { .. }) {
+        if access != Access::Operator {
             return Err(Error::Unauthorized);
         }
         let p: AddParams = crate::decode(params)?;
         let s = self.state.lock().unwrap();
-        authority.check()?;
-        let grant = s.grant.as_ref().ok_or(Error::Unauthorized)?.clone();
-        if grant.access() != access || grant.check().is_err() {
-            return Err(Error::Unauthorized);
-        }
+        s.owner.as_ref().ok_or(Error::Unavailable)?;
         if !precept_ipc::valid_project(&p.name)
             || s.projects
                 .keys()
@@ -167,11 +142,7 @@ impl Profiles {
             hook();
         }
         let mut s = self.state.lock().unwrap();
-        authority.check()?;
-        let grant = s.grant.as_ref().ok_or(Error::Unauthorized)?.clone();
-        if grant.access() != access || grant.check().is_err() {
-            return Err(Error::Unauthorized);
-        }
+        s.owner.as_ref().ok_or(Error::Unavailable)?;
         if !precept_ipc::valid_project(&p.name)
             || s.projects
                 .keys()
@@ -211,7 +182,7 @@ impl Profiles {
         let receipt = if registered {
             Value::Null
         } else {
-            Self::register_root(&s, &grant, &access, &p.name, &root, &identity)?
+            Self::register_root(&s, &p.name, &root, &identity)?
         };
         let repository =
             Repository::open_expected(&root, &identity).map_err(|_| Error::UnsafeRuntime)?;
@@ -263,18 +234,14 @@ impl Profiles {
         hooks: &dyn Hooks,
     ) -> Result<Value> {
         let access = authority.access();
-        if !matches!(access, Access::OperatorWrite { .. }) {
+        if access != Access::Operator {
             return Err(Error::Unauthorized);
         }
         let p: AddParams = crate::decode(params)?;
         let listed =
             |s: &State| s.projects.contains_key(&p.name) || s.unavailable.contains_key(&p.name);
         let s = self.state.lock().unwrap();
-        authority.check()?;
-        let grant = s.grant.as_ref().ok_or(Error::Unauthorized)?.clone();
-        if grant.access() != access || grant.check().is_err() {
-            return Err(Error::Unauthorized);
-        }
+        s.owner.as_ref().ok_or(Error::Unavailable)?;
         if !listed(&s) {
             return Err(Error::NotFound);
         }
@@ -288,11 +255,7 @@ impl Profiles {
         }
         let identity = repository.root_identity().clone();
         let mut s = self.state.lock().unwrap();
-        authority.check()?;
-        let grant = s.grant.as_ref().ok_or(Error::Unauthorized)?.clone();
-        if grant.access() != access || grant.check().is_err() {
-            return Err(Error::Unauthorized);
-        }
+        s.owner.as_ref().ok_or(Error::Unavailable)?;
         if !listed(&s) {
             return Err(Error::NotFound);
         }
@@ -327,7 +290,7 @@ impl Profiles {
                     .map_err(|_| Error::Unavailable)?;
                 (
                     true,
-                    Self::relocate_root(&s, &grant, &access, &p.name, &root, &identity, revision)?,
+                    Self::relocate_root(&s, &p.name, &root, &identity, revision)?,
                 )
             }
             Err(precept_store::Error::UnknownProject) => (false, Value::Null),
@@ -500,7 +463,7 @@ impl Profiles {
         }
 
         let access = authority.access();
-        if !matches!(access, Access::OperatorWrite { .. }) {
+        if access != Access::Operator {
             return Err(Error::Unauthorized);
         }
         let (project, enable, disable, inherit) = if method == "project.builtins" {
@@ -528,11 +491,7 @@ impl Profiles {
         }
 
         let mut s = self.state.lock().unwrap();
-        authority.check()?;
-        let grant = s.grant.as_ref().ok_or(Error::Unauthorized)?;
-        if grant.access() != access || grant.check().is_err() {
-            return Err(Error::Unauthorized);
-        }
+        s.owner.as_ref().ok_or(Error::Unavailable)?;
         let mut switches = s.switches.clone();
         if let Some(name) = &project {
             if !s.projects.contains_key(name) && !s.unavailable.contains_key(name) {

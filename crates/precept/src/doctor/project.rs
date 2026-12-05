@@ -14,7 +14,6 @@ pub(super) fn project_checks(
     projects: &Option<Result<Value>>,
     project: Option<&str>,
     project_valid: bool,
-    writes: Option<bool>,
     blocker: Blocker,
 ) -> Vec<Check> {
     let count_check = match projects {
@@ -212,8 +211,8 @@ pub(super) fn project_checks(
             Remediation::ReviewGate,
         ),
     };
-    let propose = match (entry.get("propose").and_then(Value::as_bool), writes) {
-        (Some(true), Some(true)) => Check::new(
+    let propose = match entry.get("propose").and_then(Value::as_bool) {
+        Some(true) => Check::new(
             "project.propose",
             Status::Ok,
             Reason::ProposeEnabled,
@@ -223,24 +222,7 @@ pub(super) fn project_checks(
             propose: Some(true),
             ..Facts::default()
         }),
-        (Some(true), Some(false)) => Check::new(
-            "project.propose",
-            Status::Attention,
-            Reason::ProposeRequiresWrites,
-            Remediation::ReviewWriteGrant,
-        )
-        .with_facts(Facts {
-            propose: Some(true),
-            write_enabled: Some(false),
-            ..Facts::default()
-        }),
-        (Some(true), None) => Check::new(
-            "project.propose",
-            Status::Unknown,
-            Reason::ProposeUnknown,
-            Remediation::ReviewWriteGrant,
-        ),
-        (Some(false), _) => Check::new(
+        Some(false) => Check::new(
             "project.propose",
             Status::Off,
             Reason::ProposeDisabled,
@@ -250,7 +232,7 @@ pub(super) fn project_checks(
             propose: Some(false),
             ..Facts::default()
         }),
-        (None, _) => Check::new(
+        None => Check::new(
             "project.propose",
             Status::Problem,
             Reason::ResponseInvalid,

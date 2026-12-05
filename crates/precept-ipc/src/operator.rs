@@ -9,8 +9,6 @@ pub const CONTROL_METHODS: &[&str] = &[
     "profile.info",
     "profile.create",
     "profile.select",
-    "profile.write.enable",
-    "profile.write.disable",
     "profile.preferences.list",
     "profile.preferences.get",
     "profile.review.queue",
@@ -59,7 +57,8 @@ pub const CONTROL_METHODS: &[&str] = &[
     "memories.forgotten.list",
     "sessions.delete",
 ];
-/// The local writes sent with the OperatorWrite credential.
+/// The Operator's local writes outside `profile.mutate`: project-set and
+/// personal-sync changes.
 pub const PROJECT_WRITES: &[&str] = &[
     "project.add",
     "project.register",
@@ -85,28 +84,10 @@ pub async fn control(location: &Location, method: &str, params: Value) -> Result
     if !CONTROL_METHODS.contains(&method) {
         return Err(Error::Unsupported);
     }
-    let cap = load_credential(location, &location.credential_path(None)?)?;
-    if cap.access != Access::Operator {
-        return Err(Error::Unauthorized);
-    }
-    let mut client = Client::connect(location, &cap)
-        .await
-        .map_err(connect_error)?;
-    client.request(method, params).await
+    operator_request(location, method, params).await
 }
 
 pub async fn mutate(location: &Location, request: &Mutation) -> Result<Value> {
-    let cap = load_credential(location, &location.root()?.join("operator-write.cap"))?;
-    let binding = &request.binding;
-    if cap.access
-        != (Access::OperatorWrite {
-            profile_id: binding.profile_id.clone(),
-            generation: binding.generation.clone(),
-            owner_epoch: binding.owner_epoch,
-        })
-    {
-        return Err(Error::Unauthorized);
-    }
     let params = serde_json::to_value(request).map_err(|_| Error::InvalidRequest)?;
     if serde_json::to_vec(&params)
         .map_err(|_| Error::InvalidRequest)?
@@ -115,57 +96,21 @@ pub async fn mutate(location: &Location, request: &Mutation) -> Result<Value> {
     {
         return Err(Error::TooLarge);
     }
-    let mut client = Client::connect(location, &cap)
-        .await
-        .map_err(connect_error)?;
-    client.request("profile.mutate", params).await
-}
-/// Adds or removes a project in the daemon's set: an operator write, sent with
-/// the current write credential (the daemon re-checks the exact grant).
-fn bind_sync_write(method: &str, params: &mut Value, access: &Access) -> Result<()> {
-    if !method.starts_with("profile.sync.") {
-        return Ok(());
-    }
-    let Access::OperatorWrite {
-        profile_id,
-        generation,
-        ..
-    } = access
-    else {
-        return Err(Error::Unauthorized);
-    };
-    let Some(fields) = params.as_object_mut() else {
-        return Err(Error::InvalidRequest);
-    };
-    if let Some(expected) = fields.get("expected_binding") {
-        let expected: precept_core::operator::PersonalSyncProfileScope =
-            serde_json::from_value(expected.clone()).map_err(|_| Error::InvalidRequest)?;
-        if expected.profile_id != *profile_id || expected.generation != *generation {
-            return Err(Error::Unauthorized);
-        }
-    } else {
-        fields.insert(
-            "expected_binding".into(),
-            serde_json::json!({"profile_id":profile_id,"generation":generation}),
-        );
-    }
-    Ok(())
+    operator_request(location, "profile.mutate", params).await
 }
 
-pub async fn project_write(location: &Location, method: &str, mut params: Value) -> Result<Value> {
+pub async fn project_write(location: &Location, method: &str, params: Value) -> Result<Value> {
     if !PROJECT_WRITES.contains(&method) {
         return Err(Error::Unsupported);
     }
-    let path = location.root()?.join("operator-write.cap");
-    // No write credential means writes are not enabled: a refusal, not a fault.
-    if std::fs::symlink_metadata(&path).is_err() {
+    operator_request(location, method, params).await
+}
+
+async fn operator_request(location: &Location, method: &str, params: Value) -> Result<Value> {
+    let cap = load_credential(location, &location.credential_path(None)?)?;
+    if cap.access != Access::Operator {
         return Err(Error::Unauthorized);
     }
-    let cap = load_credential(location, &path)?;
-    if !matches!(cap.access, Access::OperatorWrite { .. }) {
-        return Err(Error::Unauthorized);
-    }
-    bind_sync_write(method, &mut params, &cap.access)?;
     let mut client = Client::connect(location, &cap)
         .await
         .map_err(connect_error)?;
@@ -185,38 +130,5 @@ fn connect_error(e: Error) -> Error {
         Error::Unavailable
     } else {
         e
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn access() -> Access {
-        Access::OperatorWrite {
-            profile_id: "a".repeat(32),
-            generation: "b".repeat(32),
-            owner_epoch: 1,
-        }
-    }
-
-    #[test]
-    fn sync_writes_bind_the_credential_profile_before_connecting() {
-        let mut params = serde_json::json!({"passphrase":"secret"});
-        bind_sync_write("profile.sync.export", &mut params, &access()).unwrap();
-        assert_eq!(params["expected_binding"]["profile_id"], "a".repeat(32));
-        assert_eq!(params["expected_binding"]["generation"], "b".repeat(32));
-        assert_eq!(params["passphrase"], "secret");
-    }
-
-    #[test]
-    fn a_stale_sync_profile_is_refused_locally() {
-        let mut params = serde_json::json!({
-            "expected_binding":{"profile_id":"c".repeat(32),"generation":"b".repeat(32)}
-        });
-        assert!(matches!(
-            bind_sync_write("profile.sync.export", &mut params, &access()),
-            Err(Error::Unauthorized)
-        ));
     }
 }

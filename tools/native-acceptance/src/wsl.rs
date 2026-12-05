@@ -19,7 +19,6 @@ use std::{
 pub const CELLS: &[&str] = &[
     "wsl-connect-no-implicit-state",
     "wsl-profile-create-without-write",
-    "wsl-write-grant-enable",
     "wsl-dashboard-context",
     "wsl-suggest-inspect-confirm",
     "wsl-reject",
@@ -27,7 +26,6 @@ pub const CELLS: &[&str] = &[
     "wsl-delete-exact-retype",
     "wsl-bridge-loss-outcome-unknown-identical-retry",
     "wsl-no-listener-no-shell",
-    "wsl-write-grant-disable",
     "wsl-gui-close-keeps-daemon-and-state",
     "wsl-daemon-absent-and-explicit-recovery",
     "wsl-wrong-target-explicit-unavailable",
@@ -361,7 +359,7 @@ pub fn run(gui: &Path, out: &Path, script: &str, wsl: Wsl) {
         json!({"pid":ui.pid(),"nonce":nonce,"target":"wsl"}),
     );
     ui.key("alt+o");
-    ui.wait("selected=false grant=false busy=false");
+    ui.wait("selected=false busy=false");
     evidence::event(
         "timing",
         json!({"step":"gui-launch-to-operator-state","ms":started.elapsed().as_millis() as u64}),
@@ -382,21 +380,11 @@ pub fn run(gui: &Path, out: &Path, script: &str, wsl: Wsl) {
     ui.capture("wsl-create-review", out);
     timed("profile-create-apply", || {
         ui.key("alt+shift+v");
-        ui.wait("selected=true grant=false busy=false");
+        ui.wait("selected=true busy=false");
     });
-    assert_eq!(
-        (
-            r.info()["selected"].clone(),
-            r.info()["write_enabled"].clone()
-        ),
-        (json!(true), json!(false))
-    );
+    assert_eq!(r.info()["selected"], json!(true));
     evidence::finish("PASS");
 
-    evidence::begin("wsl-write-grant-enable", "actual-os-input + wsl-cli");
-    ui.apply("alt+shift+e", "selected=true grant=true busy=false");
-    assert_eq!(r.info()["write_enabled"], true);
-    evidence::finish("PASS");
 
     // CLI-only workflows stay CLI-only (inside WSL).
     r.mutate(
@@ -416,7 +404,7 @@ pub fn run(gui: &Path, out: &Path, script: &str, wsl: Wsl) {
     );
     ui.capture("wsl-ready", out);
     ui.key("alt+shift+r");
-    ui.wait("selected=true grant=true busy=false");
+    ui.wait("selected=true busy=false");
     evidence::finish("PASS");
 
     evidence::begin("wsl-suggest-inspect-confirm", "actual-os-input + wsl-cli");
@@ -500,7 +488,7 @@ pub fn run(gui: &Path, out: &Path, script: &str, wsl: Wsl) {
         "actual-os-input + wsl-process-fault + wsl-cli",
     );
     ui.key("alt+shift+r");
-    ui.wait("selected=true grant=true busy=false");
+    ui.wait("selected=true busy=false");
     ui.field("alt+k", "uncertain");
     ui.field("alt+w", "synthetic-value");
     ui.field("alt+f", "synthetic-source");
@@ -577,11 +565,6 @@ pub fn run(gui: &Path, out: &Path, script: &str, wsl: Wsl) {
     );
     evidence::finish("PASS");
 
-    evidence::begin("wsl-write-grant-disable", "actual-os-input + wsl-cli");
-    ui.key("alt+o");
-    ui.apply("alt+shift+x", "selected=true grant=false busy=false");
-    assert_eq!(r.info()["write_enabled"], false);
-    evidence::finish("PASS");
 
     evidence::begin(
         "wsl-gui-close-keeps-daemon-and-state",
@@ -617,7 +600,7 @@ pub fn run(gui: &Path, out: &Path, script: &str, wsl: Wsl) {
         &focus,
     )));
     ui.key("alt+o");
-    ui.wait("selected=true grant=false busy=false");
+    ui.wait("selected=true busy=false");
     r.stop_daemon();
     // Detected live, with no user action: the watcher's health check over the
     // still-running bridge reports the stopped daemon.
@@ -631,12 +614,12 @@ pub fn run(gui: &Path, out: &Path, script: &str, wsl: Wsl) {
     r.start_daemon();
     assert_eq!(r.info()["selected"], false);
     ui.key("alt+o");
-    ui.wait("selected=false grant=false busy=false");
+    ui.wait("selected=false busy=false");
     ui.field("alt+p", &r.db);
     ui.key("alt+shift+m");
     ui.wait("review=true");
     ui.key("alt+shift+v");
-    ui.wait("selected=true grant=false busy=false");
+    ui.wait("selected=true busy=false");
     ui.key("ctrl+r");
     ui.wait("phase=Ready");
     ui.close();
@@ -701,7 +684,7 @@ pub fn run(gui: &Path, out: &Path, script: &str, wsl: Wsl) {
         &focus,
     )));
     ui.key("alt+o");
-    ui.wait("selected=true grant=false busy=false");
+    ui.wait("selected=true busy=false");
     ui.wait("PRECEPT_UI_WSL link=None");
     let terminated = Command::new(wsl_exe())
         .args(["--terminate", &r.wsl.distribution])

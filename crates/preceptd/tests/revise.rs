@@ -58,7 +58,7 @@ fn history(f: &Fixture, id: i64, revision: i64) -> Vec<Value> {
 #[test]
 fn notes_stay_with_decisions_and_an_edit_replaces_a_suggestion_in_one_write() {
     let mut f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     // A rejection with a note.
     let (id, digest) = suggest(&f, &b, "s1", "commits", &["git"]);
     let reject = |note: &str| Command::RejectPreference {
@@ -143,7 +143,7 @@ fn notes_stay_with_decisions_and_an_edit_replaces_a_suggestion_in_one_write() {
 #[test]
 fn an_edit_of_a_confirmed_record_takes_its_place_and_keeps_the_earlier_text() {
     let mut f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     let confirm = |f: &Fixture, op: &str, id: i64, digest: &str| {
         f.daemon
             .mutate(
@@ -252,7 +252,7 @@ fn an_edit_of_a_confirmed_record_takes_its_place_and_keeps_the_earlier_text() {
 fn a_batch_decides_exact_suggestions_all_or_nothing() {
     use precept_core::operator::{BatchDecision, BatchItem};
     let mut f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     let (a, da) = suggest(&f, &b, "a", "alpha-key", &["git"]);
     let (bb, db) = suggest(&f, &b, "b", "beta-key", &["git"]);
     let (c, dc) = suggest(&f, &b, "c", "alpha-key", &["style"]);

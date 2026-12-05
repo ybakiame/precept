@@ -20,7 +20,7 @@ use runtime::{
     runtime_check,
 };
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::json;
 use std::{
     fs,
     path::Path,
@@ -98,9 +98,6 @@ enum Reason {
     SchemaIncompatible,
     SchemaUnselected,
     SchemaUnknown,
-    WritesEnabled,
-    WritesDisabled,
-    WritesUnknown,
     ProjectsListed,
     ProjectsListUnavailable,
     ProjectBound,
@@ -119,7 +116,6 @@ enum Reason {
     SharingUnknown,
     ProposeEnabled,
     ProposeDisabled,
-    ProposeRequiresWrites,
     ProposeUnknown,
     GateConfigured,
     GateDisabled,
@@ -185,7 +181,6 @@ enum Remediation {
     ReinstallMatchingRelease,
     SelectProfileExplicitly,
     ReviewStartupProfile,
-    ReviewWriteGrant,
     RegisterProjectExplicitly,
     RestoreProjectPath,
     ReviewProject,
@@ -220,8 +215,6 @@ struct Facts {
     broken: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     selected: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    write_enabled: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     shared: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -486,13 +479,8 @@ pub async fn run(location: &Location, project: Option<&str>, json: bool) -> Stri
         }
     };
     checks.extend(daemon_checks(&health, blocker.clone()));
-    let writes = profile
-        .as_ref()
-        .and_then(|result| result.as_ref().ok())
-        .and_then(|value| value.get("write_enabled"))
-        .and_then(Value::as_bool);
     checks.extend(profile_checks(&profile, &health, blocker.clone()));
-    let project_checks = project_checks(&projects, project, project_valid, writes, blocker.clone());
+    let project_checks = project_checks(&projects, project, project_valid, blocker.clone());
     let selected_project = project_checks
         .iter()
         .find(|check| check.id == "project.state")

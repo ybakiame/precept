@@ -5,7 +5,7 @@ use serde_json::json;
 #[test]
 fn s3_intervening_commit_changes_page_watermark_without_snapshot_claim() {
     let f = Fixture::created();
-    let binding = f.daemon.enable();
+    let binding = f.daemon.binding();
     for index in 0..13 {
         f.daemon
             .mutate(&binding, &format!("watermark-{index}"), suggest())

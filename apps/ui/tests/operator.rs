@@ -107,30 +107,6 @@ impl Fixture {
     fn info(&self) -> Value {
         self.call("profile.info", json!({})).unwrap()
     }
-    fn restart(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        self.child = Command::new(bin("preceptd"))
-            .arg("--runtime-dir")
-            .arg(&self.location.runtime_dir)
-            .arg("--endpoint")
-            .arg(&self.location.endpoint)
-            .arg("--state-dir")
-            .arg(self.root.path().join("daemon-state"))
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        let start = Instant::now();
-        loop {
-            if self.call("profile.info", json!({})).is_ok() {
-                break;
-            }
-            assert!(self.child.try_wait().unwrap().is_none());
-            assert!(start.elapsed() < patience::PATIENCE);
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    }
     fn register(&self) {
         let info = self.info();
         let b = &info["binding"];
@@ -174,22 +150,21 @@ fn contains(app: &mut nsh_testing::Headless, needle: &str) {
     .unwrap();
 }
 /// The workspace has read the Profile and its list (the list loads only after
-/// the Profile reply), and writes are on: no "Writes are off" notice.
-fn writes_on(app: &mut nsh_testing::Headless) {
-    app.wait_until("workspace read with writes on", patience::PATIENCE, |s| {
+/// the Profile reply).
+fn workspace_read(app: &mut nsh_testing::Headless) {
+    app.wait_until("workspace read", patience::PATIENCE, |s| {
         let t = s.texts().join("\n");
         (t.contains("No pending suggestions")
             || t.contains("No records in this exact scope")
             || t.contains("No records match this filter")
             || t.contains(" · r"))
-            && !t.contains("Writes are off for this daemon run")
             && !t.contains("Waiting for Daemon acknowledgement")
     })
     .unwrap();
 }
 #[test]
 fn real_components_profile_grant_suggestion_confirm_reject_and_disconnect() {
-    let mut f = Fixture::new();
+    let f = Fixture::new();
     precept_ui::INPUTS
         .set(precept_ui_client::native::Inputs {
             runtime_dir: Some(f.location.runtime_dir.clone()),
@@ -225,29 +200,21 @@ fn real_components_profile_grant_suggestion_confirm_reject_and_disconnect() {
         true,
         "select at start is on by default"
     );
-    assert_eq!(
-        f.info()["write_enabled"],
-        false,
-        "creation never enables writes"
-    );
-    app.presses("Writes").unwrap();
-    app.sees("Writes on").unwrap();
-    assert_eq!(f.info()["write_enabled"], true);
     app.press_key("alt+o").unwrap();
-    writes_on(&mut app);
+    workspace_read(&mut app);
     f.register();
     app.press_key("mod+r").unwrap();
     // The newly registered project becomes the current one; its reviewed rules
     // live separately from the pending Review queue.
     app.presses("Rules").unwrap();
     app.presses("Project conventions · alpha").unwrap();
-    writes_on(&mut app);
+    workspace_read(&mut app);
     // Rules → Effective shows how rules resolve; its Project conventions tab
     // manages alpha's records, and Add convention saves a suggestion.
     app.press_key("alt+3").unwrap();
     app.sees("id:rules.filter.applies").unwrap();
     app.presses("Project conventions · alpha").unwrap();
-    writes_on(&mut app);
+    workspace_read(&mut app);
     let add = |app: &mut nsh_testing::Headless| {
         app.presses("Add convention").unwrap();
         app.type_text("id:rule-document.key", "editor").unwrap();
@@ -303,7 +270,7 @@ fn real_components_profile_grant_suggestion_confirm_reject_and_disconnect() {
     // reads the effective context again.
     contains(&mut app, "synthetic-value");
     app.presses("Project conventions · alpha").unwrap();
-    writes_on(&mut app);
+    workspace_read(&mut app);
     add(&mut app);
     app.press_key("alt+shift+v").unwrap();
     contains(&mut app, "commit 4");
@@ -339,34 +306,8 @@ fn real_components_profile_grant_suggestion_confirm_reject_and_disconnect() {
         decisions.iter().all(|d| d["channel"] != "cli"),
         "no UI decision may be misattributed to cli"
     );
-    // Writes are turned off in Runtime checks -> Profile.
-    app.presses("Runtime checks").unwrap();
-    app.presses("Profile").unwrap();
-    assert_eq!(f.info()["write_enabled"], true);
-    app.presses("Writes").unwrap();
-    app.sees("Writes off").unwrap();
-    assert_eq!(f.info()["write_enabled"], false);
-    app.press_key("alt+o").unwrap();
-    app.sees("Writes are off for this daemon run").unwrap();
     app.press_key("mod+l").unwrap();
-    app.sees("本次 daemon 运行未开启写入").unwrap();
-    app.press_key("Escape").unwrap();
     app.press_key("alt+3").unwrap();
     app.sees("生效 · 1").unwrap();
-    f.child.kill().unwrap();
-    f.child.wait().unwrap();
-    let startup = f.root.path().join("daemon-state/startup.json");
-    let mut saved: Value = serde_json::from_slice(&std::fs::read(&startup).unwrap()).unwrap();
-    saved["generation"] = json!("0".repeat(32));
-    saved["write_enabled"] = json!(true);
-    std::fs::write(&startup, saved.to_string()).unwrap();
-    precept_ipc::transport::private_file(&startup).unwrap();
-    f.restart();
-    assert_eq!(f.info()["write_enabled"], false);
-    assert_eq!(f.info()["write_restore_failure"], "identity_mismatch");
-    app.press_key("alt+o").unwrap();
-    app.presses("id:nav.runtime-checks").unwrap();
-    app.presses("Profile").unwrap();
-    contains(&mut app, "保存的 Profile 身份已不匹配");
     assert!(app.screen().clipboard().is_none());
 }

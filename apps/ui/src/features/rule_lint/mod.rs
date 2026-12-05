@@ -12,7 +12,7 @@ pub(crate) use panel::panel;
 pub(crate) use templates::templates_dialog;
 
 /// Starts one Operator read through the existing local/WSL project-call path.
-/// No review panel, write grant or repository write is involved.
+/// No review panel or repository write is involved.
 pub(super) fn check(model: Signal<Model>) {
     let mut request = None;
     model.update(|m| request = m.request_rule_lint().ok());

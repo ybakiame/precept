@@ -72,7 +72,7 @@ making them learn the navigation first.
 | --- | --- | --- | --- |
 | 1 · Connection | Yes | A live daemon answers | Connection checks, Start and Connect |
 | 2 · Profile | Yes | One private Profile is selected | Profile create/select and startup choice |
-| 3 · Workspace | Yes | One existing Git checkout is registered | Folder check, explicit write grant and Add |
+| 3 · Workspace | Yes | One existing Git checkout is registered | Folder check and Add |
 | 4 · Agent access | No | The selected workspace is shared, or the operator continues without sharing | Existing per-project agent switch |
 | Done | — | A clear completion state before Dashboard | Open Dashboard |
 
@@ -653,7 +653,6 @@ or need more input. Sentence case in English.
 | A checkout Precept knows | workspace / project | 工作区 / 项目 | repo (in UI copy) |
 | An agent's proposal | suggestion | 建议 | request, ticket |
 | Accept a suggestion | Confirm | 确认 | Approve, OK |
-| Allowing Profile changes | Writes on / off | 写入已开启 / 已关闭 | permissions, admin |
 | Daemon status | Connected, Reading…, Unreachable | 已连接、读取中…、无法连接 | Online, Healthy |
 
 Errors say what happened and the next step: *"The WSL daemon is not reachable. Start

@@ -77,7 +77,6 @@ impl Fixture {
         };
         fixture.ready();
         fixture.json(["profile", "create", fixture.profile.to_str().unwrap()]);
-        fixture.enable_writes();
         fixture
     }
 
@@ -156,20 +155,6 @@ impl Fixture {
             "--owner-epoch".into(),
             binding["owner_epoch"].to_string(),
         ]
-    }
-
-    fn enable_writes(&self) {
-        let binding = self.binding();
-        self.json([
-            "profile",
-            "write",
-            "enable",
-            "--profile-id",
-            binding["profile_id"].as_str().unwrap(),
-            "--generation",
-            binding["generation"].as_str().unwrap(),
-            "--confirm",
-        ]);
     }
 
     fn confirm_global(&self, key: &str, value: &str, prefix: &str) {

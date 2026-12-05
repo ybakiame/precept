@@ -44,7 +44,7 @@ fn briefing(f: &Fixture, vendor: &str, stdin: &str) -> String {
 #[test]
 fn work_moves_between_agents_through_their_sessions() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     let agent = f.daemon.credential("agent-alpha.cap");
     let call = |method: &str, params: Value| f.daemon.call(&agent, method, params);
@@ -223,7 +223,7 @@ fn work_moves_between_agents_through_their_sessions() {
 #[test]
 fn another_session_can_resume_and_parallel_adds_conflict_without_losing_work() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     f.daemon
         .control("project.propose", json!({"name":"alpha","enabled":true}))
@@ -280,7 +280,7 @@ fn another_session_can_resume_and_parallel_adds_conflict_without_losing_work() {
 #[test]
 fn mcp_structured_session_round_trip_returns_full_state_and_precise_errors() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     f.daemon
         .control("project.propose", json!({"name":"alpha","enabled":true}))
@@ -458,7 +458,7 @@ fn mcp_structured_session_round_trip_returns_full_state_and_precise_errors() {
 #[test]
 fn a_sessions_calls_are_kept_as_a_chain_that_survives_restart_and_shows_edits() {
     let mut f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     f.daemon
         .control("project.propose", json!({"name":"alpha","enabled":true}))
@@ -520,7 +520,7 @@ fn a_sessions_calls_are_kept_as_a_chain_that_survives_restart_and_shows_edits() 
 #[test]
 fn mcp_agent_flag_labels_activity_and_keeps_one_session_per_process() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     f.daemon
         .control("project.propose", json!({"name":"alpha","enabled":true}))
@@ -623,7 +623,7 @@ fn mcp_agent_flag_labels_activity_and_keeps_one_session_per_process() {
 #[test]
 fn long_sessions_supersede_dedup_continue_and_return_compact_updates() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     f.daemon
         .control("project.propose", json!({"name":"alpha","enabled":true}))
@@ -757,7 +757,7 @@ fn compact_session_updates_summarize_older_claims_and_detail_touched_claims() {
     git(&["commit", "--quiet", "-m", "initial"]);
     let old_head = git(&["rev-parse", "HEAD"]).trim().to_owned();
 
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     f.daemon
         .control("project.propose", json!({"name":"alpha","enabled":true}))

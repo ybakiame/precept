@@ -109,13 +109,7 @@ pub(crate) fn validate_name(path: &Path) -> Result<()> {
     let reserved_name = folded.as_str();
     #[cfg(not(windows))]
     let reserved_name = name_str;
-    if [
-        "daemon.lock",
-        "daemon.sock",
-        "operator.cap",
-        "operator-write.cap",
-    ]
-    .contains(&reserved_name)
+    if ["daemon.lock", "daemon.sock", "operator.cap"].contains(&reserved_name)
         || reserved_name.starts_with(".precept-create-")
         || reserved_name.ends_with("-wal")
         || reserved_name.ends_with("-shm")
@@ -134,12 +128,7 @@ pub(crate) fn destination(path: &Path) -> Result<(PathBuf, Identity)> {
     let name = path.file_name().ok_or(Error::UnsafeWorkspace)?;
     let parent = path.parent().ok_or(Error::UnsafeWorkspace)?;
     let identity = check_parent(parent)?;
-    for control in [
-        "daemon.lock",
-        "daemon.sock",
-        "operator.cap",
-        "operator-write.cap",
-    ] {
+    for control in ["daemon.lock", "daemon.sock", "operator.cap"] {
         if exists(&parent.join(control))? {
             return Err(Error::Collision);
         }

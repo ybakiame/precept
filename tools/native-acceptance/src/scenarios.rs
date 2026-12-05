@@ -63,11 +63,10 @@ impl Session {
             json!({"pid":ui.pid(),"nonce":nonce,"fixture":"fresh-independent-synthetic"}),
         );
         ui.key("alt+o");
-        ui.wait("selected=false grant=false busy=false");
+        ui.wait("selected=false busy=false");
         ui.capture("unselected-owned-profile", out);
         ui.field("alt+p", f.db.to_str().unwrap());
-        ui.apply("alt+shift+u", "selected=true grant=false busy=false");
-        ui.apply("alt+shift+e", "selected=true grant=true busy=false");
+        ui.apply("alt+shift+u", "selected=true busy=false");
         for name in ["alpha", "beta"] {
             let root = f.root.path().join(name).canonicalize().unwrap();
             f.mutate(
@@ -205,33 +204,6 @@ impl Session {
             json!({"method":method,"action":action,"fabricated_response":false,"native_typing":false}),
         );
     }
-    fn enable_cli(&self) {
-        let info = self.f.query(&["profile", "info"]).1;
-        let b = &info["binding"];
-        let previous_epoch = b["owner_epoch"].as_i64().unwrap();
-        assert!(
-            self.f
-                .query(&[
-                    "profile",
-                    "write",
-                    "enable",
-                    "--profile-id",
-                    b["profile_id"].as_str().unwrap(),
-                    "--generation",
-                    b["generation"].as_str().unwrap(),
-                    "--confirm"
-                ])
-                .0
-        );
-        let current_epoch = self.f.query(&["profile", "info"]).1["binding"]["owner_epoch"]
-            .as_i64()
-            .unwrap();
-        assert_eq!(current_epoch, previous_epoch + 1);
-        evidence::event(
-            "independent-cli-owner-epoch-change",
-            json!({"previous":previous_epoch,"current":current_epoch,"native_render":false}),
-        );
-    }
     fn save_fault_proof(&self) {
         for name in [
             "fault-proof.json",
@@ -291,7 +263,7 @@ fn paging(s: &mut Session, global: bool) {
     if global {
         s.action("OperatorGlobal", true);
         s.ui.key("alt+shift+r");
-        s.ui.wait("selected=true grant=true busy=false");
+        s.ui.wait("selected=true busy=false");
     }
     s.action("ReviewQueueLoad", true);
     let first = s.queue(global, 0);
@@ -388,12 +360,7 @@ fn changed_authority(s: &mut Session, kind: &str) {
             "Unauthorized"
         }
         "profile-epoch-change" => {
-            assert!(s.f.query(&["profile", "write", "disable"]).0);
-            s.enable_cli();
-            "Unauthorized"
-        }
-        "revoke-inspect-apply" => {
-            assert!(s.f.query(&["profile", "write", "disable"]).0);
+            s.fault("profile.mutate", "epoch");
             "Unauthorized"
         }
         _ => unreachable!(),
@@ -458,7 +425,7 @@ fn delayed_read(s: &mut Session) {
             .unwrap();
     assert_eq!(proof["released_after_navigation"], true);
     s.ui.key("alt+o");
-    s.ui.wait("selected=true grant=true busy=false");
+    s.ui.wait("selected=true busy=false");
     s.ui.field("alt+f", "synthetic-matrix-source");
     s.ui.tab_nav(1);
     s.ui.wait("inspected_id=0 inspected_revision=0");
@@ -515,8 +482,7 @@ fn unknown(s: &mut Session, kind: &str) {
             s.ui.wait("error=IdempotencyConflict");
         }
         "replay-stale-epoch" => {
-            assert!(s.f.query(&["profile", "write", "disable"]).0);
-            s.enable_cli();
+            s.fault("profile.mutate", "epoch");
             s.ui.key("alt+shift+z");
             s.ui.wait("error=Unauthorized");
         }
@@ -541,7 +507,7 @@ fn presentation(s: &mut Session, zh: bool) {
             d.wait(&format!("mode={mode}"));
         }
         s.ui.key("alt+o");
-        s.ui.wait("selected=true grant=true busy=false");
+        s.ui.wait("selected=true busy=false");
         // Re-enter Detail after the settings navigation. This is a real read,
         // not a fixture callback or a screenshot-only synthetic surface.
         s.ui.key("alt+shift+l");
@@ -594,7 +560,6 @@ pub fn run(out: &Path, script: &str, only: Option<&str>) {
         "source-change",
         "status-change",
         "source-field-change",
-        "revoke-inspect-apply",
         "delayed-read-navigation",
         "unknown-no-auto-replay",
         "manual-exact-replay",
@@ -613,17 +578,15 @@ pub fn run(out: &Path, script: &str, only: Option<&str>) {
         }
         let mechanism = match id {
             "profile-generation-change"
+            | "profile-epoch-change"
+            | "replay-stale-epoch"
             | "delayed-read-navigation"
             | "unknown-no-auto-replay"
             | "manual-exact-replay"
             | "replay-changed-bytes" => {
                 "actual-os-input + contained-process-ipc-fault-injection + independent-cli (not-native-typing-of-protocol-fields)"
             }
-            "profile-epoch-change"
-            | "status-change"
-            | "revoke-inspect-apply"
-            | "replay-stale-epoch"
-            | "stale-page-disclosure" => {
+            "status-change" | "stale-page-disclosure" => {
                 "actual-os-input + independent-real-process-cli-interference"
             }
             _ => "actual-os-input + real-owned-daemon + independent-cli-observation",
@@ -642,7 +605,7 @@ pub fn run(out: &Path, script: &str, only: Option<&str>) {
                 | "target-change"
                 | "source-change"
                 | "source-field-change" => invalidation(&mut s, id),
-                "profile-epoch-change" | "profile-generation-change" | "revoke-inspect-apply" => {
+                "profile-epoch-change" | "profile-generation-change" => {
                     changed_authority(&mut s, id)
                 }
                 "status-change" => status_change(&mut s),

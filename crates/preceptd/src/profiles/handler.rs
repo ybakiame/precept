@@ -13,28 +13,13 @@ impl Profiles {
         hooks: &dyn Hooks,
         evidence: &crate::evidence::Evidence,
     ) -> Result<Value> {
-        authority.check()?;
         let access = authority.access();
         if method == "profile.mutate" {
-            if !matches!(access, Access::OperatorWrite { .. }) {
+            if access != Access::Operator {
                 return Err(Error::Unauthorized);
             }
             let raw = serde_json::to_vec(&params).map_err(|_| Error::InvalidRequest)?;
             let request = precept_write::Request::from_json(&raw).map_err(storage_error)?;
-            let Access::OperatorWrite {
-                profile_id,
-                generation,
-                owner_epoch,
-            } = access
-            else {
-                unreachable!()
-            };
-            if request.binding.profile_id != profile_id
-                || request.binding.generation != generation
-                || request.binding.owner_epoch != owner_epoch
-            {
-                return Err(Error::Unauthorized);
-            }
             // These change daemon state too: only their own methods send them.
             if matches!(
                 request.command,
@@ -43,10 +28,9 @@ impl Profiles {
                 return Err(Error::InvalidRequest);
             }
             let mut s = self.state.lock().unwrap();
-            authority.check()?;
-            let owner = s.owner.as_ref().ok_or(Error::Unauthorized)?;
-            let grant = s.grant.as_ref().ok_or(Error::Unauthorized)?;
-            if grant.access() != authority.access() {
+            let owner = s.owner.as_ref().ok_or(Error::Unavailable)?;
+            // The request names the Profile and run it was prepared for.
+            if request.binding != owner.binding() {
                 return Err(Error::Unauthorized);
             }
             let name = match &request.command {
@@ -98,9 +82,6 @@ impl Profiles {
             let observations = std::sync::atomic::AtomicUsize::new(0);
             let receipt = owner
                 .execute(&request, &|| {
-                    grant
-                        .check()
-                        .map_err(|_| precept_write::Error::Unauthorized)?;
                     #[cfg(test)]
                     if observations.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 1 {
                         let hook = self.before_begin.lock().unwrap().clone();
@@ -165,17 +146,12 @@ impl Profiles {
             return self.relocate(authority, params, hooks);
         }
         if method == "project.remove" {
-            // An operator write: the current Profile's write grant, exactly.
-            if !matches!(access, Access::OperatorWrite { .. }) {
+            if access != Access::Operator {
                 return Err(Error::Unauthorized);
             }
             let p: NameParams = crate::decode(params)?;
             let mut s = self.state.lock().unwrap();
-            authority.check()?;
-            let grant = s.grant.as_ref().ok_or(Error::Unauthorized)?;
-            if grant.access() != access || grant.check().is_err() {
-                return Err(Error::Unauthorized);
-            }
+            s.owner.as_ref().ok_or(Error::Unavailable)?;
             let mut next = s.projects.clone();
             let mut gone = s.unavailable.clone();
             if next.remove(&p.name).is_none() && gone.remove(&p.name).is_none() {
@@ -320,10 +296,6 @@ impl Profiles {
             return value.map_err(|_| Error::Unavailable);
         }
         match method {
-            "profile.write.disable" => {
-                crate::decode::<crate::Empty>(params)?;
-                self.disable()
-            }
             "profile.info" => {
                 crate::decode::<crate::Empty>(params)?;
                 self.info(&self.state.lock().unwrap())
@@ -333,13 +305,12 @@ impl Profiles {
                 let mut s = self.state.lock().unwrap();
                 self.select_into(&mut s, &p.path, method == "profile.create")?;
                 s.startup_failure = None;
-                s.write_restore_failure = None;
                 // Remembering is part of the same explicit choice. If it cannot
                 // be saved, the selection stands and `remembered` says so.
                 if p.remember {
                     let path = s.selected.as_ref().map(|x| x.path().to_path_buf());
                     if let Some(path) = path {
-                        let _ = self.state_dir.save_startup(&path, false, None, None);
+                        let _ = self.state_dir.save_startup(&path);
                     }
                 }
                 self.info(&s)
@@ -371,28 +342,6 @@ impl Profiles {
                     }
                     Err(code) => json!({"ok":false,"reason":code}),
                 })
-            }
-            "profile.write.enable" => {
-                let p: Enable = crate::decode(params)?;
-                if !p.confirm {
-                    return Err(Error::InvalidRequest);
-                }
-                let mut s = self.state.lock().unwrap();
-                let selected = s.selected.as_ref().ok_or(Error::Unavailable)?;
-                let binding = selected.binding();
-                if binding.profile_id != p.profile_id || binding.generation != p.generation {
-                    return Err(Error::Unauthorized);
-                }
-                self.enable_selected(&mut s)?;
-                if let Err(error) = self.persist_write(&s, true) {
-                    let cleanup = self.grants.finish_revoke(&self.location);
-                    s.grant = None;
-                    s.owner = None;
-                    cleanup?;
-                    return Err(error);
-                }
-                s.write_restore_failure = None;
-                self.info(&s)
             }
             _ => Err(Error::Unsupported),
         }

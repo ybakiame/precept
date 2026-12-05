@@ -7,7 +7,7 @@ use serde_json::json;
 #[test]
 fn operator_preview_exact_scope_bounds_roles_and_malformed_state_preservation() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     f.register(&b, "beta");
     for i in 0..14 {
@@ -59,7 +59,7 @@ fn operator_preview_exact_scope_bounds_roles_and_malformed_state_preservation() 
             .unwrap()
             .is_empty()
     );
-    for name in ["agent-alpha.cap", "operator-write.cap"] {
+    for name in ["agent-alpha.cap"] {
         let cap = f.daemon.credential(name);
         let mut peer = f.daemon.client(&cap).unwrap();
         for (method, params) in [

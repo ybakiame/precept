@@ -569,7 +569,6 @@ mod tests {
         model.onboarding_step = OnboardingStep::Connection;
         *model.profile_info = Some(precept_ui_core::operator::ProfileInfo {
             selected: true,
-            write_enabled: true,
             ..Default::default()
         });
         std::sync::Arc::make_mut(model.data.as_mut().unwrap()).directory =

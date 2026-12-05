@@ -37,28 +37,7 @@ pub struct Options {
     pub plan: bool,
 }
 
-struct State {
-    enabled_here: bool,
-    keep_writes: bool,
-}
-
 pub async fn run(location: &Location, options: &Options) -> Result<Value> {
-    let mut state = State {
-        enabled_here: false,
-        keep_writes: false,
-    };
-    let mut result = flow(location, options, &mut state).await;
-    if state.enabled_here && !(result.is_ok() && state.keep_writes) {
-        let _ = control(location, "profile.write.disable", json!({})).await;
-        if let Ok(value) = &mut result {
-            let info = control(location, "profile.info", json!({})).await?;
-            value["write_enabled"] = json!(info["write_enabled"]);
-        }
-    }
-    result
-}
-
-async fn flow(location: &Location, options: &Options, state: &mut State) -> Result<Value> {
     let info = control(location, "profile.info", json!({})).await?;
     let profile_path = if let Some(path) = &options.profile {
         Some(path.clone())
@@ -113,12 +92,6 @@ async fn flow(location: &Location, options: &Options, state: &mut State) -> Resu
     let current = projects
         .as_array()
         .and_then(|list| list.iter().find(|project| project["name"] == name));
-    let needs_write = matches!(project_action.as_str(), "add" | "register");
-    let write_action = if needs_write && info["write_enabled"] != true {
-        "enable"
-    } else {
-        "none"
-    };
     let share = options
         .share
         .unwrap_or_else(|| confirm("Share read access with this project's agents (MCP)?", true));
@@ -152,7 +125,6 @@ async fn flow(location: &Location, options: &Options, state: &mut State) -> Resu
         "product_version":env!("CARGO_PKG_VERSION"),
         "profile":{"action":profile_action,"path":profile_path,"remember":remember},
         "project":{"name":name,"root":root,"action":project_action},
-        "write":{"action":write_action,"scope":"selected Profile, current daemon run only"},
         "access":{"share":share,"propose":propose},
         "integrations":{"mcp_and_session_start":integrate,"cooperative_gate":gate},
         "enforcement_claimed":false,
@@ -188,31 +160,9 @@ async fn flow(location: &Location, options: &Options, state: &mut State) -> Resu
     } else if profile_action != "keep" {
         return Err(Error::InvalidRequest);
     }
-    let mut info = control(location, "profile.info", json!({})).await?;
+    let info = control(location, "profile.info", json!({})).await?;
     if info["selected"] != true {
         return Err(Error::Unavailable);
-    }
-    if write_action == "enable"
-        && confirm(
-            "Enable Profile writes for this daemon run so the project can be added/registered?",
-            false,
-        )
-    {
-        let binding = &info["binding"];
-        control(
-            location,
-            "profile.write.enable",
-            json!({
-                "profile_id":binding["profile_id"],
-                "generation":binding["generation"],
-                "confirm":true
-            }),
-        )
-        .await?;
-        state.enabled_here = true;
-        info = control(location, "profile.info", json!({})).await?;
-    } else if write_action == "enable" {
-        return Err(Error::InvalidRequest);
     }
     if project_action != "keep"
         && confirm(
@@ -300,12 +250,6 @@ async fn flow(location: &Location, options: &Options, state: &mut State) -> Resu
     if project["state"] != "ready" {
         return Err(Error::Unavailable);
     }
-    if state.enabled_here {
-        state.keep_writes = !confirm_or_default(
-            "Disable the write grant this setup enabled? Suggestions need writes enabled again per run.",
-            true,
-        );
-    }
     Ok(json!({
         "status":"ready",
         "project":name,
@@ -316,9 +260,7 @@ async fn flow(location: &Location, options: &Options, state: &mut State) -> Resu
         "agent_propose":project["propose"],
         "cooperative_gate":project["gate"],
         "enforcement_claimed":false,
-        "suggestions_require_write_enable":propose,
-        "changes":changes,
-        "write_enabled":info["write_enabled"]
+        "changes":changes
     }))
 }
 
@@ -513,22 +455,6 @@ fn confirm(label: &str, default: bool) -> bool {
             "n" | "no" => return false,
             "" => return default,
             _ => eprintln!("setup: answer yes or no"),
-        }
-    }
-}
-
-// EOF while revoking setup's grant must keep the safe default, not retain writes.
-fn confirm_or_default(label: &str, default: bool) -> bool {
-    loop {
-        let hint = if default { "Y/n" } else { "y/N" };
-        match prompt(&format!("{label} [{hint}]"), None) {
-            Ok(answer) => match answer.to_ascii_lowercase().as_str() {
-                "y" | "yes" => return true,
-                "n" | "no" => return false,
-                "" => return default,
-                _ => eprintln!("setup: answer yes or no"),
-            },
-            Err(_) => return default,
         }
     }
 }

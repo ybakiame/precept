@@ -118,20 +118,6 @@ struct ProjectsFile {
 struct StartupFile {
     format: u32,
     profile: PathBuf,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    write_enabled: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    profile_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    generation: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StartupSelection {
-    pub profile: PathBuf,
-    pub write_enabled: bool,
-    pub profile_id: Option<String>,
-    pub generation: Option<String>,
 }
 
 pub struct StateDir {
@@ -318,51 +304,24 @@ impl StateDir {
         )
     }
 
-    /// The Profile and write restoration the operator explicitly chose at start.
-    pub fn load_startup(&self) -> Result<Option<StartupSelection>> {
+    /// The Profile the operator explicitly chose to select at start.
+    pub fn load_startup(&self) -> Result<Option<PathBuf>> {
         let Some(text) = self.read(STARTUP)? else {
             return Ok(None);
         };
         let file: StartupFile = serde_json::from_str(&text).map_err(|_| Error::InvalidRequest)?;
-        if file.format != 1 || !file.profile.is_absolute() {
+        if file.format != 2 || !file.profile.is_absolute() {
             return Err(Error::InvalidRequest);
         }
-        let identity_valid = match (&file.profile_id, &file.generation) {
-            (Some(profile_id), Some(generation)) => [profile_id, generation].iter().all(|value| {
-                value.len() == 32
-                    && value
-                        .bytes()
-                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-            }),
-            (None, None) => true,
-            _ => false,
-        };
-        if !identity_valid {
-            return Err(Error::InvalidRequest);
-        }
-        Ok(Some(StartupSelection {
-            profile: file.profile,
-            write_enabled: file.write_enabled,
-            profile_id: file.profile_id,
-            generation: file.generation,
-        }))
+        Ok(Some(file.profile))
     }
-    pub fn save_startup(
-        &self,
-        profile: &Path,
-        write_enabled: bool,
-        profile_id: Option<&str>,
-        generation: Option<&str>,
-    ) -> Result<()> {
+    pub fn save_startup(&self, profile: &Path) -> Result<()> {
         if !profile.is_absolute() {
             return Err(Error::InvalidRequest);
         }
         let file = StartupFile {
-            format: 1,
+            format: 2,
             profile: profile.to_path_buf(),
-            write_enabled,
-            profile_id: profile_id.map(str::to_owned),
-            generation: generation.map(str::to_owned),
         };
         self.write(
             STARTUP,
@@ -459,21 +418,11 @@ mod tests {
             1,
             "no temporary left"
         );
-        s.save_startup(
-            Path::new("/home/u/profile.sqlite3"),
-            true,
-            Some(&"a".repeat(32)),
-            Some(&"b".repeat(32)),
-        )
-        .unwrap();
+        s.save_startup(Path::new("/home/u/profile.sqlite3"))
+            .unwrap();
         assert_eq!(
             s.load_startup().unwrap().unwrap(),
-            StartupSelection {
-                profile: PathBuf::from("/home/u/profile.sqlite3"),
-                write_enabled: true,
-                profile_id: Some("a".repeat(32)),
-                generation: Some("b".repeat(32)),
-            }
+            PathBuf::from("/home/u/profile.sqlite3")
         );
         s.forget_startup().unwrap();
         s.forget_startup().unwrap();

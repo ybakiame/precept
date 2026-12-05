@@ -123,7 +123,7 @@ fn s3_independent_daemon_admission_checkpoint() {
         daemon
             .control("profile.create", json!({"path":db}))
             .unwrap();
-        let binding = daemon.enable();
+        let binding = daemon.binding();
         let scope = json!({"kind":"project","name":"alpha"});
         for (operation, command) in [
             (
@@ -135,7 +135,7 @@ fn s3_independent_daemon_admission_checkpoint() {
                 json!({"command":"suggest_preference","scope":scope,"key":"synthetic","value":"synthetic","tags":["synthetic"],"origin":"agent","expected":{"kind":"absent"}}),
             ),
         ] {
-            daemon.call(&daemon.credential("operator-write.cap"), "profile.mutate", json!({"version":2,"binding":binding,"operation_id":operation,"command":command})).unwrap();
+            daemon.call(&daemon.credential("operator.cap"), "profile.mutate", json!({"version":2,"binding":binding,"operation_id":operation,"command":command})).unwrap();
         }
         let inspect = |revision| {
             daemon
@@ -147,7 +147,7 @@ fn s3_independent_daemon_admission_checkpoint() {
         };
         let digest = inspect(1)["record"]["proposal_digest"].clone();
         let request = |operation: &str, action: &str, revision| json!({"version":2,"binding":binding,"operation_id":operation,"command":{"command":format!("{action}_preference"),"scope":scope,"id":1,"proposal_digest":digest,"channel":"cli","expected":{"kind":"revision","revision":revision}}});
-        let credential = daemon.credential("operator-write.cap");
+        let credential = daemon.credential("operator.cap");
         let revision = if action == "deprecate" {
             daemon
                 .call(
@@ -194,7 +194,6 @@ fn s3_independent_daemon_admission_checkpoint() {
         assert_eq!(fs::read(&db).unwrap(), before_bytes);
         fs::rename(base.join("displaced"), &root).unwrap();
         assert_eq!(inspect(revision), before_inspect);
-        daemon.control("profile.write.disable", json!({})).unwrap();
     }
 }
 
@@ -245,8 +244,8 @@ fn n_independent_daemon_contract_source_changes_refuse_publication() {
         daemon
             .control("profile.create", json!({"path":db}))
             .unwrap();
-        let binding = daemon.enable();
-        let credential = daemon.credential("operator-write.cap");
+        let binding = daemon.binding();
+        let credential = daemon.credential("operator.cap");
         for (operation, command) in [
             (
                 "register",

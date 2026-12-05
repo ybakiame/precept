@@ -183,19 +183,16 @@ Cell 'daemon-start-no-implicit-profile' {
     $deadline = (Get-Date).AddSeconds(20)
     do { Start-Sleep -Milliseconds 200; $info = Q @('profile', 'info') } while ($info.code -ne 0 -and (Get-Date) -lt $deadline)
     Need ($info.code -eq 0) 'daemon not ready'
-    Need ($info.json.selected -eq $false -and $info.json.write_enabled -eq $false) 'implicit Profile selection or write grant'
+    Need ($info.json.selected -eq $false) 'implicit Profile selection'
     Need ((Q @('health')).code -eq 0) 'health failed'
-    "pid $daemonPid; selected=false write_enabled=false; health ok; $((VcModules (Get-Process -Id $daemonPid)) -join ',')"
+    "pid $daemonPid; selected=false; health ok; $((VcModules (Get-Process -Id $daemonPid)) -join ',')"
 }
 $db = Join-Path $state 'profile.sqlite3'
-Cell 'explicit-synthetic-profile-grant-register' {
+Cell 'explicit-synthetic-profile-register' {
     $r = Q @('profile', 'create', $db)
     Need ($r.code -eq 0) "profile create failed: $(Why $r); state $(Owner $state)"
     Need ((Q @('profile', 'create', $db)).code -ne 0) 'repeat create must refuse'
     $b = (Q @('profile', 'info')).json.binding
-    $r = Q @('profile', 'write', 'enable', '--profile-id', $b.profile_id, '--generation', $b.generation, '--confirm')
-    Need ($r.code -eq 0) "write enable failed: $(Why $r)"
-    # The mutation binds to the CURRENT binding, read after the write grant (as the host smoke does).
     $before = "$($b.profile_id)/$($b.generation)/$($b.owner_epoch)"
     $b = (Q @('profile', 'info')).json.binding
     $op = -join ((1..16) | ForEach-Object { '{0:x2}' -f (Get-Random -Maximum 256) })
@@ -205,7 +202,7 @@ Cell 'explicit-synthetic-profile-grant-register' {
     $r = Q @('project', 'add', 'synthetic', $r.json.root)
     Need ($r.code -eq 0) "project add failed: $(Why $r); binding before=$before after=$($b.profile_id)/$($b.generation)/$($b.owner_epoch); root=$canonical"
     Need (Test-Path (Join-Path $runtime 'agent-synthetic.cap')) 'agent credential missing'
-    "created, repeat refused, write enabled, registered $canonical"
+    "created, repeat refused, registered $canonical"
 }
 Cell 'mcp-folder-bound-tools-and-context' {
     # .NET Framework writes Console.InputEncoding's preamble to child stdin on start; on a
@@ -236,11 +233,6 @@ Cell 'mcp-folder-bound-tools-and-context' {
     Need ($null -ne (Ask 'tools/call' @{ name = 'confirm_preference'; arguments = @{} }).error) 'write tool not refused'
     $p.StandardInput.Close(); if (-not $p.WaitForExit(10000)) { $p.Kill(); throw 'MCP did not exit on EOF' }
     "tools=$($tools.Count) ($($tools -join ',')); context ok; decision tool refused"
-}
-Cell 'write-grant-revoked' {
-    Need ((Q @('profile', 'write', 'disable')).code -eq 0) 'disable failed'
-    Need ((Q @('profile', 'info')).json.write_enabled -eq $false) 'still write-enabled'
-    'write_enabled=false'
 }
 Cell 'hwnd-desktop-render-close-daemon-survives' {
     $psi = New-Object Diagnostics.ProcessStartInfo (Join-Path $bin 'precept-desktop.exe')
@@ -275,7 +267,7 @@ Cell 'graceful-stop-cleans-credentials' {
     Need ($null -eq $err) "Ctrl+C failed: $err"
     Need ($p.WaitForExit(15000)) 'daemon did not exit'
     Need ($p.ExitCode -eq 0) "daemon exit $($p.ExitCode)"
-    foreach ($cap in 'operator.cap', 'agent-synthetic.cap', 'operator-write.cap') { Need (-not (Test-Path (Join-Path $runtime $cap))) "$cap left behind" }
+    foreach ($cap in 'operator.cap', 'agent-synthetic.cap') { Need (-not (Test-Path (Join-Path $runtime $cap))) "$cap left behind" }
     Need ((Q @('health')).code -ne 0) 'endpoint still answers'
     $script:daemonPid = 0
     'exited; capabilities removed; endpoint closed'

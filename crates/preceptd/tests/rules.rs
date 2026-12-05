@@ -87,7 +87,7 @@ fn values(prefs: &[Value]) -> Vec<String> {
 #[test]
 fn applies_to_priority_and_the_switch_shape_what_agents_receive() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     let alpha = Scope::Project {
         name: "alpha".into(),
@@ -286,7 +286,7 @@ fn applies_to_priority_and_the_switch_shape_what_agents_receive() {
 #[test]
 fn builtins_persist_resolve_gate_and_export_with_real_daemon() {
     let mut f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
 
     // Disabled by default: nothing in project.list builtins or context.get builtin_rules.
@@ -303,9 +303,9 @@ fn builtins_persist_resolve_gate_and_export_with_real_daemon() {
     let ctx = f.daemon.call(&agent, "context.get", json!({})).unwrap();
     assert_eq!(ctx["builtin_rules"], json!([]));
 
-    let write = f.daemon.credential("operator-write.cap");
+    let write = f.daemon.credential("operator.cap");
     let apply = |method, params| f.daemon.call(&write, method, params);
-    for credential in [f.daemon.credential("operator.cap"), agent.clone()] {
+    for credential in [agent.clone()] {
         for (method, params) in [
             ("builtins.defaults", json!({})),
             (
@@ -534,17 +534,6 @@ fn builtins_persist_resolve_gate_and_export_with_real_daemon() {
             .is_file()
     );
 
-    f.daemon
-        .control("profile.write.disable", json!({}))
-        .unwrap();
-    assert_eq!(
-        f.daemon.call(
-            &write,
-            "builtins.defaults",
-            json!({"disable":["retry-memory-discipline"]})
-        ),
-        Err(Error::Unauthorized)
-    );
     // Persistence across daemon restart.
     f.daemon.kill();
     f.daemon = Daemon::relaunch(f.temp.path(), "run-a");
@@ -572,7 +561,7 @@ fn builtins_persist_resolve_gate_and_export_with_real_daemon() {
 fn custom_rule_author_previews_applies_lints_and_revokes_with_real_daemon() {
     let f = Fixture::created();
     std::fs::create_dir_all(f.temp.path().join("alpha/src")).unwrap();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     let draft = json!({
         "project": "alpha",

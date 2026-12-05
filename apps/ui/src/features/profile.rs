@@ -92,7 +92,6 @@ pub(crate) fn read(model: Signal<Model>) {
                     .checked_add(1)
                     .expect("Profile epoch exhausted");
             }
-            m.project_add.write_enabled = Some(info.write_enabled);
             m.project_add.profile_selected = Some(info.selected);
             m.profile_setup.suggest(info.suggested_path.as_deref());
             *m.profile_info = Some(info);
@@ -179,15 +178,7 @@ pub(crate) fn watch_count(model: Signal<Model>) {
     });
 }
 
-fn writes_word(m: &Model) -> Msg {
-    if m.profile_info.as_ref().is_some_and(|i| i.write_enabled) {
-        Msg::WritesOn
-    } else {
-        Msg::WritesOff
-    }
-}
-
-/// Selected, written state as last read (`None`: not read yet).
+/// Selected state as last read (`None`: not read yet).
 fn selected(m: &Model) -> Option<bool> {
     m.profile_info.as_ref().map(|i| i.selected)
 }
@@ -269,7 +260,6 @@ fn create_or_select(model: Signal<Model>, method: &'static str) {
             .checked_add(1)
             .expect("Profile read epoch exhausted");
         m.profile_info = Default::default();
-        m.project_add.write_enabled = None;
         m.project_add.profile_selected = None;
         m.profile_setup.busy = true;
         m.profile_setup.error = None;
@@ -283,67 +273,6 @@ fn create_or_select(model: Signal<Model>, method: &'static str) {
     call(model, method, params, after_selection(done));
 }
 
-/// Turns on writes for the selected Profile (this daemon run), then `then`.
-pub(crate) fn enable_writes(model: Signal<Model>, then: impl FnOnce(Signal<Model>) + 'static) {
-    let binding = model
-        .get()
-        .profile_info
-        .as_ref()
-        .and_then(|i| i.binding.clone());
-    let Some(b) = binding else {
-        model.update(|m| m.profile_setup.error = Some("Unavailable".into()));
-        return;
-    };
-    let connection_epoch = model.get_untracked().connection_epoch;
-    let profile_epoch = model.get_untracked().profile_epoch;
-    model.update(|m| m.profile_setup.busy = true);
-    call(
-        model,
-        "profile.write.enable",
-        serde_json::json!({"profile_id":b.profile_id,"generation":b.generation,"confirm":true}),
-        move |model, m, r| {
-            let current = m
-                .profile_info
-                .as_ref()
-                .and_then(|i| i.binding.as_ref())
-                .map(|binding| (&binding.profile_id, &binding.generation));
-            if m.connection_epoch != connection_epoch
-                || m.profile_epoch != profile_epoch
-                || current != Some((&b.profile_id, &b.generation))
-            {
-                return;
-            }
-            m.profile_setup.busy = false;
-            let ok = r.is_ok();
-            if let Err(code) = r {
-                m.profile_setup.error = Some(code.into());
-                m.project_add.error = Some(code.into());
-            } else {
-                ui::notify(ui::Tone::Success, m.word(Msg::ToastWritesOn));
-                m.project_add.write_enabled = Some(true);
-                if let Some(i) = m.profile_info.as_mut() {
-                    i.write_enabled = true;
-                }
-            }
-            spawn(async move {
-                read(model);
-                if ok {
-                    then(model);
-                }
-            });
-        },
-    );
-}
-
-fn disable_writes(model: Signal<Model>) {
-    model.update(|m| m.profile_setup.busy = true);
-    call(
-        model,
-        "profile.write.disable",
-        serde_json::json!({}),
-        after_change(Msg::ToastWritesOff),
-    );
-}
 fn forget(model: Signal<Model>) {
     model.update(|m| m.profile_setup.busy = true);
     call(
@@ -465,152 +394,55 @@ pub(crate) fn setup(model: Signal<Model>, show_next: bool) -> impl IntoElement {
 }
 
 /// The Runtime checks Profile tab: offline guidance when disconnected, setup
-/// while none is selected, otherwise the startup choice and this run's writes.
+/// while none is selected, otherwise the startup choice.
 pub(crate) fn section(model: Signal<Model>, show_next: bool) -> impl IntoElement {
-    let writes_on = move || {
-        model
-            .get()
-            .profile_info
-            .as_ref()
-            .is_some_and(|i| i.write_enabled)
-    };
     let current = view()
         .gap_4()
         .child(
             ui::section_fn(model, word(model, Msg::ProfileSection))
                 .child(
-                    ui::list(model)
-                        .row(
-                            ui::list_row(model)
-                                .child(
-                                    view()
-                                        .text_color(move || palette(model).success)
-                                        .child(ui::icon::glyph(icons::CHECK, scale::icon::SM)),
-                                )
-                                .child(
-                                    view()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .gap_0p5()
-                                        .child(text(move || {
-                                            model.get().word(Msg::OperatorSelected)
-                                        }))
-                                        .child(caption(model, |m| {
-                                            Some(
-                                                if m.profile_info
-                                                    .as_ref()
-                                                    .is_some_and(|i| i.remembered)
-                                                {
-                                                    Msg::SelectedAtStart
-                                                } else {
-                                                    Msg::NotSelectedAtStart
-                                                },
-                                            )
-                                        })),
-                                )
-                                .trailing(dynamic(move || {
-                                    if !model
-                                        .get()
-                                        .profile_info
-                                        .as_ref()
-                                        .is_some_and(|i| i.startup_profile)
-                                    {
-                                        return crate::ui::nothing();
-                                    }
-                                    button(model, "")
-                                        .test_id("profile.forget-startup")
-                                        .label_fn(word(model, Msg::ForgetStartup))
-                                        .size(ButtonSize::Small)
-                                        .on_press(move || forget(model))
-                                        .into_element()
-                                })),
-                        )
-                        .row(
-                            ui::list_row(model)
-                                .child(
-                                    view()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .gap_0p5()
-                                        .child(text(move || model.get().word(Msg::WritesSwitch)))
-                                        .child(caption(model, |_| Some(Msg::WritesHelp))),
-                                )
-                                .trailing(
-                                    view()
-                                        .flex_row()
-                                        .items_center()
-                                        .gap_2()
-                                        .child(
-                                            view()
-                                                .flex_row()
-                                                .items_center()
-                                                .gap_1p5()
-                                                .child(dynamic(move || {
-                                                    if writes_on() {
-                                                        view()
-                                                            .text_color(move || {
-                                                                palette(model).success
-                                                            })
-                                                            .child(ui::icon::glyph(
-                                                                icons::CHECK,
-                                                                scale::icon::SM,
-                                                            ))
-                                                            .into_element()
-                                                    } else {
-                                                        ui::status_dot(model, || {
-                                                            ui::Status::Warning
-                                                        })
-                                                        .into_element()
-                                                    }
-                                                }))
-                                                .child(
-                                                    text(move || {
-                                                        model.get().word(writes_word(&model.get()))
-                                                    })
-                                                    .text_size(scale::text::sized(
-                                                        scale::text::CAPTION,
-                                                    ))
-                                                    .style_when(writes_on, |s| {
-                                                        s.font_weight(FontWeight::MEDIUM)
-                                                    })
-                                                    .text_color(move || {
-                                                        let p = palette(model);
-                                                        if writes_on() {
-                                                            p.success
-                                                        } else {
-                                                            p.warning
-                                                        }
-                                                    }),
-                                                ),
-                                        )
-                                        .child(ui::switch_id(
-                                            model,
-                                            "profile.writes",
-                                            word(model, Msg::WritesSwitch),
-                                            writes_on,
-                                            move || model.get().profile_setup.busy,
-                                            move |on| {
-                                                if on {
-                                                    enable_writes(model, |_| {})
-                                                } else {
-                                                    disable_writes(model)
-                                                }
+                    ui::list(model).row(
+                        ui::list_row(model)
+                            .child(
+                                view()
+                                    .text_color(move || palette(model).success)
+                                    .child(ui::icon::glyph(icons::CHECK, scale::icon::SM)),
+                            )
+                            .child(
+                                view()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .gap_0p5()
+                                    .child(text(move || model.get().word(Msg::OperatorSelected)))
+                                    .child(caption(model, |m| {
+                                        Some(
+                                            if m.profile_info.as_ref().is_some_and(|i| i.remembered)
+                                            {
+                                                Msg::SelectedAtStart
+                                            } else {
+                                                Msg::NotSelectedAtStart
                                             },
-                                        )),
-                                ),
-                        ),
+                                        )
+                                    })),
+                            )
+                            .trailing(dynamic(move || {
+                                if !model
+                                    .get()
+                                    .profile_info
+                                    .as_ref()
+                                    .is_some_and(|i| i.startup_profile)
+                                {
+                                    return crate::ui::nothing();
+                                }
+                                button(model, "")
+                                    .test_id("profile.forget-startup")
+                                    .label_fn(word(model, Msg::ForgetStartup))
+                                    .size(ButtonSize::Small)
+                                    .on_press(move || forget(model))
+                                    .into_element()
+                            })),
+                    ),
                 )
-                .child(caption(model, |m| {
-                    m.profile_info.as_ref().and_then(|info| {
-                        info.write_restore_failure.as_ref().map(|reason| {
-                            if reason == "identity_mismatch" {
-                                Msg::DoctorWriteRestoreIdentityMismatch
-                            } else {
-                                Msg::DoctorWriteRestoreFailed
-                            }
-                        })
-                    })
-                }))
                 .child(error_note(model)),
         )
         .child(

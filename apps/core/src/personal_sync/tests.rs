@@ -10,7 +10,6 @@ fn model() -> Model {
             generation: "b".repeat(32),
             owner_epoch: 1,
         }),
-        write_enabled: true,
         ..Default::default()
     });
     model

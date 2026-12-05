@@ -38,7 +38,7 @@ impl Profiles {
         Ok(record)
     }
     /// An agent of `project` suggests a rule. Accepted only while the operator
-    /// allows suggestions for the project and has writes on for this run;
+    /// allows suggestions for the project and a Profile is selected;
     /// duplicates are refused. The record lands as `suggested` with origin
     /// `agent`: confirming it stays the operator's.
     pub fn agent_suggest(
@@ -63,11 +63,8 @@ impl Profiles {
         if value.trim().is_empty() || value.len() > MAX_AGENT_VALUE {
             return Err(Error::InvalidRequest);
         }
-        let (owner, grant) = match (s.owner.as_ref(), s.grant.as_ref()) {
-            (Some(o), Some(g)) if g.check().is_ok() => (o, g.clone()),
-            // Writes are off for this run: nothing is queued anywhere.
-            _ => return Err(Error::Unavailable),
-        };
+        // No Profile selected: nothing is queued anywhere.
+        let owner = s.owner.as_ref().ok_or(Error::Unavailable)?;
         let reader = s
             .selected
             .as_ref()
@@ -80,14 +77,9 @@ impl Profiles {
         if duplicate {
             return Err(Error::Conflict);
         }
-        let b = owner.binding();
         let request = precept_write::Request {
             version: 2,
-            binding: precept_write::Binding {
-                profile_id: b.profile_id,
-                generation: b.generation,
-                owner_epoch: b.owner_epoch,
-            },
+            binding: owner.binding(),
             operation_id: precept_ipc::operator::operation_id()?,
             command: Command::SuggestPreference {
                 scope,
@@ -99,13 +91,7 @@ impl Profiles {
                 expected: precept_write::Expected::Absent,
             },
         };
-        let receipt = owner
-            .execute(&request, &|| {
-                grant
-                    .check()
-                    .map_err(|_| precept_write::Error::Unauthorized)
-            })
-            .map_err(storage_error)?;
+        let receipt = owner.execute(&request, &|| Ok(())).map_err(storage_error)?;
         let id = receipt
             .affected
             .first()

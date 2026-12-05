@@ -90,7 +90,7 @@ fn export_then_import_moves_preferences_as_suggestions_and_replays() {
     };
     // Source: one confirmed personal, one pending project, one rejected.
     let src = Fixture::created();
-    let b = src.daemon.enable();
+    let b = src.daemon.binding();
     src.register(&b, "alpha");
     let (id, digest) = suggest(&src, &b, "s1", Scope::Global, "confirmed-key");
     src.daemon
@@ -154,7 +154,6 @@ fn export_then_import_moves_preferences_as_suggestions_and_replays() {
         &["profile", "import", file.to_str().unwrap(), "--preflight"],
     );
     assert!(ok, "{report}");
-    assert_eq!(report["destination"]["write_enabled"], false);
     assert_eq!(report["preferences"][0]["action"], "suggest");
     assert_eq!(report["preferences"][1]["skip_reason"], "status");
     assert_eq!(report["preferences"][2]["skip_reason"], "not_served");
@@ -169,26 +168,13 @@ fn export_then_import_moves_preferences_as_suggestions_and_replays() {
             "move",
         ],
     );
-    assert!(!ok, "import needs writes on: {out}");
-    let bb = bare.daemon.enable();
-    let (ok, out) = cli(
-        &bare,
-        &[
-            "profile",
-            "import",
-            file.to_str().unwrap(),
-            "--operation-prefix",
-            "move",
-        ],
-    );
     assert!(ok, "{out}");
     assert_eq!(out["suggested"], 1);
     assert_eq!(out["skipped"].as_array().unwrap().len(), 2);
-    drop(bb);
 
     // Destination with alpha: both arrive as suggestions; a repeat replays.
     let dst = Fixture::created();
-    let db = dst.daemon.enable();
+    let db = dst.daemon.binding();
     dst.register(&db, "alpha");
     for round in 0..2 {
         let (ok, out) = cli(
@@ -329,7 +315,7 @@ fn export_then_import_moves_preferences_as_suggestions_and_replays() {
 #[test]
 fn project_memory_travels_only_when_asked_and_environment_only_when_asked_too() {
     let src = Fixture::created();
-    let b = src.daemon.enable();
+    let b = src.daemon.binding();
     src.register(&b, "alpha");
     src.daemon
         .control("project.propose", json!({"name":"alpha","enabled":true}))
@@ -395,7 +381,7 @@ fn project_memory_travels_only_when_asked_and_environment_only_when_asked_too() 
     assert_eq!(all["memory"], 3);
 
     let dst = Fixture::created();
-    let db = dst.daemon.enable();
+    let db = dst.daemon.binding();
     dst.register(&db, "alpha");
     for round in 0..2 {
         let (ok, out) = cli(
@@ -469,7 +455,7 @@ fn project_memory_travels_only_when_asked_and_environment_only_when_asked_too() 
 #[test]
 fn preflight_reports_every_omission_and_conflict_without_confirming() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     let alpha = Scope::Project {
         name: "alpha".into(),
     };
@@ -564,7 +550,6 @@ fn preflight_reports_every_omission_and_conflict_without_confirming() {
     assert_eq!(out["memory"]["alpha"], json!({"corrected":1,"added":1}));
     let report = &out["preflight"];
     assert_eq!(report["destination"]["schema"], "Version3");
-    assert_eq!(report["destination"]["write_enabled"], true);
     assert!(report["consistency"]["watermark"].is_u64());
     assert_eq!(
         report["consistency"]["preflight_rechecked_before_apply"],

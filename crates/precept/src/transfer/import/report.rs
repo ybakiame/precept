@@ -28,7 +28,6 @@ pub(super) fn build_report(export: &Export, observation: &Observation) -> Value 
         "source":{"format":export.format,"version":export.version},
         "destination":{
             "selected":true,
-            "write_enabled":observation.write_enabled,
             "schema":observation.schema,
             "binding":{
                 "profile_id":observation.binding.profile_id,

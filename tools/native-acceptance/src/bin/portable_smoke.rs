@@ -186,13 +186,6 @@ impl Fixture {
                 .join("agent-synthetic.cap")
                 .exists()
         );
-        assert!(
-            !self
-                .location
-                .runtime_dir
-                .join("operator-write.cap")
-                .exists()
-        );
         // The stable coordination file is retained; acquiring it proves release.
         let _lease = precept_ipc::RuntimeLease::acquire(&self.location).unwrap();
     }
@@ -438,7 +431,6 @@ async fn main() {
     };
     let initial = f.ok(&["profile", "info"]);
     assert_eq!(initial["selected"], false);
-    assert_eq!(initial["write_enabled"], false);
     record("no-implicit-profile");
     let unsafe_root = f.root.join("unsafe-runtime");
     fs::create_dir(&unsafe_root).unwrap();
@@ -486,17 +478,6 @@ async fn main() {
     let db = f.root.join("state/profile.sqlite3");
     f.ok(&["profile", "create", db.to_str().unwrap()]);
     assert!(!f.query(&["profile", "create", db.to_str().unwrap()]).0);
-    let binding = f.ok(&["profile", "info"])["binding"].clone();
-    f.ok(&[
-        "profile",
-        "write",
-        "enable",
-        "--profile-id",
-        binding["profile_id"].as_str().unwrap(),
-        "--generation",
-        binding["generation"].as_str().unwrap(),
-        "--confirm",
-    ]);
     f.mutation(&[
         "project-register",
         "synthetic",
@@ -507,7 +488,7 @@ async fn main() {
             .to_str()
             .unwrap(),
     ]);
-    record("explicit-synthetic-profile-grant-register-no-overwrite");
+    record("explicit-synthetic-profile-register-no-overwrite");
     let agent = load_credential(
         &f.location,
         &f.location.credential_path(Some("synthetic")).unwrap(),
@@ -522,7 +503,7 @@ async fn main() {
     let mut client = Client::connect(&f.location, &agent).await.unwrap();
     assert_eq!(
         client
-            .request("profile.write.disable", json!({}))
+            .request("profile.mutate", json!({}))
             .await
             .unwrap_err(),
         Error::Unauthorized
@@ -557,9 +538,6 @@ async fn main() {
     record("packaged-mcp-current-tools-context-write-refusal");
     drop(mcp);
     drop(client);
-    f.ok(&["profile", "write", "disable"]);
-    assert_eq!(f.ok(&["profile", "info"])["write_enabled"], false);
-    record("write-grant-explicit-revocation");
     let focus = f.root.join("state/focus.events");
     fs::write(&focus, "").unwrap();
     let ui_args = vec![

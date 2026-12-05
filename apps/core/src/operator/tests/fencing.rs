@@ -25,7 +25,7 @@ fn stale_identity_changes_fence_reads_and_armed_actions() {
         assert!(m.operator.queue.is_none());
     }
     // An armed delete cannot apply after scope, watermark, revision or
-    // digest drift; a revoked write grant refuses every decision action.
+    // digest drift; a Profile no longer selected refuses every decision action.
     for change in 0..6 {
         let mut m = armed_delete_model();
         assert!(m.operator_review("delete", "fenced"));
@@ -39,13 +39,13 @@ fn stale_identity_changes_fence_reads_and_armed_actions() {
                 drifted.record.proposal_digest = "d".repeat(64);
                 m.operator.inspect = Some(drifted);
             }
-            _ => m.operator.info.as_mut().unwrap().write_enabled = false,
+            _ => m.operator.info.as_mut().unwrap().selected = false,
         }
         assert!(m.operator_confirm().is_none(), "change {change}");
     }
-    // A revoked grant refuses new review preparations outright.
+    // Without a selected Profile no review is prepared.
     let mut m = armed_delete_model();
-    m.operator.info.as_mut().unwrap().write_enabled = false;
+    m.operator.info.as_mut().unwrap().selected = false;
     assert!(!m.operator_review("delete", "revoked"));
     assert!(!m.operator_review("confirm", "revoked"));
     assert!(!m.operator_review("deprecate", "revoked"));
@@ -115,7 +115,7 @@ fn profile_grant_selection_and_live_sources_fence_prepared_and_delayed_actions()
         );
         assert!(m.operator.error.is_none());
     }
-    // Losing observed authority is not equivalent to a current write grant.
+    // Losing observed authority is not equivalent to a selected Profile.
     let mut m = armed_delete_model();
     assert!(m.operator_review("delete", "no-info"));
     m.operator.info = None;

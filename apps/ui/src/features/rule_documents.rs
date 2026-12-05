@@ -266,7 +266,7 @@ fn ready(m: &Model) -> bool {
                 && m.profile_info
                     .as_ref()
                     .or(m.operator.info.as_ref())
-                    .is_some_and(|info| info.write_enabled)
+                    .is_some_and(|info| info.selected)
         }
     }
 }

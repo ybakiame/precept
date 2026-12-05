@@ -14,7 +14,7 @@ use support::*;
 #[test]
 fn a_scan_suggests_and_the_operator_files_picks_as_suggestions() {
     let mut f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     let root = f.temp.path().join("alpha");
     fs::write(
@@ -107,7 +107,7 @@ fn a_scan_suggests_and_the_operator_files_picks_as_suggestions() {
 #[test]
 fn known_sources_are_project_scoped_read_only_and_suggestion_only() {
     let f = Fixture::created();
-    let b = f.daemon.enable();
+    let b = f.daemon.binding();
     f.register(&b, "alpha");
     f.register(&b, "beta");
     let alpha = f.temp.path().join("alpha");
@@ -184,13 +184,11 @@ fn known_sources_are_project_scoped_read_only_and_suggestion_only() {
     }));
 
     let agent = f.daemon.credential("agent-alpha.cap");
-    for credential in [&agent, &f.daemon.credential("operator-write.cap")] {
-        assert_eq!(
-            f.daemon
-                .call(credential, "import.scan", json!({"project":"alpha"})),
-            Err(Error::Unauthorized)
-        );
-    }
+    assert_eq!(
+        f.daemon
+            .call(&agent, "import.scan", json!({"project":"alpha"})),
+        Err(Error::Unauthorized)
+    );
     assert_eq!(
         f.daemon
             .control("import.scan", json!({"project":"missing"})),

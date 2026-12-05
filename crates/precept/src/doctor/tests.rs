@@ -8,6 +8,7 @@ use super::runtime::{
 };
 use super::*;
 use precept_ipc::{API_VERSION, Error};
+use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 struct TestDir(precept_test_support::TempDir);
@@ -50,8 +51,8 @@ fn report_shape_is_versioned_and_counts_every_distinct_state() {
         Check::new(
             "test.off",
             Status::Off,
-            Reason::WritesDisabled,
-            Remediation::ReviewWriteGrant,
+            Reason::ProposeDisabled,
+            Remediation::ReviewPropose,
         ),
         Check::new(
             "test.unknown",
@@ -93,11 +94,11 @@ fn report_shape_is_versioned_and_counts_every_distinct_state() {
     let text = Report::new(vec![Check::new(
         "test.off",
         Status::Off,
-        Reason::WritesDisabled,
-        Remediation::ReviewWriteGrant,
+        Reason::ProposeDisabled,
+        Remediation::ReviewPropose,
     )])
     .render(false);
-    assert!(text.contains("[off] test.off: writes_disabled -> review_write_grant"));
+    assert!(text.contains("[off] test.off: propose_disabled -> review_propose"));
 }
 
 #[tokio::test]
@@ -282,14 +283,13 @@ fn daemon_layers_never_echo_malformed_values() {
 #[test]
 fn profile_and_project_layers_keep_off_unknown_and_problem_distinct() {
     let health = Some(Ok(json!({"profile_selected":true,"schema":CURRENT_SCHEMA})));
-    let selected = Some(Ok(json!({"selected":true,"write_enabled":false})));
+    let selected = Some(Ok(json!({"selected":true})));
     let checks = profile_checks(&selected, &health, Blocker::None);
     assert_eq!(find(&checks, "profile.selected").status, Status::Ok);
-    assert_eq!(find(&checks, "profile.writes").status, Status::Off);
+    assert_eq!(checks.len(), 1);
     let startup_canary = "SECRET-STARTUP-ERROR-CANARY";
     let unselected = Some(Ok(json!({
         "selected":false,
-        "write_enabled":false,
         "startup_failure":startup_canary
     })));
     let checks = profile_checks(
@@ -310,7 +310,7 @@ fn profile_and_project_layers_keep_off_unknown_and_problem_distinct() {
     let projects = Some(Ok(json!([{
         "name":"alpha","state":"ready","agents":true,"propose":true,"gate":true
     }])));
-    let checks = project_checks(&projects, Some("alpha"), true, Some(false), Blocker::None);
+    let checks = project_checks(&projects, Some("alpha"), true, Blocker::None);
     assert_eq!(
         find(&checks, "project.count").facts.as_ref().unwrap().count,
         Some(1)
@@ -319,7 +319,7 @@ fn profile_and_project_layers_keep_off_unknown_and_problem_distinct() {
     assert_eq!(find(&checks, "project.sharing").status, Status::Ok);
     assert_eq!(
         find(&checks, "project.propose").reason,
-        Reason::ProposeRequiresWrites
+        Reason::ProposeEnabled
     );
     assert_eq!(find(&checks, "project.gate").status, Status::Ok);
     assert_eq!(
@@ -331,19 +331,18 @@ fn profile_and_project_layers_keep_off_unknown_and_problem_distinct() {
         Some(true)
     );
 
-    let checks = project_checks(&projects, Some("missing"), true, Some(true), Blocker::None);
+    let checks = project_checks(&projects, Some("missing"), true, Blocker::None);
     assert_eq!(
         find(&checks, "project.binding").reason,
         Reason::ProjectNotFound
     );
     assert_eq!(find(&checks, "project.state").status, Status::Unknown);
-    let checks = project_checks(&projects, None, true, Some(true), Blocker::None);
+    let checks = project_checks(&projects, None, true, Blocker::None);
     assert_eq!(find(&checks, "project.binding").status, Status::Off);
     let checks = project_checks(
         &None,
         Some("alpha"),
         true,
-        None,
         Blocker::Daemon(Error::Unavailable),
     );
     assert_eq!(find(&checks, "project.binding").status, Status::Unknown);
@@ -356,7 +355,7 @@ fn profile_and_project_layers_keep_off_unknown_and_problem_distinct() {
         let projects = Some(Ok(json!([{
             "name":"alpha","state":state,"agents":false,"propose":false,"gate":false
         }])));
-        let checks = project_checks(&projects, Some("alpha"), true, Some(true), Blocker::None);
+        let checks = project_checks(&projects, Some("alpha"), true, Blocker::None);
         assert_eq!(find(&checks, "project.state").status, status);
         assert_eq!(find(&checks, "project.sharing").status, Status::Off);
         assert_eq!(find(&checks, "project.propose").status, Status::Off);
@@ -367,7 +366,7 @@ fn profile_and_project_layers_keep_off_unknown_and_problem_distinct() {
         "name":"alpha","state":"ready","agents":true,"propose":false,"gate":false,
         "builtins":["destructive-git-guard"]
     }])));
-    let checks = project_checks(&projects, Some("alpha"), true, Some(true), Blocker::None);
+    let checks = project_checks(&projects, Some("alpha"), true, Blocker::None);
     assert_eq!(find(&checks, "project.gate").status, Status::Attention);
     assert_eq!(
         find(&checks, "project.gate").reason,

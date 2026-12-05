@@ -125,9 +125,8 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
             let o = &m.operator;
             if o.open {
                 eprintln!(
-                    "PRECEPT_NSH_OPERATOR selected={} grant={} busy={} review={} unknown={} rows={} record_revision={} receipt={} error={} review_tab={:?} queue={} inspect={} delete_armed={} digest_expanded={} inspection_current={} inspected_id={} inspected_revision={} peer_total={} delete_retype_chars={} delete_ready={}",
+                    "PRECEPT_NSH_OPERATOR selected={} busy={} review={} unknown={} rows={} record_revision={} receipt={} error={} review_tab={:?} queue={} inspect={} delete_armed={} digest_expanded={} inspection_current={} inspected_id={} inspected_revision={} peer_total={} delete_retype_chars={} delete_ready={}",
                     o.info.as_ref().is_some_and(|i| i.selected),
-                    o.info.as_ref().is_some_and(|i| i.write_enabled),
                     o.busy,
                     o.review.is_some(),
                     o.outcome_unknown,
@@ -349,9 +348,7 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
             o.receipt.as_ref().map(|r| r.commit_sequence),
             m.epoch,
             m.phase == precept_ui_core::Phase::Loading,
-            o.info
-                .as_ref()
-                .map(|i| (i.selected, i.write_enabled, i.binding.clone())),
+            o.info.as_ref().map(|i| (i.selected, i.binding.clone())),
         )
     });
     let last_entry = signal(None);
