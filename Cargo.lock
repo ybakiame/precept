@@ -1051,87 +1051,80 @@ dependencies = [
 
 [[package]]
 name = "precept"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "clap",
  "precept-core",
  "precept-ipc",
  "precept-sync",
+ "precept-test-support",
  "serde",
  "serde_json",
- "precept-test-support",
  "tokio",
 ]
 
 [[package]]
 name = "precept-core"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "libc",
+ "precept-test-support",
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "precept-test-support",
  "toml 1.2.1+spec-1.1.0",
  "windows-sys",
 ]
 
 [[package]]
 name = "precept-ipc"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "clap",
  "getrandom 0.4.3",
  "libc",
  "precept-core",
+ "precept-test-support",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "subtle",
- "precept-test-support",
  "tokio",
  "windows-sys",
 ]
 
 [[package]]
 name = "precept-mcp"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "clap",
  "getrandom 0.4.3",
  "precept-core",
  "precept-ipc",
  "precept-store",
+ "precept-test-support",
  "rusqlite",
  "serde",
  "serde_json",
- "precept-test-support",
  "tokio",
 ]
 
 [[package]]
 name = "precept-store"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "precept-core",
  "precept-ipc",
+ "precept-test-support",
  "rusqlite",
  "serde",
  "serde_json",
- "precept-test-support",
  "windows-sys",
 ]
 
 [[package]]
-name = "precept-test-support"
-version = "0.5.1"
-dependencies = [
- "tempfile",
-]
-
-[[package]]
 name = "precept-sync"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "age",
  "ed25519-dalek",
@@ -1143,24 +1136,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "precept-test-support"
+version = "0.6.0"
+dependencies = [
+ "tempfile",
+]
+
+[[package]]
 name = "precept-write"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "getrandom 0.4.3",
  "libc",
  "precept-core",
  "precept-store",
+ "precept-test-support",
  "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "precept-test-support",
  "windows-sys",
 ]
 
 [[package]]
 name = "preceptd"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "clap",
  "getrandom 0.4.3",
@@ -1169,12 +1169,12 @@ dependencies = [
  "precept-ipc",
  "precept-store",
  "precept-sync",
+ "precept-test-support",
  "precept-write",
  "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "precept-test-support",
  "tokio",
  "toml 1.2.1+spec-1.1.0",
  "windows-sys",

@@ -4,6 +4,46 @@ Precept follows [semantic versioning](https://semver.org/). While the version is
 0.x, a minor release may change the Profile schema or the local interfaces; move
 data between schemas with the versioned Profile export and import.
 
+## 0.6.0
+
+- **A redesigned Desktop.** Every page is a calm list instead of a wall of
+  cards. The Dashboard opens with what waits for you (each with one action),
+  then what agents receive and the work in progress. Review, Rules, Agents,
+  Memory, Activity and Diagnostics follow it: one decision per screen, each
+  fact once, relative times with the exact time in a tooltip. IBM Plex Sans
+  and JetBrains Mono are bundled, icons are Lucide, and the sidebar shows the
+  workspace with its branch and worktree state.
+- **One editor for every rule.** Personal and project suggestions and
+  repository rules are written in the same block document (`/` for blocks,
+  Markdown shortcuts), with the destination in the header and each property
+  on one line.
+- **Text size and a smoother theme.** Settings → Appearance offers body text
+  from 12 to 16 points, and every type step follows. The custom theme's
+  colour picker previews at most once per frame and the theme resolves once
+  per change, so dragging stays smooth. The frosted window material now
+  shows, and the manual setup guide picks its agent from one menu.
+- **Linked worktrees and long tasks.** Git worktrees of a registered
+  repository are served as that project, with their own branch and commit
+  and the project's memory and sessions. A full work session continues into
+  a linked one that carries its open items, constraints and recent
+  decisions; carried decisions do not count toward the new session's cap.
+  `update_work_state` answers in a few lines and collapses claims for older
+  checkouts into one.
+- **Memory that follows corrections.** `remember` can replace a note and
+  `dispute` takes a wrong one out of briefings at once; unused notes fade
+  after 30 days. An opt-in correction reminder hook spots correction
+  wording in your message locally (the message never leaves the hook) and
+  reminds the agent to fix its notes. Agents can find and tidy their own
+  notes (`recall` with `mine`, `since_ms` and `upkeep`, the `tidy-memory`
+  prompt); an agent's `forget` stays recoverable for 14 days.
+- **Built-in rules for every project.** One set of enabled built-ins is
+  inherited by all projects, each of which can turn a rule on or off or
+  follow the default (`precept builtins defaults`, `precept project builtins
+  --inherit`). New built-in: reuse-before-build.
+- **Fixes.** Closing the window while the rule editor or a daemon request is
+  still open no longer panics the Desktop; tab labels keep their colour in
+  every theme; Settings no longer shows developer notes.
+
 ## 0.5.1
 
 - **Work is recorded under the agent that did it.** Precept now names the agent
