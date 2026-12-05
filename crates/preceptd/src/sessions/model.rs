@@ -15,8 +15,9 @@ pub const MAX_CHECK: usize = 120;
 pub const MAX_CONSTRAINTS: usize = 8;
 pub const MAX_TAKEOVERS: usize = 16;
 pub const MAX_CANDIDATES: usize = 5;
-pub const MAX_DECISIONS: usize = 12;
-pub const MAX_SUPERSEDED_DECISIONS: usize = 24;
+pub const MAX_DECISIONS: usize = 24;
+/// Superseded and landed decisions kept readable; the oldest drop beyond it.
+pub const MAX_INACTIVE_DECISIONS: usize = 24;
 pub const MAX_DECISION_FILES: usize = 8;
 pub const MAX_PATH: usize = 200;
 
@@ -128,16 +129,33 @@ pub struct Decision {
     pub at_ms: u64,
     pub on: crate::stamp::Stamp,
     /// Carried from the continued session: it stays active (and can be
-    /// superseded) but does not count toward [`MAX_DECISIONS`], so a
-    /// continuation always has room for the decisions made in it.
+    /// superseded or landed) but does not count toward [`MAX_DECISIONS`], so
+    /// a continuation always has room for the decisions made in it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub carried: bool,
+    /// When the agent reported that the decision now lives in its contract
+    /// files: from then on those files carry it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub landed: Option<Landed>,
+}
+
+/// The agent's report that a decision landed in its files, stamped then.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Landed {
+    pub at_ms: u64,
+    pub on: crate::stamp::Stamp,
 }
 
 impl Decision {
+    /// Neither superseded nor landed.
+    pub fn is_active(&self) -> bool {
+        self.superseded_by.is_none() && self.landed.is_none()
+    }
+
     /// Active and made in this session: what the active-decision cap counts.
     pub fn counts_toward_cap(&self) -> bool {
-        self.superseded_by.is_none() && !self.carried
+        self.is_active() && !self.carried
     }
 }
 
@@ -344,6 +362,13 @@ pub enum Operation {
     /// Record a decision the developer made (stamped now).
     Decide {
         decision: NewDecision,
+    },
+    /// Report that an active decision now lives in its contract files
+    /// (stamped now); `files` adds to the ones it named.
+    Land {
+        id: String,
+        #[serde(default)]
+        files: Vec<String>,
     },
     Constrain {
         text: String,

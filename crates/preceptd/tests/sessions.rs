@@ -717,13 +717,14 @@ fn long_sessions_supersede_dedup_continue_and_return_compact_updates() {
     let first: Value = serde_json::from_str(start_text.split_once('\n').unwrap().1).unwrap();
     let old_id = first["id"].as_str().unwrap().to_owned();
 
-    // Record 10 decisions (hitting near-cap warning at 10/12) + duplicate check twice.
+    // Record 23 decisions and land one (near-cap warning at 22/24) + duplicate check twice.
     let mut ops = Vec::new();
-    for i in 0..10 {
+    for i in 0..23 {
         ops.push(
             json!({"op":"decide","decision":{"id":format!("d{i}"),"text":format!("Choice {i}")}}),
         );
     }
+    ops.push(json!({"op":"land","id":"d1","files":["docs/product.md"]}));
     ops.push(json!({"op":"claim","claim":{"id":"unit","check":"cargo test","status":"FAIL"}}));
     ops.push(json!({"op":"claim","claim":{"check":"cargo test","status":"PASS"}}));
     let upd = mcp.request(
@@ -739,7 +740,11 @@ fn long_sessions_supersede_dedup_continue_and_return_compact_updates() {
         "{upd_text}"
     );
     assert!(upd_text.contains("runs: 2"), "{upd_text}");
-    assert!(upd_text.contains("active decisions at 10/12"), "{upd_text}");
+    assert!(upd_text.contains("active decisions at 22/24"), "{upd_text}");
+    assert!(
+        upd_text.contains("landed `d1` in docs/product.md"),
+        "{upd_text}"
+    );
     assert!(
         !upd_text.contains("\"items\""),
         "compact reply must not dump JSON"
@@ -783,8 +788,8 @@ fn long_sessions_supersede_dedup_continue_and_return_compact_updates() {
     assert_eq!(next["items"].as_array().unwrap().len(), 1);
     assert_eq!(next["items"][0]["continues"], format!("{old_id}/b"));
     assert_eq!(next["constraints"], json!(["keep API", "no push"]));
-    // 10 active decisions carried over (d0 was superseded so excluded).
-    assert_eq!(next["decisions"].as_array().unwrap().len(), 10);
+    // 22 active decisions carried over (d0 superseded and d1 landed are excluded).
+    assert_eq!(next["decisions"].as_array().unwrap().len(), 22);
 
     // Old session points to new_id and is handed over.
     let old_full = mcp.request(

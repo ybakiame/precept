@@ -381,6 +381,8 @@ pub(super) fn view_at(
             value["level"] = json!("reported");
             value["status"] = json!(if decision.superseded_by.is_some() {
                 "superseded"
+            } else if decision.landed.is_some() {
+                "landed"
             } else {
                 "active"
             });
@@ -434,7 +436,7 @@ pub(super) fn cap_warnings(session: &Session) -> Vec<String> {
         .count();
     if active_decisions >= MAX_DECISIONS.saturating_sub(2) {
         warnings.push(format!(
-            "active decisions at {active_decisions}/{MAX_DECISIONS} (near cap; supersede an earlier decision or continue with start_session continues_session)"
+            "active decisions at {active_decisions}/{MAX_DECISIONS} (near cap; land decisions that now live in their files, supersede one, or continue with start_session continues_session)"
         ));
     }
     if session.claims.len() >= MAX_CLAIMS.saturating_sub(4) {

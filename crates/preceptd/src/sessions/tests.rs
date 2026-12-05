@@ -1301,7 +1301,7 @@ fn decisions_can_be_superseded_and_superseded_history_is_bounded() {
             supersedes: supersedes.map(str::to_owned),
         },
     };
-    // Fill all 12 active decision slots.
+    // Fill every active decision slot.
     for i in 0..MAX_DECISIONS {
         let mut change = update(&s.id, s.rev);
         change.operations = Some(vec![make_decision(
@@ -1313,7 +1313,7 @@ fn decisions_can_be_superseded_and_superseded_history_is_bounded() {
             .update(&state, "alpha", change, false, stamp(), None)
             .unwrap();
     }
-    // A 13th non-superseding decision hits the cap and names continues_session.
+    // One more non-superseding decision hits the cap and names continues_session.
     let mut over = update(&s.id, s.rev);
     over.operations = Some(vec![make_decision("d-extra", "Too many", None)]);
     let (_, reason) = refused(sessions.update(&state, "alpha", over, false, stamp(), None));
@@ -1368,10 +1368,92 @@ fn decisions_can_be_superseded_and_superseded_history_is_bounded() {
         .filter(|d| d.superseded_by.is_some())
         .count();
     assert_eq!(active, MAX_DECISIONS);
-    assert_eq!(superseded, MAX_SUPERSEDED_DECISIONS);
+    assert_eq!(superseded, MAX_INACTIVE_DECISIONS);
     assert!(
         !s.decisions.iter().any(|d| d.id == "d0"),
         "oldest superseded decision should have been evicted"
+    );
+}
+
+#[test]
+fn a_landed_decision_frees_its_place_and_stays_readable() {
+    let (_dir, state) = state();
+    let sessions = Sessions::new();
+    let mut s = started(&sessions, &state, "c1");
+    let decide = |id: &str, files: Vec<&str>| Operation::Decide {
+        decision: NewDecision {
+            id: Some(id.into()),
+            text: format!("Decision {id}"),
+            reason: None,
+            files: files.into_iter().map(str::to_owned).collect(),
+            item: None,
+            supersedes: None,
+        },
+    };
+    let land = |id: &str, files: Vec<&str>| Operation::Land {
+        id: id.into(),
+        files: files.into_iter().map(str::to_owned).collect(),
+    };
+    for i in 0..MAX_DECISIONS {
+        let mut change = update(&s.id, s.rev);
+        let files = if i == 0 {
+            vec!["docs/product.md"]
+        } else {
+            vec![]
+        };
+        change.operations = Some(vec![decide(&format!("d{i}"), files)]);
+        s = sessions
+            .update(&state, "alpha", change, false, stamp(), None)
+            .unwrap();
+    }
+    // A decision that names no file cannot land without one.
+    let mut bare = update(&s.id, s.rev);
+    bare.operations = Some(vec![land("d1", vec![])]);
+    let (field, _) = refused(sessions.update(&state, "alpha", bare, false, stamp(), None));
+    assert_eq!(field, "operations[0].files");
+    for bad in ["../x.md", "/abs.md"] {
+        let mut change = update(&s.id, s.rev);
+        change.operations = Some(vec![land("d1", vec![bad])]);
+        let (field, _) = refused(sessions.update(&state, "alpha", change, false, stamp(), None));
+        assert_eq!(field, "operations[0].files[0]", "{bad}");
+    }
+    // Landing one at the cap frees its place.
+    let mut change = update(&s.id, s.rev);
+    change.operations = Some(vec![land("d0", vec!["AGENTS.md", "docs/product.md"])]);
+    s = sessions
+        .update(&state, "alpha", change, false, stamp(), None)
+        .unwrap();
+    let landed = s.decisions.iter().find(|d| d.id == "d0").unwrap();
+    assert_eq!(landed.files, ["docs/product.md", "AGENTS.md"]);
+    assert_eq!(landed.landed.as_ref().unwrap().on, stamp());
+    let view = super::api::view_at(&s, None, &[]);
+    assert_eq!(view["decisions"][0]["status"], "landed");
+    let mut more = update(&s.id, s.rev);
+    more.operations = Some(vec![decide("d-next", vec![])]);
+    s = sessions
+        .update(&state, "alpha", more, false, stamp(), None)
+        .unwrap();
+    // A landed decision can be neither landed again nor superseded.
+    let mut again = update(&s.id, s.rev);
+    again.operations = Some(vec![land("d0", vec![])]);
+    let (field, _) = refused(sessions.update(&state, "alpha", again, false, stamp(), None));
+    assert_eq!(field, "operations[0].id");
+    let mut sup = update(&s.id, s.rev);
+    sup.operations = Some(vec![Operation::Decide {
+        decision: NewDecision {
+            id: Some("d0-v2".into()),
+            text: "Revised".into(),
+            reason: None,
+            files: vec![],
+            item: None,
+            supersedes: Some("d0".into()),
+        },
+    }]);
+    let (field, _) = refused(sessions.update(&state, "alpha", sup, false, stamp(), None));
+    assert_eq!(field, "operations[0].decision.supersedes");
+    assert_eq!(
+        s.decisions.iter().filter(|d| d.counts_toward_cap()).count(),
+        MAX_DECISIONS
     );
 }
 
@@ -1495,6 +1577,20 @@ fn continuation_hands_over_old_carries_state_and_guards_cas_and_concurrency() {
                 supersedes: Some("d1".into()),
             },
         },
+        Operation::Decide {
+            decision: NewDecision {
+                id: Some("d3".into()),
+                text: "Settled in the docs".into(),
+                reason: None,
+                files: vec!["docs/product.md".into()],
+                item: None,
+                supersedes: None,
+            },
+        },
+        Operation::Land {
+            id: "d3".into(),
+            files: vec![],
+        },
     ]);
     let old = sessions
         .update(&state, "alpha", dec, false, stamp(), None)
@@ -1558,7 +1654,7 @@ fn continuation_hands_over_old_carries_state_and_guards_cas_and_concurrency() {
     assert_eq!(next.items[1].id, "todo-1");
     assert_eq!(next.items[1].depends_on, ["doing-1", "deferred-dep"]);
     assert_eq!(next.items[2].state, ItemState::Deferred);
-    // Only active decisions carried (d1 was superseded).
+    // Only active decisions carried (d1 was superseded, d3 landed).
     assert_eq!(next.decisions.len(), 1);
     assert_eq!(next.decisions[0].id, "d2");
     assert_eq!(next.decisions[0].item.as_deref(), Some("doing-1"));

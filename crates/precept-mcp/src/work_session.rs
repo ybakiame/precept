@@ -60,6 +60,7 @@ fn operation_schema() -> Value {
         {"type":"object","properties":{"op":{"const":"remove"},"id":id},"required":["op","id"],"additionalProperties":false},
         {"type":"object","properties":{"op":{"const":"claim"},"claim":claim_schema()},"required":["op","claim"],"additionalProperties":false},
         {"type":"object","properties":{"op":{"const":"decide"},"decision":decision_schema()},"required":["op","decision"],"additionalProperties":false},
+        {"type":"object","properties":{"op":{"const":"land"},"id":id,"files":{"type":"array","maxItems":8,"items":{"type":"string","minLength":1,"maxLength":200},"description":"Repository-relative contract files it landed in, added to the ones the decision named; at least one in total"}},"required":["op","id"],"additionalProperties":false},
         {"type":"object","properties":{"op":{"const":"constrain"},"text":{"type":"string","minLength":1,"maxLength":200}},"required":["op","text"],"additionalProperties":false},
         {"type":"object","properties":{"op":{"const":"unconstrain"},"text":{"type":"string","minLength":1,"maxLength":200}},"required":["op","text"],"additionalProperties":false}
     ]})
@@ -82,7 +83,7 @@ pub(super) fn tools() -> [Value; 4] {
             "items":item_list_schema(),
             "constraints":{"type":"array","maxItems":8,"items":{"type":"string","minLength":1,"maxLength":200},"description":"What the work must not do or must keep, e.g. do not push; no schema change. Descriptive only."}
         },"additionalProperties":false}}),
-        json!({"name":"update_work_state","description":"Keep an open session current with single-item operations, without replacing unrelated work: add, update, start, complete, defer, block, reopen, remove; constrain/unconstrain a constraint; claim a check you ran (re-recording the same check text replaces it and increments runs); and decide (record a developer decision, optionally superseding an earlier active decision id with supersedes). Replies with only the new revision, one line per change, and warnings (one summary for earlier claims, individual stale claims touched by this update, or caps near)—call get_work_session when you need the full session state. Use expected_rev from the latest session answer; on Conflict, call get_work_session and retry against its revision.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
+        json!({"name":"update_work_state","description":"Keep an open session current with single-item operations, without replacing unrelated work: add, update, start, complete, defer, block, reopen, remove; constrain/unconstrain a constraint; claim a check you ran (re-recording the same check text replaces it and increments runs); decide (record a developer decision, optionally superseding an earlier active decision id with supersedes); and land (once a decision is written into its contract files, mark it landed: it stays readable, leaves the active set and frees its place under the cap). Replies with only the new revision, one line per change, and warnings (one summary for earlier claims, individual stale claims touched by this update, or caps near)—call get_work_session when you need the full session state. Use expected_rev from the latest session answer; on Conflict, call get_work_session and retry against its revision.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
             "session_id":{"type":"string","maxLength":32},
             "goal":{"type":"string","minLength":1,"maxLength":500},
             "expected_rev":{"type":"integer","minimum":0},
@@ -293,6 +294,7 @@ fn operation(value: &Value, field: &str) -> Result<(), String> {
         "start" | "complete" | "defer" | "reopen" | "remove" => &["op", "id"],
         "claim" => &["op", "claim"],
         "decide" => &["op", "decision"],
+        "land" => &["op", "id", "files"],
         "constrain" | "unconstrain" => &["op", "text"],
         _ => return Err(format!("{field}.op is invalid")),
     };
@@ -316,6 +318,16 @@ fn operation(value: &Value, field: &str) -> Result<(), String> {
             object.get("decision").unwrap_or(&Value::Null),
             &format!("{field}.decision"),
         );
+    }
+    if op == "land"
+        && let Some(files) = object.get("files")
+    {
+        let Some(files) = files.as_array().filter(|f| f.len() <= 8) else {
+            return Err(format!("{field}.files must be an array of at most 8 paths"));
+        };
+        for (index, file) in files.iter().enumerate() {
+            string(file, 200, &format!("{field}.files[{index}]"))?;
+        }
     }
     if op == "constrain" || op == "unconstrain" {
         return string(

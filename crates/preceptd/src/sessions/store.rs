@@ -1,7 +1,7 @@
 use super::model::{
     self, Attached, Claim, ClaimStatus, Decision, IN_CONTEXT, Item, ItemState, LegacySession,
     MAX_CANDIDATES, MAX_CHECK, MAX_CLAIMS, MAX_CONSTRAINTS, MAX_DECISION_FILES, MAX_DECISIONS,
-    MAX_GOAL, MAX_ITEM, MAX_ITEMS, MAX_SESSIONS, MAX_SUMMARY, MAX_SUPERSEDED_DECISIONS,
+    MAX_GOAL, MAX_INACTIVE_DECISIONS, MAX_ITEM, MAX_ITEMS, MAX_SESSIONS, MAX_SUMMARY,
     MAX_TAKEOVERS, NewClaim, NewDecision, Operation, Session, Takeover, Update, invalid,
     required_text, valid_item_id,
 };
@@ -417,7 +417,7 @@ impl Sessions {
             let mut active: Vec<&Decision> = all[old_index]
                 .decisions
                 .iter()
-                .filter(|d| d.superseded_by.is_none())
+                .filter(|d| d.is_active())
                 .collect();
             if active.len() > MAX_DECISIONS {
                 active.sort_by_key(|d| d.at_ms);
@@ -441,6 +441,7 @@ impl Sessions {
                     at_ms: d.at_ms,
                     on: d.on.clone(),
                     carried: true,
+                    landed: None,
                 })
                 .collect();
 
@@ -783,6 +784,9 @@ impl Sessions {
                         &stamp,
                         &format!("{field}.decision"),
                     )?,
+                    Operation::Land { id, files } => {
+                        land_decision(session, id, files, &stamp, &field)?
+                    }
                     Operation::Add { item } => {
                         check_continues(
                             item.continues.as_deref(),
@@ -1161,6 +1165,12 @@ fn add_decision(
                 "decision is already superseded",
             ));
         }
+        if session.decisions[idx].landed.is_some() {
+            return Err(invalid(
+                format!("{field}.supersedes"),
+                "decision has landed; its files carry it now",
+            ));
+        }
         Some(idx)
     } else {
         None
@@ -1178,7 +1188,7 @@ fn add_decision(
         return Err(invalid(
             field,
             format!(
-                "at most {MAX_DECISIONS} active decisions; supersede an earlier decision with supersedes or continue into a new session with start_session continues_session"
+                "at most {MAX_DECISIONS} active decisions; land one that now lives in its files, supersede an earlier one, or continue into a new session with start_session continues_session"
             ),
         ));
     }
@@ -1196,18 +1206,7 @@ fn add_decision(
         ));
     }
     let mut files: Vec<String> = Vec::new();
-    for (index, file) in new.files.iter().enumerate() {
-        let file = file.trim();
-        if !model::valid_repo_path(file) {
-            return Err(invalid(
-                format!("{field}.files[{index}]"),
-                "use a repository-relative path",
-            ));
-        }
-        if !files.iter().any(|f| f == file) {
-            files.push(file.to_owned());
-        }
-    }
+    add_files(&mut files, &new.files, field)?;
     if let Some(item) = &new.item
         && !session.items.iter().any(|i| &i.id == item)
     {
@@ -1250,29 +1249,90 @@ fn add_decision(
         at_ms: now_ms(),
         on: stamp.clone(),
         carried: false,
+        landed: None,
     });
-    // Bound retained superseded decisions (drop the oldest beyond the cap).
-    let mut superseded_count = session
-        .decisions
-        .iter()
-        .filter(|d| d.superseded_by.is_some())
-        .count();
-    while superseded_count > MAX_SUPERSEDED_DECISIONS {
-        if let Some(oldest) = session
-            .decisions
-            .iter()
-            .position(|d| d.superseded_by.is_some())
-        {
-            session.decisions.remove(oldest);
-            superseded_count -= 1;
-        } else {
-            break;
-        }
-    }
+    bound_inactive(session);
     Ok(match superseded_label {
         Some(old) => format!("decided `{id}` (supersedes `{old}`): {text}"),
         None => format!("decided `{id}`: {text}"),
     })
+}
+
+/// Adds checked repository-relative paths to `files`, without repeats, up to
+/// [`MAX_DECISION_FILES`].
+fn add_files(files: &mut Vec<String>, new: &[String], field: &str) -> Result<(), Error> {
+    for (index, file) in new.iter().enumerate() {
+        let file = file.trim();
+        if !model::valid_repo_path(file) {
+            return Err(invalid(
+                format!("{field}.files[{index}]"),
+                "use a repository-relative path",
+            ));
+        }
+        if !files.iter().any(|f| f == file) {
+            files.push(file.to_owned());
+        }
+    }
+    if files.len() > MAX_DECISION_FILES {
+        return Err(invalid(
+            format!("{field}.files"),
+            format!("at most {MAX_DECISION_FILES} files"),
+        ));
+    }
+    Ok(())
+}
+
+/// Keeps at most [`MAX_INACTIVE_DECISIONS`] superseded or landed decisions,
+/// dropping the oldest.
+fn bound_inactive(session: &mut Session) {
+    while session.decisions.iter().filter(|d| !d.is_active()).count() > MAX_INACTIVE_DECISIONS {
+        match session.decisions.iter().position(|d| !d.is_active()) {
+            Some(oldest) => {
+                session.decisions.remove(oldest);
+            }
+            None => break,
+        }
+    }
+}
+
+/// Records the agent's report that an active decision now lives in its
+/// contract files. The decision stays readable but leaves the active set, so
+/// it no longer counts toward [`MAX_DECISIONS`] or carries into a continuation.
+fn land_decision(
+    session: &mut Session,
+    id: &str,
+    files: &[String],
+    stamp: &Stamp,
+    field: &str,
+) -> Result<String, Error> {
+    let idx = session
+        .decisions
+        .iter()
+        .position(|d| d.id == id)
+        .ok_or_else(|| invalid(format!("{field}.id"), "decision not found in this session"))?;
+    if !session.decisions[idx].is_active() {
+        return Err(invalid(
+            format!("{field}.id"),
+            "decision is not active (already superseded or landed)",
+        ));
+    }
+    let mut merged = session.decisions[idx].files.clone();
+    add_files(&mut merged, files, field)?;
+    if merged.is_empty() {
+        return Err(invalid(
+            format!("{field}.files"),
+            "name the contract files the decision landed in",
+        ));
+    }
+    let decision = &mut session.decisions[idx];
+    decision.files = merged;
+    decision.landed = Some(model::Landed {
+        at_ms: now_ms(),
+        on: stamp.clone(),
+    });
+    let summary = format!("landed `{id}` in {}", decision.files.join(", "));
+    bound_inactive(session);
+    Ok(summary)
 }
 
 fn require_transition(item: &Item, next: ItemState, field: &str) -> Result<(), Error> {
@@ -1348,6 +1408,7 @@ fn apply_operation(
         // Session-level operations are applied by the caller.
         Operation::Claim { .. }
         | Operation::Decide { .. }
+        | Operation::Land { .. }
         | Operation::Constrain { .. }
         | Operation::Unconstrain { .. } => {
             return Err(Error::Unavailable);
