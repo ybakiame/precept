@@ -23,7 +23,6 @@ pub(in crate::transfer) struct Observation {
     pub(in crate::transfer) commit_sequence: i64,
     pub(in crate::transfer) schema: &'static str,
     pub(in crate::transfer) notes: std::collections::BTreeMap<String, Vec<ExistingNote>>,
-    pub(in crate::transfer) handoffs: Value,
 }
 
 pub(super) async fn observe(location: &Location) -> Result<Observation> {
@@ -75,11 +74,8 @@ pub(super) async fn observe(location: &Location) -> Result<Observation> {
     }
     // These exact native Profile reads validate the one supported schema;
     // there is no version negotiation, migration or downgrade path.
-    let schema = "Version1";
+    let schema = "Version3";
     let mut notes = std::collections::BTreeMap::new();
-    let mut handoff_projects = Vec::new();
-    let mut handoff_listed = 0usize;
-    let mut handoffs_complete = true;
     for project in &projects {
         let list = control(location, "memories.list", json!({"project":project})).await?;
         let mut entries = Vec::new();
@@ -92,37 +88,7 @@ pub(super) async fn observe(location: &Location) -> Result<Observation> {
             });
         }
         notes.insert(project.clone(), entries);
-        let list = control(location, "profile.handoff.list", json!({"project":project})).await;
-        let listed = match list {
-            Ok(value) => {
-                value["handoffs"]
-                    .as_array()
-                    .map_or(Err(Error::Unavailable), |entries| {
-                        if entries.len() == 50 {
-                            handoffs_complete = false;
-                        }
-                        Ok(Some(entries.len()))
-                    })?
-            }
-            Err(_) => {
-                handoffs_complete = false;
-                None
-            }
-        };
-        handoff_projects.push(json!({
-            "project":project,
-            "listed":listed,
-            "complete":listed.is_some_and(|n| n < 50)
-        }));
-        handoff_listed += listed.unwrap_or(0);
     }
-    let handoffs = json!({
-        "carried":0,
-        "reason":"format_never_carries_handoffs",
-        "destination_listed":handoff_listed,
-        "destination_count_complete":handoffs_complete,
-        "served_projects":handoff_projects
-    });
     Ok(Observation {
         binding,
         write_enabled: info["write_enabled"] == json!(true),
@@ -131,7 +97,6 @@ pub(super) async fn observe(location: &Location) -> Result<Observation> {
         commit_sequence: count.commit_sequence,
         schema,
         notes,
-        handoffs,
     })
 }
 
@@ -357,7 +322,7 @@ pub(super) async fn preflight_inner(
 }
 
 /// Read-only, redacted import plan. It never returns preference or memory
-/// contents, Handoff bodies, paths, credentials or raw errors.
+/// contents, paths, credentials or raw errors.
 pub async fn preflight(location: &Location, export: &Export) -> Result<Value> {
     preflight_inner(location, export)
         .await

@@ -1,7 +1,7 @@
 use precept_core::contracts::{CheckCache, MAX_CHECKED_BYTES, Snapshot, evaluate_cached, parse};
 use precept_core::{
-    ContextResolver, DocumentRepository, Error, Handoff, HandoffRepository, Preference,
-    PreferenceRepository, Project, ProjectRegistry, Worktree, WorktreeInspector,
+    ContextResolver, DocumentRepository, Error, Preference, PreferenceRepository, Project,
+    ProjectRegistry, Worktree, WorktreeInspector,
     briefing::{Moment, render},
 };
 use serde_json::{Value, json};
@@ -31,12 +31,6 @@ struct Preferences;
 impl PreferenceRepository for Preferences {
     fn preferences(&self, _project: &str) -> precept_core::Result<Vec<Preference>> {
         Ok(vec![])
-    }
-}
-struct Handoffs;
-impl HandoffRepository for Handoffs {
-    fn handoff(&self, _project: &str, _task_id: &str) -> precept_core::Result<Handoff> {
-        Err(Error::HandoffNotFound)
     }
 }
 struct Worktrees(BTreeSet<String>);
@@ -129,18 +123,10 @@ fn many_rules_checks_repeated_files_and_large_files_report_stage_costs() {
     let reviewed: BTreeSet<_> = sources.iter().map(|(id, _)| id.clone()).collect();
     let registry = Registry(root.to_path_buf());
     let preferences = Preferences;
-    let handoffs = Handoffs;
     let worktrees = Worktrees(reviewed);
     let documents = Documents;
-    let resolver = ContextResolver::new(
-        "benchmark",
-        &registry,
-        &preferences,
-        &handoffs,
-        &worktrees,
-        &documents,
-    )
-    .unwrap();
+    let resolver =
+        ContextResolver::new("benchmark", &registry, &preferences, &worktrees, &documents).unwrap();
     let mut context_samples = Vec::new();
     let mut hook_samples = Vec::new();
     for sample in 0..SAMPLES + 2 {

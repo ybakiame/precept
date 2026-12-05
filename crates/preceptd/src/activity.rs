@@ -29,8 +29,6 @@ pub enum Kind {
     Started,
     /// `get_effective_context` (`context.get`).
     Context,
-    /// `get_handoff` (`handoff.get`).
-    Handoff,
     /// `suggest_rule` (`preference.suggest`): an agent suggested a rule.
     Suggested,
     /// An agent started, updated or closed its work session.

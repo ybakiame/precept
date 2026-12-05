@@ -84,7 +84,6 @@ impl Operator {
         self.export_busy = false;
         self.info = None;
         self.page = None;
-        self.handoff = None;
         self.selected_id = None;
         self.busy = false;
         self.receipt = None;

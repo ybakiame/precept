@@ -31,7 +31,6 @@ impl PaletteCategory {
 pub enum PaletteDestination {
     Dashboard,
     Sessions,
-    Handoff,
     Assess,
     Memory,
     Review,
@@ -126,14 +125,6 @@ pub fn search(m: &Model, query: &str) -> Vec<PaletteItem> {
             PaletteDestination::Sessions,
             None,
             "activity sessions work",
-        ),
-        page_item(
-            m,
-            Msg::ActivityTabHandoff,
-            Some(m.word(Msg::ActivityDestination).to_owned()),
-            PaletteDestination::Handoff,
-            Some("go.handoff"),
-            "activity handoff resume",
         ),
         page_item(
             m,

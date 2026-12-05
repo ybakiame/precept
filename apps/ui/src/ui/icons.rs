@@ -18,10 +18,6 @@ pub(crate) fn section_path(section: Section) -> &'static str {
         Section::Rules => {
             "<path d='M10 5H3' /> <path d='M12 19H3' /> <path d='M14 3v4' /> <path d='M16 17v4' /> <path d='M21 12h-9' /> <path d='M21 19h-5' /> <path d='M21 5h-7' /> <path d='M8 10v4' /> <path d='M8 12H3' />"
         }
-        // Lucide `arrow-right-from-line`
-        Section::Handoff => {
-            "<path d='M3 5v14' /> <path d='M21 12H7' /> <path d='m15 18 6-6-6-6' />"
-        }
         // Lucide `activity`
         Section::Diagnostics => {
             "<path d='M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2' />"

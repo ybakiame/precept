@@ -226,15 +226,7 @@ fn operator_profile_and_review_parity_through_the_bridge() {
     let started = Instant::now();
     let c = d.client();
     let connect = started.elapsed();
-    let snapshot = |c: &Client| {
-        c.call(
-            Op::Snapshot {
-                project: None,
-                task: String::new(),
-            },
-            Duration::from_secs(20),
-        )
-    };
+    let snapshot = |c: &Client| c.call(Op::Snapshot { project: None }, Duration::from_secs(20));
     // Before a Profile exists the read still succeeds (a connected daemon is
     // not "unreachable"): no navigable project, the daemon's set unregistered,
     // and the bridge answers exactly as the local client (no fixture fallback).
@@ -491,13 +483,7 @@ fn eof_exits_cleanly_and_daemon_absence_or_unsafe_runtime_is_explicit() {
     let _ = d.child.kill();
     let _ = d.child.wait();
     let c = d.client();
-    let snap = c.call(
-        Op::Snapshot {
-            project: None,
-            task: String::new(),
-        },
-        Duration::from_secs(20),
-    );
+    let snap = c.call(Op::Snapshot { project: None }, Duration::from_secs(20));
     assert_eq!(
         snap,
         Err(CallError::Remote(
@@ -518,13 +504,7 @@ fn eof_exits_cleanly_and_daemon_absence_or_unsafe_runtime_is_explicit() {
         .args(["--endpoint", &d.endpoint]);
     let c = Client::connect(cmd, Duration::from_secs(10)).unwrap();
     assert_eq!(
-        c.call(
-            Op::Snapshot {
-                project: None,
-                task: String::new()
-            },
-            Duration::from_secs(20)
-        ),
+        c.call(Op::Snapshot { project: None }, Duration::from_secs(20)),
         Err(CallError::Remote("Permission denied"))
     );
     c.close(Duration::from_secs(5));

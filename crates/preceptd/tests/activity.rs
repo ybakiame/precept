@@ -95,13 +95,6 @@ fn mcp_starts_reads_and_refusals_are_logged_by_count_for_the_operator_only() {
         )
         .unwrap();
     assert_eq!(reply["result"]["isError"], false);
-    let reply = mcp
-        .send(
-            json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{
-            "name":"get_handoff","arguments":{"task_id":"missing-task"}}}),
-        )
-        .unwrap();
-    assert_eq!(reply["result"]["isError"], true);
     drop(mcp);
 
     // A stale credential is refused at the handshake and logged without a project.
@@ -121,18 +114,17 @@ fn mcp_starts_reads_and_refusals_are_logged_by_count_for_the_operator_only() {
 
     let alpha = events(&f, json!({"project":"alpha"}));
     let kinds: Vec<&str> = alpha.iter().map(|e| e["kind"].as_str().unwrap()).collect();
-    assert_eq!(kinds, ["refused", "handoff", "context", "started"]);
+    assert_eq!(kinds, ["refused", "context", "started"]);
     assert_eq!(alpha[0]["project"], Value::Null);
     assert_eq!(alpha[0]["outcome"], "Unauthorized");
-    assert_eq!(alpha[1]["outcome"], "NotFound");
-    assert_eq!(alpha[1]["client"], "synthetic-client 9.1");
-    let context = &alpha[2];
+    let context = &alpha[1];
+    assert_eq!(context["client"], "synthetic-client 9.1");
     assert_eq!(context["via"], "mcp");
     assert_eq!(context["outcome"], "ok");
     assert_eq!(context["counts"]["preferences"], 1);
     assert_eq!(context["counts"]["contract_status"], "not_configured");
     // "started" is recorded once the client has named itself.
-    assert_eq!(alpha[3]["client"], "synthetic-client 9.1");
+    assert_eq!(alpha[2]["client"], "synthetic-client 9.1");
     assert!(events(&f, json!({"project":"beta"})).len() == 1);
     let all = f.daemon.control("activity.list", json!({})).unwrap();
     let text = all.to_string();
@@ -140,7 +132,7 @@ fn mcp_starts_reads_and_refusals_are_logged_by_count_for_the_operator_only() {
     assert!(!text.contains(f.temp.path().to_str().unwrap()));
     let before = alpha[1]["id"].as_u64().unwrap();
     let older = events(&f, json!({"project":"alpha","before":before}));
-    assert_eq!(older.len(), 2);
+    assert_eq!(older.len(), 1);
 
     // Agents cannot read the log; malformed reads are refused.
     let agent = f.daemon.credential("agent-alpha.cap");

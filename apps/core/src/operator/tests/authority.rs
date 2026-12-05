@@ -102,7 +102,7 @@ fn scope_changes_reject_stale_success_failure_review_and_retry() {
             0 => m.epoch += 1,
             1 => m.connection.endpoint = "different".into(),
             2 => m.selected_project = Some("beta".into()),
-            3 => m.operator.task = "different-task".into(),
+            3 => m.operator.after_id += 1,
             _ => {
                 m.operator.serial += 1;
                 m.operator.selected_id = None;

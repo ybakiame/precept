@@ -5,14 +5,12 @@ mod chrome;
 mod config;
 mod controls;
 mod dashboard;
-mod handoff;
 
 use chrome::compact;
 use config::CONFIG;
 pub use config::{Config, Page, configure, default_size, parse, window_options};
 use controls::{Ui, action, color, set_mode};
 use dashboard::dashboard;
-use handoff::handoff_page;
 use nsh_core::{desktop::ResizeEdge, prelude::*};
 use precept_ui_core::{
     Model,
@@ -27,7 +25,6 @@ fn toolbar(ui: Signal<Ui>) -> impl IntoElement {
     view().flex_row().flex_wrap().gap_1().children(
         [
             (Page::Dashboard, Msg::Dashboard),
-            (Page::Handoff, Msg::Handoff),
             (Page::Appearance, Msg::Appearance),
         ]
         .into_iter()
@@ -75,7 +72,6 @@ fn preview(config: Config) -> impl IntoElement {
     }
     for (key, page) in [
         ("alt+1", Page::Dashboard),
-        ("alt+4", Page::Handoff),
         ("alt+0", Page::Appearance),
         ("Escape", Page::Dashboard),
     ] {
@@ -129,13 +125,11 @@ fn preview(config: Config) -> impl IntoElement {
                         ui,
                         match s.config.page {
                             Page::Dashboard => Msg::Dashboard,
-                            Page::Handoff => Msg::Handoff,
                             Page::Appearance => Msg::ThemeCollection,
                         },
                     ));
                     body = match s.config.page {
                         Page::Dashboard => body.child(dashboard(ui, model)),
-                        Page::Handoff => body.child(handoff_page(ui, model)),
                         Page::Appearance => body.child(appearance::appearance(ui)),
                     };
                     body.on_layout(move |_: &Bounds<Points>| {

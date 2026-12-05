@@ -15,7 +15,7 @@ flowchart LR
     Core["precept-core"]
     Writer["precept-write"]
     Store["precept-store<br/>read-only"]
-    Profile[("Explicit local<br/>Rust-native Profile v1")]
+    Profile[("Explicit local<br/>Rust-native Profile v3")]
     Agent["Trusted agent"]
     MCP["precept-mcp<br/>reads + permitted agent writes"]
 
@@ -38,11 +38,11 @@ resolution.
 
 | Component | Responsibility | Must not own |
 | --- | --- | --- |
-| `crates/precept-core` | Curated built-in rule catalog (`precept_core::builtins`), preference/Handoff resolution, typed context and conflict resolution, token-boundary shell/path gate evaluation, bounded repository document and fingerprint adapters, the agent catalog | SQLite connections, UI, process execution, protocol transport or authorization grants |
-| `crates/precept-store` | Explicit-path, strict read-only access to fresh Rust-native Profile v1 | Writes, schema migration or legacy compatibility |
+| `crates/precept-core` | Curated built-in rule catalog (`precept_core::builtins`), preference resolution, typed context and conflict resolution, token-boundary shell/path gate evaluation, bounded repository document and fingerprint adapters, the agent catalog | SQLite connections, UI, process execution, protocol transport or authorization grants |
+| `crates/precept-store` | Explicit-path, strict read-only access to fresh Rust-native Profile v3 | Writes, schema migration or legacy compatibility |
 | `crates/precept-ipc`, `preceptd` | Local transport, peer/capability checks, scoped reads, project state, leases and daemon-owned writes | TCP listener or caller-selected wider scope |
 | `crates/precept-mcp` | Project-bound stdio bridge for context reads and permitted rule proposals, work sessions and memory | Direct Profile writes, operator decisions or caller-selected scope |
-| `crates/precept-write` | Private Profile v1 creation and typed transactions with lease/epoch fencing, CAS and receipts | Direct UI/CLI access, arbitrary existing-path writers or generic SQL |
+| `crates/precept-write` | Private Profile v3 creation and typed transactions with lease/epoch fencing, CAS and receipts | Direct UI/CLI access, arbitrary existing-path writers or generic SQL |
 | `crates/precept` | Native operator reads and typed writes through authenticated daemon IPC | Direct database access or a second writer |
 | `crates/precept-test-support` | Test-only temporary directories (root from `PRECEPT_TEST_TMPDIR`, refusing any `.git` ancestor) for both workspaces' tests | Anything a product binary links |
 | `apps/core`, `apps/client`, `apps/ui` | Pure operator state/presentation; native IPC and Windows→WSL2 bridge; NSH desktop surface | Direct database access, duplicate resolution logic or independent authority |
@@ -114,7 +114,7 @@ or move existing data automatically.
 | Project registration | User-local Profile plus daemon-private project state | Operator-write `project.add` / `project.remove` after checking one chosen path; `project.register` records a listed project in a newly selected Profile at its pinned root, or moves a record that Profile kept at a project's old root (listed `moved`); `project.relocate` moves a listed project to another checked root, keeping its name and everything scoped to it; the operator's display name (`project.label`) is daemon-private presentation, never an identity |
 | Suggestions and reviews | User-local SQLite proposal/review records | Approval binds exact content, revision and scope; repository changes still need repository review |
 | Effective context | Derived from current sources and review state | Any cache requires source versions and invalidation; never outranks sources |
-| Session constraints and Handoff | Historical local records | Frozen references/content versions describe history, not live policy or execution authority |
+| Session constraints and claims | Historical local records | Frozen references/content versions describe history, not live policy or execution authority |
 | Provenance/evidence | Minimal local records with reporter/observer/verifier attribution | No raw transcript or credential store; export requires explicit selection |
 
 The daemon's private state contains the registered project set and optional startup
@@ -136,7 +136,7 @@ pre-tool gate remains an independent per-project switch.
 
 ## Profile and write ownership
 
-Only fresh Rust-native Profile v1 (`PRAGMA user_version=1`) is accepted. It is not
+Only fresh Rust-native Profile v3 (`PRAGMA user_version=3`) is accepted. It is not
 compatible with the retired Python prototype's v1 or the historical synthetic v2.
 There are no legacy readers, in-place migrations, downgrades, repair paths or
 runtime fallbacks. Moving data between schemas uses only the operator's explicit,
@@ -206,10 +206,10 @@ grant authorization. Repository claims outrank personal confirmation. Missing or
 malformed source data refuses or narrows affected output rather than widening it.
 Private resolution explanations are not exposed wholesale to agents.
 
-Handoff lookup is exact project/task and compares current HEAD, branch, worktree and
-bounded content fingerprint with historical state. Missing observations remain
-unknown. Historical validation JSON and source labels do not constitute fresh
-verification or a complete provenance engine.
+A work-session claim is stamped with the HEAD, branch and bounded worktree
+fingerprint it ran on and reads as historical once the checkout moves. Missing
+observations remain unknown. Historical claims and source labels do not constitute
+fresh verification or a complete provenance engine.
 
 ## Trust
 
@@ -224,7 +224,7 @@ are refused. In a linked worktree, briefings, `get_effective_context`,
 repository rules and contracts, HEAD/branch/worktree-clean facts and claim
 stamps come from the worktree's checkout (exposing only the worktree's folder
 name and branch, never a private absolute path), while memory, work sessions,
-handoffs, suggestions and grants remain shared across the project. Local IPC
+suggestions and grants remain shared across the project. Local IPC
 separates operator, operator-write and project-bound agent capabilities; OS
 user identity alone does not grant an operator role. Unix sockets and Windows
 named pipes remain local, without a browser gateway.

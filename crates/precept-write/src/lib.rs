@@ -6,7 +6,7 @@ mod files;
 pub mod owner;
 mod profile;
 mod writer;
-pub use command::{Binding, Command, Expected, Receipt, RecordVersion, Request, Scope, Snapshot};
+pub use command::{Binding, Command, Expected, Receipt, RecordVersion, Request, Scope};
 pub use profile::Profile;
 pub use writer::Writer;
 

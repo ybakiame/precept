@@ -394,33 +394,6 @@ fn native_cli_lifecycle_seven_commands_preview_cas_and_exact_retry() {
         )
         .0
     );
-    assert!(cli(&f, &["handoff-record", "alpha", "task"]).1["record"].is_null());
-    let input = f.temp.path().join("handoff.json");
-    fs::write(&input,json!({"objective":"synthetic objective","completed":"","next_action":"inspect","validation_json":"[]","snapshot":{"base_sha":"","branch":"","state":"unknown","fingerprint":null}}).to_string()).unwrap();
-    assert!(
-        cli_mutate(
-            &f,
-            &b,
-            "cli-handoff",
-            &[
-                "handoff-put",
-                "alpha",
-                "task",
-                "--expected-absent",
-                "--input",
-                input.to_str().unwrap()
-            ]
-        )
-        .0
-    );
-    assert_eq!(
-        cli(&f, &["handoff-record", "alpha", "task"]).1["record"]["revision"],
-        1
-    );
-    assert_eq!(
-        cli(&f, &["handoff", "alpha", "task"]).1["objective"],
-        "synthetic objective"
-    );
     assert!(cli(&f, &["profile", "write", "disable"]).0);
     assert_eq!(cli(&f, &["profile", "info"]).1["write_enabled"], false);
     let state = logical(&f.db);

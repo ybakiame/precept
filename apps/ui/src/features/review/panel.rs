@@ -3,7 +3,6 @@ use super::actions::{
 };
 use super::delete::delete_dialog;
 use super::dialogs::{apply_dialog, unknown_banner};
-use super::formatting::{field, literal};
 use super::queue::{batch_bar, queue_tab};
 use super::records::{page_toolbar, record_scope_tabs, record_sheet, records_list, writes_notice};
 use super::*;
@@ -78,18 +77,6 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
             }
         }),
     );
-    // Windows' native Tab chain visits text fields; expose the existing exact
-    // saved-Handoff read without depending on a button's platform traversal.
-    bind(
-        "review.handoff",
-        Box::new(move || {
-            let m = model.get();
-            if m.operator.pane == Pane::Handoff && m.selected_project.is_some() && available(model)
-            {
-                refresh(model, "profile.handoff.get");
-            }
-        }),
-    );
     bind(
         "review.retry",
         Box::new(move || {
@@ -138,7 +125,7 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
             let o = &m.operator;
             if o.open {
                 eprintln!(
-                    "PRECEPT_NSH_OPERATOR selected={} grant={} busy={} review={} unknown={} rows={} record_revision={} receipt={} error={} handoff_revision={} review_tab={:?} queue={} inspect={} delete_armed={} digest_expanded={} inspection_current={} inspected_id={} inspected_revision={} peer_total={} delete_retype_chars={} delete_ready={}",
+                    "PRECEPT_NSH_OPERATOR selected={} grant={} busy={} review={} unknown={} rows={} record_revision={} receipt={} error={} review_tab={:?} queue={} inspect={} delete_armed={} digest_expanded={} inspection_current={} inspected_id={} inspected_revision={} peer_total={} delete_retype_chars={} delete_ready={}",
                     o.info.as_ref().is_some_and(|i| i.selected),
                     o.info.as_ref().is_some_and(|i| i.write_enabled),
                     o.busy,
@@ -148,10 +135,6 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
                     o.record().map_or(0, |r| r.revision),
                     o.receipt.as_ref().map_or(0, |r| r.commit_sequence),
                     o.error.as_deref().unwrap_or("none"),
-                    o.handoff
-                        .as_ref()
-                        .and_then(|h| h.record.as_ref())
-                        .map_or(0, |r| r.revision),
                     o.review_tab,
                     o.queue.as_ref().map_or(0, |q| q.records.len()),
                     o.inspect.as_ref().map_or(0, |i| i.decisions.len()),
@@ -289,65 +272,6 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
                         })
                     })
                 }),
-        )
-        .child(
-            view()
-                .gap_2()
-                .style_when(
-                    move || {
-                        model.get().operator.pane != Pane::Handoff
-                            || model.get().operator.review.is_some()
-                            || model.get().operator.outcome_unknown
-                    },
-                    |s| s.hidden().invisible(),
-                )
-                .child(field(
-                    model,
-                    Msg::OperatorTask,
-                    |o| &o.task,
-                    |o, v| {
-                        o.task = v;
-                        o.handoff = None;
-                    },
-                    120,
-                ))
-                .child(word_action(
-                    model,
-                    Msg::OperatorHandoff,
-                    move || available(model) && model.get().selected_project.is_some(),
-                    move || refresh(model, "profile.handoff.get"),
-                ))
-                .child(dynamic(move || {
-                    let m = model.get();
-                    let mut lines = vec![m.word(Msg::OperatorHistorical).into()];
-                    let mut total = 0;
-                    if let Some(h) = &m.operator.handoff {
-                        let all = literal(&serde_json::to_string(&h.record).unwrap_or_default());
-                        total = all.len().div_ceil(24);
-                        lines.push(format!("{} / {}", m.operator.handoff_page + 1, total));
-                        lines.extend(all.into_iter().skip(m.operator.handoff_page * 24).take(24));
-                    }
-                    view()
-                        .gap_2()
-                        .child(card(model, m.word(Msg::Handoff), lines))
-                        .child(word_action(
-                            model,
-                            Msg::PreviousPage,
-                            move || model.get().operator.handoff_page > 0,
-                            move || {
-                                model.update(|m| {
-                                    m.operator.handoff_page =
-                                        m.operator.handoff_page.saturating_sub(1)
-                                })
-                            },
-                        ))
-                        .child(word_action(
-                            model,
-                            Msg::NextPage,
-                            move || model.get().operator.handoff_page + 1 < total,
-                            move || model.update(|m| m.operator.handoff_page += 1),
-                        ))
-                })),
         )
         .child(unknown_banner(model));
     let content = view()

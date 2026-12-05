@@ -1,5 +1,5 @@
 use super::{
-    chrome, control,
+    chrome,
     navigation::{Destination, current, title_key},
 };
 use crate::*;
@@ -143,30 +143,6 @@ fn page_actions(model: Signal<Model>) -> impl IntoElement {
             .size(ui::ButtonSize::Small)
             .on_press(move || reconnect(model)),
     )
-}
-
-pub(super) fn task_input(model: Signal<Model>, task_ref: ElementRef) -> impl IntoElement {
-    view()
-        .flex_row()
-        .items_center()
-        .gap_2()
-        .style_when(
-            move || current(&model.get()) != Destination::Handoff,
-            |s| s.hidden(),
-        )
-        .accessibility_elements_hidden(move || current(&model.get()) != Destination::Handoff)
-        .child(
-            view().w(px(220.0)).min_w(px(160.0)).child(
-                ui::input(model, "")
-                    .label_fn(move || model.get().word(Msg::TaskId).into())
-                    .element_ref(&task_ref)
-                    .value(move || model.get().task_id)
-                    .placeholder("Task ID")
-                    .on_change(move |v| model.update(|m| m.task_id = v.chars().take(121).collect()))
-                    .on_submit(move |_| reconnect(model)),
-            ),
-        )
-        .child(control(model, Msg::Lookup, move || reconnect(model)))
 }
 
 pub(super) fn preference_input(model: Signal<Model>, filter_ref: ElementRef) -> impl IntoElement {

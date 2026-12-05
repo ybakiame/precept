@@ -1,5 +1,5 @@
 use super::super::support::{Fixture, logical, suggest};
-use super::super::{handoff, preview_digest, request};
+use super::super::{preview_digest, project_suggest, request};
 use precept_core::operator::Channel;
 use precept_ipc::Error;
 use precept_write::{Command, Expected, Scope};
@@ -105,13 +105,10 @@ fn seven_real_ipc_commands_scope_cas_transitions_and_denials() {
         )
         .unwrap();
     f.daemon
-        .mutate(&b, "handoff-1", handoff("alpha", Expected::Absent))
+        .mutate(&b, "project-alpha", project_suggest("alpha"))
         .unwrap();
     f.daemon
-        .mutate(&b, "handoff-2", handoff("alpha", Expected::Revision(1)))
-        .unwrap();
-    f.daemon
-        .mutate(&b, "handoff-beta", handoff("beta", Expected::Absent))
+        .mutate(&b, "project-beta", project_suggest("beta"))
         .unwrap();
     let c = f.daemon.credential("operator-write.cap");
     for (op, command, error) in [
@@ -168,11 +165,7 @@ fn seven_real_ipc_commands_scope_cas_transitions_and_denials() {
             },
             Error::Unauthorized,
         ),
-        (
-            "bad-project",
-            handoff("gamma", Expected::Absent),
-            Error::Unauthorized,
-        ),
+        ("bad-project", project_suggest("gamma"), Error::Unauthorized),
     ] {
         let before = logical(&f.db);
         assert_eq!(
@@ -226,10 +219,4 @@ fn seven_real_ipc_commands_scope_cas_transitions_and_denials() {
         Err(Error::IdempotencyConflict)
     );
     assert_eq!(logical(&f.db), before);
-    assert_eq!(
-        f.daemon
-            .control("handoff.get", json!({"project":"alpha","task_id":"shared"}))
-            .unwrap()["project"],
-        "alpha"
-    );
 }

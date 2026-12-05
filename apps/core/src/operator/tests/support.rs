@@ -230,8 +230,8 @@ pub(super) fn change_review_context(m: &mut Model, change: usize) {
         }
         3 => m.operator.info.as_mut().unwrap().write_enabled = false,
         4 => m.operator.selected_id = Some(8),
-        5 => m.task_id = "new-context-task".into(),
-        6 => m.queried_task = "new-queried-task".into(),
+        5 => m.operator.queue_after_id += 1,
+        6 => m.operator.inspect_revision += 1,
         7 => m.operator.after_id += 1,
         8 => m.operator.queue.as_mut().unwrap().commit_sequence += 1,
         9 => m.phase = crate::Phase::Unavailable,

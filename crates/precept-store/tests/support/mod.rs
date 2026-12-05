@@ -72,7 +72,8 @@ pub fn fixture(base: &Path) -> PathBuf {
     for ddl in precept_store::profile::DDL {
         db.execute_batch(ddl).unwrap();
     }
-    db.pragma_update(None, "user_version", 1).unwrap();
+    db.pragma_update(None, "user_version", precept_store::profile::VERSION)
+        .unwrap();
     db.pragma_update(None, "foreign_keys", true).unwrap();
     let generation = "11111111111111111111111111111111";
     db.execute(
@@ -226,25 +227,6 @@ pub fn fixture(base: &Path) -> PathBuf {
         "confirmed",
         "fixture-new",
     );
-    let validation:Vec<_>=["PASS","FAIL","SKIPPED","NOT_RUN"].into_iter().map(|s|json!({"check":s,"status":s,"environment":"synthetic","revision":"base","evidence":{"id":"record-id","updated_at":"recorded","nested":[null,true,2,{"log":"ref"}]}})).collect();
-    for (project, task) in [
-        ("alpha", "shared"),
-        ("beta", "shared"),
-        ("beta", "beta-only"),
-        ("alpha", "null-fingerprint"),
-    ] {
-        let raw = if task == "null-fingerprint" {
-            "[]".to_owned()
-        } else {
-            serde_json::to_string(&validation).unwrap()
-        };
-        db.execute(
-            "INSERT INTO handoffs VALUES(?1,?2,?3,'','','unknown',NULL,'','inspect',?4,1,?5)",
-            params![project, task, format!("synthetic-{project}"), raw, time],
-        )
-        .unwrap();
-        push_receipt(&db, &mut sequence, generation, "handoff", project, task, 1);
-    }
     db.execute(
         "UPDATE acp_profile SET commit_sequence=?1,next_preference_id=?2,next_review_id=?3",
         (sequence, id + 1, review_id + 1),

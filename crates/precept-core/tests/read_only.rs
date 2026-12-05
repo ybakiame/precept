@@ -6,7 +6,6 @@ struct Memory {
     roots: BTreeMap<String, PathBuf>,
     prefs: Vec<Preference>,
     snapshot: Worktree,
-    handoff: Option<Handoff>,
 }
 impl ProjectRegistry for Memory {
     fn project(&self, name: &str) -> Result<Project> {
@@ -21,12 +20,6 @@ impl PreferenceRepository for Memory {
         Ok(self.prefs.clone())
     }
 }
-// Deliberately returns an unfiltered record: the resolver must check scope itself.
-impl HandoffRepository for Memory {
-    fn handoff(&self, _: &str, _: &str) -> Result<Handoff> {
-        self.handoff.clone().ok_or(Error::HandoffNotFound)
-    }
-}
 impl WorktreeInspector for Memory {
     fn inspect(&self, _: &Project, _: bool) -> Result<Worktree> {
         Ok(self.snapshot.clone())
@@ -34,7 +27,7 @@ impl WorktreeInspector for Memory {
 }
 impl Memory {
     fn resolver(&self, project: &str) -> Result<ContextResolver<'_>> {
-        ContextResolver::new(project, self, self, self, self, &documents::FileDocuments)
+        ContextResolver::new(project, self, self, self, &documents::FileDocuments)
     }
 }
 fn fixture() -> (precept_test_support::TempDir, Memory, Value) {
@@ -67,7 +60,6 @@ fn fixture() -> (precept_test_support::TempDir, Memory, Value) {
             roots,
             prefs,
             snapshot: Worktree::default(),
-            handoff: None,
         },
         data,
     )
@@ -188,13 +180,11 @@ fn shared_v1_denials_and_malformed_arguments() {
     ] {
         assert!(resolver.read("get_effective_context", &args).is_err());
     }
-    for args in [
-        json!({}),
-        json!({"task_id":1}),
-        json!({"task_id":"t","project_id":"beta"}),
-    ] {
-        assert!(resolver.read("get_handoff", &args).is_err());
-    }
+    assert!(
+        resolver
+            .read("get_handoff", &json!({"task_id":"t"}))
+            .is_err()
+    );
     assert!(resolver.context(false).is_ok());
     assert!(matches!(mem.resolver("absent"), Err(Error::UnknownProject)));
 }
@@ -212,63 +202,6 @@ fn newest_confirmed_within_scope_wins_and_invalid_scope_never_leaks() {
     let result = mem.resolver("alpha").unwrap().context(false).unwrap();
     assert!(result.to_string().contains("new-global"));
     assert!(!result.to_string().contains("INVALID_SCOPE"));
-}
-fn handoff() -> Handoff {
-    serde_json::from_value(json!({"project":"alpha","task_id":"task","objective":"synthetic",
-        "base_sha":"base","branch":"main","worktree_state":"clean","worktree_fingerprint":"saved",
-        "completed":"","next_action":"inspect","validation":[{"check":"unit","status":"PASS"}],"updated_at":"synthetic"})).unwrap()
-}
-#[test]
-fn handoff_checks_both_project_and_task_even_with_faulty_adapter() {
-    let (_temp, mut mem, _) = fixture();
-    mem.handoff = Some(handoff());
-    assert_eq!(
-        mem.resolver("beta").unwrap().handoff("task"),
-        Err(Error::HandoffNotFound)
-    );
-    assert_eq!(
-        mem.resolver("alpha").unwrap().handoff("other"),
-        Err(Error::HandoffNotFound)
-    );
-    mem.handoff = None;
-    assert_eq!(
-        mem.resolver("alpha").unwrap().handoff("task"),
-        Err(Error::HandoffNotFound)
-    );
-}
-#[test]
-fn handoff_unavailable_changed_matching_and_legacy_evidence() {
-    let (_temp, mut mem, _) = fixture();
-    mem.handoff = Some(handoff());
-    let result = mem.resolver("alpha").unwrap().handoff("task").unwrap();
-    assert_eq!(result["resume_warnings"].as_array().unwrap().len(), 5);
-    assert!(result["current_repository"]["worktree_fingerprint"].is_null());
-    mem.snapshot = Worktree {
-        head: Some("base".into()),
-        branch: Some("main".into()),
-        dirty: Some(false),
-        change_count: Some(0),
-        worktree_fingerprint: Some("saved".into()),
-    };
-    let result = mem.resolver("alpha").unwrap().handoff("task").unwrap();
-    assert_eq!(result["resume_warnings"].as_array().unwrap().len(), 1);
-    mem.snapshot.worktree_fingerprint = Some("changed".into());
-    assert!(
-        mem.resolver("alpha")
-            .unwrap()
-            .handoff("task")
-            .unwrap()
-            .to_string()
-            .contains("fingerprint changed")
-    );
-    mem.handoff.as_mut().unwrap().worktree_fingerprint = None;
-    let result = mem.resolver("alpha").unwrap().handoff("task").unwrap();
-    assert!(result.to_string().contains("no worktree fingerprint"));
-    assert_eq!(result["validation"][0]["status"], "PASS");
-}
-#[test]
-fn validation_dto_rejects_unknown_status() {
-    assert!(serde_json::from_value::<Validation>(json!({"check":"x","status":"SUCCESS"})).is_err());
 }
 #[test]
 fn documents_are_live_allowlisted_bounded_and_opt_in() {
@@ -317,7 +250,7 @@ fn injected_metadata_and_explicit_denial_errors() {
         }
     }
     let (_temp, mem, _) = fixture();
-    let resolver = ContextResolver::new("alpha", &mem, &mem, &mem, &mem, &Docs).unwrap();
+    let resolver = ContextResolver::new("alpha", &mem, &mem, &mem, &Docs).unwrap();
     assert_eq!(
         resolver.context(false).unwrap()["documents"][0]["status"],
         "injected"
@@ -333,29 +266,7 @@ fn injected_metadata_and_explicit_denial_errors() {
 }
 
 #[test]
-fn handoff_preserves_validation_provenance_without_relaxing_status() {
-    let (_temp, mut mem, _) = fixture();
-    let mut source = serde_json::to_value(handoff()).unwrap();
-    let validation = json!([
-        {"check":"unit", "status":"PASS", "environment":"linux", "revision":"synthetic-revision",
-         "evidence":{"log":"synthetic-log-ref", "id":"evidence-id", "updated_at":"recorded",
-                     "steps":["unit", {"passed":true}], "optional":null}, "attempts":2},
-        {"check":"legacy", "status":"NOT_RUN"}
-    ]);
-    source["validation"] = validation.clone();
-    mem.handoff = Some(serde_json::from_value(source.clone()).unwrap());
-    let result = mem.resolver("alpha").unwrap().handoff("task").unwrap();
-    assert_eq!(result["validation"], validation);
-    assert_eq!(
-        serde_json::to_value(mem.handoff.as_ref().unwrap()).unwrap(),
-        source
-    );
-    source["validation"][0]["status"] = json!("SUCCESS");
-    assert!(serde_json::from_value::<Handoff>(source).is_err());
-}
-
-#[test]
-fn fingerprint_is_requested_only_after_valid_handoff_scope_check() {
+fn context_reads_never_request_a_fingerprint() {
     use std::cell::RefCell;
     struct Spy(RefCell<Vec<bool>>);
     impl WorktreeInspector for Spy {
@@ -364,23 +275,11 @@ fn fingerprint_is_requested_only_after_valid_handoff_scope_check() {
             Ok(Worktree::default())
         }
     }
-    let (_temp, mut memory, _) = fixture();
-    memory.handoff = Some(handoff());
+    let (_temp, memory, _) = fixture();
     let spy = Spy(RefCell::new(Vec::new()));
-    let resolver = ContextResolver::new(
-        "alpha",
-        &memory,
-        &memory,
-        &memory,
-        &spy,
-        &documents::FileDocuments,
-    )
-    .unwrap();
+    let resolver =
+        ContextResolver::new("alpha", &memory, &memory, &spy, &documents::FileDocuments).unwrap();
     resolver.context(false).unwrap();
     resolver.context(true).unwrap();
     assert_eq!(*spy.0.borrow(), [false, false]);
-    assert!(resolver.handoff("foreign").is_err());
-    assert_eq!(spy.0.borrow().len(), 2);
-    resolver.handoff("task").unwrap();
-    assert_eq!(*spy.0.borrow(), [false, false, true]);
 }

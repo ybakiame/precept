@@ -21,7 +21,7 @@ pub const MAX_INACTIVE_DECISIONS: usize = 24;
 pub const MAX_DECISION_FILES: usize = 8;
 pub const MAX_PATH: usize = 200;
 
-/// What a claim says happened: the Handoff validation vocabulary.
+/// What a claim says happened: PASS, FAIL, SKIPPED or NOT_RUN.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ClaimStatus {
     #[serde(rename = "PASS")]

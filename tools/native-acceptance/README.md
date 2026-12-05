@@ -129,10 +129,10 @@ No default DB, user auth, external project or model is accessed. Exact children
 are reaped before their owned temporary files are removed. A crash can leave owned
 temporary artifacts; never clean unrelated directories or retained credentials.
 
-The default run retains the S2 create/grant/Busy, exact review/delete, saved
-Handoff, keyboard, locale and restoration flow, then runs independent fresh S3
-fixtures. A failed fixture is recorded and reaped without suppressing later
-independent cells. Stored NOT_RUN Handoff history is not fresh Git evidence.
+The default run retains the S2 create/grant/Busy, exact review/delete,
+keyboard, locale and restoration flow, then runs independent fresh S3 fixtures.
+A failed fixture is recorded and reaped without suppressing later independent
+cells.
 
 | S3 cells | Actual input and independent observation |
 | --- | --- |

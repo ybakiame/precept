@@ -544,23 +544,17 @@ async fn main() {
         .filter_map(|tool| tool["name"].as_str())
         .collect();
     assert!(names.contains(&"get_effective_context"));
-    assert!(names.contains(&"get_handoff"));
     let context = mcp.request(
         "tools/call",
         json!({"name":"get_effective_context","arguments":{}}),
     );
     assert_eq!(context["result"]["isError"], false);
-    let handoff = mcp.request(
-        "tools/call",
-        json!({"name":"get_handoff","arguments":{"task_id":"synthetic"}}),
-    );
-    assert_eq!(handoff["result"]["isError"], true); // Known missing; no fabricated history.
     let denied = mcp.request(
         "tools/call",
         json!({"name":"confirm_preference","arguments":{}}),
     );
     assert!(denied["error"].is_object());
-    record("packaged-mcp-current-tools-context-missing-handoff-write-refusal");
+    record("packaged-mcp-current-tools-context-write-refusal");
     drop(mcp);
     drop(client);
     f.ok(&["profile", "write", "disable"]);

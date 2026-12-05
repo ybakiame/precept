@@ -18,7 +18,6 @@ pub enum Pane {
     Profile,
     #[default]
     Preferences,
-    Handoff,
 }
 /// Review navigation of the operator workspace.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
@@ -67,8 +66,6 @@ pub struct Operator {
     pub serial: u64,
     pub info: Option<ProfileInfo>,
     pub page: Option<PreferencePage>,
-    pub handoff: Option<HandoffPreview>,
-    pub handoff_page: usize,
     pub selected_id: Option<i64>,
     pub global: bool,
     pub after_id: i64,
@@ -87,7 +84,6 @@ pub struct Operator {
     pub import: Option<ImportScan>,
     /// The scan's candidates picked to become suggestions (indices).
     pub import_picked: Vec<usize>,
-    pub task: String,
     pub error: Option<String>,
     pub receipt: Option<Receipt>,
     pub review: Option<Review>,
@@ -161,9 +157,6 @@ pub struct Guard {
     permission_denied: bool,
     open: bool,
     queue_sequence: Option<i64>,
-    task: String,
-    context_task: String,
-    queried_task: String,
     scope: Scope,
     after_id: i64,
     queue_after_id: i64,

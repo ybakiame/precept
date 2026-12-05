@@ -210,25 +210,20 @@ pub(super) async fn main() {
     let mut mcp = Mcp::start(&f);
     let list = mcp.request("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 2);
+    assert_eq!(tools.len(), 12);
     assert_eq!(tools[0]["name"], "get_effective_context");
-    assert_eq!(tools[1]["name"], "get_handoff");
+    assert_eq!(tools[1]["name"], "explain_rule");
     let context = mcp.request(
         "tools/call",
         json!({"name":"get_effective_context","arguments":{}}),
     );
     assert_eq!(context["result"]["isError"], false);
-    let handoff = mcp.request(
-        "tools/call",
-        json!({"name":"get_handoff","arguments":{"task_id":"synthetic"}}),
-    );
-    assert_eq!(handoff["result"]["isError"], true); // Known missing; no fabricated history.
     let denied = mcp.request(
         "tools/call",
         json!({"name":"confirm_preference","arguments":{}}),
     );
     assert!(denied["error"].is_object());
-    record("packaged-mcp-exact-two-read-tools-context-missing-handoff-write-refusal");
+    record("packaged-mcp-current-tools-context-write-refusal");
     drop(mcp);
     drop(client);
     f.ok(&["profile", "write", "disable"]);

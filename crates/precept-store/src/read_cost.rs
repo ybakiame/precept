@@ -32,7 +32,6 @@ fn context_query(path: &Path, session_bound: bool) -> serde_json::Value {
         "alpha",
         &store,
         &store,
-        &store,
         &UnavailableWorktree,
         &FileDocuments,
     )
@@ -59,7 +58,7 @@ fn extend_history(path: &Path, target: i64) {
     let metadata = profile::verify(&tx).unwrap();
     let mut revision: i64 = tx
         .query_row(
-            "SELECT revision FROM handoffs WHERE project='alpha' AND task_id='shared'",
+            "SELECT revision FROM projects WHERE name='alpha'",
             [],
             |r| r.get(0),
         )
@@ -71,9 +70,9 @@ fn extend_history(path: &Path, target: i64) {
             operation_id: format!("measurement-{sequence}"),
             commit_sequence: sequence,
             affected: vec![profile::RecordVersion {
-                kind: "handoff".into(),
-                project: "alpha".into(),
-                record_id: "shared".into(),
+                kind: "project".into(),
+                project: String::new(),
+                record_id: "alpha".into(),
                 revision,
                 deleted: false,
             }],
@@ -90,7 +89,7 @@ fn extend_history(path: &Path, target: i64) {
         .unwrap();
     }
     tx.execute(
-        "UPDATE handoffs SET revision=?1 WHERE project='alpha' AND task_id='shared'",
+        "UPDATE projects SET revision=?1 WHERE name='alpha'",
         [revision],
     )
     .unwrap();

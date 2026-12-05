@@ -8,7 +8,6 @@ use std::sync::OnceLock;
 pub enum Page {
     #[default]
     Dashboard,
-    Handoff,
     Appearance,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,7 +53,6 @@ pub fn parse(args: &[String]) -> Result<Option<Config>, &'static str> {
             "--preview-page" => {
                 config.page = match pair[1].as_str() {
                     "dashboard" => Page::Dashboard,
-                    "handoff" => Page::Handoff,
                     "appearance" => Page::Appearance,
                     _ => return Err("Unknown preview page"),
                 }

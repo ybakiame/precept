@@ -4,8 +4,8 @@ The Precept Operator is the NSH desktop app for the local Precept daemon. It use
 the same operator authority and scoped data as the native CLI; it never opens a
 Profile directly or creates a second write owner.
 
-Navigation is grouped into **Workspace** (Dashboard, Sessions, Memory, Handoff and
-Assess for the selected project), **Context** (Review for pending suggestions and
+Navigation is grouped into **Workspace** (Dashboard, Sessions, Memory and Assess
+for the selected project), **Context** (Review for pending suggestions and
 Rules for effective resolution and reviewed records) and **Set up** (Runtime checks:
 Connection and Profile, then Workspaces, Agents and Personal sync), with Diagnostics
 and Settings at the navigation foot. See the [UI standards](../docs/product-ui.md)

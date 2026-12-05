@@ -11,7 +11,7 @@
     {
       "name": "alpha",
       "context": {
-        "authority": "Current repository files and contracts outrank preferences and task handoffs; verify conflicts.",
+        "authority": "Current repository files and contracts outrank preferences and work-session notes; verify conflicts.",
         "documents": [
           {
             "bytes": 22,
@@ -85,112 +85,12 @@
           "status": "ready",
           "unresolved_keys": []
         }
-      },
-      "handoff": {
-        "base_sha": "base",
-        "branch": "main",
-        "completed": "",
-        "current_repository": {
-          "branch": "master",
-          "change_count": 1,
-          "dirty": true,
-          "head": null,
-          "worktree_fingerprint": null
-        },
-        "next_action": "inspect",
-        "objective": "synthetic-alpha",
-        "project": "alpha",
-        "resume_warnings": [
-          "HEAD changed or cannot be verified; re-evaluate all prior checks",
-          "Branch differs from handoff; inspect worktree before proceeding",
-          "Current worktree has changes or cannot be inspected; preserve user edits",
-          "Worktree fingerprint unavailable; inspect differences manually",
-          "Earlier validation is scoped to its recorded revision and environment"
-        ],
-        "task_id": "shared",
-        "updated_at": "2026-11-09T03:34:34+00:00",
-        "validation": [
-          {
-            "check": "PASS",
-            "environment": "synthetic",
-            "evidence": {
-              "id": "record-id",
-              "nested": [
-                null,
-                true,
-                2,
-                {
-                  "log": "ref"
-                }
-              ],
-              "updated_at": "recorded"
-            },
-            "revision": "base",
-            "status": "PASS"
-          },
-          {
-            "check": "FAIL",
-            "environment": "synthetic",
-            "evidence": {
-              "id": "record-id",
-              "nested": [
-                null,
-                true,
-                2,
-                {
-                  "log": "ref"
-                }
-              ],
-              "updated_at": "recorded"
-            },
-            "revision": "base",
-            "status": "FAIL"
-          },
-          {
-            "check": "SKIPPED",
-            "environment": "synthetic",
-            "evidence": {
-              "id": "record-id",
-              "nested": [
-                null,
-                true,
-                2,
-                {
-                  "log": "ref"
-                }
-              ],
-              "updated_at": "recorded"
-            },
-            "revision": "base",
-            "status": "SKIPPED"
-          },
-          {
-            "check": "NOT_RUN",
-            "environment": "synthetic",
-            "evidence": {
-              "id": "record-id",
-              "nested": [
-                null,
-                true,
-                2,
-                {
-                  "log": "ref"
-                }
-              ],
-              "updated_at": "recorded"
-            },
-            "revision": "base",
-            "status": "NOT_RUN"
-          }
-        ],
-        "worktree_fingerprint": "saved",
-        "worktree_state": "clean"
       }
     },
     {
       "name": "beta",
       "context": {
-        "authority": "Current repository files and contracts outrank preferences and task handoffs; verify conflicts.",
+        "authority": "Current repository files and contracts outrank preferences and work-session notes; verify conflicts.",
         "documents": [
           {
             "bytes": 21,
@@ -243,106 +143,6 @@
           "Documents are live references, not a complete project audit.",
           "This context does not authorize filesystem edits or external actions."
         ]
-      },
-      "handoff": {
-        "base_sha": "base",
-        "branch": "main",
-        "completed": "",
-        "current_repository": {
-          "branch": "master",
-          "change_count": 1,
-          "dirty": true,
-          "head": null,
-          "worktree_fingerprint": null
-        },
-        "next_action": "inspect",
-        "objective": "synthetic-beta",
-        "project": "beta",
-        "resume_warnings": [
-          "HEAD changed or cannot be verified; re-evaluate all prior checks",
-          "Branch differs from handoff; inspect worktree before proceeding",
-          "Current worktree has changes or cannot be inspected; preserve user edits",
-          "Worktree fingerprint unavailable; inspect differences manually",
-          "Earlier validation is scoped to its recorded revision and environment"
-        ],
-        "task_id": "shared",
-        "updated_at": "2026-11-09T03:34:34+00:00",
-        "validation": [
-          {
-            "check": "PASS",
-            "environment": "synthetic",
-            "evidence": {
-              "id": "record-id",
-              "nested": [
-                null,
-                true,
-                2,
-                {
-                  "log": "ref"
-                }
-              ],
-              "updated_at": "recorded"
-            },
-            "revision": "base",
-            "status": "PASS"
-          },
-          {
-            "check": "FAIL",
-            "environment": "synthetic",
-            "evidence": {
-              "id": "record-id",
-              "nested": [
-                null,
-                true,
-                2,
-                {
-                  "log": "ref"
-                }
-              ],
-              "updated_at": "recorded"
-            },
-            "revision": "base",
-            "status": "FAIL"
-          },
-          {
-            "check": "SKIPPED",
-            "environment": "synthetic",
-            "evidence": {
-              "id": "record-id",
-              "nested": [
-                null,
-                true,
-                2,
-                {
-                  "log": "ref"
-                }
-              ],
-              "updated_at": "recorded"
-            },
-            "revision": "base",
-            "status": "SKIPPED"
-          },
-          {
-            "check": "NOT_RUN",
-            "environment": "synthetic",
-            "evidence": {
-              "id": "record-id",
-              "nested": [
-                null,
-                true,
-                2,
-                {
-                  "log": "ref"
-                }
-              ],
-              "updated_at": "recorded"
-            },
-            "revision": "base",
-            "status": "NOT_RUN"
-          }
-        ],
-        "worktree_fingerprint": "saved",
-        "worktree_state": "clean"
       }
     }
   ]

@@ -102,13 +102,13 @@ Organize navigation around two main groups plus utilities:
   current-project scope toggle and live waiting count pill), **Rules** (four
   views via segmented bar: **Effective**, **Built-in**, **Personal**
   preferences, and **Project conventions**), **Activity** (uniting
-  **Sessions**, **Handoff** and **Checks by commit** in a top segmented bar) and **Memory**
+  **Sessions** and **Checks by commit** in a top segmented bar) and **Memory**
   (with text/state filtering, non-pinned fading/resolved quick selection and
   confirmed batch deletion) for that active project. A session's sheet shows its
   constraints and its achieved levels under separate headings (reported claims
   with their currency, verified, enforced, observed) and its takeovers; a reported
-  PASS never shares the success look of a verified check, on Sessions, Handoff's
-  recorded checks and Checks by commit alike. The Sessions list marks an open session nobody
+  PASS never shares the success look of a verified check, on Sessions and
+  Checks by commit alike. The Sessions list marks an open session nobody
   updated for a day as **Stale** and unfinished sessions sharing a goal as **Same
   goal**, each with the sentence that says what to do; it never closes or merges
   them. **Checks by commit** shows the evidence chain's integrity, coverage, what is still
@@ -117,7 +117,7 @@ Organize navigation around two main groups plus utilities:
   **"Nothing needs you"** in one line with no empty card), followed by the
   **"What agents receive in \<workspace\>"** 4-fact strip (`Rules in effect`,
   `Repository rules`, `Pre-tool gate`, `Worktree`), then a `3fr / 2fr` split
-  showing **Work in progress** (open sessions and latest Handoff) beside
+  showing **Work in progress** (open sessions) beside
   connected **Agents**. There is one workspace switcher in the app; selected
   sidebar destinations use an `inset` fill with the icon in `primary` and no
   click outline (keeping the visible focus ring for keyboard focus only).
@@ -188,8 +188,7 @@ stays available via `Ctrl+Shift+C` and Diagnostics **Copy report**) and
 permanent version pills (the product version lives in **Settings → Software
 updates** and **Diagnostics**). `Ctrl+K` (Cmd+K on macOS, or the sidebar footer
 search button) opens a global command palette indexing destinations, registered
-workspaces, active rules and quick actions (while Handoff task focus stays on
-`Ctrl+Shift+K`). The sidebar status button shows only the status dot and target
+workspaces, active rules and quick actions. The sidebar status button shows only the status dot and target
 name on one line; its tooltip and accessible name carry the full state, target,
 last read result and successful-read time, also shown on keyboard focus, and
 page content does not repeat them. The sidebar hides and shows from that toggle
@@ -286,11 +285,7 @@ dependencies, owner, blocked reason), summary, constraints, **Decisions**, **Ach
 levels** (reported claims with currency, verified, enforced, observed, and takeovers),
 **Same conversation** hairline rows (newest first; pressing one switches the sheet in
 place), and recorded calls. The sheet footer pins **Delete session…** (behind
-confirmation) and **Save as Handoff…** (task id prefilled from the goal; saving turns
-writes on first when off and preserves item metadata). Nothing else is editable here.
-**Handoff** shows the selected task (objective and next action in a property list),
-**Before you continue** warnings and fingerprint, **Recorded checks**, and **Saved
-handoffs** as hairline rows with relative times. **Checks by commit** leads with the shared
+confirmation). Nothing else is editable here. **Checks by commit** leads with the shared
 3-column fact strip (**Evidence chain**, **Coverage**, **Still unknown**), followed by
 **By commit** and **Still unknown** hairline lists.
 
@@ -521,17 +516,12 @@ presents a 4-fact strip (**Rules in effect**, **Repository rules**, **Pre-tool
 gate**, **Worktree** — each opening its page, never showing unobserved counts
 as zero), followed by a `3fr / 2fr` split when wide: **Work in progress** (open
 work sessions with two-line clamped goals, a segmented done/doing/to-do bar and
-words, agent and update time, plus the latest Handoff or "No handoff saved")
+words, agent and update time)
 beside **Agents** (connected harnesses with status dot, last context read or
 "Entries outdated", neutral level badge and a ghost **Manage** action). The
 daemon's state is the sidebar's status row; target, transport, versions and
 timing are in Diagnostics. The Dashboard never infers success from unread data
-and every action opens the existing guarded workflow. The
-Handoff page shows the task (objective, next action), **Before you continue** (the
-daemon's resume warnings in the operator's language and a short worktree
-fingerprint) and **Recorded checks** (each check's result and name, never raw
-records). Below it, **Saved handoffs** lists the project's handoffs (task,
-objective, branch, when saved), newest first; pressing one opens it. Diagnostics lists the repository's documents as path, state and size.
+and every action opens the existing guarded workflow. Diagnostics lists the repository's documents as path, state and size.
 
 Each tag has one color wherever it appears, kept per tag in the private
 `settings.toml` (never in the Profile, never sent to agents). A tag without a
@@ -563,11 +553,7 @@ Changing its bytes, authority or scope discards replay authority. Receipts prove
 transactions, not reviewer identity; channel and origin labels are not
 authentication or independent verification.
 
-### Handoff and evidence
-
-Handoff resume uses exact task lookup and presents objective, next action, current
-versus recorded HEAD/branch/worktree/source versions and checks to rerun.
-Acknowledging receipt is neither permission approval nor independent verification.
+### Evidence
 
 Evidence displays result, origin, source revision/platform, reporter,
 observer/verifier, method and limitations together. Agent-reported,

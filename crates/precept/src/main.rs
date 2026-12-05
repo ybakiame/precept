@@ -37,10 +37,6 @@ enum Query {
         #[command(subcommand)]
         command: operator::Builtins,
     },
-    HandoffRecord {
-        project: String,
-        task: String,
-    },
     /// Pending suggested preferences only, with a commit-sequence watermark.
     ReviewQueue(operator::ReviewQueueArgs),
     /// Exact record, bounded decision history and projected peer demotions.
@@ -55,7 +51,6 @@ enum Query {
     PreferenceEnable(operator::Switch),
     /// Switch a confirmed rule off: it stays reviewed but agents stop receiving it.
     PreferenceDisable(operator::Switch),
-    HandoffPut(operator::Put),
     /// The precept-connect skill for agents in other harnesses, filled with
     /// this installation's MCP command and each shared project's hook
     /// commands. Printed as Markdown, or written once to <out>/SKILL.md.
@@ -121,10 +116,6 @@ enum Query {
         #[arg(long)]
         include_documents: bool,
     },
-    Handoff {
-        project: String,
-        task: String,
-    },
 }
 async fn run(args: Args) -> precept_ipc::Result<serde_json::Value> {
     match args.command {
@@ -135,14 +126,6 @@ async fn run(args: Args) -> precept_ipc::Result<serde_json::Value> {
         Query::Builtins { command } => return operator::builtins(&args.location, command).await,
         Query::Preferences { command } => {
             return operator::preferences(&args.location, command).await;
-        }
-        Query::HandoffRecord { project, task } => {
-            return precept_ipc::operator::control(
-                &args.location,
-                "profile.handoff.get",
-                json!({"project":project,"task_id":task}),
-            )
-            .await;
         }
         Query::ProjectRegister(p) => return operator::register(&args.location, p).await,
         Query::ReviewQueue(p) => return operator::review_queue(&args.location, p).await,
@@ -156,7 +139,6 @@ async fn run(args: Args) -> precept_ipc::Result<serde_json::Value> {
         Query::PreferenceDelete(p) => return operator::review(&args.location, p, "delete").await,
         Query::PreferenceEnable(p) => return operator::switch(&args.location, p, true).await,
         Query::PreferenceDisable(p) => return operator::switch(&args.location, p, false).await,
-        Query::HandoffPut(p) => return operator::put(&args.location, p).await,
         _ => (),
     }
     let cap = load_credential(&args.location, &args.location.credential_path(None)?)?;
@@ -211,9 +193,6 @@ async fn run(args: Args) -> precept_ipc::Result<serde_json::Value> {
             "context.get",
             json!({"project":project,"include_documents":include_documents}),
         ),
-        Query::Handoff { project, task } => {
-            ("handoff.get", json!({"project":project,"task_id":task}))
-        }
         Query::Explain {
             project,
             key,
@@ -286,7 +265,6 @@ async fn main() {
         | Query::PreferenceDeprecate(p)
         | Query::PreferenceDelete(p) => Some(&p.authority.operation_id),
         Query::PreferenceEnable(p) | Query::PreferenceDisable(p) => Some(&p.authority.operation_id),
-        Query::HandoffPut(p) => Some(&p.authority.operation_id),
         Query::Sync { command } => command.operation_id(),
         _ => None,
     }

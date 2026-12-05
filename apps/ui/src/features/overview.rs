@@ -517,82 +517,6 @@ fn work_in_progress_section(
         rows = rows.row(list_row(model).child(note(model, m.word(Msg::DashboardSessionsLoading))));
     }
 
-    // Latest Handoff line (or observed empty).
-    let saved = m
-        .handoff_list
-        .as_ref()
-        .filter(|(project, _)| project == &p.name)
-        .map(|(_, list)| list);
-    if let Some(latest) = saved.and_then(|list| list.first()) {
-        let task = sanitize(&latest.task_id, 80);
-        let objective = sanitize(&latest.objective, 160);
-        let label = m.word(Msg::DashboardLatestHandoff).replace("{task}", &task);
-        let task_open = latest.task_id.clone();
-        let spoken = format!("{label} · {objective}");
-        rows = rows.row(
-            list_row(model)
-                .test_id("dashboard.latest-handoff")
-                .spoken(move || spoken.clone().into())
-                .on_press(move || {
-                    let task_id = task_open.clone();
-                    model.update(|m| m.task_id = task_id);
-                    shell::go(model, Destination::Handoff);
-                    reconnect(model);
-                })
-                .child(
-                    view()
-                        .flex_1()
-                        .min_w_0()
-                        .gap_0p5()
-                        .child(
-                            text(label)
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_size(scale::text::sized(scale::text::CAPTION))
-                                .text_color(move || palette(model).text)
-                                .truncate(),
-                        )
-                        .child(
-                            text(objective)
-                                .text_size(scale::text::sized(scale::text::CAPTION))
-                                .text_color(move || palette(model).muted)
-                                .truncate(),
-                        ),
-                ),
-        );
-    } else if let Some(h) = &p.handoff {
-        let task = sanitize(&h.task_id, 80);
-        let objective = sanitize(&h.objective, 160);
-        let label = m.word(Msg::DashboardLatestHandoff).replace("{task}", &task);
-        let spoken = format!("{label} · {objective}");
-        rows = rows.row(
-            list_row(model)
-                .test_id("dashboard.latest-handoff")
-                .spoken(move || spoken.clone().into())
-                .on_press(move || shell::go(model, Destination::Handoff))
-                .child(
-                    view()
-                        .flex_1()
-                        .min_w_0()
-                        .gap_0p5()
-                        .child(
-                            text(label)
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_size(scale::text::sized(scale::text::CAPTION))
-                                .text_color(move || palette(model).text)
-                                .truncate(),
-                        )
-                        .child(
-                            text(objective)
-                                .text_size(scale::text::sized(scale::text::CAPTION))
-                                .text_color(move || palette(model).muted)
-                                .truncate(),
-                        ),
-                ),
-        );
-    } else if saved.is_some_and(|list| list.is_empty()) {
-        rows = rows.row(list_row(model).child(note(model, m.word(Msg::DashboardNoHandoffSaved))));
-    }
-
     section(model, m.word(Msg::DashboardWorkHeading))
         .action_id(
             "dashboard.open-activity",
@@ -630,7 +554,7 @@ fn agent_last_read(m: &Model, project: &str, agent: &'static Agent) -> Option<u6
         .iter()
         .find(|event| {
             event.outcome == "ok"
-                && matches!(event.kind.as_str(), "context" | "handoff")
+                && event.kind == "context"
                 && event
                     .client
                     .as_deref()

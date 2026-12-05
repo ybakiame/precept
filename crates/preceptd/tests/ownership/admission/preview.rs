@@ -68,10 +68,6 @@ fn operator_preview_exact_scope_bounds_roles_and_malformed_state_preservation() 
                 "profile.preferences.get",
                 json!({"scope":{"kind":"global"},"id":1}),
             ),
-            (
-                "profile.handoff.get",
-                json!({"project":"alpha","task_id":"task"}),
-            ),
         ] {
             let before = logical(&f.db);
             assert_eq!(

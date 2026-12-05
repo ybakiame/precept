@@ -57,7 +57,6 @@ impl Profiles {
                     }
                     Some(name)
                 }
-                Command::PutHandoff { project, .. } => Some(project),
                 Command::ApplyPersonalSync { .. } | Command::RelocateProject { .. } => None,
                 // Every item's project must be served; the first is the one
                 // whose root is rechecked at admission.
@@ -225,8 +224,6 @@ impl Profiles {
                 | "profile.review.queue"
                 | "profile.review.count"
                 | "profile.review.inspect"
-                | "profile.handoff.get"
-                | "profile.handoff.list"
         ) {
             let (store, roots) = self.read()?;
             let check_scope = |scope: &Scope| -> Result<()> {
@@ -294,7 +291,7 @@ impl Profiles {
                             .map_err(|_| Error::Unavailable)?,
                     )
                 }
-                "profile.review.inspect" => {
+                _ => {
                     let p: ReviewInspectParams = crate::decode(params)?;
                     if p.id <= 0 || p.revision <= 0 {
                         return Err(Error::InvalidRequest);
@@ -318,41 +315,6 @@ impl Profiles {
                             Some(evidence.rule_evidence(self.state_dir(), name, &key)?);
                     }
                     serde_json::to_value(inspect)
-                }
-                "profile.handoff.list" => {
-                    #[derive(Deserialize)]
-                    #[serde(deny_unknown_fields)]
-                    struct P {
-                        project: String,
-                    }
-                    let p: P = crate::decode(params)?;
-                    if !precept_ipc::valid_project(&p.project) {
-                        return Err(Error::InvalidRequest);
-                    }
-                    check_scope(&Scope::Project {
-                        name: p.project.clone(),
-                    })?;
-                    serde_json::to_value(
-                        store
-                            .operator_handoffs(&p.project)
-                            .map_err(|_| Error::Unavailable)?,
-                    )
-                }
-                _ => {
-                    let p: HandoffGet = crate::decode(params)?;
-                    if !precept_ipc::valid_project(&p.project)
-                        || !precept_store::profile::text(&p.task_id, 120, true)
-                    {
-                        return Err(Error::InvalidRequest);
-                    }
-                    check_scope(&Scope::Project {
-                        name: p.project.clone(),
-                    })?;
-                    serde_json::to_value(
-                        store
-                            .operator_handoff(&p.project, &p.task_id)
-                            .map_err(|_| Error::Unavailable)?,
-                    )
                 }
             };
             return value.map_err(|_| Error::Unavailable);

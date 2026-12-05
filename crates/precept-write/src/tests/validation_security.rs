@@ -50,39 +50,6 @@ fn malformed_requests_and_text_bounds_are_sanitized_noops() {
     assert_eq!(dump(&w.db), before);
 }
 #[test]
-fn invalid_handoff_status_snapshot_and_nul_are_refused() {
-    let (_t, p) = ready();
-    let mut w = p.writer().unwrap();
-    let before = dump(&w.db);
-    for raw in [
-        "{}",
-        "not-json",
-        "[{\"check\":\"x\",\"status\":\"SUCCESS\"}]",
-        "[{\"check\":\"x\",\"status\":\"PASS\",\"extra\":\"\\u0000\"}]",
-    ] {
-        let mut command = handoff("alpha", Expected::Absent);
-        if let Command::PutHandoff {
-            validation_json, ..
-        } = &mut command
-        {
-            *validation_json = raw.into()
-        }
-        assert_eq!(
-            w.execute(&request(&p, "bad-handoff", command)),
-            Err(Error::InvalidCommand)
-        );
-    }
-    let mut command = handoff("alpha", Expected::Absent);
-    if let Command::PutHandoff { snapshot, .. } = &mut command {
-        snapshot.state = "verified".into()
-    }
-    assert_eq!(
-        w.execute(&request(&p, "bad-snapshot", command)),
-        Err(Error::InvalidCommand)
-    );
-    assert_eq!(dump(&w.db), before);
-}
-#[test]
 fn replaced_identity_hardlinks_and_bad_permissions_are_refused() {
     let (t, p) = fresh();
     let alias = t.path().join("alias");

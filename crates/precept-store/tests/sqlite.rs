@@ -31,28 +31,19 @@ fn sqlite_opened_file_matches_native_guard_not_an_identical_copy() {
     );
 }
 #[test]
-fn exact_v1_reads_are_scoped_readonly_and_expose_separate_revisions() {
+fn exact_profile_reads_are_scoped_readonly_and_expose_separate_revisions() {
     let (_t, p) = fresh();
     let before = fs::read(&p).unwrap();
     let s = SqliteStore::open(&p).unwrap();
-    assert_eq!(s.schema().unwrap(), Schema::Version1);
+    assert_eq!(s.schema().unwrap(), Schema::Version3);
     assert_eq!(s.metadata().unwrap().binding.owner_epoch, 0);
     assert_eq!(s.project_revision("alpha").unwrap(), 1);
     assert_eq!(s.preference_revision(1).unwrap(), 2);
-    assert_eq!(s.handoff_revision("alpha", "shared").unwrap(), 1);
     assert!(
         s.read_preferences("alpha")
             .unwrap()
             .iter()
             .all(|p| p.project.as_deref() != Some("beta"))
-    );
-    assert_eq!(
-        s.read_handoff("alpha", "beta-only").unwrap_err(),
-        Error::HandoffNotFound
-    );
-    assert_eq!(
-        s.read_handoff("alpha", "shared").unwrap().validation.len(),
-        4
     );
     assert_eq!(fs::read(p).unwrap(), before);
 }
@@ -69,7 +60,7 @@ fn missing_empty_legacy_and_m1_profiles_are_never_initialized() {
     }
     fs::remove_file(&p).unwrap();
     let db = Connection::open(&p).unwrap();
-    db.execute_batch("CREATE TABLE projects(name TEXT PRIMARY KEY,root TEXT NOT NULL,created_at TEXT NOT NULL); PRAGMA user_version=1").unwrap();
+    db.execute_batch("CREATE TABLE projects(name TEXT PRIMARY KEY,root TEXT NOT NULL,created_at TEXT NOT NULL); PRAGMA user_version=3").unwrap();
     drop(db);
     let before = fs::read(&p).unwrap();
     assert!(matches!(
@@ -90,7 +81,7 @@ fn missing_empty_legacy_and_m1_profiles_are_never_initialized() {
 #[test]
 fn schema_drift_is_refused_before_reads_and_without_repair() {
     for sql in [
-        "PRAGMA user_version=3",
+        "PRAGMA user_version=4",
         "CREATE TABLE extra(x)",
         "CREATE INDEX extra ON projects(root)",
         "CREATE VIEW extra AS SELECT * FROM projects",
@@ -126,9 +117,6 @@ fn corrupt_types_domains_metadata_receipts_and_fks_are_rejected() {
         "UPDATE acp_review_decisions SET project='beta' WHERE preference_id=1",
         "UPDATE acp_review_decisions SET scope='project' WHERE preference_id=1",
         "UPDATE preferences SET project='missing' WHERE scope='project'",
-        "UPDATE handoffs SET validation_json='{}'",
-        "UPDATE handoffs SET worktree_state='verified'",
-        "UPDATE handoffs SET base_sha='bad'",
         "UPDATE projects SET created_at='2026-02-30T00:00:00Z'",
         "UPDATE acp_receipts SET request_digest=CAST(request_digest AS TEXT)",
         "DELETE FROM acp_receipts WHERE commit_sequence=1",
@@ -157,7 +145,7 @@ fn empty_current_schema_is_valid_but_orphaned_domain_data_is_not() {
     for ddl in profile::DDL {
         db.execute_batch(ddl).unwrap()
     }
-    db.execute_batch("PRAGMA user_version=1; INSERT INTO acp_profile VALUES(1,'00000000000000000000000000000000','11111111111111111111111111111111',0,1,0,1)").unwrap();
+    db.execute_batch("PRAGMA user_version=3; INSERT INTO acp_profile VALUES(1,'00000000000000000000000000000000','11111111111111111111111111111111',0,1,0,1)").unwrap();
     drop(db);
     assert!(SqliteStore::open(&p).is_ok());
     let db = Connection::open(&p).unwrap();
@@ -239,7 +227,7 @@ fn forged_decision_without_matching_receipt_transition_is_refused() {
     assert!(SqliteStore::open(&p).is_err());
 }
 #[test]
-fn ddl_contains_all_profile_v1_statements() {
+fn ddl_contains_all_profile_statements() {
     assert_eq!(
         profile::DDL,
         [
@@ -247,7 +235,6 @@ fn ddl_contains_all_profile_v1_statements() {
             profile::PROJECTS,
             profile::PREFERENCES,
             profile::PREFS_LOOKUP,
-            profile::HANDOFFS,
             profile::RECEIPTS,
             profile::REVIEW_DECISIONS,
             profile::REVIEW_LOOKUP,

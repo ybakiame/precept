@@ -339,30 +339,6 @@ fn real_components_profile_grant_suggestion_confirm_reject_and_disconnect() {
         decisions.iter().all(|d| d["channel"] != "cli"),
         "no UI decision may be misattributed to cli"
     );
-    let request: operator::Mutation = serde_json::from_value(json!({
-        "version":2,"binding":f.info()["binding"],"operation_id":"headless-handoff",
-        "command":{"command":"put_handoff","project":"alpha","task_id":"shared",
-            "objective":"Saved synthetic history","completed":"","next_action":"Inspect current facts",
-            "validation_json":"[{\"check\":\"synthetic\",\"status\":\"NOT_RUN\"}]",
-            "snapshot":{"base_sha":"","branch":"","state":"unknown","fingerprint":null},
-            "expected":{"kind":"absent"}}
-    })).unwrap();
-    tokio_runtime(|| operator::mutate(&f.location, &request)).unwrap();
-    app.press_key("alt+t").unwrap();
-    app.type_text("Exact saved task ID", "shared").unwrap();
-    app.press_key("alt+shift+h").unwrap();
-    contains(&mut app, "Saved synthetic history");
-    contains(&mut app, "NOT_RUN");
-    // A different task cannot retain or display the preceding saved record.
-    app.type_text("Exact saved task ID", "missing").unwrap();
-    app.press_key("alt+shift+h").unwrap();
-    contains(&mut app, "null");
-    assert!(
-        !app.screen()
-            .texts()
-            .iter()
-            .any(|t| t.contains("Saved synthetic history"))
-    );
     // Writes are turned off in Runtime checks -> Profile.
     app.presses("Runtime checks").unwrap();
     app.presses("Profile").unwrap();

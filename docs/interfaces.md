@@ -4,7 +4,7 @@
 
 `precept` talks to an explicitly addressed native daemon through authenticated
 IPC v2. It supports Profile create/select/info, independent write enable/disable,
-exact scoped Preference/Handoff previews and typed mutations. Use its command help
+exact scoped Preference previews and typed mutations. Use its command help
 for current syntax. Operator control/read is distinct from the
 profile/generation/epoch-bound write credential. Only the daemon invokes the
 private writer. No SQL/JSON patch, default Profile, implicit grant,
@@ -37,7 +37,7 @@ summary and checks carrying stable `id`, `status`, `reason` and `remediation`
 fields plus bounded diagnostic facts. Statuses are `ok`, `attention`, `problem`,
 `off` and `unknown`; the overall status can also be `incomplete`. Exit codes are
 0 for ok, 1 for attention, 2 for problem and 3 for incomplete. Paths, raw OS/IPC
-errors, commands, Profile values, Handoff bodies and credentials are not emitted.
+errors, commands, Profile values, session bodies and credentials are not emitted.
 Package inventory checks verify manifest metadata and file sizes, not content
 hashes. Hook and gate observations describe configuration, never achieved OS-level
 enforcement. An installed hook or MCP entry whose program no longer exists is a
@@ -49,9 +49,9 @@ optionally an explicitly addressed WSL distribution/user. It bounds subprocess t
 and output and re-emits only fixed redacted tokens. WSL verification needs a
 matching `precept` executable available to `wsl.exe`; the script never installs one.
 
-Preview methods `profile.preferences.list`, `profile.preferences.get`,
-`profile.handoff.get` and `profile.handoff.list {project}` (newest first, at most 50: task, objective's first line, branch, revision, saved time) are Operator-only, bounded and exact-scope/revision. They are
-not exposed to agents, OperatorWrite peers or MCP.
+Preview methods `profile.preferences.list` and `profile.preferences.get` are
+Operator-only, bounded and exact-scope/revision. They are not exposed to agents,
+OperatorWrite peers or MCP.
 
 `suggest_preference` carries `key`, `value`, `tags` and `origin`. `tags` is one to
 ten canonical tags, sorted with no repeats: lowercase letters (any script), digits
@@ -282,7 +282,7 @@ carry `written_on` (the current body; each history entry keeps its own) and
 `confirmed_on` (the last reaffirmation). Records kept before stamps existed
 have none; old evidence entries keep their hashes.
 
-A project's name is its identity: credentials, scoped preferences, Handoffs,
+A project's name is its identity: credentials, scoped preferences,
 work sessions, memory and evidence are keyed by it. Operator-write
 `project.relocate {name, root}` points a listed project (served or unavailable,
 typically after its folder moved) at another root, which must be the canonical
@@ -404,15 +404,13 @@ rule options, enabled state,
 tags, origin and source status per record. With `--with-memory` it also carries
 the served projects' memory (project, kind, title, body, pinned), cautions,
 lessons and attempts only; `--with-environment` adds this machine's environment
-notes. Export omits replaced and disputed notes. Handoffs are not carried.
+notes. Export omits replaced and disputed notes. Work sessions are not carried.
 `precept profile import FILE --preflight` is a
 read-only, redacted plan and needs no write grant. It reports source format/version,
 destination Profile binding/schema and commit watermark, every record's original
 `file_index` and planned action, duplicates/other skips, unserved projects,
-retired `environment`-scope omissions, Handoffs as not carried (with bounded
-destination counts and count completeness), environment-memory omission and
-per-note memory changes. It exposes no preference values, memory bodies, Handoff
-bodies, paths, credentials or raw errors. The plan is not a transaction: operation
+retired `environment`-scope omissions, environment-memory omission and
+per-note memory changes. It exposes no preference values, memory bodies, paths, credentials or raw errors. The plan is not a transaction: operation
 receipts are not readable by preflight, and apply-time authority/capacity/storage
 refusals remain authoritative.
 
@@ -435,7 +433,7 @@ schemas: there is no in-place migration, downgrade or fallback.
 
 Personal sync moves only confirmed `global` preferences, including disabled
 records, through manual encrypted files. It never carries project preferences,
-repository rules, memory, Handoffs, credentials, Desktop settings or local numeric
+repository rules, memory, work sessions, credentials, Desktop settings or local numeric
 preference ids. There is no listener, account, cloud service, folder watcher or
 automatic retry.
 
@@ -574,7 +572,7 @@ once removed, causing `precept-mcp` to return the unbound error on each call).
 In a linked worktree, briefings, `get_effective_context`, repository
 rules and contracts, HEAD/branch/worktree-clean facts and claim stamps come from
 the worktree's checkout—with `context.get` reporting `worktree {folder, branch}`
-(folder name only, no private path)—while memory, work sessions, handoffs,
+(folder name only, no private path)—while memory, work sessions,
 suggestions and grants remain shared on the project. Unbound, every tool answers
 that the folder is not part of a registered project (or linked Git worktree of
 one). Tool arguments cannot change scope. Each tool call reloads
@@ -590,7 +588,7 @@ folder and the same cwd fallback binds it. The entry is project-local and the
 `cwd` is derived by the daemon, never supplied by a tool call. Hooks still receive
 the project and root explicitly and read the session `cwd` from their input.
 
-Tools: `get_effective_context`, `explain_rule` and `get_handoff` (read-only), and `suggest_rule
+Tools: `get_effective_context` and `explain_rule` (read-only), and `suggest_rule
 {scope: project|personal, key, value, tags?, applies_to?, enforcement?,
 replaces?}`, which calls agent `preference.suggest`. With `replaces` (the id of a
 confirmed rule of that scope, from `get_effective_context`; else `NotFound`) the
@@ -796,15 +794,7 @@ state with item ids, kind, dependencies, owners and blocked reasons.
 `get_work_session` returns the full current record, including `rev`, for conflict
 recovery and cross-conversation resume. Operator `sessions.list {project}`
 returns every session and `sessions.delete {project, id}` removes one.
-Operator-write `sessions.handoff {project, id, task_id}` saves a session as a new
-Handoff through the ordinary reviewed write (`put_handoff`, expected absent, so
-a taken task id is `Conflict`): goal as objective, done items, summary and the
-reported decisions as completed, and non-done items as next action. Handoff text
-preserves each item's id, kind, state, dependencies, owner, blocked reason and
-`continues` target; validation entries carry the session's levels (below). The repository's revision, branch, state and worktree fingerprint are
-read by the daemon at that moment, never supplied by the caller. Like
-`profile.mutate`, a Handoff timeout is `OutcomeUnknown` because the write may
-already have committed; inspect the task id before retrying. Agent session calls
+Agent session calls
 are in the activity log as `session`.
 
 Project memory: `remember {kind, title, body, resolves?, replaces?}`, `recall
@@ -959,8 +949,7 @@ nothing.
 session with `get_work_session`, then bring it current with single-item
 `update_work_state` operations and its `expected_rev`, or record one with
 `start_session` (`goal`, structured `items`). Call `get_effective_context` again
-after compaction. It writes nothing itself: a Handoff stays the operator's
-write. On any error it prints nothing (fail-open); other vendors print nothing.
+after compaction. It writes nothing itself. On any error it prints nothing (fail-open); other vendors print nothing.
 
 `precept-hook --event prompt` reads the `prompt` field of `UserPromptSubmit`
 only for a supported harness in a served checkout.
@@ -978,7 +967,6 @@ persists them.
 | --- | --- | --- | --- |
 | `get_effective_context` | optional boolean `include_documents`; optional `selector` object | compatible confirmed preferences, effective repository contracts, explicit resolution status, bounded metadata and opt-in allowlisted documents | Read-only |
 | `explain_rule` | string `key`; optional `selector` | every rule of the key with outcome and reason | Read-only |
-| `get_handoff` | exact string `task_id` | saved task/revision and historical checks, current Git state and drift warnings | Read-only |
 | `suggest_rule` | `scope`, `key`, `value`, optional `tags`, `applies_to`, `enforcement`, `replaces` | the suggestion's id; never active until confirmed | A `suggested` record, where allowed and writes are on |
 | `start_session`, `update_work_state`, `close_session`, `get_work_session` | goal (optional with `continues_session`), structured `items` (with `continues`) and `constraints`; `resume_session_id` or `continues_session` with `expected_rev`; ordered single-item `operations` including `claim` (latest per check with `runs`), `decide` (with optional `supersedes`), `constrain` and `unconstrain`; required `expected_rev` for update/close/resume/continue; close `outcome` (`done`/`handover`), `summary` and final `claims`; session id | `start_session`, `close_session` and `get_work_session` return full session state including `rev`, claims with `level`, `runs` and `currency`, active/superseded decisions, `continues_session`/`continued_by`, `attached`, takeovers; `update_work_state` replies compactly with only `rev`, one line per change and warnings | Daemon-private session record, where allowed; a stale `expected_rev` is `Conflict` |
 | `remember`, `recall`, `reaffirm`, `dispute`, `forget` | kind, title, body and optional ids of the note replaced or attempt resolved; query/kind/`mine`/`since_ms`/`upkeep` or note id alone; note id and optional basis or reason as appropriate | the note(s), index lines, upkeep index (id + reason) or status | Daemon-private project memory, where allowed (`recall` counts recalls; fetch by id and `upkeep` do not; agent `forget` is recoverable for 14 days) |
@@ -1068,7 +1056,7 @@ agents cannot call any of them.
 
 The daemon keeps an in-memory log of agent requests for the operator (the newest
 500 events, emptied on restart, never written to disk): `precept-mcp` starting
-(`daemon.health`), `context.get` and `handoff.get` with their project, arrival
+(`daemon.health`) and `context.get` with their project, arrival
 (`mcp`), duration and outcome code, plus refused handshakes without a
 project. A context read records only counts (preferences, contracts, documents)
 and the contract-resolution status. Never values, selectors, task ids, paths,
@@ -1092,7 +1080,7 @@ their own server logs. Stdout stays protocol-only.
 Implemented protocol subsets include initialize/initialized, ping, tools/list,
 tools/call, prompts/list and prompts/get for 2025-11-25, plus the 2026-07-28
 stateless per-request metadata mode. Every tool carries MCP `annotations`.
-`get_effective_context`, `explain_rule`, `get_handoff`, `recall` and
+`get_effective_context`, `explain_rule`, `recall` and
 `get_work_session` advertise `readOnlyHint: true`. Recall searches may count
 usage, so `recall` advertises `idempotentHint: false`. Additive and read tools
 advertise `destructiveHint: false`, and all tools advertise `openWorldHint: false`. The
@@ -1106,20 +1094,11 @@ project and its granted agent capability. Independent Rust
 process tests cover both supported versions, malformed calls, notifications and
 project-bound negative cases. Historical client/model trials are separate evidence.
 
-## Handoff evidence
+## Profile schema and claim evidence
 
-Only the fresh Profile v1 schema is accepted. There is no legacy reader, migration
-or nullable-column upgrade at startup. Operator Handoff put requires explicit
-expected-absent or exact revision and a bounded typed file. Saved objective,
-completed work, next action, validation JSON and snapshot remain historical.
-Recognized check states are PASS/FAIL/SKIPPED/NOT_RUN; a saved PASS is not current PASS.
-`sessions.handoff` writes a session's levels as validation entries `{check,
-status, level, …stamp}`: claims (`reported`, with reason, scope, item, by,
-reverifies and ran_on), rule checks at close (`verified`; PASS, FAIL or NOT_RUN when
-unavailable), gate denials (`enforced`, PASS: the rule held for the calls the
-hook mediated, with `denied`) and the daemon's session requests (`observed`,
-with `counts`), bounded to the validation size with the rest counted as
-omitted; constraints go into the next action.
+Only the fresh Profile v3 schema (`PRAGMA user_version=3`) is accepted. There is
+no legacy reader, migration or nullable-column upgrade at startup. Recognized
+check states are PASS/FAIL/SKIPPED/NOT_RUN; a recorded PASS is not a current PASS.
 
 Fingerprint v1 detects bounded content drift alongside separate
 HEAD/branch/dirty warnings. It stores a digest rather than
@@ -1155,7 +1134,7 @@ explicit inputs; project, task and request data never appear in argv.
   `precept_ipc::operator::CONTROL_METHODS` Operator read/control allowlist, including
   Profile review, project/integration reads, `rules.lint`, import, personal-sync
   control/preview and session/memory reads), `mutate` (one OperatorWrite `Mutation`), `project_write`
-  (`project.add|register|relocate|remove`, `sessions.handoff`, and personal-sync
+  (`project.add|register|relocate|remove` and personal-sync
   init/pair/trust/revoke/rotate/reset/export/abort/apply), `health` (daemon health with the Operator
   credential, for the GUI's live WSL status) or `cancel` (abandon an in-flight id;
   no reply of its own). Anything else is `Unsupported`/`InvalidRequest`. There is

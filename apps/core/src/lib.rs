@@ -46,9 +46,6 @@ pub const STARTER_TAGS: &[&str] = &[
     "style", "testing", "git", "tooling", "docs", "security", "language", "review",
 ];
 pub const MAX_ROWS: usize = 10_000;
-pub fn valid_task(task: &str) -> bool {
-    !task.trim().is_empty() && task.chars().count() <= 120 && !task.chars().any(char::is_control)
-}
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Health {
@@ -151,20 +148,9 @@ pub struct RepositoryRule {
     pub guards: u64,
 }
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-pub struct Handoff {
-    pub project: String,
-    pub task_id: String,
-    pub objective: String,
-    pub next_action: String,
-    pub validation: Vec<Value>,
-    pub resume_warnings: Vec<String>,
-    pub current_repository: Value,
-}
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Project {
     pub name: String,
     pub context: Context,
-    pub handoff: Option<Handoff>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Snapshot {
@@ -246,7 +232,6 @@ impl Snapshot {
             if !seen.insert(&p.name)
                 || p.context.preferences.len() > MAX_ROWS
                 || p.name != p.context.project
-                || p.handoff.as_ref().is_some_and(|h| h.project != p.name)
                 || p.context
                     .preferences
                     .iter()
@@ -275,7 +260,6 @@ pub enum Phase {
 pub struct ReadRequest {
     pub epoch: u64,
     pub project: Option<String>,
-    pub task: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -284,15 +268,13 @@ pub enum Section {
     Projects,
     /// Preferences & contracts: what agents receive for the project.
     Rules,
-    Handoff,
     Diagnostics,
 }
 impl Section {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 4] = [
         Self::Dashboard,
         Self::Projects,
         Self::Rules,
-        Self::Handoff,
         Self::Diagnostics,
     ];
     pub fn label(self) -> &'static str {
@@ -300,7 +282,6 @@ impl Section {
             Self::Dashboard => "Dashboard",
             Self::Projects => "Projects",
             Self::Rules => "Preferences & contracts",
-            Self::Handoff => "Handoff",
             Self::Diagnostics => "Diagnostics",
         }
     }
@@ -387,11 +368,6 @@ pub struct Model {
     pub assess: assess::AssessPage,
     /// How each rule of the selected project resolves (the Rules page).
     pub resolution: resolution::Resolution,
-    /// The selected project's saved Handoffs (`profile.handoff.list`), with
-    /// the project they were read for.
-    pub handoff_list: Option<(String, Vec<precept_core::operator::HandoffSummary>)>,
-    /// Request epoch when `handoff_list` was last loaded.
-    pub handoff_list_epoch: Option<u64>,
     /// Registered WSL distributions (`None` until listed on this page).
     pub distributions: Option<Result<Vec<String>, &'static str>>,
     /// Per-distribution observed daemon state from discovery checks.
@@ -485,7 +461,6 @@ pub struct Model {
     /// The tag-colors panel is open.
     pub tag_colors_open: bool,
     pub live: bool,
-    pub task_id: String,
     pub page: usize,
     pub permission_denied: bool,
     /// Reason of the last failed read (a fixed string, e.g. a `wsl_status` value).
@@ -494,6 +469,5 @@ pub struct Model {
     /// yet connected). Display only: never part of an Operator guard, so it can
     /// not invalidate an uncertain request's identical retry.
     pub wsl_link: Option<&'static str>,
-    pub queried_task: String,
     pub selected_project: Option<String>,
 }

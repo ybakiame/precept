@@ -66,23 +66,8 @@ fn themes_and_language_preserve_scope_and_untranslated_evidence() {
     app.wait_for("主题集").unwrap();
     app.press_key("alt+1").unwrap();
     app.wait_for("有效上下文").unwrap();
-    app.press_key("alt+4").unwrap();
-    app.wait_for("synthetic-alpha").unwrap();
-    app.press("展开证据").unwrap();
-    assert!(app.screen().texts().iter().any(|s| s.contains("record-id")));
     app.press_key("mod+l").unwrap();
-    app.wait_for("Recorded objective").unwrap();
-    app.wait_for("synthetic-alpha").unwrap();
-    app.press_key("alt+1").unwrap();
+    app.wait_for("Effective context").unwrap();
     app.press("Current workspace beta").unwrap();
-    app.press_key("alt+4").unwrap();
-    app.wait_for("No task selected. Open the live Handoff page for an exact lookup.")
-        .unwrap();
-    assert!(
-        !app.screen()
-            .texts()
-            .iter()
-            .any(|s| s.contains("synthetic-alpha"))
-    );
     assert!(app.screen().clipboard().is_none());
 }

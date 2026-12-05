@@ -71,7 +71,6 @@ pub fn App() -> impl IntoElement {
                 precept_ui_core::Section::Dashboard
             }
             "rules" | "preferences" => precept_ui_core::Section::Rules,
-            "handoff" => precept_ui_core::Section::Handoff,
             "diagnostics" => precept_ui_core::Section::Diagnostics,
             _ => precept_ui_core::Section::Dashboard,
         };
@@ -108,7 +107,6 @@ pub fn App() -> impl IntoElement {
                 }
             }
         }
-        initial.task_id = inputs.task_id.unwrap_or_default();
         initial.selected_project = inputs.project;
     }
     initial.dark = initial.color_mode != precept_ui_core::appearance::ColorMode::Light;

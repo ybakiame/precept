@@ -12,28 +12,25 @@ mod support;
 
 use precept_core::operator::Channel;
 use precept_ipc::{Access, Error};
-use precept_write::{Command, Expected, Request, Scope, Snapshot};
+use precept_write::{Command, Expected, Request, Scope};
 use serde_json::{Value, json};
 use std::{
     fs, thread,
     time::{Duration, Instant},
 };
 use support::*;
-fn handoff(project: &str, expected: Expected) -> Command {
-    Command::PutHandoff {
-        project: project.into(),
-        task_id: "shared".into(),
-        objective: "synthetic objective".into(),
-        completed: String::new(),
-        next_action: "inspect".into(),
-        validation_json: "[]".into(),
-        snapshot: Snapshot {
-            base_sha: String::new(),
-            branch: String::new(),
-            state: "unknown".into(),
-            fingerprint: None,
+/// A project-scoped suggestion: the write a project's scope check admits.
+fn project_suggest(project: &str) -> Command {
+    Command::SuggestPreference {
+        rule: Default::default(),
+        scope: Scope::Project {
+            name: project.into(),
         },
-        expected,
+        key: "synthetic-project-key".into(),
+        value: "synthetic-project-value".into(),
+        tags: vec!["test".into()],
+        origin: precept_core::operator::Origin::Agent,
+        expected: Expected::Absent,
     }
 }
 fn request(b: &precept_write::Binding, op: &str, command: Command) -> Value {

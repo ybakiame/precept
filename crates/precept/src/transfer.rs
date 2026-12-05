@@ -3,7 +3,6 @@
 //! operator reads and the reviewed write path: import only ever creates
 //! suggestions, which the operator confirms again. Project memory travels only
 //! when asked for (this machine's environment notes only when asked for too).
-//! Handoffs are not carried.
 
 mod export;
 mod format;

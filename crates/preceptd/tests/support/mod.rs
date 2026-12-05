@@ -44,7 +44,6 @@ pub fn logical(path: &Path) -> Vec<u8> {
         "SELECT * FROM acp_profile",
         "SELECT * FROM projects ORDER BY name",
         "SELECT * FROM preferences ORDER BY id",
-        "SELECT * FROM handoffs ORDER BY project,task_id",
         "SELECT * FROM acp_receipts ORDER BY commit_sequence",
         "SELECT * FROM acp_review_decisions ORDER BY id",
     ] {

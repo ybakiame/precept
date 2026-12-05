@@ -40,7 +40,6 @@ fn execute_action(model: Signal<Model>, action: PaletteAction) {
         PaletteAction::GoPage(dest) => match dest {
             PaletteDestination::Dashboard => shell::go(model, shell::Destination::Dashboard),
             PaletteDestination::Sessions => shell::go(model, shell::Destination::Sessions),
-            PaletteDestination::Handoff => shell::go(model, shell::Destination::Handoff),
             PaletteDestination::Assess => shell::go(model, shell::Destination::Assess),
             PaletteDestination::Memory => shell::go(model, shell::Destination::Memory),
             PaletteDestination::Review => shell::go(model, shell::Destination::Review),

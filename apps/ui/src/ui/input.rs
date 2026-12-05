@@ -18,7 +18,6 @@ pub struct Input {
     value: ValueFn,
     on_change: Option<ChangeFn>,
     on_submit: Option<ChangeFn>,
-    on_focus: Option<Rc<dyn Fn()>>,
     placeholder: Option<Rc<dyn Fn() -> SharedString>>,
     disabled: StateFn,
     invalid: StateFn,
@@ -41,7 +40,6 @@ pub fn input(model: Signal<Model>, label: impl Into<SharedString>) -> Input {
         value: Rc::new(String::new),
         on_change: None,
         on_submit: None,
-        on_focus: None,
         placeholder: None,
         disabled: Rc::new(|| false),
         invalid: Rc::new(|| false),
@@ -88,11 +86,6 @@ impl Input {
     /// Called with the text on Return / submit.
     pub fn on_submit(mut self, on_submit: impl Fn(&str) + 'static) -> Self {
         self.on_submit = Some(Rc::new(on_submit));
-        self
-    }
-    /// Called when the field takes focus.
-    pub fn on_focus(mut self, on_focus: impl Fn() + 'static) -> Self {
-        self.on_focus = Some(Rc::new(on_focus));
         self
     }
     /// Hint text shown while empty.
@@ -280,9 +273,6 @@ impl IntoElement for Input {
         };
         if let Some(submit) = submit {
             field = field.on_submit(move |v: &str| submit(v));
-        }
-        if let Some(focused) = self.on_focus {
-            field = field.on_focus(move || focused());
         }
         if let Some(placeholder) = self.placeholder {
             field = field.placeholder(move || placeholder().to_string());

@@ -5,7 +5,6 @@ pub mod brand_preview;
 pub(crate) mod builtins;
 pub(crate) mod connection;
 pub(crate) mod doctor;
-pub(crate) mod handoff;
 pub(crate) mod memory;
 pub(crate) mod onboarding;
 pub(crate) mod overview;
@@ -24,7 +23,6 @@ pub(crate) mod tags;
 pub(crate) mod updates;
 
 use crate::*;
-use handoff::handoff;
 use overview::{attention_section, daemon, dashboard};
 use precept_ui_core::Section;
 use precept_ui_core::i18n::Msg;
@@ -75,18 +73,6 @@ enum PageKey {
             Option<String>,
         ),
     },
-    Handoff {
-        phase: Phase,
-        data: usize,
-        project: Option<String>,
-        task: String,
-        queried: String,
-        saved: Option<(String, Vec<precept_ui_core::operator::HandoffSummary>)>,
-        locale: precept_ui_core::i18n::Locale,
-        live: bool,
-        epoch: u64,
-        status: StatusKey,
-    },
     Dashboard {
         phase: Phase,
         data: usize,
@@ -95,7 +81,6 @@ enum PageKey {
         live: bool,
         profile_selected: bool,
         target: precept_ui_core::connection::Target,
-        queried: String,
         review_count: Option<i64>,
         review_top: Option<(i64, String)>,
         memory_attention: (Option<String>, usize, usize),
@@ -104,7 +89,6 @@ enum PageKey {
             Option<Vec<precept_ui_core::work::WorkSession>>,
             Option<String>,
         ),
-        handoffs: Option<(String, Vec<precept_ui_core::operator::HandoffSummary>)>,
         onboarding: (bool, precept_ui_core::OnboardingStep),
         agents_levels: Box<AgentLevelsKey>,
         status: StatusKey,
@@ -128,7 +112,7 @@ pub(crate) static PAGE_BUILDS: std::sync::Mutex<std::collections::BTreeMap<Strin
     std::sync::Mutex::new(std::collections::BTreeMap::new());
 
 /// The current section's page, rebuilt only when what it shows changes. On
-/// Rules, Dashboard and Handoff, unrelated updates (e.g. a busy
+/// Rules and Dashboard, unrelated updates (e.g. a busy
 /// flag or background read on another tab) never rebuild the page.
 pub(crate) fn section_page(model: Signal<Model>) -> impl IntoElement {
     let key = computed(move || {
@@ -161,19 +145,6 @@ pub(crate) fn section_page(model: Signal<Model>) -> impl IntoElement {
                 live: m.live,
                 resolution: (m.resolution.data.clone(), m.resolution.error.clone()),
             }
-        } else if m.section == Section::Handoff && m.phase == Phase::Ready {
-            PageKey::Handoff {
-                phase: m.phase.clone(),
-                data,
-                project: m.selected_project.clone(),
-                task: m.task_id.clone(),
-                queried: m.queried_task.clone(),
-                saved: m.handoff_list.clone(),
-                locale: m.locale,
-                live: m.live,
-                epoch: m.epoch,
-                status,
-            }
         } else if m.section == Section::Dashboard {
             PageKey::Dashboard {
                 phase: m.phase.clone(),
@@ -183,7 +154,6 @@ pub(crate) fn section_page(model: Signal<Model>) -> impl IntoElement {
                 live: m.live,
                 profile_selected: m.profile_info.as_ref().is_some_and(|i| i.selected),
                 target: m.connection.target,
-                queried: m.queried_task.clone(),
                 review_count: m.review_count,
                 review_top: m
                     .operator
@@ -200,7 +170,6 @@ pub(crate) fn section_page(model: Signal<Model>) -> impl IntoElement {
                     m.sessions.list.clone(),
                     m.sessions.error.clone(),
                 ),
-                handoffs: m.handoff_list.clone(),
                 onboarding: (m.onboarding_open, m.onboarding_step),
                 agents_levels: Box::new(AgentLevelsKey {
                     project: m.agents.project.clone(),
@@ -241,7 +210,7 @@ pub(crate) fn section_page(model: Signal<Model>) -> impl IntoElement {
     })
 }
 
-/// The current section's page (Dashboard, Preferences, Handoff, Diagnostics).
+/// The current section's page (Dashboard, Preferences, Diagnostics).
 pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
     #[cfg(test)]
     {
@@ -282,12 +251,8 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
         }
         return body.child(preferences(model));
     }
-    if current.section == Section::Handoff {
-        return body.child(handoff(model));
-    }
     let title = match current.section {
         Section::Dashboard => "Selected project / repository snapshot",
-        Section::Handoff => current.word(Msg::ResumeSummary),
         _ => current.word(Msg::Diagnostics),
     };
     body.child(card(model, title, current.visible_lines()))

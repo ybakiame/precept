@@ -4,7 +4,7 @@
 #[allow(dead_code)] // Shared harness; this suite uses part of it.
 mod support;
 use precept_core::operator::{Channel, Origin};
-use precept_write::{Binding, Command, Expected, Scope, Snapshot};
+use precept_write::{Binding, Command, Expected, Scope};
 use serde_json::{Value, json};
 use support::*;
 
@@ -158,7 +158,6 @@ fn export_then_import_moves_preferences_as_suggestions_and_replays() {
     assert_eq!(report["preferences"][0]["action"], "suggest");
     assert_eq!(report["preferences"][1]["skip_reason"], "status");
     assert_eq!(report["preferences"][2]["skip_reason"], "not_served");
-    assert_eq!(report["omitted"]["handoffs"]["carried"], 0);
     assert!(records(&bare, Scope::Global).is_empty());
     let (ok, out) = cli(
         &bare,
@@ -211,14 +210,9 @@ fn export_then_import_moves_preferences_as_suggestions_and_replays() {
                 "precept-profile-export"
             );
             assert_eq!(out["preflight"]["source"]["version"], 3);
-            assert_eq!(out["preflight"]["destination"]["schema"], "Version1");
+            assert_eq!(out["preflight"]["destination"]["schema"], "Version3");
             assert_eq!(
                 out["preflight"]["consistency"]["preflight_rechecked_before_apply"],
-                true
-            );
-            assert_eq!(out["preflight"]["omitted"]["handoffs"]["carried"], 0);
-            assert_eq!(
-                out["preflight"]["omitted"]["handoffs"]["destination_count_complete"],
                 true
             );
             assert_eq!(out["preflight"]["memory"]["environment"]["omitted"], true);
@@ -485,27 +479,6 @@ fn preflight_reports_every_omission_and_conflict_without_confirming() {
         .unwrap();
     // An exact duplicate in any destination status is a conflict.
     suggest(&f, &b, "existing", Scope::Global, "confirmed-key");
-    f.daemon
-        .mutate(
-            &b,
-            "existing-memory",
-            Command::PutHandoff {
-                project: "alpha".into(),
-                task_id: "saved".into(),
-                objective: "private-handoff-body".into(),
-                completed: String::new(),
-                next_action: "inspect".into(),
-                validation_json: "[]".into(),
-                snapshot: Snapshot {
-                    base_sha: String::new(),
-                    branch: String::new(),
-                    state: "unknown".into(),
-                    fingerprint: None,
-                },
-                expected: Expected::Absent,
-            },
-        )
-        .unwrap();
     let agent = f.daemon.credential("agent-alpha.cap");
     f.daemon
         .call(
@@ -590,7 +563,7 @@ fn preflight_reports_every_omission_and_conflict_without_confirming() {
     assert_eq!(out["skipped"].as_array().unwrap().len(), 9);
     assert_eq!(out["memory"]["alpha"], json!({"corrected":1,"added":1}));
     let report = &out["preflight"];
-    assert_eq!(report["destination"]["schema"], "Version1");
+    assert_eq!(report["destination"]["schema"], "Version3");
     assert_eq!(report["destination"]["write_enabled"], true);
     assert!(report["consistency"]["watermark"].is_u64());
     assert_eq!(
@@ -600,11 +573,6 @@ fn preflight_reports_every_omission_and_conflict_without_confirming() {
     assert_eq!(
         report["omitted"]["environment_scope"]["file_indexes"],
         json!([0])
-    );
-    assert_eq!(report["omitted"]["handoffs"]["destination_listed"], 1);
-    assert_eq!(
-        report["omitted"]["handoffs"]["destination_count_complete"],
-        true
     );
     assert_eq!(report["unserved_projects"], json!(["gamma"]));
     assert_eq!(report["memory"]["environment"]["included_count"], 1);
@@ -644,12 +612,7 @@ fn preflight_reports_every_omission_and_conflict_without_confirming() {
         assert_eq!(report["preferences"][index]["skip_reason"], reason);
     }
     let redacted = serde_json::to_string(&out).unwrap();
-    for private in [
-        "private-value",
-        "private-handoff",
-        "private-environment",
-        "old-private",
-    ] {
+    for private in ["private-value", "private-environment", "old-private"] {
         assert!(!redacted.contains(private), "report leaked {private}");
     }
     assert!(!redacted.contains(&f.temp.path().to_string_lossy().to_string()));
@@ -687,15 +650,6 @@ fn preflight_reports_every_omission_and_conflict_without_confirming() {
     assert_eq!(replay["suggested"], 0);
     assert_eq!(records(&f, Scope::Global).len(), 2);
     assert_eq!(confirmations(), 0);
-    assert_eq!(
-        f.daemon
-            .control("profile.handoff.list", json!({"project":"alpha"}))
-            .unwrap()["handoffs"]
-            .as_array()
-            .unwrap()
-            .len(),
-        1
-    );
 
     // Only an exact operator review of the imported revision confirms it.
     let queue = f

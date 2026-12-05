@@ -55,7 +55,7 @@ After a verified fix, update the same note or record a `lesson` that states the 
 
 When the developer corrects a belief in a note, replace it with `remember` and `replaces`, or `dispute` it right away if the correction is unsettled.
 
-Never include secrets, credentials, raw conversations, private paths, preference values, or Handoff bodies. Use project memory only where the operator allows Agent writes. If memory writes are unavailable, record the blocker in the work session and tell the operator instead of retrying the write.";
+Never include secrets, credentials, raw conversations, private paths or preference values. Use project memory only where the operator allows Agent writes. If memory writes are unavailable, record the blocker in the work session and tell the operator instead of retrying the write.";
 
 const VERIFICATION_HONESTY_BODY: &str = "\
 # Honest verification reporting

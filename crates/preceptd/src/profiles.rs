@@ -129,12 +129,6 @@ struct PreferenceGet {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct HandoffGet {
-    project: String,
-    task_id: String,
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct ReviewQueueParams {
     scope: Scope,
     after_id: i64,

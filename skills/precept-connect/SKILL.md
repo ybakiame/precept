@@ -44,7 +44,6 @@ serves nothing outside a registered project. Its tools:
 - `get_effective_context`: the rules that apply here. Call it before planning or
   editing, and again after the conversation was compacted.
 - `explain_rule`: why a rule applies or not.
-- `get_handoff`: resume saved work by task id.
 - Where the developer allowed agent writes: `suggest_rule`, the work-session
   tools (`start_session`, `update_work_state`, `close_session`) and project
   memory (`remember`, `recall`, `reaffirm`, `forget`).

@@ -89,7 +89,7 @@ fn status_details(model: Signal<Model>) -> impl IntoElement {
 
 fn sidebar_key(d: Destination) -> Destination {
     match d {
-        Destination::Handoff | Destination::Assess => Destination::Sessions,
+        Destination::Assess => Destination::Sessions,
         other => other,
     }
 }
@@ -315,7 +315,7 @@ pub(crate) fn target_words(m: &Model) -> String {
 
 pub(super) fn sidebar(model: Signal<Model>) -> impl IntoElement {
     use Destination::*;
-    // Workspace: Overview, Review, Rules, Activity (Sessions / Handoff / Assess), and Memory.
+    // Workspace: Overview, Review, Rules, Activity (Sessions / Assess), and Memory.
     let work = [
         (Dashboard, icons::section_path(Section::Dashboard)),
         (Review, icons::REVIEW),

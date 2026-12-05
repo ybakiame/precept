@@ -1,4 +1,4 @@
-//! Exact fresh Rust-native Profile v1; verification never mutates database data.
+//! Exact fresh Rust-native Profile v3; verification never mutates database data.
 use crate::{Error, Result};
 use rusqlite::{Connection, types::Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -9,6 +9,9 @@ thread_local! {
     pub(crate) static VERIFY_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// The one Profile schema this release line reads and writes
+/// (`PRAGMA user_version`).
+pub const VERSION: i64 = 3;
 pub const PROFILE: &str = r#"CREATE TABLE acp_profile (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     profile_id TEXT NOT NULL
@@ -78,21 +81,6 @@ pub(crate) fn stored_tags(raw: &str) -> Option<Vec<String>> {
 }
 pub const PREFS_LOOKUP: &str = r#"CREATE INDEX prefs_lookup
     ON preferences(scope, project, status, pref_key)"#;
-pub const HANDOFFS: &str = r#"CREATE TABLE handoffs (
-    project TEXT NOT NULL REFERENCES projects(name) ON DELETE RESTRICT,
-    task_id TEXT NOT NULL CHECK (length(task_id) BETWEEN 1 AND 120),
-    objective TEXT NOT NULL CHECK (length(objective) BETWEEN 1 AND 4000),
-    base_sha TEXT NOT NULL,
-    branch TEXT NOT NULL,
-    worktree_state TEXT NOT NULL,
-    worktree_fingerprint TEXT,
-    completed TEXT NOT NULL CHECK (length(completed) <= 8000),
-    next_action TEXT NOT NULL CHECK (length(next_action) BETWEEN 1 AND 4000),
-    validation_json TEXT NOT NULL CHECK (length(validation_json) <= 16000),
-    revision INTEGER NOT NULL CHECK (revision > 0),
-    updated_at TEXT NOT NULL,
-    PRIMARY KEY (project, task_id)
-)"#;
 pub const RECEIPTS: &str = r#"CREATE TABLE acp_receipts (
     operation_id TEXT NOT NULL PRIMARY KEY
       CHECK (length(operation_id) BETWEEN 1 AND 64),
@@ -103,12 +91,11 @@ pub const RECEIPTS: &str = r#"CREATE TABLE acp_receipts (
     result_json TEXT NOT NULL
       CHECK (length(result_json) BETWEEN 1 AND 65536)
 )"#;
-pub const DDL: [&str; 8] = [
+pub const DDL: [&str; 7] = [
     PROFILE,
     PROJECTS,
     PREFERENCES,
     PREFS_LOOKUP,
-    HANDOFFS,
     RECEIPTS,
     REVIEW_DECISIONS,
     REVIEW_LOOKUP,
@@ -168,39 +155,6 @@ pub fn operation_valid(s: &str) -> bool {
         && s.len() <= 64
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
-}
-pub fn validation_valid(s: &str) -> bool {
-    fn safe(v: &serde_json::Value) -> bool {
-        match v {
-            serde_json::Value::String(s) => !s.contains('\0'),
-            serde_json::Value::Array(a) => a.iter().all(safe),
-            serde_json::Value::Object(o) => o.iter().all(|(k, v)| !k.contains('\0') && safe(v)),
-            _ => true,
-        }
-    }
-    text(s, 16000, true)
-        && serde_json::from_str::<serde_json::Value>(s)
-            .ok()
-            .is_some_and(|v| {
-                safe(&v)
-                    && v.as_array().is_some_and(|a| {
-                        a.iter().all(|v| {
-                            v.as_object().is_some_and(|o| {
-                                o.get("check").is_some_and(serde_json::Value::is_string)
-                                    && matches!(
-                                        o.get("status").and_then(serde_json::Value::as_str),
-                                        Some("PASS" | "FAIL" | "SKIPPED" | "NOT_RUN")
-                                    )
-                            })
-                        })
-                    })
-            })
-}
-pub fn snapshot_valid(sha: &str, branch: &str, state: &str, fp: Option<&str>) -> bool {
-    (sha.is_empty() || hex(sha, 40) || hex(sha, 64))
-        && text(branch, 1024, false)
-        && ["clean", "dirty", "unknown"].contains(&state)
-        && fp.is_none_or(|s| hex(s, 64))
 }
 /// Rust-generated UTC timestamp; no SQLite clock or external process.
 pub fn timestamp() -> Result<String> {
@@ -297,7 +251,7 @@ pub fn inspect(db: &Connection) -> Result<()> {
     let version: i64 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .map_err(|_| Error::IncompatibleSchema)?;
-    if version != 1 {
+    if version != VERSION {
         return Err(Error::UnsupportedVersion);
     }
     let mut expected: BTreeMap<String, (String, Option<String>)> = DDL
@@ -313,7 +267,6 @@ pub fn inspect(db: &Connection) -> Result<()> {
     for n in [
         "sqlite_autoindex_projects_1",
         "sqlite_autoindex_projects_2",
-        "sqlite_autoindex_handoffs_1",
         "sqlite_autoindex_acp_receipts_1",
         "sqlite_autoindex_acp_receipts_2",
     ] {
@@ -497,31 +450,6 @@ pub fn verify(db: &Connection) -> Result<Metadata> {
             pref_rev,
         );
     }
-    for r in rows(
-        db,
-        "SELECT project,task_id,objective,base_sha,branch,worktree_state,worktree_fingerprint,completed,next_action,validation_json,revision,updated_at FROM handoffs",
-    )? {
-        let project = string(&r[0])?;
-        valid(name_valid(project))?;
-        let task = str_valid(&r[1], 120, true)?;
-        str_valid(&r[2], 4000, true)?;
-        str_valid(&r[7], 8000, false)?;
-        str_valid(&r[8], 4000, true)?;
-        let fp = if r[6] == Value::Null {
-            None
-        } else {
-            Some(string(&r[6])?)
-        };
-        valid(
-            snapshot_valid(string(&r[3])?, string(&r[4])?, string(&r[5])?, fp)
-                && validation_valid(string(&r[9])?)
-                && timestamp_valid(string(&r[11])?),
-        )?;
-        live.insert(
-            ("handoff".into(), project.into(), task.into()),
-            positive(&r[10])?,
-        );
-    }
     let mut history: BTreeMap<(String, String, String), RecordVersion> = BTreeMap::new();
     let mut receipts_by_seq: Vec<Receipt> = Vec::new();
     // (receipt, preference, revision) steps a write passed over: each must be
@@ -573,11 +501,6 @@ pub fn verify(db: &Connection) -> Result<Metadata> {
                     )?;
                     max_id = max_id.max(id);
                 }
-                "handoff" => valid(
-                    name_valid(&version.project)
-                        && text(&version.record_id, 120, true)
-                        && !version.deleted,
-                )?,
                 _ => return Err(Error::InvalidRecord),
             }
             let wanted = if let Some(last) = history.get(&key) {

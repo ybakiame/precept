@@ -42,10 +42,7 @@ fn cancel_invalidates_pending_results_and_detail_follows_visible_scope() {
 }
 #[test]
 fn delayed_responses_cannot_restore_scope_or_revoked_authority() {
-    let mut fixture = Snapshot::fixture();
-    for p in &mut fixture.projects {
-        p.handoff = None;
-    }
+    let fixture = Snapshot::fixture();
     let mut m = Model::fixture();
     m.live = true;
     m.select(0);
@@ -64,45 +61,19 @@ fn delayed_responses_cannot_restore_scope_or_revoked_authority() {
     assert!(m.permission_denied && m.project().is_none());
     assert_eq!(m.last_read_ms, Some(20));
     let restarting = m.begin_read().unwrap();
-    m.task_id = "invalid\n".into();
-    assert!(m.begin_read().is_err());
-    assert!(!m.complete_read(&restarting, Ok(fixture.clone()), 50));
-    assert_eq!(m.phase, Phase::Error);
-    m.task_id.clear();
     let restarted = m.begin_read().unwrap();
+    assert!(!m.complete_read(&restarting, Ok(fixture.clone()), 50));
     assert!(m.complete_read(&restarted, Ok(fixture.clone()), 60));
     assert_eq!(m.project().unwrap().name, "beta");
 }
 #[test]
-fn rapid_exact_task_lookups_ignore_older_success_and_error() {
-    let mut m = Model::fixture();
-    m.select(0);
-    m.live = true;
-    m.task_id = "older".into();
-    let older = m.begin_read().unwrap();
-    m.task_id = "newest".into();
-    let newest = m.begin_read().unwrap();
-    let mut snapshot = Snapshot::fixture();
-    snapshot.projects[0].handoff.as_mut().unwrap().task_id = "newest".into();
-    assert!(m.complete_read(&newest, Ok(snapshot), 1));
-    assert!(!m.complete_read(&older, Err("Permission denied"), 2));
-    assert!(!m.complete_read(&older, Ok(Snapshot::fixture()), 3));
-    assert_eq!(m.queried_task, "newest");
-    assert_eq!(
-        m.project().unwrap().handoff.as_ref().unwrap().task_id,
-        "newest"
-    );
-    assert!(!m.permission_denied);
-}
-#[test]
-fn unexpected_scope_task_and_not_ready_fail_closed() {
+fn unexpected_scope_and_not_ready_fail_closed() {
     let mut m = Model::fixture();
     m.live = true;
     m.select(0);
-    m.task_id = "missing".into();
     let request = m.begin_read().unwrap();
     assert!(m.complete_read(&request, Ok(Snapshot::fixture()), 1));
-    assert!(m.project().is_none());
+    assert!(m.project().is_some());
     let request = m.begin_read().unwrap();
     let mut snapshot = Snapshot::fixture();
     snapshot.projects.remove(0);
@@ -113,25 +84,8 @@ fn unexpected_scope_task_and_not_ready_fail_closed() {
     assert!(snapshot.validate().is_err());
 }
 #[test]
-fn pages_bound_historical_evidence_and_sanitize_display_and_copy() {
+fn diagnostics_filter_and_project_paging() {
     let mut m = Model::fixture();
-    let mut snapshot = Snapshot::fixture();
-    let h = snapshot.projects[0].handoff.as_mut().unwrap();
-    h.validation = (0..100)
-        .map(|i| serde_json::json!({"index":i,"text":"x".repeat(1000)}))
-        .collect();
-    h.objective = "unsafe\u{1b}[2J".into();
-    m.receive(Ok(snapshot));
-    m.set_section(Section::Handoff);
-    assert!(!m.visible_lines().join("\n").contains("\u{1b}"));
-    assert!(!m.visible_lines().join("\n").contains("\"index\""));
-    // At most 20 checks, each one bounded line, never raw JSON.
-    assert!(m.visible_lines().len() <= 48);
-    assert!(
-        m.visible_lines()
-            .iter()
-            .all(|line| line.chars().count() < 550)
-    );
     m.set_section(Section::Diagnostics);
     for section in Section::ALL {
         m.set_section(section);
@@ -142,11 +96,6 @@ fn pages_bound_historical_evidence_and_sanitize_display_and_copy() {
 fn states_selection_filter_and_unknown_evidence() {
     let mut m = Model::fixture();
     assert_eq!(m.phase, Phase::Ready);
-    assert!(
-        m.detail_lines()
-            .iter()
-            .any(|s| s.contains("Fingerprint: Unavailable"))
-    );
     m.next();
     assert_eq!(m.project().unwrap().name, "beta");
     m.select(99);
@@ -194,11 +143,6 @@ fn ten_thousand_rows_filter_and_selection() {
 }
 #[test]
 fn input_bounds_pages_and_permission_fail_closed() {
-    for invalid in ["", " ", "task\nnext", "\u{1b}[2J"] {
-        assert!(!valid_task(invalid));
-    }
-    assert!(!valid_task(&"x".repeat(121)));
-    assert!(valid_task("task / 'quoted' 中文"));
     let mut m = Model::fixture();
     m.page_by(isize::MAX);
     assert_eq!(m.page, 0);

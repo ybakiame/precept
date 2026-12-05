@@ -5,7 +5,7 @@ mod creation;
 mod decisions;
 mod failures;
 mod identity_recovery;
-mod replay_handoff;
+mod replay;
 mod support;
 mod validation_security;
 mod verification;

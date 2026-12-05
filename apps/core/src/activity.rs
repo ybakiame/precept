@@ -18,7 +18,7 @@ pub struct Counts {
 pub struct Event {
     pub id: u64,
     pub at_ms: u64,
-    /// `started`, `context`, `handoff` or `refused`.
+    /// `started`, `context` or `refused`, among others.
     pub kind: String,
     /// `mcp`, `session` or `unknown`.
     pub via: String,
@@ -89,7 +89,7 @@ impl Page {
     pub fn last_read(&self) -> Option<&Event> {
         self.events
             .iter()
-            .find(|e| e.outcome == "ok" && matches!(e.kind.as_str(), "context" | "handoff"))
+            .find(|e| e.outcome == "ok" && e.kind == "context")
     }
 }
 
@@ -145,11 +145,6 @@ impl crate::Model {
                     .replace("{documents}", &c.documents.to_string())
             }
             ("context", false) => self.word(Msg::ActivityContextFailed).to_owned(),
-            ("handoff", true) => self.word(Msg::ActivityHandoff).to_owned(),
-            ("handoff", false) if e.outcome == "NotFound" => {
-                self.word(Msg::ActivityHandoffMissing).to_owned()
-            }
-            ("handoff", false) => self.word(Msg::ActivityHandoffFailed).to_owned(),
             ("refused", _) => self.word(Msg::ActivityRefused).to_owned(),
             ("gate", _) => match e.outcome.as_str() {
                 "deny" => self.word(Msg::ActivityGateDeny),

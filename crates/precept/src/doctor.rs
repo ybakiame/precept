@@ -31,7 +31,7 @@ const FORMAT: &str = "precept-doctor";
 const VERSION: u32 = 1;
 const PRODUCT_VERSION: &str = env!("CARGO_PKG_VERSION");
 const PLATFORM: &str = if cfg!(windows) { "windows" } else { "linux" };
-const CURRENT_SCHEMA: &str = "Version1";
+const CURRENT_SCHEMA: &str = "Version3";
 const TOTAL_IPC_TIMEOUT: Duration = Duration::from_secs(12);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

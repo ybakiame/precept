@@ -28,9 +28,6 @@ fn project_key(name: &str) -> Key {
 fn pref_key(id: i64) -> Key {
     ("preference".into(), String::new(), id.to_string())
 }
-fn handoff_key(project: &str, task: &str) -> Key {
-    ("handoff".into(), project.into(), task.into())
-}
 fn binding(current: &Binding, wanted: &Binding) -> Result<()> {
     if current.profile_id != wanted.profile_id || current.owner_epoch != wanted.owner_epoch {
         Err(Error::OwnerMismatch)
@@ -807,30 +804,6 @@ fn mutate(
                     }
                 }
             }
-        }
-        Command::PutHandoff {
-            project,
-            task_id,
-            objective,
-            completed,
-            next_action,
-            validation_json,
-            snapshot,
-            expected,
-        } => {
-            check_project(db, project)?;
-            let current: Option<i64> = db
-                .query_row(
-                    "SELECT revision FROM handoffs WHERE project=?1 AND task_id=?2",
-                    (project, task_id),
-                    |r| r.get(0),
-                )
-                .optional()
-                .map_err(crate::sql_error)?;
-            cas(current, expected)?;
-            let revision = next_revision(current.unwrap_or(0))?;
-            db.execute("INSERT INTO handoffs VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12) ON CONFLICT(project,task_id) DO UPDATE SET objective=excluded.objective,base_sha=excluded.base_sha,branch=excluded.branch,worktree_state=excluded.worktree_state,worktree_fingerprint=excluded.worktree_fingerprint,completed=excluded.completed,next_action=excluded.next_action,validation_json=excluded.validation_json,revision=excluded.revision,updated_at=excluded.updated_at",params![project,task_id,objective,snapshot.base_sha,snapshot.branch,snapshot.state,snapshot.fingerprint,completed,next_action,validation_json,revision,now]).map_err(crate::sql_error)?;
-            versions.insert(handoff_key(project, task_id), (revision, false));
         }
     }
     Ok(versions)

@@ -227,22 +227,6 @@ fn an_agents_work_session_is_shown_and_deleted() {
     };
     assert!(at("Deferred") < at("follow-up"));
     assert!(at("follow-up") < at("Done"));
-    // The session becomes a Handoff, its task id taken from the goal.
-    app.presses("Save as Handoff…").unwrap();
-    app.sees("Save this session as a Handoff").unwrap();
-    assert_eq!(
-        app.screen().input_text("Task id").unwrap(),
-        Some("add-import-from-files")
-    );
-    app.presses("Save Handoff").unwrap();
-    contains(&mut app, "Saved as Handoff add-import-from-files");
-    let saved = f
-        .call(
-            "profile.handoff.get",
-            json!({"project":"alpha","task_id":"add-import-from-files"}),
-        )
-        .unwrap();
-    assert_eq!(saved["record"]["objective"], "Add import from files");
     app.presses("Delete session…").unwrap();
     app.sees("Delete this work session?").unwrap();
     app.presses("Delete").unwrap();
@@ -256,18 +240,6 @@ fn an_agents_work_session_is_shown_and_deleted() {
         std::thread::sleep(Duration::from_millis(20));
     }
     contains(&mut app, "No work sessions yet");
-    // The Handoff page lists it; pressing it opens it, no task id typed.
-    app.presses("id:activity.handoff").unwrap();
-    app.sees("Saved handoffs").unwrap();
-    app.wait_until("listed", patience::PATIENCE, |s| {
-        s.count("role:button[Open handoff add-import-from-files]")
-            .unwrap_or(0)
-            > 0
-    })
-    .unwrap();
-    app.presses("Open handoff add-import-from-files").unwrap();
-    app.sees("Before you continue").unwrap();
-    contains(&mut app, "Handoff add-import-from-files · alpha");
     // Achieved levels: an agent hands over a session with its claims.
     let handed = tokio_runtime(|| async {
         let credential = precept_ipc::load_credential(&f.location, &cap).unwrap();

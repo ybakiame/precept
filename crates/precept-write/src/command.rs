@@ -2,7 +2,7 @@
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 
-pub use precept_core::operator::{Command, Expected, Scope, Snapshot};
+pub use precept_core::operator::{Command, Expected, Scope};
 pub use precept_store::profile::{Binding, Receipt, RecordVersion};
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -247,32 +247,6 @@ impl Request {
                 }
                 (&Expected::Absent, None)
             }
-            Command::PutHandoff {
-                project,
-                task_id,
-                objective,
-                completed,
-                next_action,
-                validation_json,
-                expected,
-                snapshot,
-            } => {
-                if !precept_store::profile::snapshot_valid(
-                    &snapshot.base_sha,
-                    &snapshot.branch,
-                    &snapshot.state,
-                    snapshot.fingerprint.as_deref(),
-                ) || !name_valid(project)
-                    || !text(task_id, 120, true)
-                    || !text(objective, 4000, true)
-                    || !text(completed, 8000, false)
-                    || !text(next_action, 4000, true)
-                    || !validation_valid(validation_json)
-                {
-                    return Err(Error::InvalidCommand);
-                }
-                (expected, None)
-            }
         };
         if let Some(note) = self.command.note()
             && precept_core::operator::canonical_note(Some(note)) != Some(Some(note.to_owned()))
@@ -299,4 +273,4 @@ impl Request {
         Ok(())
     }
 }
-use precept_store::profile::{name_valid, text, validation_valid};
+use precept_store::profile::{name_valid, text};

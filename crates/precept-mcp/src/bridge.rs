@@ -228,13 +228,6 @@ impl Bridge {
                     return Err(Ok(tool_error(&message)));
                 }
             },
-            Some("get_handoff") => {
-                if args.len() != 1 || !args.get("task_id").is_some_and(Value::is_string) {
-                    diagnose("get_handoff refused: invalid arguments");
-                    return Err(Ok(tool_error("task_id string required")));
-                }
-                ("handoff.get", json!({"task_id":args["task_id"]}))
-            }
             _ => {
                 diagnose("unknown tool requested");
                 return Err(Err(error(
@@ -332,7 +325,6 @@ impl Bridge {
             Ok(data) => {
                 json!({"content":[{"type":"text","text":data.to_string()}],"isError":false})
             }
-            Err(Error::NotFound) => tool_error("Handoff not found"),
             Err(_) => tool_error("IPC unavailable or request denied"),
         })
     }

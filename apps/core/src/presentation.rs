@@ -36,15 +36,6 @@ pub fn preview_after_title(value: &str, title: &str, max: usize) -> String {
     preview_line(&rest.join("\n"), max)
 }
 
-/// A recorded check as one line: its result, then its name.
-fn check_line(v: &serde_json::Value) -> String {
-    let status = v.get("status").and_then(|s| s.as_str()).unwrap_or("?");
-    match v.get("check").and_then(|c| c.as_str()) {
-        Some(check) => format!("{status} · {check}"),
-        None => format!("{status} · —"),
-    }
-}
-
 /// A repository document as one line: its path, state and size.
 fn document_line(d: &serde_json::Value) -> String {
     let path = d.get("path").and_then(|v| v.as_str()).unwrap_or("?");
@@ -255,27 +246,6 @@ pub fn warning(locale: crate::i18n::Locale, raw: &str) -> String {
         "This context does not authorize filesystem edits or external actions." => {
             Some(Msg::WarnNoAuthority)
         }
-        "HEAD changed or cannot be verified; re-evaluate all prior checks" => {
-            Some(Msg::WarnHeadChanged)
-        }
-        "Branch differs from handoff; inspect worktree before proceeding" => {
-            Some(Msg::WarnBranchDiffers)
-        }
-        "Current worktree has changes or cannot be inspected; preserve user edits" => {
-            Some(Msg::WarnWorktreeChanges)
-        }
-        "Handoff has no worktree fingerprint; uncommitted changes cannot be compared" => {
-            Some(Msg::WarnNoFingerprint)
-        }
-        "Worktree fingerprint unavailable; inspect differences manually" => {
-            Some(Msg::WarnFingerprintUnavailable)
-        }
-        "Worktree fingerprint changed since handoff; inspect uncommitted edits" => {
-            Some(Msg::WarnFingerprintChanged)
-        }
-        "Earlier validation is scoped to its recorded revision and environment" => {
-            Some(Msg::WarnValidationScoped)
-        }
         _ => None,
     };
     known.map_or_else(|| sanitize(raw, 512), |k| tr(locale, k).to_owned())
@@ -425,11 +395,10 @@ impl Model {
                     "{} confirmed preferences · Open Rules",
                     p.context.preferences.len()
                 ));
-                lines.extend(self.handoff_lines());
                 lines.extend(p.context.warnings.iter().take(8).cloned());
             }
             Section::Projects => {
-                lines.push("Only the daemon's projects; switching clears the task lookup.".into());
+                lines.push("Only the daemon's projects.".into());
                 lines.push(
                     "Repository facts are observed at read time; Unknown is not a clean checkout."
                         .into(),
@@ -448,7 +417,6 @@ impl Model {
                     lines.push(self.detail_chunk());
                 }
             }
-            Section::Handoff => lines.extend(self.handoff_lines()),
             Section::Diagnostics => {
                 // Doctor covers the daemon and integrations; this is the
                 // project's document evidence only.
@@ -476,44 +444,6 @@ impl Model {
                 lines.push(self.word(Msg::ProjectsHelp).into());
                 lines.push(self.word(Msg::RepositoryHelp).into());
                 lines.extend(p.context.warnings.iter().take(8).cloned());
-            }
-            Section::Handoff => {
-                if let Some(h) = p
-                    .handoff
-                    .as_ref()
-                    .filter(|h| h.task_id == self.queried_task)
-                {
-                    lines.extend([
-                        format!("{} {}: {}", self.word(Msg::Handoff), h.task_id, h.objective),
-                        format!("{}: {}", self.word(Msg::NextAction), h.next_action),
-                        format!(
-                            "{}: {}",
-                            self.word(Msg::Fingerprint),
-                            h.current_repository
-                                .get("worktree_fingerprint")
-                                .and_then(|v| v.as_str())
-                                .unwrap_or(self.word(Msg::FingerprintUnavailable))
-                        ),
-                        self.word(Msg::HistoricalEvidence).into(),
-                        self.word(Msg::EarlierNotCurrent).into(),
-                    ]);
-                    lines.extend(
-                        h.resume_warnings
-                            .iter()
-                            .take(8)
-                            .map(|w| warning(self.locale, w)),
-                    );
-                    lines.extend(h.validation.iter().take(20).map(check_line));
-                } else if self.queried_task.is_empty() {
-                    lines.push(self.word(Msg::HandoffEmpty).into());
-                } else {
-                    lines.push(format!(
-                        "{} {} · {}",
-                        self.word(Msg::HandoffMissing),
-                        self.queried_task,
-                        self.word(Msg::InProject)
-                    ));
-                }
             }
             Section::Diagnostics => {
                 lines.push(self.word(Msg::ContractsHelp).into());
@@ -572,9 +502,6 @@ impl Model {
                     self.word(Msg::ConfirmedPreferences),
                     self.word(Msg::OpenPreferences)
                 ));
-                let mut handoff = self.clone();
-                handoff.section = Section::Handoff;
-                lines.extend(handoff.chinese_lines().into_iter().skip(1));
                 lines.extend(p.context.warnings.iter().take(8).cloned());
             }
         }
@@ -607,40 +534,6 @@ impl Model {
                     )
                 }),
         );
-        lines
-    }
-    fn handoff_lines(&self) -> Vec<String> {
-        let Some(p) = self.project() else {
-            return Vec::new();
-        };
-        let Some(h) = p
-            .handoff
-            .as_ref()
-            .filter(|h| h.task_id == self.queried_task)
-        else {
-            return vec![if self.queried_task.is_empty() {
-                "Handoff — enter a task ID and choose Lookup".into()
-            } else {
-                format!(
-                    "Empty — no handoff for task {} in this project",
-                    self.queried_task
-                )
-            }];
-        };
-        let mut lines = vec![
-            format!("Handoff {}: {}", h.task_id, h.objective),
-            format!("Next: {}", h.next_action),
-            format!(
-                "Fingerprint: {}",
-                h.current_repository
-                    .get("worktree_fingerprint")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("Unavailable — inspect differences manually")
-            ),
-            "Recorded validation evidence (not current session verification)".into(),
-        ];
-        lines.extend(h.resume_warnings.iter().take(8).cloned());
-        lines.extend(h.validation.iter().take(20).map(check_line));
         lines
     }
     pub fn set_section(&mut self, section: Section) {
@@ -683,10 +576,7 @@ mod tests {
 
     #[test]
     fn every_fixed_daemon_warning_is_translated() {
-        for &raw in precept_core::WARNINGS
-            .iter()
-            .chain(precept_core::RESUME_WARNINGS.iter())
-        {
+        for &raw in precept_core::WARNINGS.iter() {
             let zh = warning(crate::i18n::Locale::ZhCn, raw);
             assert_ne!(zh, raw, "untranslated daemon warning: {raw}");
             assert!(!warning(crate::i18n::Locale::En, raw).is_empty());

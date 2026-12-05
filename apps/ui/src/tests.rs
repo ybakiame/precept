@@ -395,31 +395,17 @@ fn component_inputs_selection_empty_scope_and_explicit_copy() {
     let mut app = nsh_testing::Headless::start(config).unwrap();
     app.wait_for("What agents receive in alpha").unwrap();
     assert!(app.screen().clipboard().is_none());
-    app.press_key("mod+shift+k").unwrap();
-    app.type_text("Task ID", "shared").unwrap();
-    app.press("Lookup").unwrap();
-    app.wait_for("Recorded checks").unwrap();
-    app.wait_for("Before you continue").unwrap();
     app.press_key("mod+shift+c").unwrap();
     app.wait_until(
         "page copied via shortcut",
         std::time::Duration::from_secs(5),
-        |s| {
-            s.clipboard()
-                .is_some_and(|clip| clip.contains("Handoff shared"))
-        },
+        |s| s.clipboard().is_some_and(|clip| clip.contains("alpha")),
     )
     .unwrap();
     // The project menu: its trigger shows the current project.
     app.press("alpha").unwrap();
     app.press("beta").unwrap();
-    app.wait_for("Project: beta").unwrap();
-    app.wait_for("Handoff — enter a task ID and choose Lookup")
-        .unwrap();
-    app.type_text("Task ID", "missing").unwrap();
-    app.press("Lookup").unwrap();
-    app.wait_for("Empty — no handoff for task missing in this project")
-        .unwrap();
+    app.wait_for("What agents receive in beta").unwrap();
     app.press_key("mod+f").unwrap();
     app.type_text("Filter preferences", "no-match").unwrap();
     app.wait_for("No matching preferences").unwrap();
@@ -427,10 +413,7 @@ fn component_inputs_selection_empty_scope_and_explicit_copy() {
     app.wait_for("Registered workspaces").unwrap();
     // Workspaces manages registrations only: no legacy summary card and no
     // click-to-switch button on workspace rows.
-    assert!(
-        !app.screen()
-            .shows("Only the daemon's projects; switching clears the task lookup.")
-    );
+    assert!(!app.screen().shows("Only the daemon's projects."));
     app.press_key("mod+f").unwrap();
     app.press_key("mod+d").unwrap();
     app.press_key("mod+shift+h").unwrap();
@@ -438,10 +421,6 @@ fn component_inputs_selection_empty_scope_and_explicit_copy() {
     for (key, label) in [
         ("alt+2", "Registered workspaces"),
         ("alt+3", "Preferences · 0"),
-        (
-            "alt+4",
-            "Empty — no handoff for task missing in this project",
-        ),
         ("alt+5", "id:doctor.checks"),
     ] {
         app.press_key(key).unwrap();
@@ -656,10 +635,7 @@ fn navigation_separates_workspaces_review_rules_and_diagnostics() {
     app.wait_for("Use demo data").unwrap();
     app.press("id:nav.workspaces").unwrap();
     app.wait_for("Registered workspaces").unwrap();
-    assert!(
-        !app.screen()
-            .shows("Only the daemon's projects; switching clears the task lookup.")
-    );
+    assert!(!app.screen().shows("Only the daemon's projects."));
     assert_eq!(app.screen().count("role:button[beta]").unwrap(), 0);
     // One Rules destination: how each rule resolves, then the reviewed
     // records; pending review is its own destination.

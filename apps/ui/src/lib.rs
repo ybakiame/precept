@@ -93,9 +93,7 @@ fn refresh_context(model: Signal<Model>) {
             let result = {
                 let selected = request.clone();
                 blocking(move || {
-                    inputs.and_then(|inputs| {
-                        inputs.fetch_for(selected.project.as_deref(), &selected.task)
-                    })
+                    inputs.and_then(|inputs| inputs.fetch_for(selected.project.as_deref()))
                 })
                 .await
                 .unwrap_or(Err("Client unavailable"))
@@ -127,9 +125,7 @@ fn load(model: Signal<Model>) {
             let selected = request.clone();
             #[cfg(feature = "ipc")]
             let result = blocking(move || {
-                inputs.and_then(|inputs| {
-                    inputs.fetch_for(selected.project.as_deref(), &selected.task)
-                })
+                inputs.and_then(|inputs| inputs.fetch_for(selected.project.as_deref()))
             })
             .await
             .unwrap_or(Err("Client unavailable"));
@@ -139,16 +135,7 @@ fn load(model: Signal<Model>) {
                 if model.get().live {
                     Err("Client unavailable")
                 } else {
-                    let mut s = precept_ui_core::Snapshot::fixture();
-                    for p in &mut s.projects {
-                        if p.handoff
-                            .as_ref()
-                            .is_some_and(|h| h.task_id != request.task)
-                        {
-                            p.handoff = None;
-                        }
-                    }
-                    Ok(s)
+                    Ok(precept_ui_core::Snapshot::fixture())
                 }
             };
             let now = std::time::SystemTime::now()
@@ -218,7 +205,6 @@ fn copy_page(model: Signal<Model>) -> bool {
 
 fn console(model: Signal<Model>) -> impl IntoElement {
     let filter_ref = element_ref();
-    let task_ref = element_ref();
     let global = KeyOptions {
         when: nsh_core::keymap::When::Always,
         ..Default::default()
@@ -262,14 +248,6 @@ fn console(model: Signal<Model>) -> impl IntoElement {
         Box::new(move || {
             to_section(precept_ui_core::Section::Rules);
             filter_ref.focus();
-        }),
-    );
-    bind(
-        "handoff.task",
-        auto,
-        Box::new(move || {
-            to_section(precept_ui_core::Section::Handoff);
-            task_ref.focus();
         }),
     );
     bind(
@@ -363,7 +341,6 @@ fn console(model: Signal<Model>) -> impl IntoElement {
                 return;
             }
             filter_ref.blur();
-            task_ref.blur();
             model.update(|m| {
                 m.cancel_read();
                 m.operator.open = false;
@@ -381,7 +358,6 @@ fn console(model: Signal<Model>) -> impl IntoElement {
         "go.dashboard",
         "go.workspaces",
         "go.preferences",
-        "go.handoff",
         "go.diagnostics",
     ]
     .into_iter()
@@ -392,7 +368,6 @@ fn console(model: Signal<Model>) -> impl IntoElement {
             global,
             Box::new(move || {
                 filter_ref.blur();
-                task_ref.blur();
                 to_section(section);
             }),
         );
@@ -443,11 +418,10 @@ fn console(model: Signal<Model>) -> impl IntoElement {
                 current.permission_denied
             );
             eprintln!(
-                "PRECEPT_NSH_STATE phase={:?} selected={} rows={} queried_chars={} filter_chars={} section={:?} page={} detail={} dark={} contrast={} elapsed={:.6}",
+                "PRECEPT_NSH_STATE phase={:?} selected={} rows={} filter_chars={} section={:?} page={} detail={} dark={} contrast={} elapsed={:.6}",
                 current.phase,
                 current.selected,
                 current.rows().len(),
-                current.queried_task.chars().count(),
                 current.filter.chars().count(),
                 current.section,
                 current.page,
@@ -458,7 +432,7 @@ fn console(model: Signal<Model>) -> impl IntoElement {
             );
         }
     });
-    shell::shell(model, task_ref, filter_ref)
+    shell::shell(model, filter_ref)
 }
 
 #[cfg(test)]

@@ -388,13 +388,12 @@ fn builtins_export_opens_a_read_only_repository_document() {
 }
 
 #[test]
-fn activity_tabs_switch_sessions_handoff_and_assess_and_setup_group_collapses() {
+fn activity_tabs_switch_sessions_and_assess_and_setup_group_collapses() {
     let mut config = EngineConfig::new(Root::of::<App>());
     config.viewport = Size::new(px(1180.0), px(780.0));
     let mut app = nsh_testing::Headless::start(config).unwrap();
     app.wait_for("What agents receive in alpha").unwrap();
     assert_eq!(app.screen().count("id:nav.sessions").unwrap(), 1);
-    assert_eq!(app.screen().count("id:nav.handoff").unwrap(), 0);
     assert_eq!(app.screen().count("id:nav.assess").unwrap(), 0);
     assert_eq!(app.screen().count("id:nav.runtime-checks").unwrap(), 1);
 
@@ -405,10 +404,7 @@ fn activity_tabs_switch_sessions_handoff_and_assess_and_setup_group_collapses() 
     app.wait_for("id:nav.runtime-checks").unwrap();
 
     app.press("id:nav.sessions").unwrap();
-    app.wait_for("id:activity.handoff").unwrap();
-    app.press("id:activity.handoff").unwrap();
-    app.wait_for("Handoff — enter a task ID and choose Lookup")
-        .unwrap();
+    app.wait_for("id:activity.assess").unwrap();
     app.press("id:activity.assess").unwrap();
     app.wait_until(
         "assess tab selected",
@@ -948,9 +944,7 @@ fn ready_live_dashboard_model() -> Model {
         overrides: Default::default(),
         defaults: vec!["destructive-git-guard".into()],
     }];
-    snapshot.projects[0].handoff = None;
     initial.select(0);
-    initial.handoff_list = Some(("alpha".into(), Vec::new()));
     initial.sessions.project = Some("alpha".into());
     initial.sessions.list = Some(
         precept_ui_core::work::parse(serde_json::json!({
@@ -1118,7 +1112,6 @@ fn dashboard_attention_rows_fact_strip_work_and_agents_navigate() {
     // Work in progress & Agents
     assert!(app.screen().shows("Work in progress"));
     assert!(app.screen().shows("2 done · 1 doing · 1 to do"));
-    assert!(app.screen().shows("No handoff saved for this workspace"));
     assert!(app.screen().shows("Claude Code"));
     assert!(app.screen().shows("Read context Nov 20, 2025"));
     assert!(app.screen().shows("Codex"));
@@ -1768,19 +1761,8 @@ fn ActivityRedesignWorkbench() -> impl IntoElement {
         }))
         .unwrap(),
     );
-    initial.handoff_list = Some((
-        "alpha".into(),
-        vec![precept_ui_core::operator::HandoffSummary {
-            task_id: "phase-2-ui".into(),
-            objective: "Redesign five desktop pages".into(),
-            branch: "feat/ui-pages".into(),
-            updated_at: "2025-11-20T12:00:00Z".into(),
-            revision: 1,
-        }],
-    ));
     initial.assess.project = Some("alpha".into());
     initial.assess.loaded_key = Some((initial.epoch, "alpha".into()));
-    initial.handoff_list_epoch = Some(initial.epoch);
     initial.assess.data = Some(
         precept_ui_core::assess::Assess::parse(serde_json::json!({
             "chain": {"ok": true, "entries": 3, "dropped": 0},
@@ -1823,14 +1805,6 @@ fn ActivityRedesignWorkbench() -> impl IntoElement {
                                     move || shell::go(model, shell::Destination::Sessions),
                                 )
                                 .add_fn_id(
-                                    "activity.handoff",
-                                    move || model.get().word(Msg::ActivityTabHandoff).into(),
-                                    move || {
-                                        shell::current(&model.get()) == shell::Destination::Handoff
-                                    },
-                                    move || shell::go(model, shell::Destination::Handoff),
-                                )
-                                .add_fn_id(
                                     "activity.assess",
                                     move || model.get().word(Msg::ActivityTabAssess).into(),
                                     move || {
@@ -1853,8 +1827,7 @@ fn ActivityRedesignWorkbench() -> impl IntoElement {
                         shell::Destination::Sessions => {
                             features::sessions::page(model).into_element()
                         }
-                        shell::Destination::Assess => features::assess::page(model).into_element(),
-                        _ => features::handoff::handoff(model).into_element(),
+                        _ => features::assess::page(model).into_element(),
                     })),
                 )
                 .into_element()
@@ -1863,7 +1836,7 @@ fn ActivityRedesignWorkbench() -> impl IntoElement {
 }
 
 #[test]
-fn activity_pages_sessions_sheet_handoff_assess_dedup_agent_and_chinese() {
+fn activity_pages_sessions_sheet_assess_dedup_agent_and_chinese() {
     let mut cfg = EngineConfig::new(Root::of::<ActivityRedesignWorkbench>());
     cfg.viewport = Size::new(px(1180.0), px(780.0));
     let mut app = nsh_testing::Headless::start(cfg).unwrap();
@@ -1901,19 +1874,10 @@ fn activity_pages_sessions_sheet_handoff_assess_dedup_agent_and_chinese() {
     assert!(app.screen().shows("cargo test"));
     assert!(app.screen().shows("Checks the agent reported"));
     assert!(app.screen().shows("Reported, not verified by Precept."));
-    assert_eq!(app.screen().count("id:sessions.save-handoff").unwrap(), 1);
     assert_eq!(app.screen().count("id:sessions.delete").unwrap(), 1);
     app.press_key("Escape").unwrap();
     app.wait_for_gone("Design matrix rows", std::time::Duration::from_secs(5))
         .unwrap();
-
-    // Handoff tab lists saved handoffs as hairline rows with relative time.
-    app.press("id:activity.handoff").unwrap();
-    app.wait_for("Saved handoffs").unwrap();
-    assert_eq!(app.screen().count("id:handoff.list").unwrap(), 1);
-    assert!(app.screen().shows("phase-2-ui"));
-    assert!(app.screen().shows("feat/ui-pages"));
-    assert!(app.screen().shows("Nov 20, 2025"));
 
     // Assess tab renders shared fact strip and revisions list.
     app.press("id:activity.assess").unwrap();
@@ -1941,8 +1905,6 @@ fn activity_pages_sessions_sheet_handoff_assess_dedup_agent_and_chinese() {
     assert!(!texts.iter().any(|t| t.contains("连接 · 保留")));
     app.press("id:activity.sessions").unwrap();
     app.wait_for("进行中 1 · 已结束 0").unwrap();
-    app.press("id:activity.handoff").unwrap();
-    app.wait_for("已保存的交接").unwrap();
 }
 
 fn setup_model() -> Model {

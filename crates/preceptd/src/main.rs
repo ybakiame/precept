@@ -131,21 +131,6 @@ struct AgentContext {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct OperatorHandoff {
-    project: String,
-    task_id: String,
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct AgentHandoff {
-    task_id: String,
-    /// The MCP client's self-reported name, for the activity log only.
-    #[serde(default)]
-    #[allow(dead_code)]
-    client: Option<String>,
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct ActivityList {
     #[serde(default)]
     project: Option<String>,
@@ -156,9 +141,6 @@ fn decode<T: serde::de::DeserializeOwned>(v: Value) -> precept_ipc::Result<T> {
     serde_json::from_value(v).map_err(|_| Error::InvalidRequest)
 }
 impl Service {
-    /// Saves a work session as the project's Handoff `task_id` (absent until
-    /// now): goal as objective, done and summary as completed, todo as next
-    /// action, and the repository's current revision, branch and state.
     /// A note that held in [`memory::PROPOSE_AFTER`] more sessions is filed
     /// once as a suggested project rule (the agent-suggestion path: only
     /// where agents may suggest and writes are on; never confirmed). Best
@@ -370,7 +352,6 @@ async fn peer(mut stream: Stream, service: Service, permit: Arc<OwnedSemaphorePe
             let kind = match method.as_str() {
                 "daemon.health" => Some(activity::Kind::Started),
                 "context.get" | "context.explain" => Some(activity::Kind::Context),
-                "handoff.get" => Some(activity::Kind::Handoff),
                 "preference.suggest" => Some(activity::Kind::Suggested),
                 "session.start" | "session.update" | "session.close" => {
                     Some(activity::Kind::Session)
@@ -561,7 +542,6 @@ fn uncertain_mutation(method: &str) -> bool {
     matches!(
         method,
         "profile.mutate"
-            | "sessions.handoff"
             | "profile.sync.apply"
             | "memories.forgotten.restore"
             | "memories.forgotten.delete"
@@ -603,9 +583,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn handoff_shares_mutation_timeout_and_admission_semantics() {
+    fn profile_writes_share_mutation_timeout_and_admission_semantics() {
         assert!(uncertain_mutation("profile.mutate"));
-        assert!(uncertain_mutation("sessions.handoff"));
+        assert!(uncertain_mutation("profile.sync.apply"));
         assert!(!uncertain_mutation("session.update"));
         assert!(!uncertain_mutation("context.get"));
     }

@@ -232,24 +232,6 @@ impl Model {
                     self.operator.inspect_revision = revision;
                     self.operator.digest_expanded = false;
                 }
-                "profile.handoff.get" => {
-                    let preview: HandoffPreview =
-                        serde_json::from_value(v).map_err(|_| "InvalidRequest")?;
-                    if preview.record.as_ref().is_some_and(|r| {
-                        Some(&r.project) != request.guard.project.as_ref()
-                            || r.task_id != request.guard.task
-                            || r.revision <= 0
-                    }) {
-                        return Err("InvalidRequest");
-                    }
-                    if self.operator.info.as_ref().and_then(|i| i.binding.as_ref())
-                        != Some(&preview.binding)
-                    {
-                        return Err("StaleGeneration");
-                    }
-                    self.operator.handoff = Some(preview);
-                    self.operator.handoff_page = 0;
-                }
                 "profile.mutate" => {
                     let receipt: Receipt =
                         serde_json::from_value(v).map_err(|_| "OutcomeUnknown")?;
@@ -367,7 +349,6 @@ impl Model {
             // inspected revision/digest) so the identical retry can settle it.
             self.operator.info = None;
             self.operator.page = None;
-            self.operator.handoff = None;
             if !self.operator.outcome_unknown {
                 self.operator.selected_id = None;
             }

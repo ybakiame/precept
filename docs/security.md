@@ -1,7 +1,7 @@
 # Threat model and privacy limitations — Rust-native validation runtime
 
 The [product charter](product.md) defines repository authority, user-local review
-and independent evidence distinctions. Current controls are native Profile v1,
+and independent evidence distinctions. Current controls are native Profile v3,
 scoped IPC v2 and a daemon-exclusive writer; validation evidence is not enterprise
 enforcement or production activation.
 
@@ -27,7 +27,7 @@ separate design with its own threat model.
 
 ## Current controls
 
-- Explicit fresh Profile creation/no overwrite or discovery; strict complete v1
+- Explicit fresh Profile creation/no overwrite or discovery; strict complete v3
   Schema/data validation and private owner/mode/DACL/path/file-identity checks.
 - Only the daemon writes through typed transactions, OS lease and epoch fencing.
   Operator read/control and write grants are separate; disabling drains admitted
@@ -165,7 +165,7 @@ separate design with its own threat model.
   possible correction, it requests only the project's note identifiers, kinds
   and titles, then matches titles locally. The prompt and its terms never
   leave the hook process and are never logged, persisted or added to evidence.
-- Project-bound MCP tools: read-only context, explain and Handoff tools, and,
+- Project-bound MCP tools: read-only context and explain tools, and,
   where the operator allows agent writes, `suggest_rule`, work-session and
   project-memory tools; no
   administrative previews, decisions, context-driven approval or tool-supplied
@@ -222,7 +222,7 @@ separate design with its own threat model.
   source lines, values, rule keys, absolute roots, commands, link targets and raw
   parser errors never leave the daemon. Duplicate/scope and missing-path findings
   are conservative warnings, not semantic proof or enforcement claims.
-- Handoff validation is historical. Bounded Fingerprint v1 stores only a digest,
+- Work-session claims are historical. Bounded Fingerprint v1 stores only a digest,
   not raw diffs/files; overflow or missing observations remain unverified.
 - No product network listener, telemetry, automatic model call, history ingestion,
   credential import or remote synchronization.
@@ -235,7 +235,7 @@ separate design with its own threat model.
   immutable request/ID/binding in the same epoch; UI retention is in memory only.
 - SQLite sidecars/backups may retain deleted content; deletion is not forensic erasure.
 - Selected documents can contain sensitive material. Only attach trusted clients
-  and explicitly selected repositories; historical Handoff does not authorize actions.
+  and explicitly selected repositories; a historical session record does not authorize actions.
 - Fingerprints are bounded, can race concurrent edits and do not attest ignored
   files, submodule internals, builds, devices or complete repository state.
 - Rule inventory, selector probes, checked files and fixed import sources use a

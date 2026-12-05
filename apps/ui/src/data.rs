@@ -9,8 +9,6 @@ pub(super) fn next_project(model: Signal<Model>) {
 pub(super) fn switch_project(model: Signal<Model>, index: usize) {
     model.update(|m| {
         m.select(index);
-        m.task_id.clear();
-        m.queried_task.clear();
         if m.live {
             m.phase = Phase::Loading;
         }

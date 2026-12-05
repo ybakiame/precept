@@ -201,7 +201,7 @@ fn memory_plans_are_selective_sequential_and_redacted() {
         projects: vec!["alpha".into()],
         existing: vec![],
         commit_sequence: 0,
-        schema: "Version1",
+        schema: "Version3",
         notes: [(
             "alpha".into(),
             vec![ExistingNote {
@@ -212,7 +212,6 @@ fn memory_plans_are_selective_sequential_and_redacted() {
             }],
         )]
         .into(),
-        handoffs: json!({}),
     };
     let plan = memory_plan(&export, &observation);
     assert_eq!(plan["notes"][0]["action"], "correct");

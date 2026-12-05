@@ -1,6 +1,6 @@
 use super::{
     chrome,
-    header::{preference_input, task_input, top_bar},
+    header::{preference_input, top_bar},
     navigation::{Destination, current, go},
     sidebar::{brand_bar, sidebar},
 };
@@ -21,12 +21,6 @@ fn activity_tabs(model: Signal<Model>) -> impl IntoElement {
             move || go(model, Destination::Sessions),
         )
         .add_fn_id(
-            "activity.handoff",
-            move || model.get().word(Msg::ActivityTabHandoff).into(),
-            move || current(&model.get()) == Destination::Handoff,
-            move || go(model, Destination::Handoff),
-        )
-        .add_fn_id(
             "activity.assess",
             move || model.get().word(Msg::ActivityTabAssess).into(),
             move || current(&model.get()) == Destination::Assess,
@@ -34,11 +28,7 @@ fn activity_tabs(model: Signal<Model>) -> impl IntoElement {
         )
 }
 
-pub(crate) fn shell(
-    model: Signal<Model>,
-    task_ref: ElementRef,
-    filter_ref: ElementRef,
-) -> impl IntoElement {
+pub(crate) fn shell(model: Signal<Model>, filter_ref: ElementRef) -> impl IntoElement {
     view()
         .flex_1()
         .child(
@@ -46,7 +36,7 @@ pub(crate) fn shell(
                 .flex_1()
                 .style_when(move || model.get().onboarding_open, |s| s.hidden())
                 .accessibility_elements_hidden(move || model.get().onboarding_open)
-                .child(workspace_shell(model, task_ref, filter_ref)),
+                .child(workspace_shell(model, filter_ref)),
         )
         .child(when(
             move || model.get().onboarding_open,
@@ -54,11 +44,7 @@ pub(crate) fn shell(
         ))
 }
 
-fn workspace_shell(
-    model: Signal<Model>,
-    task_ref: ElementRef,
-    filter_ref: ElementRef,
-) -> impl IntoElement {
+fn workspace_shell(model: Signal<Model>, filter_ref: ElementRef) -> impl IntoElement {
     profile::watch(model);
     profile::watch_count(model);
     agents::watch(model);
@@ -67,7 +53,6 @@ fn workspace_shell(
     assess::watch(model);
     features::preferences::watch(model);
     personal_sync::watch(model);
-    features::handoff::watch(model);
     // A new destination starts at its top and settles in with a snappy 4 pt rise.
     // Only the active page is mounted inside the scroll viewport so hidden tabs
     // never consume layout, reactive signals, or accessibility work.
@@ -78,10 +63,7 @@ fn workspace_shell(
     };
     let activity_off = move || {
         let m = model.get();
-        !matches!(
-            current(&m),
-            Destination::Sessions | Destination::Handoff | Destination::Assess
-        )
+        !matches!(current(&m), Destination::Sessions | Destination::Assess)
     };
     let page_rise = animated_value(0.0);
     let page_scroll = element_ref();
@@ -157,7 +139,6 @@ fn workspace_shell(
                                                 .items_center()
                                                 .gap_2()
                                                 .child(sessions::controls(model))
-                                                .child(task_input(model, task_ref))
                                                 .child(features::assess::refresh_button(model)),
                                         ),
                                 )
@@ -235,8 +216,7 @@ fn workspace_shell(
                                                             assess::page(model).into_element()
                                                         }
                                                         Destination::Dashboard
-                                                        | Destination::Rules
-                                                        | Destination::Handoff => {
+                                                        | Destination::Rules => {
                                                             features::section_page(model)
                                                                 .into_element()
                                                         }

@@ -20,8 +20,7 @@ impl Service {
             None => self.profiles.root_identity(project).ok()?,
         };
         let git = worktree::GitInspector::default();
-        let Ok(resolver) =
-            ContextResolver::new(project, &store, &store, &store, &git, &FileDocuments)
+        let Ok(resolver) = ContextResolver::new(project, &store, &store, &git, &FileDocuments)
         else {
             return None;
         };
@@ -90,12 +89,6 @@ impl Service {
             return self
                 .profiles
                 .handle(authority, &request.method, params, self, &self.evidence);
-        }
-        // A work session becomes a Handoff: the operator's write, through the
-        // ordinary reviewed write path, with the repository snapshot taken
-        // here (never supplied by the caller).
-        if request.method == "sessions.handoff" {
-            return sessions::api::handoff(self, authority, params);
         }
         if matches!(
             request.method.as_str(),
@@ -1115,7 +1108,6 @@ impl Service {
                 &p.project,
                 &store,
                 &store,
-                &store,
                 &worktree::GitInspector::default(),
                 &FileDocuments,
             )
@@ -1126,18 +1118,11 @@ impl Service {
             .map_err(|_| Error::Unavailable);
         }
         let explaining = request.method == "context.explain";
-        let (project, include, task, selector, key, conversation) =
+        let (project, include, selector, key, conversation) =
             match (request.method.as_str(), access) {
                 ("context.get" | "context.explain", Access::Operator) => {
                     let p: OperatorContext = decode(params)?;
-                    (
-                        p.project,
-                        p.include_documents,
-                        None,
-                        p.selector,
-                        p.key,
-                        None,
-                    )
+                    (p.project, p.include_documents, p.selector, p.key, None)
                 }
                 ("context.get" | "context.explain", Access::Agent { project }) => {
                     let p: AgentContext = decode(params)?;
@@ -1150,32 +1135,9 @@ impl Service {
                     (
                         project,
                         p.include_documents,
-                        None,
                         p.selector,
                         p.key,
                         p.conversation,
-                    )
-                }
-                ("handoff.get", Access::Operator) => {
-                    let p: OperatorHandoff = decode(params)?;
-                    (
-                        p.project,
-                        false,
-                        Some(p.task_id),
-                        Default::default(),
-                        None,
-                        None,
-                    )
-                }
-                ("handoff.get", Access::Agent { project }) => {
-                    let p: AgentHandoff = decode(params)?;
-                    (
-                        project,
-                        false,
-                        Some(p.task_id),
-                        Default::default(),
-                        None,
-                        None,
                     )
                 }
                 _ => return Err(Error::Unsupported),
@@ -1184,10 +1146,7 @@ impl Service {
             return Err(Error::Unauthorized);
         }
         selector.validate().map_err(|_| Error::InvalidRequest)?;
-        if task.as_ref().is_some_and(|s| s.chars().count() > 120)
-            || explaining != key.is_some()
-            || (explaining && include)
-        {
+        if explaining != key.is_some() || (explaining && include) {
             return Err(Error::InvalidRequest);
         }
         let root = store
@@ -1198,16 +1157,14 @@ impl Service {
             return Err(Error::UnsafeRuntime);
         }
         let git = worktree::GitInspector::default();
-        let resolver = ContextResolver::new(&project, &store, &store, &store, &git, &FileDocuments)
+        let resolver = ContextResolver::new(&project, &store, &store, &git, &FileDocuments)
             .map_err(|_| Error::NotFound)?;
         let resolver = match checkout {
             Some(wt) => resolver.with_checkout_root(wt.root.clone(), wt.identity.clone()),
             None => resolver.with_root_identity(self.profiles.root_identity(&project)?),
         }
         .with_builtins(self.profiles.builtins(&project));
-        let result = if let Some(task) = task {
-            resolver.handoff(&task)
-        } else if let Some(key) = key {
+        let result = if let Some(key) = key {
             // Why each rule of the key reaches this request or not; the same
             // projection agents receive.
             return resolver.explain(&key, &selector).map_err(|e| match e {
@@ -1243,9 +1200,7 @@ impl Service {
             }
         };
         let mut result = result.map_err(|e| match e {
-            precept_core::Error::HandoffNotFound | precept_core::Error::UnknownProject => {
-                Error::NotFound
-            }
+            precept_core::Error::UnknownProject => Error::NotFound,
             _ => Error::Unavailable,
         })?;
         // Context carries the project's recent work sessions: where other

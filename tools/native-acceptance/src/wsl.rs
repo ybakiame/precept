@@ -20,7 +20,7 @@ pub const CELLS: &[&str] = &[
     "wsl-connect-no-implicit-state",
     "wsl-profile-create-without-write",
     "wsl-write-grant-enable",
-    "wsl-dashboard-context-handoff",
+    "wsl-dashboard-context",
     "wsl-suggest-inspect-confirm",
     "wsl-reject",
     "wsl-deprecate",
@@ -403,21 +403,7 @@ pub fn run(gui: &Path, out: &Path, script: &str, wsl: Wsl) {
         "s1b-register-alpha",
         &["project-register", "alpha", &r.alpha.clone()],
     );
-    let handoff = format!("{}/handoff.json", r.base);
-    r.wsl.write(&handoff, json!({"objective":"Saved synthetic S1-B history","completed":"","next_action":"Inspect current repository facts","validation_json":"[{\"status\":\"NOT_RUN\",\"check\":\"synthetic\"}]","snapshot":{"base_sha":"","branch":"","state":"unknown","fingerprint":null}}).to_string().as_bytes());
-    r.mutate(
-        "s1b-handoff",
-        &[
-            "handoff-put",
-            "alpha",
-            "shared",
-            "--expected-absent",
-            "--input",
-            &handoff,
-        ],
-    );
-
-    evidence::begin("wsl-dashboard-context-handoff", "actual-os-input + wsl-cli");
+    evidence::begin("wsl-dashboard-context", "actual-os-input + wsl-cli");
     ui.resize(1080, 1000);
     timed("reconnect-to-ready", || {
         ui.key("ctrl+r");
@@ -429,10 +415,6 @@ pub fn run(gui: &Path, out: &Path, script: &str, wsl: Wsl) {
         "reconnect reuses the live bridge"
     );
     ui.capture("wsl-ready", out);
-    ui.field("alt+t", "shared");
-    ui.key("alt+shift+h");
-    ui.wait("handoff_revision=1");
-    ui.capture("wsl-handoff", out);
     ui.key("alt+shift+r");
     ui.wait("selected=true grant=true busy=false");
     evidence::finish("PASS");

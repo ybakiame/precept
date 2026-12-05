@@ -1,5 +1,5 @@
 use super::chrome::{compact, stack_cards};
-use super::controls::{Ui, action, color, muted, panel};
+use super::controls::{Ui, color, muted, panel};
 use nsh_base::button;
 use nsh_core::prelude::*;
 use precept_ui_core::{Model, i18n::Msg, presentation::sanitize};
@@ -60,8 +60,6 @@ fn workspace_cards(ui: Signal<Ui>, model: Signal<Model>) -> impl IntoElement {
                                     .on_press(move || {
                                         model.update(|m| {
                                             m.select(index);
-                                            m.task_id.clear();
-                                            m.queried_task.clear();
                                         })
                                     })
                                     .child(text(name))
@@ -85,7 +83,6 @@ pub(super) fn dashboard(ui: Signal<Ui>, model: Signal<Model>) -> impl IntoElemen
     let m = model.get();
     let p = m.project().expect("built-in preview snapshot");
     let r = &p.context.repository;
-    let h = p.handoff.as_ref().filter(|h| h.task_id == m.queried_task);
     view()
         .gap_2()
         .child(workspace_cards(ui, model))
@@ -126,30 +123,6 @@ pub(super) fn dashboard(ui: Signal<Ui>, model: Signal<Model>) -> impl IntoElemen
                     s.word(Msg::ConfirmedOnly)
                 ),
             ],
-        ))
-        .child(panel(
-            ui,
-            Msg::ResumeSummary,
-            vec![
-                h.map_or_else(
-                    || s.word(Msg::NoHandoff).into(),
-                    |h| {
-                        format!(
-                            "{}: {} · {}",
-                            s.word(Msg::ExactTask),
-                            sanitize(&h.task_id, 120),
-                            sanitize(&h.objective, 160)
-                        )
-                    },
-                ),
-                s.word(Msg::EarlierNotCurrent).into(),
-            ],
-        ))
-        .child(action(
-            ui,
-            Msg::OpenHandoff,
-            || false,
-            move || ui.update(|s| s.config.page = super::config::Page::Handoff),
         ))
         .child(panel(
             ui,

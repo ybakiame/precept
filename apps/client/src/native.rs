@@ -16,7 +16,7 @@ pub struct Inputs {
     /// Explicit wins over the saved appearance; absent: saved, else graphite.
     #[arg(long, value_parser=["graphite","instrument","ledger","harbor","custom"])]
     pub theme: Option<String>,
-    #[arg(long, value_parser=["dashboard","projects","preferences","handoff","diagnostics"], default_value="dashboard")]
+    #[arg(long, value_parser=["dashboard","projects","preferences","diagnostics"], default_value="dashboard")]
     pub section: String,
     #[arg(long)]
     pub settings: bool,
@@ -32,9 +32,6 @@ pub struct Inputs {
     /// Initial project; must appear in the daemon's exact operator allowlist.
     #[arg(long)]
     pub project: Option<String>,
-    /// Explicit handoff lookup. Omit to show honest empty/unqueried state.
-    #[arg(long)]
-    pub task_id: Option<String>,
     /// Offline synthetic renderer workload; never combines with native IPC.
     #[arg(long, conflicts_with = "runtime_dir", value_parser = clap::value_parser!(u32).range(1..=10000))]
     pub synthetic_rows: Option<u32>,
@@ -110,20 +107,14 @@ impl Inputs {
         <Self as Parser>::parse()
     }
     pub fn fetch(&self) -> Result<Snapshot, &'static str> {
-        self.fetch_for(
-            self.project.as_deref(),
-            self.task_id.as_deref().unwrap_or(""),
-        )
+        self.fetch_for(self.project.as_deref())
     }
-    pub fn fetch_for(&self, project: Option<&str>, task: &str) -> Result<Snapshot, &'static str> {
-        if !task.is_empty() && !valid_task(task) {
-            return Err("Invalid task ID");
-        }
+    pub fn fetch_for(&self, project: Option<&str>) -> Result<Snapshot, &'static str> {
         if project.is_some_and(|p| !precept_ipc::valid_project(p)) {
             return Err("Permission denied");
         }
         if self.wsl_distribution.is_some() {
-            return self.fetch_wsl(project, task);
+            return self.fetch_wsl(project);
         }
         let Some(runtime) = &self.runtime_dir else {
             let mut data = Snapshot::fixture();
@@ -136,11 +127,6 @@ impl Inputs {
                     })
                     .collect();
             }
-            for p in &mut data.projects {
-                if p.handoff.as_ref().is_some_and(|h| h.task_id != task) {
-                    p.handoff = None;
-                }
-            }
             if project.is_some_and(|p| !data.projects.iter().any(|v| v.name == p)) {
                 return Err("Permission denied");
             }
@@ -152,7 +138,7 @@ impl Inputs {
         };
         crate::operator::shared_runtime()
             .ok_or("Client unavailable")?
-            .block_on(snapshot_at(&location, project, task))
+            .block_on(snapshot_at(&location, project))
     }
     /// Validated identity of the explicitly selected WSL connection.
     pub(crate) fn wsl_key(&self) -> Result<crate::bridge::Key, &'static str> {
@@ -270,14 +256,13 @@ impl Inputs {
         self.wsl_arguments()?;
         Err("Windows WSL owner transport unavailable on this OS")
     }
-    fn fetch_wsl(&self, project: Option<&str>, task: &str) -> Result<Snapshot, &'static str> {
+    fn fetch_wsl(&self, project: Option<&str>) -> Result<Snapshot, &'static str> {
         use crate::bridge::{CallError, Op};
         let value = self
             .wsl_bridge(true)?
             .call(
                 Op::Snapshot {
                     project: project.map(str::to_owned),
-                    task: task.to_owned(),
                 },
                 std::time::Duration::from_secs(20),
             )
@@ -379,9 +364,8 @@ pub(crate) async fn health_at(location: &Location) -> Result<serde_json::Value, 
 pub(crate) async fn snapshot_at(
     location: &Location,
     project: Option<&str>,
-    task: &str,
 ) -> Result<Snapshot, &'static str> {
-    fetch(location, project, task).await.map_err(|e| match e {
+    fetch(location, project).await.map_err(|e| match e {
         precept_ipc::Error::Unauthorized | precept_ipc::Error::UnsafeRuntime => "Permission denied",
         _ => "Local daemon unavailable or access refused",
     })
@@ -408,11 +392,7 @@ fn missing_unix_endpoint(location: &Location) -> bool {
         && std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
 }
 
-async fn fetch(
-    location: &Location,
-    selected: Option<&str>,
-    task: &str,
-) -> precept_ipc::Result<Snapshot> {
+async fn fetch(location: &Location, selected: Option<&str>) -> precept_ipc::Result<Snapshot> {
     use precept_ipc::Error;
     use serde_json::json;
     let path = location.credential_path(None).map_err(|error| {
@@ -492,7 +472,6 @@ async fn fetch(
                     contract_resolution: serde_json::Value::Null,
                 },
                 name,
-                handoff: None,
             });
             continue;
         }
@@ -517,23 +496,7 @@ async fn fetch(
                 .await?,
         )
         .map_err(|_| Error::Unavailable)?;
-        let handoff = if task.is_empty() {
-            None
-        } else {
-            match client
-                .request("handoff.get", json!({"project":name,"task_id":task}))
-                .await
-            {
-                Ok(v) => Some(serde_json::from_value(v).map_err(|_| Error::Unavailable)?),
-                Err(Error::NotFound) => None,
-                Err(e) => return Err(e),
-            }
-        };
-        projects.push(Project {
-            name,
-            context,
-            handoff,
-        });
+        projects.push(Project { name, context });
     }
     let data = Snapshot {
         health,
@@ -604,7 +567,7 @@ mod tests {
                 "/tmp/private/control.sock"
             ]
         );
-        // Project/task never become helper argv; they travel as typed frames.
+        // The project never becomes helper argv; it travels as a typed frame.
         assert!(
             !args
                 .iter()

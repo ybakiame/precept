@@ -94,14 +94,6 @@ impl<'de> Deserialize<'de> for Scope {
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Snapshot {
-    pub base_sha: String,
-    pub branch: String,
-    pub state: String,
-    pub fingerprint: Option<String>,
-}
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "command", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
     RegisterProject {
@@ -209,16 +201,6 @@ pub enum Command {
         expected_commit: i64,
         channel: Channel,
         changes: Vec<PersonalSyncChange>,
-    },
-    PutHandoff {
-        project: String,
-        task_id: String,
-        objective: String,
-        completed: String,
-        next_action: String,
-        validation_json: String,
-        snapshot: Snapshot,
-        expected: Expected,
     },
 }
 

@@ -1,8 +1,5 @@
 //! Explicit-path, read-only adapter. No default user state, migration or write API.
-use precept_core::{
-    Handoff, HandoffRepository, Preference, PreferenceRepository, Project, ProjectRegistry, Scope,
-    Status,
-};
+use precept_core::{Preference, PreferenceRepository, Project, ProjectRegistry, Scope, Status};
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 #[doc(hidden)]
 pub mod native;
@@ -16,7 +13,7 @@ use std::{
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Schema {
-    Version1,
+    Version3,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
@@ -26,7 +23,6 @@ pub enum Error {
     ReadFailed,
     InvalidRecord,
     UnknownProject,
-    HandoffNotFound,
     PreferenceNotFound,
 }
 impl std::fmt::Display for Error {
@@ -40,13 +36,12 @@ pub type Result<T> = std::result::Result<T, Error>;
 fn core_error(e: Error) -> precept_core::Error {
     match e {
         Error::UnknownProject => precept_core::Error::UnknownProject,
-        Error::HandoffNotFound => precept_core::Error::HandoffNotFound,
         Error::InvalidRecord => precept_core::Error::InvalidRecord,
         _ => precept_core::Error::AdapterUnavailable,
     }
 }
 
-/// Strict fresh Profile v1 reader. The connection is always SQLite read-only.
+/// Strict fresh Profile v3 reader. The connection is always SQLite read-only.
 pub struct SqliteStore {
     db: Connection,
 }
@@ -125,7 +120,7 @@ impl SqliteStore {
         })
     }
     pub fn schema(&self) -> Result<Schema> {
-        self.snapshot(|_| Ok(Schema::Version1))
+        self.snapshot(|_| Ok(Schema::Version3))
     }
     pub fn project_revision(&self, name: &str) -> Result<i64> {
         self.snapshot(|_| {
@@ -147,19 +142,6 @@ impl SqliteStore {
                 .optional()
                 .map_err(|_| Error::InvalidRecord)?
                 .ok_or(Error::InvalidRecord)
-        })
-    }
-    pub fn handoff_revision(&self, project: &str, task: &str) -> Result<i64> {
-        self.snapshot(|_| {
-            self.db
-                .query_row(
-                    "SELECT revision FROM handoffs WHERE project=?1 AND task_id=?2",
-                    (project, task),
-                    |r| r.get(0),
-                )
-                .optional()
-                .map_err(|_| Error::InvalidRecord)?
-                .ok_or(Error::HandoffNotFound)
         })
     }
     pub fn read_project(&self, name: &str) -> Result<Project> {
@@ -260,35 +242,6 @@ impl SqliteStore {
 
         })
     }
-    pub fn read_handoff(&self, project: &str, task: &str) -> Result<Handoff> {
-        self.snapshot(|_| {
-        project_record(&self.db, project)?;
-        let sql = "SELECT project,task_id,objective,base_sha,branch,worktree_state,worktree_fingerprint,completed,next_action,validation_json,updated_at FROM handoffs WHERE project=?1 AND task_id=?2";
-        self.db
-            .query_row(sql, [project, task], |r| {
-                let validation_json: String = r.get(9)?;
-                let validation = serde_json::from_str(&validation_json)
-                    .map_err(|_| rusqlite::Error::InvalidQuery)?;
-                Ok(Handoff {
-                    project: r.get(0)?,
-                    task_id: r.get(1)?,
-                    objective: r.get(2)?,
-                    base_sha: r.get(3)?,
-                    branch: r.get(4)?,
-                    worktree_state: r.get(5)?,
-                    worktree_fingerprint: r.get(6)?,
-                    completed: r.get(7)?,
-                    next_action: r.get(8)?,
-                    validation,
-                    updated_at: r.get(10)?,
-                })
-            })
-            .optional()
-            .map_err(|_| Error::InvalidRecord)?
-            .ok_or(Error::HandoffNotFound)
-
-        })
-    }
 }
 impl ProjectRegistry for SqliteStore {
     fn project(&self, name: &str) -> precept_core::Result<Project> {
@@ -298,11 +251,6 @@ impl ProjectRegistry for SqliteStore {
 impl PreferenceRepository for SqliteStore {
     fn preferences(&self, project: &str) -> precept_core::Result<Vec<Preference>> {
         self.read_preferences(project).map_err(core_error)
-    }
-}
-impl HandoffRepository for SqliteStore {
-    fn handoff(&self, project: &str, task: &str) -> precept_core::Result<Handoff> {
-        self.read_handoff(project, task).map_err(core_error)
     }
 }
 
@@ -328,7 +276,7 @@ mod tests {
             for ddl in profile::DDL {
                 db.execute_batch(ddl).unwrap()
             }
-            db.execute_batch("PRAGMA user_version=1;INSERT INTO acp_profile VALUES(1,'00000000000000000000000000000000','11111111111111111111111111111111',0,1,0,1)").unwrap();
+            db.execute_batch("PRAGMA user_version=3;INSERT INTO acp_profile VALUES(1,'00000000000000000000000000000000','11111111111111111111111111111111',0,1,0,1)").unwrap();
         }
         let s = SqliteStore::open(&p).unwrap();
         s.db.pragma_update(None, "query_only", false).unwrap();

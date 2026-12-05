@@ -35,7 +35,7 @@ impl Profile {
             for ddl in profile::DDL {
                 db.execute_batch(ddl).map_err(crate::sql_error)?;
             }
-            db.pragma_update(None, "user_version", 1)
+            db.pragma_update(None, "user_version", precept_store::profile::VERSION)
                 .map_err(crate::sql_error)?;
             let binding = Binding {
                 profile_id: random_id()?,

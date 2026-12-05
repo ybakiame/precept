@@ -1,7 +1,7 @@
 # Precept
 
 Precept is a local-first context and policy layer for coding agents. It combines current repository rules, confirmed personal preferences and
-explicit task Handoffs while preserving the difference between current facts,
+agents' work sessions while preserving the difference between current facts,
 historical claims and independent verification. It is not an agent harness or an OS
 sandbox.
 
@@ -41,8 +41,8 @@ saves a personal or project suggestion or a reviewed `.precept/rules/` file:
 - Effective context that explains applicable, masked, conflicting and unknown rules
   without letting personal or session state override repository contracts.
 - One `precept` MCP server for every registered project, bound to the session's
-  folder: `get_effective_context`, `explain_rule` (why a rule applies or not) and
-  `get_handoff`, and, where you allow it, `suggest_rule` (suggestions and updates
+  folder: `get_effective_context` and `explain_rule` (why a rule applies or not),
+  and, where you allow it, `suggest_rule` (suggestions and updates
   for your review), work-session tools and project memory (`remember`, `recall`,
   `reaffirm`, `forget`). Work sessions use one goal plus structured milestone/task
   items, single-item CAS updates and full-state reads for parallel agents.
@@ -65,7 +65,6 @@ saves a personal or project suggestion or a reviewed `.precept/rules/` file:
   their own branch and commit. Long work sessions continue into a linked
   session (`continues_session`) that carries open items, constraints and
   decisions; update replies stay a few lines long.
-- Historical Handoffs with revision, branch, worktree and content-drift warnings.
 - Repository-rule diagnostics with line/column positions and Rust, Git, security
   and testing templates to copy for review.
 - Manual, encrypted personal preference sync between devices (one `.age` file,
@@ -180,11 +179,11 @@ project with agents is a separate operator action.
 Preferences begin as **suggested**. Inspect the exact value, scope, source and
 revision before confirming or rejecting them. Project-scoped personal preferences
 mask compatible global preferences, but neither can override repository contracts.
-Handoff records remain historical and must be revalidated against the current
-checkout.
+Work-session claims remain historical and must be revalidated against the
+current checkout.
 
-The desktop app groups navigation into **Workspace** (Dashboard, Sessions, Memory,
-Handoff and Checks by commit for the selected project), **Context** (Review for pending
+The desktop app groups navigation into **Workspace** (Dashboard, Sessions, Memory
+and Checks by commit for the selected project), **Context** (Review for pending
 suggestions and Rules for effective resolution and reviewed records) and **Set up**
 (Runtime checks, Workspaces, Agents and Personal sync), with Diagnostics and
 Settings at the foot. See the [operator app guide](apps/README.md) for its review

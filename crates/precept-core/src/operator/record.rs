@@ -1,4 +1,4 @@
-use super::{Binding, Origin, RuleOptions, Scope, Snapshot};
+use super::{Binding, Origin, RuleOptions, Scope};
 use serde::{Deserialize, Serialize};
 
 /// One exact persisted preference, never inferred from effective context.
@@ -38,42 +38,6 @@ pub struct PreferencePage {
 pub struct PreferencePreview {
     pub binding: Binding,
     pub record: PreferenceRecord,
-}
-/// Saved history only. Does not assert fresh repository observations.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct HandoffRecord {
-    pub project: String,
-    pub task_id: String,
-    pub revision: i64,
-    pub objective: String,
-    pub completed: String,
-    pub next_action: String,
-    pub validation_json: String,
-    pub snapshot: Snapshot,
-}
-/// One saved Handoff of a project, for a list: its task, objective's first
-/// line, branch and when it was saved.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct HandoffSummary {
-    pub task_id: String,
-    pub objective: String,
-    pub branch: String,
-    pub revision: i64,
-    pub updated_at: String,
-}
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct HandoffList {
-    pub binding: Binding,
-    pub handoffs: Vec<HandoffSummary>,
-}
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct HandoffPreview {
-    pub binding: Binding,
-    pub record: Option<HandoffRecord>,
 }
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

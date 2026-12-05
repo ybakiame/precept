@@ -114,15 +114,11 @@ pub(super) fn transition(id: i64, scope: Scope, revision: i64, action: usize) ->
         },
     }
 }
-pub(super) fn handoff(project: &str, revision: Expected) -> Command {
-    Command::PutHandoff{project:project.into(),task_id:"shared".into(),objective:"synthetic objective".into(),completed:"".into(),next_action:"inspect".into(),validation_json:"[ {\"check\":\"unit\",\"status\":\"NOT_RUN\",\"extra\":{\"opaque\":[1,null,\"合成\"]}} ]".into(),snapshot:Snapshot{base_sha:String::new(),branch:String::new(),state:"unknown".into(),fingerprint:None},expected:revision}
-}
 pub(super) fn dump(db: &Connection) -> Vec<Vec<Vec<Value>>> {
     [
         "SELECT * FROM acp_profile",
         "SELECT * FROM projects ORDER BY name",
         "SELECT * FROM preferences ORDER BY id",
-        "SELECT * FROM handoffs ORDER BY project,task_id",
         "SELECT * FROM acp_receipts ORDER BY commit_sequence",
         "SELECT * FROM acp_review_decisions ORDER BY id",
     ]

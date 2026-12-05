@@ -25,7 +25,6 @@ pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     UnknownProject,
-    HandoffNotFound,
     InvalidArguments,
     UnknownTool,
     ProjectOverride,
@@ -88,46 +87,12 @@ pub struct Worktree {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree_fingerprint: Option<String>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub enum ValidationStatus {
-    PASS,
-    FAIL,
-    SKIPPED,
-    #[serde(rename = "NOT_RUN")]
-    NotRun,
-}
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Validation {
-    pub check: String,
-    pub status: ValidationStatus,
-    /// Python P0 preserves additional evidence/provenance keys unchanged.
-    #[serde(flatten)]
-    pub extra: BTreeMap<String, Value>,
-}
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Handoff {
-    pub project: String,
-    pub task_id: String,
-    pub objective: String,
-    pub base_sha: String,
-    pub branch: String,
-    pub worktree_state: String,
-    #[serde(default)]
-    pub worktree_fingerprint: Option<String>,
-    pub completed: String,
-    pub next_action: String,
-    pub validation: Vec<Validation>,
-    pub updated_at: String,
-}
 
 pub trait ProjectRegistry {
     fn project(&self, name: &str) -> Result<Project>;
 }
 pub trait PreferenceRepository {
     fn preferences(&self, project: &str) -> Result<Vec<Preference>>;
-}
-pub trait HandoffRepository {
-    fn handoff(&self, project: &str, task_id: &str) -> Result<Handoff>;
 }
 /// Implementations must report unavailable evidence as None, never invent a clean state.
 /// Fingerprints must use Python's acp-worktree-v1 algorithm or remain None.
@@ -153,7 +118,6 @@ pub trait PermissionEvaluator {
 #[derive(Debug, PartialEq, Eq)]
 pub enum ReadRequest {
     Context { include_documents: bool },
-    Handoff { task_id: String },
 }
 /// Validates tool-shaped requests only; this is not an MCP/JSON-RPC implementation.
 pub struct ReadOnlyPermissions;
@@ -183,34 +147,12 @@ impl PermissionEvaluator for ReadOnlyPermissions {
                 };
                 Ok(ReadRequest::Context { include_documents })
             }
-            "get_handoff" => {
-                if args.len() != 1 {
-                    return Err(Error::InvalidArguments);
-                }
-                Ok(ReadRequest::Handoff {
-                    task_id: args
-                        .get("task_id")
-                        .and_then(Value::as_str)
-                        .ok_or(Error::InvalidArguments)?
-                        .to_owned(),
-                })
-            }
             _ => Err(Error::UnknownTool),
         }
     }
 }
 
-pub const AUTHORITY: &str = "Current repository files and contracts outrank preferences and task handoffs; verify conflicts.";
-/// The fixed warnings a Handoff read may carry, in this order of checks.
-pub const RESUME_WARNINGS: [&str; 7] = [
-    "HEAD changed or cannot be verified; re-evaluate all prior checks",
-    "Branch differs from handoff; inspect worktree before proceeding",
-    "Current worktree has changes or cannot be inspected; preserve user edits",
-    "Handoff has no worktree fingerprint; uncommitted changes cannot be compared",
-    "Worktree fingerprint unavailable; inspect differences manually",
-    "Worktree fingerprint changed since handoff; inspect uncommitted edits",
-    "Earlier validation is scoped to its recorded revision and environment",
-];
+pub const AUTHORITY: &str = "Current repository files and contracts outrank preferences and work-session notes; verify conflicts.";
 pub const WARNINGS: [&str; 3] = [
     "Only confirmed preferences are included.",
     "Documents are live references, not a complete project audit.",
@@ -223,7 +165,6 @@ pub struct ContextResolver<'a> {
     project: String,
     registry: &'a dyn ProjectRegistry,
     preferences: &'a dyn PreferenceRepository,
-    handoffs: &'a dyn HandoffRepository,
     worktree: &'a dyn WorktreeInspector,
     documents: &'a dyn DocumentRepository,
     root_identity: Option<repo_fs::RootIdentity>,
@@ -235,7 +176,6 @@ impl<'a> ContextResolver<'a> {
         project: &str,
         registry: &'a dyn ProjectRegistry,
         preferences: &'a dyn PreferenceRepository,
-        handoffs: &'a dyn HandoffRepository,
         worktree: &'a dyn WorktreeInspector,
         documents: &'a dyn DocumentRepository,
     ) -> Result<Self> {
@@ -243,7 +183,6 @@ impl<'a> ContextResolver<'a> {
             project: project.to_owned(),
             registry,
             preferences,
-            handoffs,
             worktree,
             documents,
             root_identity: None,
@@ -259,7 +198,7 @@ impl<'a> ContextResolver<'a> {
     }
     /// Serve repository rules, contracts, documents and Git inspection from a
     /// daemon-verified linked worktree root instead of the main checkout root,
-    /// while keeping all project-scoped preferences and handoffs on `project`.
+    /// while keeping all project-scoped preferences on `project`.
     pub fn with_checkout_root(mut self, root: PathBuf, identity: repo_fs::RootIdentity) -> Self {
         self.checkout_root = Some(root);
         self.root_identity = Some(identity);
@@ -379,54 +318,6 @@ impl<'a> ContextResolver<'a> {
             &self.builtins,
         )
     }
-    pub fn handoff(&self, task_id: &str) -> Result<Value> {
-        let project = self.bound_project()?;
-        let handoff = self.handoffs.handoff(&self.project, task_id)?;
-        if handoff.project != self.project || handoff.task_id != task_id {
-            return Err(Error::HandoffNotFound);
-        }
-        let current = self.worktree.inspect(&project, true)?;
-        let mut warnings = Vec::new();
-        if current
-            .head
-            .as_deref()
-            .is_none_or(|s| s.is_empty() || s != handoff.base_sha)
-        {
-            warnings.push(RESUME_WARNINGS[0]);
-        }
-        if current
-            .branch
-            .as_deref()
-            .is_none_or(|s| s.is_empty() || s != handoff.branch)
-        {
-            warnings.push(RESUME_WARNINGS[1]);
-        }
-        if current.dirty != Some(false) {
-            warnings.push(RESUME_WARNINGS[2]);
-        }
-        match (
-            handoff
-                .worktree_fingerprint
-                .as_deref()
-                .filter(|s| !s.is_empty()),
-            current
-                .worktree_fingerprint
-                .as_deref()
-                .filter(|s| !s.is_empty()),
-        ) {
-            (None, _) => warnings.push(RESUME_WARNINGS[3]),
-            (_, None) => warnings.push(RESUME_WARNINGS[4]),
-            (Some(a), Some(b)) if a != b => warnings.push(RESUME_WARNINGS[5]),
-            _ => (),
-        }
-        warnings.push(RESUME_WARNINGS[6]);
-        let mut obj = serde_json::to_value(handoff).map_err(|_| Error::InvalidRecord)?;
-        let mut snapshot = serde_json::to_value(&current).map_err(|_| Error::InvalidRecord)?;
-        snapshot["worktree_fingerprint"] = json!(current.worktree_fingerprint);
-        obj["current_repository"] = snapshot;
-        obj["resume_warnings"] = json!(warnings);
-        Ok(obj)
-    }
     pub fn read(&self, name: &str, arguments: &Value) -> Result<Value> {
         match ReadOnlyPermissions.evaluate(name, arguments)? {
             ReadRequest::Context { include_documents } => {
@@ -439,7 +330,6 @@ impl<'a> ContextResolver<'a> {
                 self.prepare_context(include_documents, &selector)?
                     .finish(&self.bound_project()?.root)
             }
-            ReadRequest::Handoff { task_id } => self.handoff(&task_id),
         }
     }
 }

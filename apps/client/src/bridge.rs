@@ -27,7 +27,7 @@ pub const MAX_IN_FLIGHT: usize = 8;
 pub use precept_ipc::operator::{CONTROL_METHODS, PROJECT_WRITES};
 /// Every error string a helper may return. Anything else is replaced by
 /// `Unavailable` on the Windows side: helper text is never displayed verbatim.
-pub const KNOWN_ERRORS: [&str; 22] = [
+pub const KNOWN_ERRORS: [&str; 21] = [
     "Busy",
     "Capacity",
     "Conflict",
@@ -47,7 +47,6 @@ pub const KNOWN_ERRORS: [&str; 22] = [
     "Cancelled",
     "Permission denied",
     "Local daemon unavailable or access refused",
-    "Invalid task ID",
     "Invalid WSL snapshot",
     "Client unavailable",
 ];
@@ -80,7 +79,6 @@ pub struct Request {
 pub enum Op {
     Snapshot {
         project: Option<String>,
-        task: String,
     },
     Control {
         method: String,
@@ -137,11 +135,10 @@ impl Reply {
 /// Fixed request allowlist and shape checks, applied by the helper before any IPC.
 pub fn admit(op: &Op) -> Result<(), &'static str> {
     match op {
-        Op::Snapshot { project, task } => {
+        Op::Snapshot { project } => {
             if project
                 .as_deref()
                 .is_some_and(|p| !precept_ipc::valid_project(p))
-                || (!task.is_empty() && !precept_ui_core::valid_task(task))
             {
                 return Err("InvalidRequest");
             }
@@ -358,11 +355,9 @@ mod native_bridge {
 
     async fn execute(location: &Location, op: Op) -> Result<Value, &'static str> {
         match op {
-            Op::Snapshot { project, task } => {
-                crate::native::snapshot_at(location, project.as_deref(), &task)
-                    .await
-                    .and_then(|s| serde_json::to_value(s).map_err(|_| "Unavailable"))
-            }
+            Op::Snapshot { project } => crate::native::snapshot_at(location, project.as_deref())
+                .await
+                .and_then(|s| serde_json::to_value(s).map_err(|_| "Unavailable")),
             Op::Control { method, params } => {
                 crate::operator::operator_at(location, &method, params, None).await
             }
@@ -766,8 +761,8 @@ mod tests {
         for raw in [
             json!({"version":1,"id":1,"op":{"type":"shell","command":"id"}}),
             json!({"version":1,"id":1,"op":{"type":"control","method":"profile.info","params":{},"extra":1}}),
-            json!({"version":1,"id":1,"op":{"type":"snapshot","project":null,"task":""},"token":"x"}),
-            json!({"version":1,"op":{"type":"snapshot","project":null,"task":""}}),
+            json!({"version":1,"id":1,"op":{"type":"snapshot","project":null},"token":"x"}),
+            json!({"version":1,"op":{"type":"snapshot","project":null}}),
         ] {
             assert!(serde_json::from_value::<Request>(raw).is_err());
         }
@@ -797,7 +792,6 @@ mod tests {
         assert_eq!(
             admit(&Op::Snapshot {
                 project: Some("bad name".into()),
-                task: String::new()
             }),
             Err("InvalidRequest")
         );

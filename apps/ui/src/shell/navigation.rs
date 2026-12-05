@@ -15,7 +15,6 @@ pub(crate) enum Destination {
     Sessions,
     /// Agents' project memory.
     Memory,
-    Handoff,
     /// Achieved levels by commit.
     Assess,
     Review,
@@ -35,7 +34,6 @@ impl Destination {
             Self::Agents => "nav.agents",
             Self::Sessions => "nav.sessions",
             Self::Memory => "nav.memory",
-            Self::Handoff => "nav.handoff",
             Self::Assess => "nav.assess",
             Self::Review => "nav.review",
             Self::RuntimeChecks => "nav.runtime-checks",
@@ -79,7 +77,6 @@ pub(crate) fn current(m: &Model) -> Destination {
             Section::Dashboard => Destination::Dashboard,
             Section::Projects => Destination::Workspaces,
             Section::Rules => Destination::Rules,
-            Section::Handoff => Destination::Handoff,
             Section::Diagnostics => Destination::Diagnostics,
         }
     }
@@ -251,10 +248,6 @@ pub(crate) fn go(model: Signal<Model>, destination: Destination) {
             leave_workspaces(m);
             m.set_section(Section::Rules);
         }),
-        Destination::Handoff => model.update(|m| {
-            leave_workspaces(m);
-            m.set_section(Section::Handoff);
-        }),
         Destination::Diagnostics => model.update(|m| {
             leave_workspaces(m);
             m.set_section(Section::Diagnostics);
@@ -269,9 +262,7 @@ pub(super) fn title_key(destination: Destination) -> Msg {
         Destination::Rules => Msg::RulesDestination,
         Destination::Agents => Msg::AgentsDestination,
         Destination::Memory => Msg::MemoryDestination,
-        Destination::Sessions | Destination::Handoff | Destination::Assess => {
-            Msg::ActivityDestination
-        }
+        Destination::Sessions | Destination::Assess => Msg::ActivityDestination,
         Destination::Review => Msg::ReviewHub,
         Destination::RuntimeChecks => Msg::RuntimeChecks,
         Destination::Workspaces => Msg::Projects,
@@ -285,10 +276,7 @@ pub(super) fn title_key(destination: Destination) -> Msg {
 pub(crate) fn copyable_destination(d: Destination) -> bool {
     matches!(
         d,
-        Destination::Dashboard
-            | Destination::Rules
-            | Destination::Handoff
-            | Destination::Diagnostics
+        Destination::Dashboard | Destination::Rules | Destination::Diagnostics
     )
 }
 
@@ -305,7 +293,6 @@ mod tests {
             Destination::Agents,
             Destination::Sessions,
             Destination::Memory,
-            Destination::Handoff,
             Destination::Assess,
             Destination::Review,
             Destination::RuntimeChecks,
@@ -324,7 +311,6 @@ mod tests {
                 "nav.agents",
                 "nav.sessions",
                 "nav.memory",
-                "nav.handoff",
                 "nav.assess",
                 "nav.review",
                 "nav.runtime-checks",

@@ -29,8 +29,6 @@ impl Model {
             resolution: Default::default(),
             memory: Default::default(),
             sessions: Default::default(),
-            handoff_list: None,
-            handoff_list_epoch: None,
             agents: Default::default(),
             distributions: None,
             distribution_notes: BTreeMap::new(),
@@ -90,23 +88,16 @@ impl Model {
             tag_colors: BTreeMap::new(),
             tag_colors_open: false,
             live: false,
-            task_id: String::new(),
             page: 0,
             permission_denied: false,
             read_failure: None,
             wsl_link: None,
-            queried_task: String::new(),
             selected_project: None,
         }
     }
     pub fn fixture() -> Self {
         let mut m = Self::loading();
         m.receive(Ok(Snapshot::fixture()));
-        m.queried_task = m
-            .project()
-            .and_then(|p| p.handoff.as_ref())
-            .map(|h| h.task_id.clone())
-            .unwrap_or_default();
         m
     }
     pub fn target_label(&self) -> &'static str {
@@ -250,8 +241,6 @@ impl Model {
             .expect("Profile read epoch exhausted");
         self.operator.invalidate();
         self.sync.clear();
-        self.handoff_list = None;
-        self.handoff_list_epoch = None;
         self.agents.levels_key = None;
         self.agents.integrations_key = None;
         self.agents.activity_key = None;
@@ -280,8 +269,6 @@ impl Model {
             self.selected_project = None;
         }
         self.selected = 0;
-        self.task_id.clear();
-        self.queried_task.clear();
         self.filter.clear();
         self.page = 0;
         self.detail_page = 0;
@@ -315,16 +302,10 @@ impl Model {
         self.copied = false;
         self.permission_denied = false;
         self.read_failure = None;
-        if !self.task_id.is_empty() && !valid_task(&self.task_id) {
-            self.phase = Phase::Error;
-            return Err("Invalid task ID");
-        }
         self.phase = Phase::Loading;
-        self.queried_task = self.task_id.clone();
         Ok(ReadRequest {
             epoch: self.epoch,
             project: self.selected_project.clone(),
-            task: self.queried_task.clone(),
         })
     }
     /// A quiet re-read of the effective context after a confirmed write: the
@@ -348,7 +329,6 @@ impl Model {
             ReadRequest {
                 epoch: self.epoch,
                 project: self.selected_project.clone(),
-                task: self.queried_task.clone(),
             },
         ))
     }
@@ -363,7 +343,6 @@ impl Model {
         if refresh != self.refresh_epoch
             || request.epoch != self.epoch
             || request.project != self.selected_project
-            || request.task != self.queried_task
             || self.phase != Phase::Ready
         {
             return false;
@@ -398,30 +377,15 @@ impl Model {
         result: Result<Snapshot, &'static str>,
         now_ms: u64,
     ) -> bool {
-        if request.epoch != self.epoch
-            || request.project != self.selected_project
-            || request.task != self.queried_task
-        {
+        if request.epoch != self.epoch || request.project != self.selected_project {
             return false;
         }
         let result = result.and_then(|snapshot| {
             snapshot.validate()?;
-            let project = if let Some(name) = &request.project {
-                Some(
-                    snapshot
-                        .projects
-                        .iter()
-                        .find(|p| &p.name == name)
-                        .ok_or("Permission denied")?,
-                )
-            } else {
-                snapshot.projects.first()
-            };
-            if project
-                .and_then(|p| p.handoff.as_ref())
-                .is_some_and(|h| h.task_id != request.task)
+            if let Some(name) = &request.project
+                && !snapshot.projects.iter().any(|p| &p.name == name)
             {
-                return Err("Unexpected task response");
+                return Err("Permission denied");
             }
             Ok(snapshot)
         });

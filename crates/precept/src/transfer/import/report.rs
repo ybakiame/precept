@@ -46,8 +46,7 @@ pub(super) fn build_report(export: &Export, observation: &Observation) -> Value 
         "conflicts":conflicts,
         "unserved_projects":unserved,
         "omitted":{
-            "environment_scope":{"file_indexes":omitted_environment},
-            "handoffs":observation.handoffs
+            "environment_scope":{"file_indexes":omitted_environment}
         },
         "memory":memory_plan(export, observation)
     })

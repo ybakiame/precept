@@ -126,19 +126,6 @@ pub(super) fn run(surface: &str, out: &Path, window_script: &str, development: b
             &["project-register", name, root.to_str().unwrap()],
         );
     }
-    let input = f.root.path().join("handoff.json");
-    fs::write(&input,json!({"objective":"Saved synthetic history","completed":"","next_action":"Inspect current repository facts","validation_json":"[{\"status\":\"NOT_RUN\",\"check\":\"synthetic\"}]","snapshot":{"base_sha":"","branch":"","state":"unknown","fingerprint":null}}).to_string()).unwrap();
-    f.mutate(
-        "handoff",
-        &[
-            "handoff-put",
-            "alpha",
-            "shared",
-            "--expected-absent",
-            "--input",
-            input.to_str().unwrap(),
-        ],
-    );
     // The review workspace renders below the preference records; give both
     // surfaces enough height that the Queue/Detail/History content and the
     // destructive tier stay inside the captured viewport. Restored below.
@@ -295,18 +282,6 @@ pub(super) fn run(surface: &str, out: &Path, window_script: &str, development: b
     ui.key("alt+shift+v");
     thread::sleep(Duration::from_millis(200));
     assert_eq!(f.rows().len(), 3);
-    ui.field("alt+t", "shared");
-    ui.key("alt+shift+h");
-    ui.wait("handoff_revision=1");
-    ui.capture("saved-handoff", out);
-    let saved = f.query(&["handoff-record", "alpha", "shared"]).1;
-    assert_eq!(saved["record"]["revision"], 1);
-    assert!(
-        saved["record"]["validation_json"]
-            .as_str()
-            .unwrap()
-            .contains("NOT_RUN")
-    );
     ui.key("alt+shift+r");
     ui.wait("selected=true grant=true busy=false");
     // ---- S2 review workspace: Queue / Detail / History tabs, deprecate and the
@@ -687,17 +662,12 @@ pub(super) fn run(surface: &str, out: &Path, window_script: &str, development: b
     ui.apply("alt+shift+s", "error=Unauthorized");
     assert_eq!(f.rows().len(), 3);
     ui.capture("revoked-grant", out);
-    for (i, section) in [
-        "Dashboard",
-        "Projects",
-        "Preferences",
-        "Handoff",
-        "Diagnostics",
-    ]
-    .iter()
-    .enumerate()
-    {
-        let n = i + 1;
+    for (n, section) in [
+        (1, "Dashboard"),
+        (2, "Projects"),
+        (3, "Preferences"),
+        (5, "Diagnostics"),
+    ] {
         ui.key(&format!("alt+{n}"));
         thread::sleep(Duration::from_millis(150));
         {

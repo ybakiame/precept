@@ -358,37 +358,7 @@ fn project_selector_injection_and_malformed_arguments_are_refused() {
     ] {
         rejected(&bridge.call("get_effective_context", args));
     }
-    for args in [
-        json!({"task_id":"shared","project":"beta"}),
-        json!({"task_id":"shared","project_id":"beta"}),
-        json!({"task_id":1}),
-        json!({}),
-    ] {
-        rejected(&bridge.call("get_handoff", args));
-    }
-    f.unchanged();
-}
-#[test]
-fn same_task_id_and_foreign_only_tasks_are_project_bound() {
-    let f = Fixture::new();
-    for (project, other) in [("alpha", "beta"), ("beta", "alpha")] {
-        let mut bridge = Bridge::new(&f, project);
-        let value = Bridge::value(&bridge.call("get_handoff", json!({"task_id":"shared"})));
-        assert_eq!(
-            value,
-            f.request(
-                None,
-                "handoff.get",
-                json!({"project":project,"task_id":"shared"})
-            )
-            .unwrap()
-        );
-        assert_eq!(value["objective"], format!("synthetic-{project}"));
-        assert!(!value.to_string().contains(&format!("synthetic-{other}")));
-        assert_eq!(value["validation"].as_array().unwrap().len(), 4);
-    }
-    let mut alpha = Bridge::new(&f, "alpha");
-    rejected(&alpha.call("get_handoff", json!({"task_id":"beta-only"})));
+    rejected(&bridge.call("get_handoff", json!({"task_id":"shared"})));
     f.unchanged();
 }
 #[test]
@@ -402,13 +372,11 @@ fn unregistered_unknown_and_mutating_tools_have_no_authority() {
         "profile.review.queue",
         "profile.review.count",
         "profile.review.inspect",
-        "profile.handoff.get",
         "profile.mutate",
         "profile.write.enable",
         "preference_confirm",
         "preference_suggest",
         "project_add",
-        "handoff.list",
         "project.list",
         "daemon.shutdown",
     ] {
@@ -423,7 +391,6 @@ fn unregistered_unknown_and_mutating_tools_have_no_authority() {
     let mut unbound = Bridge::start_in(&f, &outside);
     for (tool, args) in [
         ("get_effective_context", json!({})),
-        ("get_handoff", json!({"task_id":"task-a"})),
         (
             "suggest_rule",
             json!({"scope":"project","key":"k","value":"v"}),
@@ -470,14 +437,13 @@ fn real_stdio_two_schema_versions_and_notifications_remain_compatible() {
             .request(json!({"jsonrpc":"2.0","id":3,"method":"tools/list"}))
             .unwrap();
         let tools = listing["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 13);
+        assert_eq!(tools.len(), 12);
         let names: std::collections::BTreeSet<_> =
             tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(
             names,
             std::collections::BTreeSet::from([
                 "get_effective_context",
-                "get_handoff",
                 "explain_rule",
                 "suggest_rule",
                 "start_session",
@@ -544,7 +510,6 @@ fn bound_ipc_agents_cannot_list_or_escalate_after_restart_and_rotation() {
             ("project.list", json!({})),
             ("context.get", json!({"project":"beta"})),
             ("context.get", json!({"project_id":"beta"})),
-            ("handoff.get", json!({"project":"beta","task_id":"shared"})),
             ("preference.confirm", json!({"id":1})),
             ("daemon.shutdown", json!({})),
         ] {
@@ -559,7 +524,6 @@ fn bound_ipc_agents_cannot_list_or_escalate_after_restart_and_rotation() {
         assert!(rt.block_on(Client::connect(&f.location, &forged)).is_err());
         let mut bridge = Bridge::new(&f, "alpha");
         rejected(&bridge.call("get_effective_context", json!({"project":"beta"})));
-        rejected(&bridge.call("handoff.list", json!({})));
         assert_eq!(
             Bridge::value(&bridge.call("get_effective_context", json!({})))["project"],
             "alpha"

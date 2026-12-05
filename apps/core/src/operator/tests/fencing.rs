@@ -10,7 +10,7 @@ fn stale_identity_changes_fence_reads_and_armed_actions() {
             0 => m.epoch += 1,
             1 => m.connection.endpoint = "different".into(),
             2 => m.selected_project = Some("beta".into()),
-            3 => m.operator.task = "different-task".into(),
+            3 => m.operator.after_id += 1,
             4 => m.operator.serial += 1,
             5 => m.operator.queue_after_id = 9,
             6 => m.operator.queue_watermark = 9,

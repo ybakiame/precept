@@ -34,13 +34,6 @@ pub(crate) fn word_action(
             callback();
         })
 }
-pub(crate) fn control(
-    model: Signal<Model>,
-    key: Msg,
-    callback: impl Fn() + 'static,
-) -> impl IntoElement {
-    word_action(model, key, || true, callback)
-}
 pub(crate) fn card(
     model: Signal<Model>,
     title: &'static str,

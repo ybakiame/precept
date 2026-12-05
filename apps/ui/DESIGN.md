@@ -58,7 +58,7 @@ Tasks, by how often they happen:
 | 1 | See whether the daemon answers and what it last read | Sidebar status row, page header | Every page |
 | 2 | Review a suggestion and confirm or reject the exact record | Review | The sidebar, Dashboard, toast |
 | 3 | See why a rule reaches agents or not; add a preference (saved as a suggestion) | Rules (`Effective`, `Personal`, `Project conventions`) | The sidebar, Dashboard |
-| 4 | Resume a task through Handoff | Handoff | Sidebar, Dashboard |
+| 4 | Resume an agent's work session | Activity → Sessions | Sidebar, Dashboard |
 | 5 | Share a project with an agent (copy its MCP line) | Agents (under Set up, after Workspaces) | Sidebar, Dashboard |
 | 6 | First-time setup: connection, Profile, one workspace, optional agent access | Independent launch guide; Runtime checks remains the reusable setup surface | First launch, Dashboard attention list, Runtime checks |
 
@@ -341,7 +341,6 @@ name and, when its meaning is not universal, a tooltip.
 | `AGENTS` (plug) | Agents reading through MCP | Set up 4 |
 | `DASHBOARD` (four tiles) | Project dashboard | Project |
 | `PREFERENCES` (sliders) | Preferences | Project, Personal |
-| `HANDOFF` (page with arrow) | Handoff | Project |
 | `PERSON` | Personal scope | Personal preferences |
 | `REVIEW` (inbox) | Suggestions waiting | To review |
 | `DIAGNOSTICS` (pulse) | Diagnostics | Foot |
@@ -504,7 +503,7 @@ work is called done. "RM" is what reduced motion does.
 | Guide completes | The completion check pops once, `BASE`; Open Dashboard uses the shared button feedback | Check appears |
 | Dashboard attention list updates | Observed rows replace in place with the page rebuild; no entrance replay on routine refreshes; each row's action button uses shared button feedback (`FAST` on `SETTLE`, press scale 0.97) and navigates with the shared page transition | Instant, no scale |
 | Dashboard fact strip hover / press | Each clickable fact uses shared feedback (`FAST` on `SETTLE`), hover/press wash and `focus-visible` ring without layout shift; narrow viewports wrap to 2 columns without animation | Instant |
-| Dashboard Work in progress row hover / press | Interactive session and handoff rows use shared `list_row` hover/press wash (`FAST` on `SETTLE`) and `focus-visible` ring without layout shift | Instant |
+| Dashboard Work in progress row hover / press | Interactive session rows use shared `list_row` hover/press wash (`FAST` on `SETTLE`) and `focus-visible` ring without layout shift | Instant |
 | Agents "Not set up" chip pressed | Harness row joins the matrix in place and its chip leaves the footer; no entrance replay | Appears |
 | Agents matrix cell switch toggled | Shared switch track and thumb transition (`FAST`); disabled during write; harness row status updates in place | Instant |
 | Agents `Update entries…` running | Invoking button dims, holds its width and shows a turning spinner; inline outdated row clears on completion | Spinner rests |
@@ -582,15 +581,14 @@ work is called done. "RM" is what reduced motion does.
 | Memory note row pressed | Trailing detail sheet presents from the trailing edge over a fading scrim with pinned action footer | Appears |
 | Disputed row `Keep it` / `Forget…` pressed | Shared button feedback (`FAST` on `SETTLE`); `Forget…` opens the confirmation alert dialog | Instant |
 
-**Activity (Sessions, Handoff, Checks by commit)**
+**Activity (Sessions, Checks by commit)**
 
 | Change | Motion | RM |
 | --- | --- | --- |
-| Activity tab changes (`Sessions` ↔ `Handoff` ↔ `Checks by commit`) | Native Tabs selection indicator slides (`BASE`); page uses the shared page change | Appears |
+| Activity tab changes (`Sessions` ↔ `Checks by commit`) | Native Tabs selection indicator slides (`BASE`); page uses the shared page change | Appears |
 | Show closed or Refresh | Session and event rows update in place; Refresh uses the shared busy feedback | Spinner rests |
 | Session row hover / press | Shared `list_row` hover/press wash (`FAST` on `SETTLE`) and `focus-visible` ring; opens trailing detail sheet with pinned footer | Instant |
 | Session sheet opens on a handed-over session | As every sheet; the "Waiting for pickup" badge, progress bar, items, decisions and levels appear with the sheet, no extra entrance | Appears |
-| Handoff saved row selected | Hairline row takes `inset` fill; Handoff detail updates in place without entrance replay | Instant |
 | Checks by commit refreshes | The Refresh button dims, holds its width and shows a turning spinner | Spinner rests |
 | Checks by commit data arrives or changes project | The shared fact strip and commit rows replace in place; no entrance replay per revision | — |
 | Checks by commit `Show all` / `Show fewer` toggled | Unknown rows expand or collapse in place without entrance replay | Instant |

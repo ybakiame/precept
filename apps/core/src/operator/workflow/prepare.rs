@@ -24,9 +24,6 @@ impl Model {
                 }
                 json!({"scope":scope,"id":r.id,"revision":r.revision})
             }
-            "profile.handoff.get" if crate::valid_task(&self.operator.task) => {
-                json!({"project":self.selected_project.as_ref()?,"task_id":self.operator.task})
-            }
             _ => return None,
         };
         self.operator.serial += 1;

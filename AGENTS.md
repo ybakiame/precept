@@ -35,7 +35,7 @@ Read the relevant contracts before making changes:
 - [UI standards](docs/product-ui.md) before operator UI changes
 
 Repository contracts and current repository facts outrank personal preferences and
-Handoffs. Session constraints may narrow work but never grant permissions or weaken
+work-session records. Session constraints may narrow work but never grant permissions or weaken
 contracts. Code/contract disagreements require explicit human resolution.
 
 ## Runtime invariants
@@ -54,7 +54,7 @@ contracts. Code/contract disagreements require explicit human resolution.
   capability. Operator read grants do not imply write authority.
 - MCP tools are project-bound; tool arguments never widen scope. Agents may read
   and, with the operator-granted `propose` capability, create suggestions and
-  their own session records. No agent, prompt or Handoff can confirm, reject,
+  their own session records. No agent, prompt or session record can confirm, reject,
   edit, delete or enable a reviewed record, register a project or change an
   integration.
 - Profile creation and selection are explicit operator actions. Never discover,
@@ -120,7 +120,7 @@ evidence.
 
 Do not write personal Profile data to tracked files. Persistent Profile state stays
 in user-local storage. Never log raw SQLite diagnostics, private paths, preference
-values, Handoff bodies, credentials, raw agent conversations or device identifiers.
+values, session bodies, credentials, raw agent conversations or device identifiers.
 Do not store secrets or personal data in fixtures.
 
 Do not delete ignored local data, authentication directories or runtime directories

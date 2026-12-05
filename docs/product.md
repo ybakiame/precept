@@ -60,7 +60,7 @@ origin and a review history.
 | Project memory (this machine's environment, cautions, lessons, attempts) | The daemon's private state, per project; never committed | Agents keep it; the operator edits or deletes it; unreviewed |
 
 Current repository facts and project contracts outrank confirmed preferences,
-which outrank enabled built-in rules; project memory and Handoffs remain
+which outrank enabled built-in rules; project memory and work sessions remain
 descriptive context. A code/contract disagreement is surfaced for human
 resolution, never silently resolved. Session constraints may narrow work but never
 override contracts or grant permissions. Project memory is descriptive context:
@@ -80,8 +80,8 @@ contracts. Document contents are shared only through explicit, bounded reads.
 ## Agents: read and propose, never decide
 
 Per project, the operator grants agents up to three capabilities: **read**
-(context, explanations, conflicts, search, Handoffs), **propose** (create
-suggestions; record their own session work state, evidence and Handoff drafts)
+(context, explanations, conflicts, search, work sessions), **propose** (create
+suggestions; record their own session work state and evidence)
 and **gate** (answer pre-tool checks). No agent capability confirms, rejects,
 edits, deletes, enables or disables a reviewed record, registers a project or
 changes an integration. Agent suggestions are durable only after the operator
@@ -103,7 +103,7 @@ Two channels carry rules to an agent; use both where the harness allows it.
 | | Hooks only | MCP only | Hooks + MCP (recommended) |
 | --- | --- | --- | --- |
 | How rules arrive | A briefing at session start and after compaction, without the agent asking | When the agent calls `get_effective_context`; an agent that does not call gets nothing | The briefing always; details on demand |
-| What the agent reads | Confirmed preferences, a bounded index entry for every applicable repository rule (key, title, enforcement, check state and full-text pointer), open work sessions (at most 12 KiB, then cut), and project memory in its own 3 KiB | Everything, narrowed by path, language or task; documents on request; Handoffs | Both |
+| What the agent reads | Confirmed preferences, a bounded index entry for every applicable repository rule (key, title, enforcement, check state and full-text pointer), open work sessions (at most 12 KiB, then cut), and project memory in its own 3 KiB | Everything, narrowed by path, language or task; documents on request; work sessions | Both |
 | Can the agent give back | No (read-only) | Yes: rule suggestions and updates, its work session, project memory | Yes |
 | Continuity across agents and compaction | Sees work others left, cannot record its own | Records its work, may not read others' | The full loop |
 | Harnesses | Claude Code, Codex, Kimi Code, Antigravity, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI and CodeBuddy, set up by Precept; others with Claude Code's hook format connect themselves through the `precept-connect` skill | Any MCP client | Claude Code, Codex, Kimi Code, Antigravity, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI and CodeBuddy |
@@ -120,7 +120,7 @@ Items carry explicit state, dependencies, optional owner and blocked reason;
 agents update them through single-item operations with revision checks instead
 of replacing whole lists. Another conversation can read the full session, resume
 it explicitly, or append work without deleting unrelated items. Briefings group
-items by state, and an operator-saved Handoff preserves their metadata.
+items by state.
 
 Precept sets up and supports Claude Code, Codex, Kimi Code, Antigravity, Qoder, Qoder CN,
 WorkBuddy, WorkBuddy AI and CodeBuddy. Kimi Code reads MCP from

@@ -19,7 +19,7 @@ fn server_metadata_uses_the_package_version() {
 #[test]
 fn schemas_expose_read_suggest_session_and_memory_tools_none_naming_a_project() {
     let v = tools();
-    assert_eq!(v.as_array().unwrap().len(), 13);
+    assert_eq!(v.as_array().unwrap().len(), 12);
     for t in v.as_array().unwrap() {
         assert_eq!(t["inputSchema"]["additionalProperties"], false);
         assert!(
@@ -302,7 +302,6 @@ fn tools_expose_spec_annotations_and_prompts_expose_tidy_memory() {
     let read_tools = [
         "get_effective_context",
         "explain_rule",
-        "get_handoff",
         "recall",
         "get_work_session",
     ];

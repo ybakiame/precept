@@ -230,7 +230,7 @@ Cell 'mcp-folder-bound-tools-and-context' {
         $t.Result | ConvertFrom-Json
     }
     $tools = @((Ask 'tools/list' @{}).result.tools | ForEach-Object { $_.name })
-    foreach ($t in 'get_effective_context', 'explain_rule', 'get_handoff') { Need ($tools -contains $t) "missing $t in: $($tools -join ',')" }
+    foreach ($t in 'get_effective_context', 'explain_rule') { Need ($tools -contains $t) "missing $t in: $($tools -join ',')" }
     Need (-not ($tools | Where-Object { $_ -match '^(confirm|reject|delete|enable|disable|deprecate)' })) "decision tool exposed: $($tools -join ',')"
     Need ((Ask 'tools/call' @{ name = 'get_effective_context'; arguments = @{} }).result.isError -eq $false) 'context failed'
     Need ($null -ne (Ask 'tools/call' @{ name = 'confirm_preference'; arguments = @{} }).error) 'write tool not refused'

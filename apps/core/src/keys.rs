@@ -54,7 +54,6 @@ shortcuts! {
     "reconnect", General, KeyReconnect, ["mod+r"];
     "project.next", General, KeyProjectNext, ["mod+p"];
     "preferences.filter", General, KeyFilter, ["mod+f"];
-    "handoff.task", General, KeyTask, ["mod+shift+k"];
     "page.copy", General, KeyCopyPage, ["mod+shift+c"];
     "language.toggle", General, KeyLanguage, ["mod+l"];
     "appearance.toggle", General, KeyDarkLight, ["mod+d"];
@@ -67,7 +66,6 @@ shortcuts! {
     "go.dashboard", Navigation, KeyGoDashboard, ["alt+1"];
     "go.workspaces", Navigation, KeyGoWorkspaces, ["alt+2"];
     "go.preferences", Navigation, KeyGoRules, ["alt+3"];
-    "go.handoff", Navigation, KeyGoHandoff, ["alt+4"];
     "go.diagnostics", Navigation, KeyGoDiagnostics, ["alt+5"];
     "go.review", Navigation, KeyGoReview, ["alt+o"];
     "go.settings", Navigation, KeyGoSettings, ["alt+0"];
@@ -83,12 +81,10 @@ shortcuts! {
     "review.next", Review, KeyNextRecord, ["alt+shift+i"];
     "review.profile", Review, KeyReadProfile, ["alt+shift+r"];
     "review.records", Review, KeyReadRecords, ["alt+shift+l"];
-    "review.handoff", Review, KeyReadHandoff, ["alt+shift+h"];
     "review.field.key", Review, KeyFieldKey, ["alt+k"];
     "review.field.value", Review, KeyFieldValue, ["alt+w"];
     "review.field.tags", Review, KeyFieldTags, ["alt+f"];
     "rule.document.block-menu", Review, KeyRuleBlockMenu, ["shift+f10"];
-    "review.field.task", Review, KeyFieldTask, ["alt+t"];
 }
 
 /// The catalog entry for `id`.

@@ -880,73 +880,6 @@ fn a_claim_is_current_only_on_the_same_commit_and_worktree() {
 }
 
 #[test]
-fn a_handoff_carries_each_level_within_the_profile_bounds() {
-    let (_dir, state) = state();
-    let sessions = Sessions::new();
-    let s = settle(&sessions, &state, &started(&sessions, &state, "c1"));
-    let mut close = update(&s.id, s.rev);
-    let mut not_run = claim("windows acceptance", ClaimStatus::NotRun);
-    not_run.reason = Some("no Windows host".into());
-    close.claims = Some(vec![claim("cargo test", ClaimStatus::Pass), not_run]);
-    let attached = Attached {
-        at_ms: 9,
-        on: stamp(),
-        observed: [("context".to_owned(), 4)].into(),
-        enforced: [("no-force-push".to_owned(), 2)].into(),
-        verified: vec![RuleCheck {
-            rule: "docs".into(),
-            status: "failing".into(),
-            passed: 1,
-            total: 2,
-        }],
-        unread: vec![],
-    };
-    let closed = sessions
-        .update(&state, "alpha", close, true, stamp(), Some(attached))
-        .unwrap();
-    let text = super::api::validation_entries(&closed);
-    assert!(precept_store::profile::validation_valid(&text), "{text}");
-    let entries: Vec<Value> = serde_json::from_str(&text).unwrap();
-    let levels: Vec<(&str, &str)> = entries
-        .iter()
-        .map(|e| (e["level"].as_str().unwrap(), e["status"].as_str().unwrap()))
-        .collect();
-    assert_eq!(
-        levels,
-        [
-            ("reported", "PASS"),
-            ("reported", "NOT_RUN"),
-            ("verified", "FAIL"),
-            ("enforced", "PASS"),
-            ("observed", "PASS")
-        ]
-    );
-    assert_eq!(entries[1]["reason"], "no Windows host");
-    assert_eq!(entries[0]["head"], stamp().head.unwrap().as_str());
-    // Bounded: many long claims still fit, with the rest counted as omitted.
-    let mut big = closed.clone();
-    big.claims = (0..24)
-        .map(|i| Claim {
-            id: format!("c{i}"),
-            check: "x".repeat(120),
-            status: ClaimStatus::Pass,
-            reason: Some("y".repeat(200)),
-            item: None,
-            scope: Some("z".repeat(120)),
-            reverifies: None,
-            ran_on: None,
-            runs: 1,
-            by: Some("w".repeat(64)),
-            at_ms: 1,
-            on: stamp(),
-        })
-        .collect();
-    let text = super::api::validation_entries(&big);
-    assert!(precept_store::profile::validation_valid(&text));
-    assert!(text.contains("more entries omitted"));
-}
-
-#[test]
 fn a_read_that_failed_at_close_is_unknown_not_empty() {
     let (_dir, state) = state();
     let sessions = Sessions::new();
@@ -967,13 +900,6 @@ fn a_read_that_failed_at_close_is_unknown_not_empty() {
             Some(attached),
         )
         .unwrap();
-    let entries: Vec<Value> =
-        serde_json::from_str(&super::api::validation_entries(&closed)).unwrap();
-    let unknown: Vec<(&str, &str)> = entries
-        .iter()
-        .map(|e| (e["level"].as_str().unwrap(), e["status"].as_str().unwrap()))
-        .collect();
-    assert_eq!(unknown, [("observed", "NOT_RUN"), ("verified", "NOT_RUN")]);
     let levels = super::api::with_levels(&closed, None)["levels"].clone();
     assert_eq!(levels["unread"], json!(["evidence", "rule_checks"]));
 }
@@ -1192,8 +1118,7 @@ fn a_claim_recorded_after_head_moved_keeps_the_commit_it_ran_on() {
     };
     let view = super::api::view_at(&recorded, Some(&back), &[]);
     assert_eq!(view["claims"][0]["currency"], "unknown");
-    let entries = super::api::validation_entries(&recorded);
-    assert!(entries.contains("\"ran_on\":\"ef449ec\""), "{entries}");
+    assert_eq!(view["claims"][0]["ran_on"], "ef449ec");
 }
 
 #[test]

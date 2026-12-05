@@ -8,36 +8,32 @@ fn receipt_capacity_still_allows_exact_replay() {
     register(&p, "alpha");
     let mut w = p.writer().unwrap();
     let tx = w.db.transaction().unwrap();
+    let root: String = tx
+        .query_row("SELECT root FROM projects WHERE name='alpha'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
     let mut last = None;
     for i in 2..=4096 {
-        let mut req = request(
+        let req = request(
             &p,
             &format!("capacity-{i}"),
-            handoff(
-                "alpha",
-                if i == 2 {
-                    Expected::Absent
-                } else {
-                    Expected::Revision(i - 2)
-                },
-            ),
+            Command::RelocateProject {
+                name: "alpha".into(),
+                root: root.clone(),
+                expected: Expected::Revision(i - 1),
+            },
         );
-        if let Command::PutHandoff {
-            validation_json, ..
-        } = &mut req.command
-        {
-            *validation_json = "[]".into()
-        }
         let digest = sha2::Sha256::digest(serde_json::to_vec(&req).unwrap()).to_vec();
         let result = Receipt {
             generation: p.binding.generation.clone(),
             operation_id: req.operation_id.clone(),
             commit_sequence: i,
             affected: vec![RecordVersion {
-                kind: "handoff".into(),
-                project: "alpha".into(),
-                record_id: "shared".into(),
-                revision: i - 1,
+                kind: "project".into(),
+                project: String::new(),
+                record_id: "alpha".into(),
+                revision: i,
                 deleted: false,
             }],
         };
@@ -54,7 +50,10 @@ fn receipt_capacity_still_allows_exact_replay() {
         .unwrap();
         last = Some((req, result));
     }
-    tx.execute_batch("INSERT INTO handoffs VALUES('alpha','shared','synthetic objective','','','unknown',NULL,'','inspect','[]',4095,'2026-01-01T00:00:00Z'); UPDATE acp_profile SET commit_sequence=4096").unwrap();
+    tx.execute_batch(
+        "UPDATE projects SET revision=4096 WHERE name='alpha'; UPDATE acp_profile SET commit_sequence=4096",
+    )
+    .unwrap();
     tx.commit().unwrap();
     let before = dump(&w.db);
     let (req, result) = last.unwrap();

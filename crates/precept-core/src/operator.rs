@@ -9,12 +9,9 @@ mod tests;
 
 pub use command::{
     BatchDecision, BatchItem, Binding, Command, Expected, MAX_BATCH, Mutation, Receipt,
-    RecordVersion, Scope, Snapshot, SuggestItem,
+    RecordVersion, Scope, SuggestItem,
 };
-pub use record::{
-    HandoffList, HandoffPreview, HandoffRecord, HandoffSummary, PreferencePage, PreferencePreview,
-    PreferenceRecord, ProfileInfo,
-};
+pub use record::{PreferencePage, PreferencePreview, PreferenceRecord, ProfileInfo};
 pub use review::{
     Channel, DecisionAction, MAX_NOTE, PeerDemotion, ReviewCount, ReviewDecisionRecord,
     ReviewEvidence, ReviewInspect, ReviewQueue, ReviewRelated, ReviewRelation, canonical_note,

@@ -2,8 +2,8 @@
 //! agent's claims stay `reported` and stamped with the commit they ran on;
 //! the daemon attaches what it observed, enforced and verified at close; a
 //! handed-over session waits for pickup until another agent takes it over;
-//! the briefing context says how to record work; Assess and the Handoff
-//! carry each level separately.
+//! the briefing context says how to record work; Assess carries each level
+//! separately.
 #[allow(dead_code)]
 mod support;
 use serde_json::{Value, json};
@@ -34,7 +34,7 @@ fn git(root: &std::path::Path, args: &[&str]) -> String {
 }
 
 #[test]
-fn claims_handover_takeover_assess_and_handoff_keep_levels_apart() {
+fn claims_handover_takeover_and_assess_keep_levels_apart() {
     let f = Fixture::created();
     let root = f.temp.path().join("alpha");
     git(&root, &["init", "-q"]);
@@ -165,28 +165,4 @@ fn claims_handover_takeover_assess_and_handoff_keep_levels_apart() {
             .call(&agent, "assess.get", json!({"project":"alpha"})),
         Err(precept_ipc::Error::Unauthorized)
     );
-
-    // The Handoff keeps each level and the constraints.
-    f.daemon
-        .call(
-            &f.daemon.credential("operator-write.cap"),
-            "sessions.handoff",
-            json!({"project":"alpha","id":id,"task_id":"claims"}),
-        )
-        .unwrap();
-    let handoff = call("handoff.get", json!({"task_id":"claims"})).unwrap();
-    assert!(
-        handoff["next_action"]
-            .as_str()
-            .unwrap()
-            .contains("Constraints:\n- do not push")
-    );
-    let levels: Vec<&str> = handoff["validation"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|e| e["level"].as_str().unwrap())
-        .collect();
-    assert_eq!(levels, ["reported", "reported", "verified", "observed"]);
-    assert_eq!(handoff["validation"][0]["head"], first.as_str());
 }
