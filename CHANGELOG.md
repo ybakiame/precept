@@ -10,6 +10,16 @@ This release starts a new Profile schema (v3). Before upgrading, export your
 Profile with `precept profile export`, then import it into the new one; imported
 rules come back as suggestions to confirm again.
 
+- **The daemon keeps its own Profile.** It creates `profile.sqlite3` in its
+  state directory on first start (or uses the file `--profile` names) and
+  selects it at every start. Creating, selecting and "Select at start" are gone
+  from the Desktop and `precept`; the Profile tab shows where the file is. A
+  Profile from another release is left untouched and reported: export it with
+  that release, move it aside, restart the daemon and import. A Profile that
+  0.6 remembered at another path is not picked up; start the daemon with
+  `--profile` pointing at it, or move it through export and import.
+- **Review no longer gets stuck loading** after you leave it while a read is
+  still in flight.
 - **A rule you write is saved confirmed.** In the rule editor, **Save** (and
   `precept preference-add`) creates the rule and confirms it in one step, with
   the confirm decision in its history; agents receive it from their next read.
@@ -21,8 +31,7 @@ rules come back as suggestions to confirm again.
   file are gone. Every change still names the Profile and daemon run it was
   prepared for, so a request from before a restart is refused. Agents may
   suggest rules wherever the project allows suggestions; what they suggest still
-  waits for your review. A remembered startup Profile from 0.6 must be selected
-  again once.
+  waits for your review.
 - **Handoffs are gone; work sessions carry the work.** Saved Handoffs, the
   `get_handoff` MCP tool, the Activity → Handoff page, Save as Handoff and the
   `handoff`, `handoff-record` and `handoff-put` commands are removed. A work
