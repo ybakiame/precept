@@ -17,23 +17,6 @@ pub use features::brand_preview;
 use features::review;
 use ui::{icons, tokens};
 pub static DESKTOP_RUNTIME: std::sync::OnceLock<(String, String)> = std::sync::OnceLock::new();
-fn runtime_lines(locale: precept_ui_core::i18n::Locale) -> Vec<String> {
-    use precept_ui_core::i18n::{Msg, tr};
-    if let Some((backend, renderer)) = DESKTOP_RUNTIME.get() {
-        return vec![
-            format!("Actual GTK backend: {backend} · renderer: {renderer}"),
-            tr(locale, Msg::RendererHelp).into(),
-        ];
-    }
-    vec![
-        if cfg!(target_os = "windows") {
-            "Backend: NSH native Windows"
-        } else {
-            tr(locale, Msg::BackendUnobserved)
-        }
-        .into(),
-    ]
-}
 pub static PROBE_STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 /// Set by the desktop binary: the operator's settings are read
 /// from and written to the private `settings.toml`. Tests and previews never

@@ -1,35 +1,31 @@
 use super::*;
 use precept_ui_core::presentation::relative_ms;
-use ui::{ButtonSize, list, list_row, section_fn, time_label_mono, time_text};
+use ui::{ButtonSize, list, list_row, section_fn};
 
-/// One event: relative time (absolute UTC in tooltip), what happened,
-/// deduplicated actor, and exception-only outcome badge.
+/// One line per event, with the exact time and stamp available on the row.
 pub(crate) fn activity_row(
     model: Signal<Model>,
     m: &Model,
     e: &precept_ui_core::activity::Event,
 ) -> ui::ListRow {
     let when = relative_ms(m.locale, e.at_ms);
+    let actor = m.activity_actor(e);
+    let summary = m.activity_summary(e);
+    let detail = format!("{summary} · {} · {}", when.absolute, m.activity_who(e));
     let mut r = list_row(model)
         .compact()
+        .test_id("activity.event")
         .child(
-            view()
-                .w(px(88.0))
+            text(when.relative)
+                .w(px(scale::layout::LIST_TIME))
                 .flex_shrink_0()
-                .child(time_label_mono(model, when)),
+                .font_family(ui::fonts::UI_MONO)
+                .tabular_nums()
+                .text_size(px(scale::text::CAPTION))
+                .text_color(move || palette(model).muted)
+                .truncate(),
         )
-        .child(
-            view()
-                .flex_1()
-                .min_w(px(180.0))
-                .gap_0p5()
-                .child(text(m.activity_summary(e)))
-                .child(
-                    text(m.activity_who(e))
-                        .text_size(px(scale::text::CAPTION))
-                        .text_color(move || palette(model).muted),
-                ),
-        );
+        .child(text(summary).flex_1().min_w_0().truncate());
     if let Some((word, tone)) = m.activity_outcome(e) {
         r = r.trailing(badge(model, word).variant(match tone {
             precept_ui_core::activity::Tone::Neutral => BadgeVariant::Neutral,
@@ -37,7 +33,16 @@ pub(crate) fn activity_row(
             precept_ui_core::activity::Tone::Danger => BadgeVariant::Danger,
         }));
     }
-    r
+    r.child(
+        text(actor)
+            .w(px(scale::layout::LIST_ACTOR))
+            .flex_shrink_0()
+            .text_right()
+            .text_size(px(scale::text::CAPTION))
+            .text_color(move || palette(model).muted)
+            .truncate(),
+    )
+    .details(detail)
 }
 
 /// The most events listed (the daemon keeps more; Refresh reads the newest).
@@ -55,32 +60,55 @@ pub(crate) fn activity(model: Signal<Model>) -> impl IntoElement {
         .flex_wrap()
         .items_center()
         .gap_2()
-        .child(
-            text(move || {
-                let m = model.get();
-                let chain = m
-                    .agents
-                    .activity
-                    .page
-                    .as_ref()
-                    .and_then(|p| p.chain.clone());
-                match chain {
-                    Some(c) if !c.ok => m
-                        .word(Msg::ChainBroken)
-                        .replace("{n}", &c.broken_at.unwrap_or(0).to_string()),
-                    Some(c) => m
-                        .word(if c.dropped > 0 {
-                            Msg::ChainOkDropped
-                        } else {
-                            Msg::ChainOk
-                        })
-                        .replace("{n}", &c.entries.to_string()),
-                    None => String::new(),
+        .child(dynamic(move || {
+            let (activity, _) = state.get();
+            let Some(page) = activity.page else {
+                return ui::nothing();
+            };
+            let m = model.get_untracked();
+            let last_read = match page.last_read() {
+                Some(event) => {
+                    let when = relative_ms(m.locale, event.at_ms);
+                    m.word(Msg::ActivityLastRead)
+                        .replace("{time}", &when.relative)
+                        .replace("{client}", &m.activity_actor(event))
                 }
-            })
-            .text_size(px(scale::text::CAPTION))
-            .text_color(move || palette(model).muted),
-        )
+                None => m.word(Msg::ActivityNeverRead).into(),
+            };
+            let Some(chain) = page.chain else {
+                return text(last_read)
+                    .text_size(px(scale::text::CAPTION))
+                    .text_color(move || palette(model).muted)
+                    .into_element();
+            };
+            let summary = if chain.ok {
+                m.word(if chain.dropped > 0 {
+                    Msg::ChainOkDropped
+                } else {
+                    Msg::ChainOk
+                })
+                .replace("{n}", &chain.entries.to_string())
+            } else {
+                m.word(Msg::ChainBroken)
+                    .replace("{n}", &chain.broken_at.unwrap_or(0).to_string())
+            };
+            view()
+                .accessible(true)
+                .label(summary.clone())
+                .accessibility_description(last_read.clone())
+                .focusable(true)
+                .focus_visible(move |s| s.ring(px(2.0)).ring_color(palette(model).primary))
+                .child(
+                    text(summary)
+                        .text_size(px(scale::text::CAPTION))
+                        .text_color(move || palette(model).muted),
+                )
+                .tooltip(ui::tooltip(
+                    model,
+                    text(last_read).text_size(px(scale::text::CAPTION)),
+                ))
+                .into_element()
+        }))
         .child(
             button(model, "")
                 .test_id("activity.refresh")
@@ -89,9 +117,10 @@ pub(crate) fn activity(model: Signal<Model>) -> impl IntoElement {
                 .size(ButtonSize::Small)
                 .variant(ButtonVariant::Ghost)
                 .icon(ui::icons::RESET)
-                .loading(move || model.get().agents.activity.busy)
+                .loading(move || model.with(|m| m.agents.activity.busy || m.sessions.busy))
                 .on_press(move || {
                     if let Some(name) = model.get().selected_project.clone() {
+                        crate::features::sessions::load(model, name.clone());
                         load_activity(model, name);
                     }
                 }),
@@ -116,24 +145,10 @@ pub(crate) fn activity(model: Signal<Model>) -> impl IntoElement {
                     .child(ui::empty(model, m.word(Msg::ActivityEmpty)).icon(ui::icons::AGENTS))
                     .into_element();
             }
-            let headline: AnyElement = match page.last_read() {
-                Some(e) => {
-                    let when = relative_ms(m.locale, e.at_ms);
-                    let line = m
-                        .word(Msg::ActivityLastRead)
-                        .replace("{time}", &when.relative)
-                        .replace("{client}", &m.activity_who(e));
-                    time_text(model, line, when.absolute)
-                }
-                None => text(m.word(Msg::ActivityNeverRead))
-                    .text_size(px(scale::text::CAPTION))
-                    .text_color(move || palette(model).muted)
-                    .into_element(),
-            };
             let mut rows = list(model).test_id("activity.list");
             for e in page.events.iter().take(SHOWN) {
                 rows = rows.row(activity_row(model, &m, e));
             }
-            view().gap_2().child(headline).child(rows).into_element()
+            rows.into_element()
         }))
 }

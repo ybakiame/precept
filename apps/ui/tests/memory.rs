@@ -200,19 +200,13 @@ fn agents_notes_are_shown_restored_pinned_and_deleted() {
     cfg.viewport = Size::new(px(1180.0), px(780.0));
     let mut app = nsh_testing::Headless::start(cfg).unwrap();
     app.sees("Daemon status").unwrap();
-    app.presses("Memory").unwrap();
+    app.presses("id:nav.memory").unwrap();
     contains(&mut app, "Environment · 1");
     contains(&mut app, "Cautions · 1");
     contains(&mut app, "Node");
     contains(&mut app, "WSL paths");
-    contains(&mut app, "w 100");
-    // Body stays in the detail sheet, not in the one-line list row.
-    assert!(
-        !app.screen()
-            .texts()
-            .iter()
-            .any(|t| t.contains("Node 24 via mise"))
-    );
+    contains(&mut app, "— Node 24 via mise");
+    contains(&mut app, "Codex");
     // The detail keeps the body, author, ranking breakdown, and earlier text;
     // restoring it is the operator's correction.
     app.presses("Open memory note Node").unwrap();
@@ -269,7 +263,7 @@ fn agents_notes_are_shown_restored_pinned_and_deleted() {
         assert!(start.elapsed() < patience::PATIENCE, "suggested");
         std::thread::sleep(Duration::from_millis(50));
     }
-    app.presses("Memory").unwrap();
+    app.presses("id:nav.memory").unwrap();
     app.presses("Open memory note Node").unwrap();
     app.presses("Delete…").unwrap();
     app.sees("Delete this note?").unwrap();
@@ -322,10 +316,10 @@ fn agents_notes_are_shown_restored_pinned_and_deleted() {
         }
         dispute_at
     });
-    app.presses("Diagnostics").unwrap();
+    app.presses("id:nav.diagnostics").unwrap();
     contains(&mut app, "Disputed notes waiting for your decision (2)");
     app.presses("id:doctor.memory.fix").unwrap();
-    contains(&mut app, "Disputed (2)");
+    contains(&mut app, "Disputed 2");
     app.presses("id:memory.state.disputed").unwrap();
     app.presses("Open memory note Worth keeping").unwrap();
     app.sees("Disputed").unwrap();
@@ -339,7 +333,7 @@ fn agents_notes_are_shown_restored_pinned_and_deleted() {
                 && x["body"] == "Current synthetic advice"
         })
     });
-    contains(&mut app, "Disputed (1)");
+    contains(&mut app, "Disputed 1");
     app.presses("Close detail").unwrap();
     app.presses("Open memory note Forget me").unwrap();
     app.presses("id:memory.forget-disputed").unwrap();

@@ -125,6 +125,8 @@ pub struct ListRow {
     children: Vec<AnyElement>,
     align_start: bool,
     compact: bool,
+    inline: bool,
+    details: Option<SharedString>,
     warning_tint: bool,
     selected: StateFn,
     on_press: Option<PressFn>,
@@ -139,6 +141,8 @@ pub fn list_row(model: Signal<Model>) -> ListRow {
         children: Vec::new(),
         align_start: false,
         compact: false,
+        inline: false,
+        details: None,
         warning_tint: false,
         selected: Rc::new(|| false),
         on_press: None,
@@ -156,6 +160,16 @@ impl ListRow {
     /// Tighter vertical padding (`py_2`) for dense one-line table/list rows.
     pub fn compact(mut self) -> Self {
         self.compact = true;
+        self
+    }
+    /// A row's main button beside independent controls in another list row.
+    pub fn inline(mut self) -> Self {
+        self.inline = true;
+        self
+    }
+    /// Supplementary text shown in a tooltip and read by assistive technology.
+    pub fn details(mut self, text: impl Into<SharedString>) -> Self {
+        self.details = Some(text.into());
         self
     }
     /// Subtle warning tint background (for disputed notes or items needing review).
@@ -202,6 +216,7 @@ impl IntoElement for ListRow {
         let selected = self.selected;
         let align_start = self.align_start;
         let compact = self.compact;
+        let inline = self.inline;
         let warning_tint = self.warning_tint;
         if let Some(on_press) = self.on_press {
             let selected_bg = selected.clone();
@@ -215,13 +230,22 @@ impl IntoElement for ListRow {
             if let Some(spoken) = self.spoken {
                 row = row.accessibility_label(move || Some(spoken()));
             }
+            if let Some(detail) = self.details {
+                row = row
+                    .accessibility_description(detail.clone())
+                    .tooltip(super::tooltip(
+                        model,
+                        text(detail).text_size(px(scale::text::CAPTION)),
+                    ));
+            }
             let row = row
-                .w_full()
+                .min_w_0()
                 .flex_row()
                 .gap_3()
-                .px_4()
-                .style_when(move || compact, |s| s.py_2())
-                .style_when(move || !compact, |s| s.py_3())
+                .style_when(move || inline, |s| s.flex_1().py_1())
+                .style_when(move || !inline, |s| s.w_full().px_4())
+                .style_when(move || !inline && compact, |s| s.py_2())
+                .style_when(move || !inline && !compact, |s| s.py_3())
                 .style_when(move || align_start, |s| s.items_start())
                 .style_when(move || !align_start, |s| s.items_center())
                 .selected(move || selected())
@@ -268,6 +292,16 @@ impl IntoElement for ListRow {
             });
         if let Some(id) = self.test_id {
             row = row.test_id(id);
+        }
+        if let Some(detail) = self.details {
+            row = row
+                .focusable(true)
+                .focus_visible(move |s| s.ring(px(2.0)).ring_color(palette(model).primary))
+                .accessibility_description(detail.clone())
+                .tooltip(super::tooltip(
+                    model,
+                    text(detail).text_size(px(scale::text::CAPTION)),
+                ));
         }
         row.children(self.children).into_element()
     }
@@ -675,10 +709,6 @@ pub fn chip(model: Signal<Model>, label: impl Into<SharedString>) -> Chip {
 impl Chip {
     pub fn variant(mut self, variant: ChipVariant) -> Self {
         self.variant = variant;
-        self
-    }
-    pub fn label_fn(mut self, label: impl Fn() -> SharedString + 'static) -> Self {
-        self.label = Rc::new(label);
         self
     }
     pub fn selected(mut self, selected: impl Fn() -> bool + 'static) -> Self {

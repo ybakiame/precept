@@ -156,6 +156,7 @@ fn workspace_shell(
                                                 .flex_row()
                                                 .items_center()
                                                 .gap_2()
+                                                .child(sessions::controls(model))
                                                 .child(task_input(model, task_ref))
                                                 .child(features::assess::refresh_button(model)),
                                         ),
@@ -238,11 +239,9 @@ fn workspace_shell(
                                                             features::section_page(model)
                                                                 .into_element()
                                                         }
-                                                        Destination::Diagnostics => view()
-                                                            .gap_4()
-                                                            .child(features::section_page(model))
-                                                            .child(doctor::panel(model))
-                                                            .into_element(),
+                                                        Destination::Diagnostics => {
+                                                            doctor::page(model).into_element()
+                                                        }
                                                         Destination::Onboarding
                                                         | Destination::Review => {
                                                             crate::ui::nothing()

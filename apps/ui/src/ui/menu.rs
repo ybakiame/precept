@@ -19,7 +19,7 @@ struct Item {
     label: LabelFn,
     checked: Option<StateFn>,
     destructive: bool,
-    disabled: bool,
+    disabled: StateFn,
     test_id: Option<&'static str>,
     on_select: PressFn,
 }
@@ -93,7 +93,7 @@ impl Menu {
             label: Rc::new(move || label.clone()),
             checked: Some(Rc::new(checked)),
             destructive: false,
-            disabled: false,
+            disabled: Rc::new(|| false),
             test_id: None,
             on_select: Rc::new(on_select),
         });
@@ -111,31 +111,27 @@ impl Menu {
     }
 
     /// A compact icon-only trigger using the menu's label as its accessible name.
-    pub(super) fn icon_trigger(mut self, path: &'static str) -> Self {
+    pub fn icon_trigger(mut self, path: &'static str) -> Self {
         self.trigger_icon = Some(path);
         self
     }
 
     /// A command in a menu.
     pub(super) fn action(
-        mut self,
+        self,
         test_id: &'static str,
         label: impl Into<SharedString>,
         disabled: bool,
         on_select: impl Fn() + 'static,
     ) -> Self {
-        self.items.push(Item {
-            label: {
-                let label = label.into();
-                Rc::new(move || label.clone())
-            },
-            checked: None,
-            destructive: false,
-            disabled,
-            test_id: Some(test_id),
-            on_select: Rc::new(on_select),
-        });
-        self
+        let label = label.into();
+        self.command(
+            test_id,
+            move || label.clone(),
+            move || disabled,
+            false,
+            on_select,
+        )
     }
 
     /// An ordinary command with a stable automation id on its menu item.
@@ -145,7 +141,7 @@ impl Menu {
         label: impl Fn() -> SharedString + 'static,
         on_select: impl Fn() + 'static,
     ) -> Self {
-        self.push_command(Some(id), label, false, on_select)
+        self.command(id, label, || false, false, on_select)
     }
 
     /// A destructive command with a stable automation id. Confirmation remains
@@ -156,13 +152,15 @@ impl Menu {
         label: impl Fn() -> SharedString + 'static,
         on_select: impl Fn() + 'static,
     ) -> Self {
-        self.push_command(Some(id), label, true, on_select)
+        self.command(id, label, || false, true, on_select)
     }
 
-    fn push_command(
+    /// A command with explicit availability and danger treatment.
+    pub fn command(
         mut self,
-        id: Option<&'static str>,
+        id: &'static str,
         label: impl Fn() -> SharedString + 'static,
+        disabled: impl Fn() -> bool + 'static,
         destructive: bool,
         on_select: impl Fn() + 'static,
     ) -> Self {
@@ -170,8 +168,8 @@ impl Menu {
             label: Rc::new(label),
             checked: None,
             destructive,
-            disabled: false,
-            test_id: id,
+            disabled: Rc::new(disabled),
+            test_id: Some(id),
             on_select: Rc::new(on_select),
         });
         self
@@ -319,13 +317,14 @@ impl IntoElement for Menu {
                 let on_select = item.on_select.clone();
                 let label = item.label.clone();
                 let destructive = item.destructive;
+                let disabled = item.disabled;
                 let mut row = base_menu_item()
                     .role(Some(if item.checked.is_some() {
                         AccessibilityRole::MenuItemRadio
                     } else {
                         AccessibilityRole::Menuitem
                     }))
-                    .disabled(item.disabled)
+                    .disabled(move || disabled())
                     .on_select(move || on_select())
                     .flex_row()
                     .items_center()
@@ -365,9 +364,15 @@ impl IntoElement for Menu {
                 row.child(text(move || label())).into_element()
             })
             .collect();
-        if let (Some(glyph), Some((open, change))) = (self.trigger_icon, self.open) {
+        if let Some(glyph) = self.trigger_icon {
             let label = self.label;
-            let self_open = open.clone();
+            let (open, change) = self.open.unwrap_or_else(|| {
+                let show = signal(false);
+                (
+                    Rc::new(move || show.get()),
+                    Rc::new(move |next| show.set(next)),
+                )
+            });
             let showing = open.clone();
             let mut button = super::icon_button(model, glyph, move || label())
                 .size(super::ButtonSize::Small)
@@ -375,11 +380,9 @@ impl IntoElement for Menu {
             if let Some(id) = test_id {
                 button = button.test_id(id);
             }
-            // App-opened anchored menu: the editor's block shortcut opens it
-            // with its first enabled item focused, just like the trigger keys.
             return base_menu()
                 .offset(px(4.0))
-                .open(move || Some(self_open()))
+                .open(move || Some(open()))
                 .popup_style(popup(model))
                 .popup_starting_style(popup_start)
                 .popup_ending_style(popup_end)

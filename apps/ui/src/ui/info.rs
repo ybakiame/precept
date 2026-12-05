@@ -42,28 +42,9 @@ pub fn time_label(
     model: Signal<Model>,
     formatted: precept_ui_core::presentation::FormattedTime,
 ) -> AnyElement {
-    time_label_styled(model, formatted, false)
-}
-
-/// [`time_label`] in monospace tabular figures (aligned timeline columns).
-pub fn time_label_mono(
-    model: Signal<Model>,
-    formatted: precept_ui_core::presentation::FormattedTime,
-) -> AnyElement {
-    time_label_styled(model, formatted, true)
-}
-
-fn time_label_styled(
-    model: Signal<Model>,
-    formatted: precept_ui_core::presentation::FormattedTime,
-    mono: bool,
-) -> AnyElement {
-    let mut label = text(formatted.relative)
+    let label = text(formatted.relative)
         .text_size(px(scale::text::CAPTION))
         .text_color(move || palette(model).muted);
-    if mono {
-        label = label.font_family(super::fonts::UI_MONO).tabular_nums();
-    }
     view()
         .flex_shrink_0()
         .child(label)

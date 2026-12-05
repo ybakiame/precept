@@ -359,9 +359,8 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
         let _ = mcp.kill();
         let _ = mcp.wait();
     }
-    app.presses("Refresh activity").unwrap();
-    contains(&mut app, "Last read ");
-    contains(&mut app, "by Other agent · headless-agent 2.0");
+    app.presses("Refresh sessions and activity").unwrap();
+    contains(&mut app, "headless-agent 2.0 · MCP");
     contains(
         &mut app,
         "Read context: 0 preferences, 0 contracts, 1 documents",
@@ -424,7 +423,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
         let _ = mcp.wait();
     }
     app.presses("Activity").unwrap();
-    app.presses("Refresh activity").unwrap();
+    app.presses("Refresh sessions and activity").unwrap();
     contains(&mut app, "Suggested a rule: it waits in Review");
     // A second project, then switch from the ONE sidebar workspace switcher:
     // the read it starts must finish after the menu closes (never stuck Reading).

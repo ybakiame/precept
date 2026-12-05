@@ -489,8 +489,9 @@ fn MemoryWorkbenchView() -> impl IntoElement {
 
 #[test]
 fn memory_filter_and_batch_selection_preview_dialog() {
-    let mut app =
-        nsh_testing::Headless::start(EngineConfig::new(Root::of::<MemoryWorkbenchView>())).unwrap();
+    let mut cfg = EngineConfig::new(Root::of::<MemoryWorkbenchView>());
+    cfg.viewport = Size::new(px(1180.0), px(780.0));
+    let mut app = nsh_testing::Headless::start(cfg).unwrap();
     app.wait_for("Fading attempt note").unwrap();
     assert!(
         app.screen().shows("Pinned environment lesson"),
@@ -505,6 +506,7 @@ fn memory_filter_and_batch_selection_preview_dialog() {
 
     app.press("id:memory.state.all").unwrap();
     app.wait_for("Fading attempt note").unwrap();
+    app.press("id:memory.actions").unwrap();
     app.press("id:memory.select-prunable").unwrap();
     app.wait_for("2 selected").unwrap();
 
@@ -795,6 +797,7 @@ fn SessionsWorkbenchView() -> impl IntoElement {
         .content(move || {
             view()
                 .flex_1()
+                .child(features::sessions::controls(model))
                 .child(scroll().child(features::sessions::page(model)))
                 .into_element()
         })
@@ -802,18 +805,17 @@ fn SessionsWorkbenchView() -> impl IntoElement {
 }
 
 #[test]
-fn sessions_card_has_title_and_hides_closed_by_default() {
+fn sessions_controls_show_counts_and_hide_closed_by_default() {
     let mut cfg = EngineConfig::new(Root::of::<SessionsWorkbenchView>());
     cfg.viewport = Size::new(px(1180.0), px(780.0));
     let mut app = nsh_testing::Headless::start(cfg).unwrap();
     app.wait_for("Active rollout session").unwrap();
-    assert!(app.screen().shows("Sessions"));
-    assert!(app.screen().shows("1 active · 1 closed"));
+    assert!(app.screen().shows("1 open · 1 closed"));
     assert!(!app.screen().shows("Completed historical session"));
 
     app.press("id:sessions.toggle-closed").unwrap();
     app.wait_for("Completed historical session").unwrap();
-    assert!(app.screen().shows("Hide closed (1)"));
+    assert!(app.screen().shows("Hide closed"));
 
     app.press("id:sessions.toggle-closed").unwrap();
     app.wait_for_gone(
@@ -1463,6 +1465,19 @@ fn MemoryRedesignWorkbench() -> impl IntoElement {
     initial.live = true;
     initial.memory_page = true;
     initial.select(0);
+    let snapshot = std::sync::Arc::make_mut(initial.data.as_mut().unwrap());
+    snapshot.directory = vec![precept_ui_core::ProjectEntry {
+        name: "alpha".into(),
+        label: Some("Precept".into()),
+        root: String::new(),
+        state: "ready".into(),
+        agents: false,
+        propose: false,
+        gate: false,
+        builtins: Vec::new(),
+        overrides: Default::default(),
+        defaults: Vec::new(),
+    }];
     initial.memory.project = Some("alpha".into());
     initial.memory.loaded_key = Some((initial.epoch, "alpha".into()));
     initial.memory.list = Some(
@@ -1472,7 +1487,7 @@ fn MemoryRedesignWorkbench() -> impl IntoElement {
                     "id": "1111111111111111",
                     "kind": "caution",
                     "title": "Never edit generated schema",
-                    "body": "SECRET_BODY_ONLY_IN_SHEET_CAUTION",
+                    "body": "Read the schema first. The correction follows.",
                     "updated_ms": 1_763_640_000_000_u64,
                     "by": "codex · codex 1",
                     "weight": 82.0,
@@ -1487,7 +1502,7 @@ fn MemoryRedesignWorkbench() -> impl IntoElement {
                     "id": "2222222222222222",
                     "kind": "environment",
                     "title": "Workspace builds offline",
-                    "body": "SECRET_BODY_ONLY_IN_SHEET_ENV",
+                    "body": "Build with cached crates. The second sentence stays in the sheet.",
                     "updated_ms": 1_763_640_000_000_u64,
                     "by": "codex · codex 1",
                     "weight": 100.0,
@@ -1528,29 +1543,33 @@ fn MemoryRedesignWorkbench() -> impl IntoElement {
 }
 
 #[test]
-fn memory_page_one_line_rows_kind_tabs_groups_select_mode_and_chinese() {
+fn memory_state_tabs_one_line_gists_and_keyboard_detail() {
     let mut cfg = EngineConfig::new(Root::of::<MemoryRedesignWorkbench>());
-    cfg.viewport = Size::new(px(1240.0), px(820.0));
+    cfg.viewport = Size::new(px(1180.0), px(780.0));
+    cfg.environment.os = nsh_core::platform::Os::Linux;
+    cfg.environment.idiom = nsh_core::platform::Idiom::Desktop;
     let mut app = nsh_testing::Headless::start(cfg).unwrap();
-    app.wait_for("Never edit generated schema").unwrap();
-    assert!(app.screen().shows("Workspace builds offline"));
-    // Body stays strictly in the detail sheet, never in list rows.
-    assert!(!app.screen().shows("SECRET_BODY_ONLY_IN_SHEET_ENV"));
-    assert!(!app.screen().shows("SECRET_BODY_ONLY_IN_SHEET_CAUTION"));
-    // Disputed group has its own header and inline Keep / Forget actions.
-    assert!(app.screen().shows("Disputed · 1"));
-    assert_eq!(app.screen().count("id:memory.row.keep").unwrap(), 1);
-    assert_eq!(app.screen().count("id:memory.row.forget").unwrap(), 1);
-    // Relative date instead of raw UTC stamp.
-    assert!(app.screen().shows("Nov 20, 2025"));
+    app.wait_for("Current 2").unwrap();
+    assert!(app.screen().shows("Cautions · 1"));
+    assert!(app.screen().shows("— Read the schema first."));
+    assert!(app.screen().shows("— Build with cached crates."));
+    assert!(app.screen().shows("recalled 2"));
+    assert!(
+        app.screen()
+            .texts()
+            .iter()
+            .any(|t| t.contains("notes agents keep about Precept"))
+    );
     assert!(
         !app.screen()
             .texts()
             .iter()
-            .any(|t| t.contains("2025-11-20 12:00 UTC"))
+            .any(|t| t.contains("The second sentence"))
     );
+    assert_eq!(app.screen().count("id:memory.row.keep").unwrap(), 1);
+    assert_eq!(app.screen().count("id:memory.row.forget").unwrap(), 1);
+    assert_eq!(app.screen().count("id:memory.state.unstable").unwrap(), 0);
 
-    // Checkboxes stay hidden until Select… mode is toggled on.
     assert!(
         !app.screen()
             .matches("role:checkbox[Select note Workspace builds offline]")
@@ -1558,57 +1577,57 @@ fn memory_page_one_line_rows_kind_tabs_groups_select_mode_and_chinese() {
     );
     app.press("id:memory.select-mode").unwrap();
     app.wait_for("Done").unwrap();
-    app.wait_until("checkbox visible", std::time::Duration::from_secs(5), |s| {
-        s.matches("role:checkbox[Select note Workspace builds offline]")
-            .unwrap_or(false)
-    })
-    .unwrap();
+    assert!(
+        app.screen()
+            .matches("role:checkbox[Select note Workspace builds offline]")
+            .unwrap()
+    );
     app.press("id:memory.select-mode").unwrap();
-    app.wait_for("Select…").unwrap();
 
-    // Kind segmented control filters cleanly.
-    app.press("id:memory.kind.environment").unwrap();
+    app.press("id:memory.state.pinned").unwrap();
     app.wait_for_gone(
         "Never edit generated schema",
         std::time::Duration::from_secs(5),
     )
     .unwrap();
     assert!(app.screen().shows("Workspace builds offline"));
-    app.press("id:memory.kind.all").unwrap();
-    app.wait_for("Never edit generated schema").unwrap();
-
-    // Replaced & resolved group appears under History.
     app.press("id:memory.state.resolved").unwrap();
-    app.wait_for("Replaced & resolved · 1").unwrap();
+    app.wait_for("Lessons · 1").unwrap();
     assert!(app.screen().shows("Old cache tip"));
-    app.press("id:memory.state.all").unwrap();
 
-    // Detail sheet shows body, deduplicated author ("Codex 1"), and pinned footer actions.
-    app.press("Open memory note Workspace builds offline")
-        .unwrap();
-    app.wait_for("SECRET_BODY_ONLY_IN_SHEET_ENV").unwrap();
+    app.press("id:memory.state.all").unwrap();
+    app.type_text("id:memory.filter", "cached crates").unwrap();
+    app.wait_for_gone(
+        "Never edit generated schema",
+        std::time::Duration::from_secs(5),
+    )
+    .unwrap();
+    for key in ["Tab", "Tab", "Tab", "Enter"] {
+        app.press_key(key).unwrap();
+    }
+    app.wait_for("id:memory.edit").unwrap();
+    assert!(
+        app.screen()
+            .texts()
+            .iter()
+            .any(|t| t.contains("The second sentence stays in the sheet."))
+    );
     assert!(
         app.screen()
             .texts()
             .iter()
             .any(|t| t.contains("Codex 1") && !t.contains("Codex · codex"))
     );
-    assert_eq!(app.screen().count("id:memory.edit").unwrap(), 1);
     assert_eq!(app.screen().count("id:memory.propose").unwrap(), 1);
     assert_eq!(app.screen().count("id:memory.delete").unwrap(), 1);
     app.press_key("Escape").unwrap();
-    app.wait_for_gone(
-        "SECRET_BODY_ONLY_IN_SHEET_ENV",
-        std::time::Duration::from_secs(5),
-    )
-    .unwrap();
+    app.wait_for_gone("id:memory.edit", std::time::Duration::from_secs(5))
+        .unwrap();
 
-    // Chinese locale renders cleanly.
     app.press("id:test.mem-zh").unwrap();
-    app.wait_for("有争议 · 1").unwrap();
-    assert!(app.screen().shows("全部"));
-    assert!(app.screen().shows("工作环境"));
-    assert!(app.screen().shows("注意事项"));
+    app.wait_for("有争议 1").unwrap();
+    assert!(app.screen().shows("工作环境 · 1"));
+    assert!(app.screen().shows("当前 2"));
 }
 
 #[component]
@@ -1679,7 +1698,8 @@ fn ActivityRedesignWorkbench() -> impl IntoElement {
                     "documents": 2,
                     "contract_status": "resolved"
                 },
-                "session": "aaaaaaaaaaaaaaaa"
+                "session": "aaaaaaaaaaaaaaaa",
+                "stamp": {"release": "0.5.1", "head": "abcdef1234567"}
             }],
             "chain": { "ok": true, "entries": 3, "broken_at": null, "dropped": 0 }
         }))
@@ -1756,6 +1776,7 @@ fn ActivityRedesignWorkbench() -> impl IntoElement {
                                     move || shell::go(model, shell::Destination::Assess),
                                 ),
                         )
+                        .child(features::sessions::controls(model))
                         .child(
                             ui::button(model, "Switch ZH")
                                 .test_id("test.act-zh")
@@ -1781,19 +1802,28 @@ fn ActivityRedesignWorkbench() -> impl IntoElement {
 #[test]
 fn activity_pages_sessions_sheet_handoff_assess_dedup_agent_and_chinese() {
     let mut cfg = EngineConfig::new(Root::of::<ActivityRedesignWorkbench>());
-    cfg.viewport = Size::new(px(1240.0), px(820.0));
+    cfg.viewport = Size::new(px(1180.0), px(780.0));
     let mut app = nsh_testing::Headless::start(cfg).unwrap();
     app.wait_for("Implement desktop matrix view").unwrap();
     assert_eq!(app.screen().count("id:sessions.list").unwrap(), 1);
     assert_eq!(app.screen().count("id:activity.list").unwrap(), 1);
-    // Deduplicated agent label ("Codex 1", never "Codex · codex 1") and relative time.
-    assert!(app.screen().shows("Codex 1"));
+    assert!(app.screen().shows("1 open · 0 closed"));
+    assert!(app.screen().shows("Codex · MCP"));
+    assert!(app.screen().shows("Chain intact · 3 entries"));
+    assert_eq!(app.screen().count("id:activity.refresh").unwrap(), 1);
+    assert!(!app.screen().texts().iter().any(|t| t.contains("v0.5.1")));
     assert!(
         !app.screen()
             .texts()
             .iter()
             .any(|t| t.contains("Codex · codex"))
     );
+    let detail = app
+        .screen()
+        .accessibility_description("id:activity.event")
+        .unwrap()
+        .unwrap();
+    assert!(detail.contains("v0.5.1 · abcdef1"));
     assert!(app.screen().shows("1 reported check(s)"));
     assert!(app.screen().shows("1 decision(s)"));
 
@@ -1806,6 +1836,8 @@ fn activity_pages_sessions_sheet_handoff_assess_dedup_agent_and_chinese() {
             .shows("• Keep all harness actions in one matrix")
     );
     assert!(app.screen().shows("cargo test"));
+    assert!(app.screen().shows("Checks the agent reported"));
+    assert!(app.screen().shows("Reported, not verified by Precept."));
     assert_eq!(app.screen().count("id:sessions.save-handoff").unwrap(), 1);
     assert_eq!(app.screen().count("id:sessions.delete").unwrap(), 1);
     app.press_key("Escape").unwrap();
@@ -1833,7 +1865,7 @@ fn activity_pages_sessions_sheet_handoff_assess_dedup_agent_and_chinese() {
     app.wait_for("证据链").unwrap();
     assert!(app.screen().shows("覆盖范围"));
     app.press("id:activity.sessions").unwrap();
-    app.wait_for("工作会话").unwrap();
+    app.wait_for("进行中 1 · 已结束 0").unwrap();
     app.press("id:activity.handoff").unwrap();
     app.wait_for("已保存的交接").unwrap();
 }

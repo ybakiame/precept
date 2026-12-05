@@ -61,6 +61,14 @@ pub mod layout {
     pub const SETUP: f32 = 840.0;
     /// Wide multi-column workspace content width (Agents and Dashboard).
     pub const CONTENT_WIDE: f32 = 1080.0;
+    /// A text search in a list toolbar.
+    pub const SEARCH: f32 = 220.0;
+    /// The author or source in a list row.
+    pub const LIST_ACTOR: f32 = 120.0;
+    /// A short count or use label in a list row.
+    pub const LIST_METRIC: f32 = 72.0;
+    /// A timestamp in a timeline row.
+    pub const LIST_TIME: f32 = 88.0;
     /// The narrowest anchored popup (menus, selects).
     pub const POPUP: f32 = 192.0;
     /// A slider and its value in a setting row's trailing slot: a definite

@@ -109,15 +109,6 @@ enum PageKey {
         agents_levels: Box<AgentLevelsKey>,
         status: StatusKey,
     },
-    Diagnostics {
-        phase: Phase,
-        data: usize,
-        project: Option<String>,
-        locale: precept_ui_core::i18n::Locale,
-        live: bool,
-        epoch: u64,
-        status: StatusKey,
-    },
     Fallback {
         section: Section,
         phase: Phase,
@@ -137,7 +128,7 @@ pub(crate) static PAGE_BUILDS: std::sync::Mutex<std::collections::BTreeMap<Strin
     std::sync::Mutex::new(std::collections::BTreeMap::new());
 
 /// The current section's page, rebuilt only when what it shows changes. On
-/// Rules, Dashboard, Handoff, and Diagnostics, unrelated updates (e.g. a busy
+/// Rules, Dashboard and Handoff, unrelated updates (e.g. a busy
 /// flag or background read on another tab) never rebuild the page.
 pub(crate) fn section_page(model: Signal<Model>) -> impl IntoElement {
     let key = computed(move || {
@@ -234,16 +225,6 @@ pub(crate) fn section_page(model: Signal<Model>) -> impl IntoElement {
                 }),
                 status,
             }
-        } else if m.section == Section::Diagnostics {
-            PageKey::Diagnostics {
-                phase: m.phase.clone(),
-                data,
-                project: m.selected_project.clone(),
-                locale: m.locale,
-                live: m.live,
-                epoch: m.epoch,
-                status,
-            }
         } else {
             PageKey::Fallback {
                 section: m.section,
@@ -304,59 +285,10 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
     if current.section == Section::Handoff {
         return body.child(handoff(model));
     }
-    let mut lines = current.visible_lines();
-    if current.section == Section::Diagnostics {
-        lines.extend(super::runtime_lines(current.locale));
-        return body.child(
-            view()
-                .w_full()
-                .max_w(px(ui::scale::layout::CONTENT_WIDE))
-                .flex_row()
-                .items_stretch()
-                .gap_3()
-                .style_when(compact, |s| s.flex_col().gap_2())
-                .child(view().flex_1().min_w_0().child(daemon(model)))
-                .child(view().flex_1().min_w_0().child(diagnostics_card(
-                    model,
-                    current.word(Msg::Diagnostics),
-                    lines,
-                ))),
-        );
-    }
     let title = match current.section {
         Section::Dashboard => "Selected project / repository snapshot",
         Section::Handoff => current.word(Msg::ResumeSummary),
         _ => current.word(Msg::Diagnostics),
     };
-    body.child(card(model, title, lines))
-}
-
-fn diagnostics_card(
-    model: Signal<Model>,
-    title: &'static str,
-    lines: Vec<String>,
-) -> impl IntoElement {
-    let mut props = ui::properties(model);
-    let mut has_props = false;
-    let mut plain = Vec::new();
-    for line in lines {
-        if let Some((label, value)) = line.split_once(": ") {
-            props = props.row(label.to_owned(), value);
-            has_props = true;
-        } else {
-            plain.push(line);
-        }
-    }
-    let mut card = ui::surface(model).title(title);
-    if has_props {
-        card = card.child(props);
-    }
-    if !plain.is_empty() {
-        card = card.child(view().gap_1().children(plain.into_iter().map(move |line| {
-            text(line)
-                .text_size(px(ui::scale::text::BODY))
-                .text_color(move || tokens::palette(model).muted)
-        })));
-    }
-    card
+    body.child(card(model, title, current.visible_lines()))
 }

@@ -384,11 +384,11 @@ Compact layouts tighten padding, never height.
 | `guide_step` | Current, done, disabled; shared sliding selection | One numbered launch-guide row with a short explanation; its number becomes a done check |
 | `section` | Muted 13/600 heading, optional `trailing` slot (small ghost action or summary), 8 pt gap | Default section wrapper above lists and fact strips; replaces card titles |
 | `list`, `list_row`, `list_group_header` | `canvas_panel` container (`CONTAINER` radius, `hairline` edge, `overflow-hidden`), hairline-divided rows (12×16 padding, or 8×16 `compact`), optional `warning_tint`, optional `trailing` slot, 12/600 muted group header on faint `inset` tint, hover wash, `inset` selection | Default container for collections; stays translucent over a window material |
-| `chip` | `Filter` (pill; subtle `primary` fill and border when selected), `Add` (`panel` fill, `CONTROL` radius, optional trailing `+`) | Quiet state filters (Rules, Memory) and "Not set up" harness chips (Agents) |
+| `chip` | `Filter` (pill; subtle `primary` fill and border when selected), `Add` (`panel` fill, `CONTROL` radius, optional trailing `+`) | Quiet state filters (Rules) and "Not set up" harness chips (Agents) |
 | `progress_bar` | 4-point segmented bar (`success` done, `primary` doing, `inset` to-do) | Shared by Dashboard Work in progress and Activity → Sessions rows and sheet |
-| `fact_strip`, `fact` | N equal facts in one `list_surface` separated by vertical hairlines (2-column wrap below 960); caption label, 20/600 value (optional status dot), caption detail (optional mono); clickable facts open their page | Used for "What agents receive" on Dashboard and summary metrics on Activity → Assess |
+| `fact_strip`, `fact` | N equal facts in one `list_surface` separated by vertical hairlines (2-column wrap below 960); caption label, 20/600 value (optional status dot), caption detail (optional mono); clickable facts open their page | Used for "What agents receive" on Dashboard and summary metrics on Activity → Checks by commit |
 | `attention_row` | List row with 32 tinted icon disc (`Accent`, `Warning`, `Neutral`), title + detail line, and one trailing action button (Primary on first row only, Default on the rest) | Used for Dashboard's "N things need you" list |
-| `time_label`, `time_label_mono`, `time_text` | Localized relative time (`2 min ago`, `Yesterday 14:05`, `Nov 20, 2025` / ZH-CN) with absolute UTC minute tooltip on hover and focus | Single shared relative-time presentation across Dashboard, Review, Memory and Activity |
+| `time_label`, `time_text` | Localized relative time (`2 min ago`, `Yesterday 14:05`, `Nov 20, 2025` / ZH-CN) with absolute UTC minute tooltip on hover and focus | Single shared relative-time presentation across Dashboard, Review, Memory and Activity |
 | `keycaps` | — | A keystroke as caps (`Ctrl` `Shift` `L`), as NSH labels it for the platform; mono `CAPTION` on `inset` with a hairline |
 | `Slide` | — | One selection indicator for rows across groups: measures the current row (again whenever a row or group moves) and slides to it; the rows draw no fill of their own (`quiet_selection`) except in the compact wrapped layout |
 | `input` | Medium, Large, multiline, borderless `document_title`, `inline_mono`; invalid, disabled | `panel` fill, `border` edge, 12 inner padding; focus: `primary` (or `danger` when invalid) edge and a soft 3 pt ring. Document titles are borderless `DISPLAY` headings; inline mono fields sit flush in caption lines with a hover wash |
@@ -568,27 +568,36 @@ work is called done. "RM" is what reduced motion does.
 
 | Change | Motion | RM |
 | --- | --- | --- |
-| Kind segmented control changes (`All` / `Environment` / `Cautions` / `Lessons` / `Attempts`) | Native Tabs selection indicator slides (`BASE`); grouped hairline rows update in place without entrance replay | Instant |
-| State filter chip toggled (`Current`, `Disputed`, `Fading`, `History`, `Unstable`, `Pinned`) | Shared chip feedback (`FAST` on `SETTLE`); matching groups update in place | Instant |
+| State tab or search changes | Native Tabs selection indicator slides (`BASE`); the matching kind groups update in place | Instant |
+| Memory actions menu opens / closes | Shared anchored menu fades and scales; choosing a command closes the menu | Instant |
 | `Select…` / `Done` toggled | Row checkboxes appear or hide in place; batch toolbar mounts above the list once at least one note is checked | Instant |
 | Memory note row pressed | Trailing detail sheet presents from the trailing edge over a fading scrim with pinned action footer | Appears |
 | Disputed row `Keep it` / `Forget…` pressed | Shared button feedback (`FAST` on `SETTLE`); `Forget…` opens the confirmation alert dialog | Instant |
 
-**Activity (Sessions, Handoff, Assess)**
+**Activity (Sessions, Handoff, Checks by commit)**
 
 | Change | Motion | RM |
 | --- | --- | --- |
-| Activity tab changes (`Sessions` ↔ `Handoff` ↔ `Assess`) | Native Tabs selection indicator slides (`BASE`); page uses the shared page change | Appears |
+| Activity tab changes (`Sessions` ↔ `Handoff` ↔ `Checks by commit`) | Native Tabs selection indicator slides (`BASE`); page uses the shared page change | Appears |
+| Show closed or Refresh | Session and event rows update in place; Refresh uses the shared busy feedback | Spinner rests |
 | Session row hover / press | Shared `list_row` hover/press wash (`FAST` on `SETTLE`) and `focus-visible` ring; opens trailing detail sheet with pinned footer | Instant |
 | Session sheet opens on a handed-over session | As every sheet; the "Waiting for pickup" badge, progress bar, items, decisions and levels appear with the sheet, no extra entrance | Appears |
 | Handoff saved row selected | Hairline row takes `inset` fill; Handoff detail updates in place without entrance replay | Instant |
-| Assess refresh runs | The Refresh button dims, holds its width and shows a turning spinner | Spinner rests |
-| Assess data arrives or changes project | The shared fact strip and commit rows replace in place; no entrance replay per revision | — |
-| Assess `Show all` / `Show fewer` toggled | Unknown rows expand or collapse in place without entrance replay | Instant |
+| Checks by commit refreshes | The Refresh button dims, holds its width and shows a turning spinner | Spinner rests |
+| Checks by commit data arrives or changes project | The shared fact strip and commit rows replace in place; no entrance replay per revision | — |
+| Checks by commit `Show all` / `Show fewer` toggled | Unknown rows expand or collapse in place without entrance replay | Instant |
 | A session becomes Stale or Same goal | Its badges, warning tint and remedy sentence appear with the list's rebuild; no motion on data | — |
 | A session's decisions, continuations or ran-on commits arrive | They appear with the sheet's body under hairline-separated headings; no motion on data | — |
 | A Same conversation row is pressed | The sheet stays open and switches to that session's content in place; no extra entrance | Instant |
 | Relative time tooltip opens on hover or focus | Shared tooltip fades in place with the absolute UTC minute; page layout never moves | Appears |
+
+**Diagnostics**
+
+| Change | Motion | RM |
+| --- | --- | --- |
+| Check again and result | Shared busy feedback; the status sentence and check rows update in place | Spinner rests |
+| Copy report | Shared toast appears | Appears |
+| Long contract list expands / collapses | Shared disclosure animates its reveal | Instant |
 
 **Runtime checks, Workspaces, Agents**
 

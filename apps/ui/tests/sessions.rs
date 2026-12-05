@@ -200,10 +200,10 @@ fn an_agents_work_session_is_shown_and_deleted() {
         .ok()
         .unwrap();
     let mut cfg = EngineConfig::new(Root::of::<precept_ui::App>());
-    cfg.viewport = Size::new(px(1080.0), px(1000.0));
+    cfg.viewport = Size::new(px(1180.0), px(780.0));
     let mut app = nsh_testing::Headless::start(cfg).unwrap();
     app.sees("Daemon status").unwrap();
-    app.presses("Activity").unwrap();
+    app.presses("id:nav.sessions").unwrap();
     contains(&mut app, "Add import from files");
     contains(&mut app, "Claude Code 2.1");
     contains(&mut app, "1 doing · 2 next · 1 done");
@@ -257,7 +257,7 @@ fn an_agents_work_session_is_shown_and_deleted() {
     }
     contains(&mut app, "No work sessions yet");
     // The Handoff page lists it; pressing it opens it, no task id typed.
-    app.presses("Handoff").unwrap();
+    app.presses("id:activity.handoff").unwrap();
     app.sees("Saved handoffs").unwrap();
     app.wait_until("listed", patience::PATIENCE, |s| {
         s.count("role:button[Open handoff add-import-from-files]")
@@ -294,19 +294,20 @@ fn an_agents_work_session_is_shown_and_deleted() {
             .unwrap()
     });
     assert_eq!(handed["status"], "handover");
-    app.presses("Sessions").unwrap();
-    app.presses("Refresh activity").unwrap();
+    app.presses("id:activity.sessions").unwrap();
+    app.presses("id:activity.refresh").unwrap();
     contains(&mut app, "Ship claims");
     app.presses("Ship claims").unwrap();
     contains(&mut app, "Waiting for pickup");
     contains(&mut app, "• do not push");
     contains(&mut app, "Achieved levels");
-    contains(&mut app, "Reported by agents");
+    contains(&mut app, "Checks the agent reported");
+    contains(&mut app, "Reported, not verified by Precept.");
     contains(&mut app, "windows acceptance");
     contains(&mut app, "no Windows host");
     app.press_key("escape").unwrap();
     // Assess: each level on its own, and what is still unknown.
-    app.presses("Assess").unwrap();
+    app.presses("id:activity.assess").unwrap();
     contains(&mut app, "By commit");
     contains(&mut app, "Still unknown");
     // A claim status reads as a word with its own row, never as raw text.
@@ -363,7 +364,7 @@ fn an_agents_work_session_is_shown_and_deleted() {
             b["id"].as_str().unwrap().to_owned(),
         )
     });
-    app.presses("Sessions").unwrap();
+    app.presses("id:activity.sessions").unwrap();
     // The last detail opened comes back with the page; close it first.
     contains(&mut app, "Release the shell");
     app.presses("Close detail").unwrap();

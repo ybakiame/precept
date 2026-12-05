@@ -12,7 +12,7 @@ use precept_ui_core::{
 use tokens::palette;
 use ui::{
     BadgeVariant, ButtonSize, ButtonVariant, badge, button, list, list_row, progress_bar, scale,
-    section_fn, surface, time_label, time_text,
+    surface, time_label, time_text,
 };
 
 fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
@@ -368,7 +368,8 @@ fn row(
                     text(s.goal.clone())
                         .font_weight(FontWeight::MEDIUM)
                         .flex_1()
-                        .min_w_0(),
+                        .min_w_0()
+                        .truncate(),
                 )
                 .child(
                     view()
@@ -562,7 +563,12 @@ fn decisions_section(model: Signal<Model>, m: &Model, s: &WorkSession) -> Option
         .border_t_1()
         .border_color(move || palette(model).hairline)
         .gap_2()
-        .child(text(m.word(Msg::SessionDecisions)).font_weight(FontWeight::SEMIBOLD));
+        .child(text(m.word(Msg::SessionDecisions)).font_weight(FontWeight::SEMIBOLD))
+        .child(caption_line(
+            model,
+            m.word(Msg::SessionDecisionsSummary)
+                .replace("{n}", &s.decisions.len().to_string()),
+        ));
     for d in &s.decisions {
         let mut detail = view()
             .gap_0p5()
@@ -645,7 +651,9 @@ fn levels_section(model: Signal<Model>, m: &Model, s: &WorkSession) -> Option<An
         .child(text(m.word(Msg::LevelsTitle)).font_weight(FontWeight::SEMIBOLD))
         .child(caption_line(model, m.word(Msg::LevelsHelp).into()));
     if !s.claims.is_empty() {
-        out = out.child(heading(Msg::LevelReported));
+        out = out
+            .child(heading(Msg::SessionReportedChecks))
+            .child(caption_line(model, m.word(Msg::SessionReportedNote).into()));
         for c in &s.claims {
             let currency = m.word(match c.currency.as_deref() {
                 Some("current") => Msg::CurrencyCurrent,
@@ -1110,28 +1118,22 @@ fn delete_dialog(model: Signal<Model>) -> impl IntoElement {
         .on_confirm(move || delete(model))
 }
 
-/// The Sessions page (mounted by the shell, outside the per-change rebuild).
-pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
-    let state = computed(move || {
-        let m = model.get();
-        (
-            m.sessions.list.clone(),
-            m.sessions.error.clone(),
-            m.sessions.show_closed,
-            m.locale,
-        )
-    });
+/// Session controls share the Activity tab row with the segmented control.
+pub(crate) fn controls(model: Signal<Model>) -> impl IntoElement {
     let counts = move |m: &Model| {
         m.sessions.list.as_deref().map(|list| {
             let closed = list.iter().filter(|s| s.status == "closed").count();
             (list.len().saturating_sub(closed), closed)
         })
     };
-    let trailing = view()
+    let hidden = move || shell::current(&model.get()) != shell::Destination::Sessions;
+    view()
         .flex_row()
         .flex_wrap()
         .items_center()
         .gap_2()
+        .style_when(hidden, |s| s.hidden())
+        .accessibility_elements_hidden(hidden)
         .child(
             text(move || {
                 let m = model.get();
@@ -1153,13 +1155,12 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                     .test_id("sessions.toggle-closed")
                     .label_fn(move || {
                         let m = model.get();
-                        let closed = counts(&m).map_or(0, |(_, c)| c);
                         let msg = if m.sessions.show_closed {
                             Msg::SessionsHideClosed
                         } else {
                             Msg::SessionsShowClosed
                         };
-                        m.word(msg).replace("{n}", &closed.to_string()).into()
+                        m.word(msg).into()
                     })
                     .size(ButtonSize::Small)
                     .variant(ButtonVariant::Ghost)
@@ -1169,80 +1170,75 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                     })
             },
         ))
-        .child(
-            button(model, "")
-                .test_id("sessions.refresh")
-                .label_fn(word(model, Msg::RefreshList))
-                .size(ButtonSize::Small)
-                .variant(ButtonVariant::Ghost)
-                .icon(ui::icons::RESET)
-                .loading(move || model.get().sessions.busy)
-                .on_press(move || {
-                    if let Some(p) = model.get().selected_project.clone() {
-                        load(model, p.clone());
-                        super::agents::load_activity(model, p);
-                    }
-                }),
-        );
+}
 
-    let sessions_section = section_fn(model, word(model, Msg::SessionsDestination))
-        .trailing(trailing)
-        .child(dynamic(move || {
-            let (items, error, show_closed, _) = state.get();
-            let m = model.get_untracked();
-            if let Some(code) = error {
-                return text(m.failure_words(&code))
-                    .text_size(px(scale::text::CAPTION))
-                    .text_color(move || palette(model).error)
-                    .into_element();
-            }
-            let Some(items) = items else {
-                return crate::ui::nothing();
-            };
-            if items.is_empty() {
-                return surface(model)
-                    .child(
-                        ui::empty(model, m.word(Msg::SessionsEmpty))
-                            .description(m.word(Msg::SessionsEmptyHelp))
-                            .icon(ui::icons::LIST),
-                    )
-                    .into_element();
-            }
-            let closed_count = items.iter().filter(|s| s.status == "closed").count();
-            let visible: Vec<&WorkSession> = items
-                .iter()
-                .filter(|s| show_closed || s.status != "closed")
-                .collect();
-            if visible.is_empty() {
-                return surface(model)
-                    .child(
-                        ui::empty(model, m.word(Msg::SessionsNoActive))
-                            .description(
-                                m.word(Msg::SessionsNoActiveHelp)
-                                    .replace("{n}", &closed_count.to_string()),
-                            )
-                            .icon(ui::icons::LIST),
-                    )
-                    .into_element();
-            }
-            let now = precept_ui_core::presentation::now_ms();
-            let found = precept_ui_core::work::concerns(&items, now);
-            let mut l = list(model).test_id("sessions.list");
-            for s in visible {
-                l = l.row(row(
-                    model,
-                    s,
-                    found.get(&s.id).map_or(&[], Vec::as_slice),
-                    precept_ui_core::work::conversation_position(&items, s),
-                ));
-            }
-            l.into_element()
-        }));
+/// The Sessions page and its detail sheet.
+pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
+    let state = computed(move || {
+        let m = model.get();
+        (
+            m.sessions.list.clone(),
+            m.sessions.error.clone(),
+            m.sessions.show_closed,
+            m.locale,
+        )
+    });
+    let session_list = dynamic(move || {
+        let (items, error, show_closed, _) = state.get();
+        let m = model.get_untracked();
+        if let Some(code) = error {
+            return text(m.failure_words(&code))
+                .text_size(px(scale::text::CAPTION))
+                .text_color(move || palette(model).error)
+                .into_element();
+        }
+        let Some(items) = items else {
+            return crate::ui::nothing();
+        };
+        if items.is_empty() {
+            return surface(model)
+                .child(
+                    ui::empty(model, m.word(Msg::SessionsEmpty))
+                        .description(m.word(Msg::SessionsEmptyHelp))
+                        .icon(ui::icons::LIST),
+                )
+                .into_element();
+        }
+        let closed_count = items.iter().filter(|s| s.status == "closed").count();
+        let visible: Vec<&WorkSession> = items
+            .iter()
+            .filter(|s| show_closed || s.status != "closed")
+            .collect();
+        if visible.is_empty() {
+            return surface(model)
+                .child(
+                    ui::empty(model, m.word(Msg::SessionsNoActive))
+                        .description(
+                            m.word(Msg::SessionsNoActiveHelp)
+                                .replace("{n}", &closed_count.to_string()),
+                        )
+                        .icon(ui::icons::LIST),
+                )
+                .into_element();
+        }
+        let now = precept_ui_core::presentation::now_ms();
+        let found = precept_ui_core::work::concerns(&items, now);
+        let mut l = list(model).test_id("sessions.list");
+        for s in visible {
+            l = l.row(row(
+                model,
+                s,
+                found.get(&s.id).map_or(&[], Vec::as_slice),
+                precept_ui_core::work::conversation_position(&items, s),
+            ));
+        }
+        l.into_element()
+    });
 
     view()
         .gap_6()
         .max_w(px(scale::layout::CONTENT_WIDE))
-        .child(sessions_section)
+        .child(session_list)
         .child(super::agents::activity(model))
         .child(detail(model))
         // After the sheet, so the dialogs stack above it.

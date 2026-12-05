@@ -251,21 +251,18 @@ pub(crate) fn attention_section(model: Signal<Model>) -> impl IntoElement {
         .child(rows)
 }
 
-pub(crate) fn daemon(model: Signal<Model>) -> impl IntoElement {
-    let m = model.get();
+pub(crate) fn daemon_properties(model: Signal<Model>, m: &Model) -> ui::Properties {
     let transport = match m.connection.target {
         precept_ui_core::connection::Target::Synthetic => "—",
-        precept_ui_core::connection::Target::Wsl => "wsl.exe --exec → Unix IPC",
-        _ => {
-            if cfg!(windows) {
-                "Windows named pipe"
-            } else {
-                "Unix IPC"
-            }
-        }
+        precept_ui_core::connection::Target::Wsl => m.word(Msg::TransportWsl),
+        _ => m.word(if cfg!(windows) {
+            Msg::TransportWindowsPipe
+        } else {
+            Msg::TransportUnix
+        }),
     };
     let mut facts = properties(model)
-        .row(m.word(Msg::TargetLabel), target_words(&m))
+        .row(m.word(Msg::TargetLabel), target_words(m))
         .row(m.word(Msg::StateLabel), m.read_label())
         .row(m.word(Msg::TransportLabel), transport)
         .row(m.word(Msg::LastReadLabel), m.read_time());
@@ -277,9 +274,14 @@ pub(crate) fn daemon(model: Signal<Model>) -> impl IntoElement {
     if let Some(duration) = m.last_duration_ms {
         facts = facts.row(m.word(Msg::Duration), format!("{duration} ms"));
     }
+    facts
+}
+
+pub(crate) fn daemon(model: Signal<Model>) -> impl IntoElement {
+    let m = model.get();
     surface(model)
         .title(m.word(Msg::Daemon))
-        .child(facts)
+        .child(daemon_properties(model, &m))
         .child(note(
             model,
             m.word(if m.live {

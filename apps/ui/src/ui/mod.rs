@@ -60,7 +60,7 @@ pub use disclosure::{disclosure, disclosure_state};
 pub use empty::empty;
 pub use field::{field, setting_row};
 pub use guidance::guide_step;
-pub use info::{info, time_label, time_label_mono, time_text, tooltip, with_tooltip};
+pub use info::{info, time_label, time_text, tooltip, with_tooltip};
 pub use input::input;
 pub use keycap::{key_parts, keycaps};
 pub use list::{
@@ -70,7 +70,7 @@ pub use list::{
 pub use markdown::{markdown_input, markdown_view};
 pub use menu::menu;
 pub use nav::{NavIdentity, Slide, nav_item, nav_item_counted, step_item};
-pub use properties::properties;
+pub use properties::{Properties, properties};
 pub use radio::radio_group;
 pub(crate) use rule_document::{
     RuleDocumentMode, RuleReading, rule_document, rule_document_action, rule_document_errors,

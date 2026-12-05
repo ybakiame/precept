@@ -338,16 +338,18 @@ fn preference_details_open_in_a_dialog_with_copy() {
 }
 #[test]
 fn doctor_lists_what_it_saw_and_copies_a_report_without_paths() {
-    let mut app = nsh_testing::Headless::start(EngineConfig::new(Root::of::<App>())).unwrap();
+    let mut config = EngineConfig::new(Root::of::<App>());
+    config.viewport = Size::new(px(1180.0), px(780.0));
+    let mut app = nsh_testing::Headless::start(config).unwrap();
     app.wait_for("What agents receive in alpha").unwrap();
     app.press("Diagnostics").unwrap();
-    app.wait_for("Doctor").unwrap();
+    app.wait_for("id:doctor.checks").unwrap();
     // Demo data: nothing is claimed as working that was not read.
     app.wait_for("Demo data: no daemon is connected").unwrap();
     assert!(app.screen().shows("Not read"));
     assert!(app.screen().shows("Codex · MCP"));
     assert!(app.screen().shows("Codex · hook"));
-    app.press("Copy report").unwrap();
+    app.press("id:doctor.copy-report").unwrap();
     let report = app.screen().clipboard().unwrap();
     assert!(report.starts_with("Precept doctor · alpha\n"), "{report}");
     assert!(report.contains("[Not read] Daemon: Demo data"));
@@ -355,7 +357,9 @@ fn doctor_lists_what_it_saw_and_copies_a_report_without_paths() {
 }
 #[test]
 fn component_inputs_selection_empty_scope_and_explicit_copy() {
-    let mut app = nsh_testing::Headless::start(EngineConfig::new(Root::of::<App>())).unwrap();
+    let mut config = EngineConfig::new(Root::of::<App>());
+    config.viewport = Size::new(px(1180.0), px(780.0));
+    let mut app = nsh_testing::Headless::start(config).unwrap();
     app.wait_for("What agents receive in alpha").unwrap();
     assert!(app.screen().clipboard().is_none());
     app.press_key("mod+shift+k").unwrap();
@@ -405,14 +409,14 @@ fn component_inputs_selection_empty_scope_and_explicit_copy() {
             "alt+4",
             "Empty — no handoff for task missing in this project",
         ),
-        ("alt+5", "Doctor"),
+        ("alt+5", "id:doctor.checks"),
     ] {
         app.press_key(key).unwrap();
         app.wait_for(label).unwrap();
     }
     app.set_viewport(Size::new(px(640.0), px(480.0))).unwrap();
     app.wait_for("beta").unwrap();
-    app.wait_for("Doctor").unwrap();
+    app.wait_for("id:doctor.checks").unwrap();
     app.set_viewport(Size::new(px(1080.0), px(760.0))).unwrap();
 }
 #[test]
@@ -640,12 +644,10 @@ fn navigation_separates_workspaces_review_rules_and_diagnostics() {
     app.press("id:nav.review").unwrap();
     app.wait_for("Live daemon required").unwrap();
     assert!(!app.screen().shows("Review & rules"));
-    // The two diagnostic cards precede Doctor.
     app.press("id:nav.diagnostics").unwrap();
-    let texts = app.screen().texts();
-    let daemon = texts.iter().position(|t| *t == "Daemon status").unwrap();
-    let doctor = texts.iter().position(|t| *t == "Doctor").unwrap();
-    assert!(daemon < doctor);
+    app.wait_for("id:diagnostics.status").unwrap();
+    let y = |id| app.screen().layout(id).unwrap().unwrap().bounds.origin.y;
+    assert!(y("id:diagnostics.status") < y("id:doctor.checks"));
     // Agent access is a Set up destination and shows offline guidance on Demo data.
     app.press("id:nav.agents").unwrap();
     app.wait_for("Connect to a daemon first").unwrap();

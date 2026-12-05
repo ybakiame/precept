@@ -205,6 +205,34 @@ impl crate::Model {
             None => (word.to_owned(), tone),
         })
     }
+    /// Compact actor and source for a timeline row.
+    pub fn activity_actor(&self, e: &Event) -> String {
+        let actor = e.client.as_deref().map(crate::presentation::who);
+        let via = match e.via.as_str() {
+            "mcp" => Msg::ActivitySourceMcp,
+            "session" => Msg::ActivityViaSession,
+            _ => Msg::ActivityUnknownClient,
+        };
+        let Some(actor) = actor.as_ref() else {
+            return self
+                .word(match via {
+                    Msg::ActivitySourceMcp => Msg::ActivityViaMcp,
+                    other => other,
+                })
+                .into();
+        };
+        let name = actor
+            .agent
+            .map(|a| a.label)
+            .or(actor.client.as_deref())
+            .unwrap_or_else(|| self.word(Msg::ActorOtherAgent));
+        let source = self.word(if actor.via_hook { Msg::ActorHook } else { via });
+        match via {
+            Msg::ActivityUnknownClient if !actor.via_hook => name.into(),
+            _ => format!("{name} · {source}"),
+        }
+    }
+
     /// Who asked: the formatted actor label, else how it arrived.
     pub fn activity_who(&self, e: &Event) -> String {
         let who = match (&e.client, e.via.as_str()) {

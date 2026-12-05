@@ -144,6 +144,7 @@ pub(crate) const CHEVRONS_UP_DOWN: &str = "<path d='m7 15 5 5 5-5' /> <path d='m
 pub(crate) const SYNC: &str = "<path d='M8 3 4 7l4 4' /> <path d='M4 7h16' /> <path d='m16 21 4-4-4-4' /> <path d='M20 17H4' />";
 
 /// Block actions (Lucide grip-vertical).
+pub(crate) const ELLIPSIS: &str = "<circle cx='5' cy='12' r='1' /> <circle cx='12' cy='12' r='1' /> <circle cx='19' cy='12' r='1' />";
 pub(crate) const GRIP: &str = "<circle cx='9' cy='5' r='1' /> <circle cx='9' cy='12' r='1' /> <circle cx='9' cy='19' r='1' /> <circle cx='15' cy='5' r='1' /> <circle cx='15' cy='12' r='1' /> <circle cx='15' cy='19' r='1' />";
 /// Horizontal divider (Lucide minus).
 pub(crate) const DIVIDER: &str = "<path d='M5 12h14' />";

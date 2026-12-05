@@ -99,16 +99,16 @@ Organize navigation around two main groups plus utilities:
   current-project scope toggle and live waiting count pill), **Rules** (four
   views via segmented bar: **Effective**, **Built-in**, **Personal**
   preferences, and **Project conventions**), **Activity** (uniting
-  **Sessions**, **Handoff** and **Assess** in a top segmented bar) and **Memory**
+  **Sessions**, **Handoff** and **Checks by commit** in a top segmented bar) and **Memory**
   (with text/state filtering, non-pinned fading/resolved quick selection and
   confirmed batch deletion) for that active project. A session's sheet shows its
   constraints and its achieved levels under separate headings (reported claims
   with their currency, verified, enforced, observed) and its takeovers; a reported
   PASS never shares the success look of a verified check, on Sessions, Handoff's
-  recorded checks and Assess alike. The Sessions list marks an open session nobody
+  recorded checks and Checks by commit alike. The Sessions list marks an open session nobody
   updated for a day as **Stale** and unfinished sessions sharing a goal as **Same
   goal**, each with the sentence that says what to do; it never closes or merges
-  them. **Assess** shows the evidence chain's integrity, coverage, what is still
+  them. **Checks by commit** shows the evidence chain's integrity, coverage, what is still
   unknown and the levels by commit. On **Dashboard**, the focal hierarchy leads
   with **"N things need you"** and an ordered list of attention rows (or
   **"Nothing needs you"** in one line with no empty card), followed by the
@@ -267,8 +267,9 @@ they carry the `agent` origin badge); Doctor reports the switch and warns when
 writes are off.
 
 **Sessions** (under **Activity**) lists the selected project's work sessions as
-hairline rows: the goal, concern and status badges, the shared segmented progress bar
-(done / doing / to-do) with counts, deduplicated agent label, relative update time
+hairline rows. The open and closed counts and **Show closed** sit beside the
+Activity tabs. Each row shows the goal, concern and status badges, the shared segmented
+progress bar (done / doing / to-do) with counts, deduplicated agent label, relative update time
 (absolute UTC time in its tooltip), reported-check and decision counts, and a short
 conversation-position caption (for example `1 of 4 in this conversation`) when other
 sessions share a non-empty conversation; sessions without a conversation or in different
@@ -284,44 +285,36 @@ confirmation) and **Save as Handoff…** (task id prefilled from the goal; savin
 writes on first when off and preserves item metadata). Nothing else is editable here.
 **Handoff** shows the selected task (objective and next action in a property list),
 **Before you continue** warnings and fingerprint, **Recorded checks**, and **Saved
-handoffs** as hairline rows with relative times. **Assess** leads with the shared
+handoffs** as hairline rows with relative times. **Checks by commit** leads with the shared
 3-column fact strip (**Evidence chain**, **Coverage**, **Still unknown**), followed by
 **By commit** and **Still unknown** hairline lists.
 
-**Memory** (in the Workspace group, after Activity) leads with a kind segmented control
-(**All**, **Environment**, **Cautions**, **Lessons**, **Attempts**), filter input,
-**Select…** mode toggle (row checkboxes stay hidden until selection mode is active or
-items are selected), **Select fading & resolved**, **Refresh**, and **Clear all…**
-(confirmed), above quiet state filter chips (**Current**, **Disputed**, **Fading**,
-**History**, **Unstable**, **Pinned**). The virtualized hairline list groups **Disputed**
-notes first (warning tint, dispute detail with relative time, and inline **Keep it** /
-**Forget…** actions), **Replaced & resolved** notes in their own group, and active notes
-by kind (**Cautions**, **Environment**, **Lessons**, **Attempts**, with unresolved count
-on Attempts), heaviest first. Each note renders as a one-line row (kind icon, title,
-high-signal state badges, weight and usage, and relative last-used time with absolute
-UTC tooltip); the note body appears only in the detail sheet. **Current** hides resolved
-and replaced notes by default. **History** shows them in **Replaced & resolved**, where
-**Replaced by** opens the newer note's sheet from the list or switches to it from the
-sheet. A note's sheet shows its full Markdown body, badges, relative timestamps with
-tooltips, dispute detail, weight explanation (kind, pin, confirmations, recalls, your
+**Memory** (in the Workspace group, after Activity) uses one toolbar with counted
+**Current**, **Disputed**, **Fading** and **History** state tabs. **Unstable** and
+**Pinned** appear when they have matches. The filter input and **Select…** sit beside
+the tabs. Row checkboxes appear in selection mode. The actions menu offers
+**Select fading & resolved**, **Refresh** and **Clear all…**, with confirmation for
+clearing notes. The intro names the workspace by its display name.
+
+The virtualized hairline list groups notes by kind (**Cautions**, **Environment**,
+**Lessons**, **Attempts**), with an unresolved count on Attempts. Within each kind,
+disputed notes lead, then notes stay in weight order. A row shows the title and the
+first sentence of the note, followed by the author and usage. Disputed rows have a
+**Disputed** badge and inline **Keep it** and **Forget…** actions. **History** shows
+replaced and resolved notes. The **Replaced by** link switches an open sheet to the
+newer note. A note's sheet shows its full Markdown body, badges, relative timestamps
+with tooltips, dispute detail, weight explanation (kind, pin, confirmations, recalls, your
 edit, fading), stamps, linked lessons/attempts, a **Pinned** switch, history diffs with
 **Restore**, and a pinned footer (**Edit…**, **Propose as a rule…**, **Keep it** when
 disputed, and **Forget…** / **Delete…**).
 
-The Agents page is setup only. Agent activity is on **Activity → Sessions** as a hairline
-list below work sessions: when an MCP client started `precept-mcp`, what it read (by
-count), suggestions and work session calls, who asked and each exception outcome,
-including refused stale credentials. Across every list and sheet, row timestamps render
-as localized relative times (`2 min ago`, `Yesterday 14:05`, `Nov 20, 2025` / Simplified
-Chinese equivalents) with the absolute UTC minute in tooltips. Wherever the app names who
-acted (Sessions bylines and detail including claims, decisions and takeovers, recent
-activity, Diagnostics, Memory authors and Assess), a shared formatter deduplicates
-redundant harness/client names (for example `Codex 1` rather than `Codex · codex 1`),
-keeps distinct clients or the localized hook word as secondary text, and shows **Other
-agent** followed by the raw label for unknown callers. A headline says when the project
-was last read (relative time with tooltip), or that a client started but never called a
-tool; the section header shows whether the evidence chain is intact or broken alongside
-explicit **Refresh**. A session's sheet lists the calls made in that session.
+The Agents page is setup only. **Activity → Sessions** shows recent agent activity
+below the work sessions. Each hairline row shows relative time, what happened, the
+agent and source, and any exception outcome. The event tooltip includes absolute
+UTC time, agent details, release and commit when available. The section header
+reports evidence-chain integrity, shows the most recent read in its tooltip, and
+offers one **Refresh** for both sessions and recent activity. A session's sheet
+lists its recorded calls.
 
 ### Personal sync
 
@@ -576,8 +569,8 @@ success badge. Historical PASS remains labeled historical.
 
 ### Diagnostics (Doctor)
 
-Diagnostics opens with two equal-width cards, **Daemon** and **Diagnostics**, side by
-side above **Doctor** (stacked in the compact layout). Doctor has one row per link an
+Diagnostics opens with the observed connection and last read, followed by the
+Doctor check summary. **Checks** is a single hairline list with one row per link an
 agent needs to receive the selected workspace's context, in the order a fix usually
 has to happen (daemon,
 Profile and writes, workspace registration and agent sharing, preferences
@@ -586,13 +579,13 @@ committed) and the pre-tool gate (switch, gate hooks; reported as set up, never 
 enforcement achieved), each harness's session-start hook and every supported
 correction reminder, connection by agent (OK when one agent has the session-start
 hook and MCP), the AGENTS.md section,
-agent reads since the daemon started). Each row shows what was observed and one of
-OK, Look, Problem, Off or Not read; a value that was not read is never shown as a
-pass. A row that can be fixed has **Fix…**, which opens the page where the change
-is made. The disputed memory row opens Memory with **Disputed** selected. Doctor
-itself writes nothing. **Check again** re-reads. **Copy report**
-copies the rows as text without paths, preference values, commands or
-credentials. The raw daemon and evidence lines stay below.
+agent reads since the daemon started). Each row shows what was observed, with a
+status dot beside OK, Look, Problem, Off or Not read. A row that can be fixed has
+**Fix…**, which opens the page where the change is made. The disputed memory row opens Memory with **Disputed** selected. Doctor
+itself writes nothing. **Check again** and **Copy report** sit in the Checks header.
+The report copies the checks as text without paths, preference values, commands or
+credentials. **Connection details** and **Project contracts** follow as properties
+sections. Long document lists open from a disclosure.
 
 ## Overlays and feedback
 
