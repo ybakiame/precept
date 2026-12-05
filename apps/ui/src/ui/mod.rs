@@ -56,7 +56,7 @@ pub use checkbox::{CHECKBOX_SIZE, checkbox, checkbox_id};
 pub use choice::choice_card;
 pub use color::{color_dot, color_picker, tag_color};
 pub use diff::text_diff;
-pub use disclosure::{disclosure, disclosure_state};
+pub use disclosure::disclosure;
 pub use empty::empty;
 pub use field::{field, setting_row};
 pub use guidance::guide_step;

@@ -255,11 +255,9 @@ in the matrix footer's **Not set up** chip strip (`+`) and join the matrix when 
 
 When the daemon reports outdated or broken integration entries, one **Update entries…**
 action beside the matrix heading pairs with an inline warning row listing each affected
-entry (agent, project, event, old and new program). Manual
-setup — the agent chosen from one **Agent** menu (each harness and other MCP
-clients), where the client runs (Windows or inside WSL), its JSON/TOML snippet and the exact
-hook command (`--vendor <claude|codex|kimi|antigravity|qoder|qoder_cn|workbuddy|workbuddy_ai|codebuddy>`) — is folded under
-**Advanced: manual setup**, whose open state persists across tab switches.
+entry (agent, project, event, old and new program). The page offers no
+hand-copied configuration: agents outside the matrix connect themselves with the
+`precept-connect` skill.
 Settings with only two states use switches, not button pairs.
 
 Destination switching mounts only the active page inside the primary scroll

@@ -274,8 +274,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
         listed["ok"], false,
         "gamma is now a project: it overlaps itself"
     );
-    // Agents: per-agent cards show each agent's supported switches; the
-    // manual launch line per client is folded under Advanced.
+    // Agents: the harness matrix shows each agent's supported switches.
     app.presses("Agents").unwrap();
     app.sees("Claude Code").unwrap();
     app.sees("Codex").unwrap();
@@ -287,17 +286,6 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     app.sees("WorkBuddy AI").unwrap();
     app.sees("CodeBuddy").unwrap();
     contains(&mut app, "Session briefing");
-    assert!(!app.screen().shows("Configure · precept"), "folded");
-    app.presses("Advanced: manual setup").unwrap();
-    app.sees("Configure · precept").unwrap();
-    contains(&mut app, "claude mcp add --scope user precept -- ");
-    assert!(
-        !app.screen()
-            .texts()
-            .iter()
-            .any(|t| t.contains("claude mcp add") && t.contains("--project")),
-        "one server for every project"
-    );
     let token = std::fs::read_to_string(f.location.runtime_dir.join("agent-gamma.cap")).unwrap();
     assert!(
         !app.screen()
@@ -306,23 +294,12 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
             .any(|t| t.contains(token.trim())),
         "never a token on screen"
     );
-    app.presses("id:agents.manual.client").unwrap();
-    app.presses("role:menuitemradio[Codex]").unwrap();
-    contains(&mut app, "[mcp_servers.\"precept\"]");
-    app.presses("Copy").unwrap();
-    app.sees("Copied").unwrap();
-    assert!(
-        app.screen()
-            .clipboard()
-            .is_some_and(|c| c.contains("[mcp_servers.\"precept\"]"))
-    );
     app.presses("Share gamma with agents").unwrap();
     let start = Instant::now();
     while f.location.runtime_dir.join("agent-gamma.cap").exists() {
         assert!(start.elapsed() < patience::PATIENCE);
         std::thread::sleep(Duration::from_millis(20));
     }
-    contains(&mut app, "This project is not shared");
     app.presses("Share gamma with agents").unwrap();
     let start = Instant::now();
     while !f.location.runtime_dir.join("agent-gamma.cap").exists() {
@@ -503,7 +480,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     let settings = f.root.path().join(".claude/settings.json");
     std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
     std::fs::write(&settings, "{\n  \"model\": \"keep-me\"\n}\n").unwrap();
-    contains(&mut app, "Hook command:");
+    contains(&mut app, "Session briefing");
     // The page read the file before it existed: the first switch is refused
     // and says so; the file is read again, and the second one applies.
     app.presses("Claude Code session-start hook").unwrap();

@@ -1,10 +1,9 @@
-//! Agents (MCP): per-project external agent sharing, per-agent integrations
-//! for Claude Code, Codex, and Antigravity, manual configuration snippets,
+//! Agents (MCP): per-project external agent sharing, per-harness integrations
 //! and recent agent activity for the currently selected workspace.
 //!
 //! `precept-mcp` is a stdio program the client starts itself (no port, no
-//! listener). The daemon supplies the launch line (`project.mcp`); the page only
-//! formats it. Sharing is switched per project by the daemon (`project.agents`),
+//! listener); the daemon writes each harness's entry. Agents outside the
+//! catalog connect themselves with the `precept-connect` skill. Sharing is switched per project by the daemon (`project.agents`),
 //! which withdraws or republishes that project's agent credential.
 use crate::*;
 use precept_ui_core::agents::{AGENTS, Agent, McpFormat};
@@ -12,7 +11,7 @@ use precept_ui_core::{
     ProjectEntry,
     connection::Target,
     i18n::Msg,
-    mcp::{Client, Exclude, Hooks, Host, Launch, McpEntries, Pointer, SERVER, snippet},
+    mcp::{Exclude, Hooks, McpEntries, Pointer},
 };
 use tokens::palette;
 use ui::{BadgeVariant, ButtonVariant, badge, button, scale, surface};
@@ -24,7 +23,7 @@ mod recent;
 mod state;
 
 use access::project_access;
-use integrations::{advanced, integrations};
+use integrations::integrations;
 pub(crate) use integrations::{exclude_dialog, pointer_dialog};
 pub(crate) use recent::{activity, activity_row};
 pub(crate) use state::active_entry;
@@ -108,7 +107,6 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                     |s| s.hidden(),
                 )
                 .child(project_access(model))
-                .child(integrations(model))
-                .child(advanced(model)),
+                .child(integrations(model)),
         )
 }

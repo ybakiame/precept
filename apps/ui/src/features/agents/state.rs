@@ -3,18 +3,6 @@ use super::*;
 pub(super) fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
     move || model.get().word(key).into()
 }
-pub(super) fn caption(
-    model: Signal<Model>,
-    f: impl Fn(&Model) -> Option<Msg> + 'static,
-) -> impl IntoElement {
-    text(move || {
-        let m = model.get();
-        f(&m).map(|k| m.word(k)).unwrap_or_default()
-    })
-    .text_size(scale::text::sized(scale::text::CAPTION))
-    .text_color(move || palette(model).muted)
-}
-
 pub(crate) use precept_ui_core::projects::active_entry;
 
 pub(super) fn directory(m: &Model) -> Vec<ProjectEntry> {
@@ -24,25 +12,10 @@ pub(super) fn directory(m: &Model) -> Vec<ProjectEntry> {
         .unwrap_or_default()
 }
 
-/// Where the MCP client runs: a Windows client reaches a WSL daemon through
-/// `wsl.exe`, unless the operator says the client runs inside WSL.
-pub(super) fn host(m: &Model) -> Host {
-    if m.connection.target == Target::Wsl && !m.agents.inside_wsl {
-        Host::WindowsToWsl {
-            distribution: m.connection.distribution.clone(),
-            user: m.connection.user.clone(),
-        }
-    } else {
-        Host::Same
-    }
-}
-
-/// The text to copy for the current project, client and host.
-pub(super) fn current_snippet(m: &Model) -> Option<String> {
-    let launch = m.agents.launch.as_ref()?;
-    (Some(&launch.name) == m.agents.project.as_ref())
-        .then(|| snippet(m.agents.client, launch, &host(m)))
-        .flatten()
+/// Whether this Desktop reaches its daemon inside WSL: a Windows harness
+/// such as Qoder then cannot use a project-local MCP entry the daemon wrote.
+fn windows_to_wsl(m: &Model) -> bool {
+    m.connection.target == Target::Wsl
 }
 
 /// Reads the project's hook states.
@@ -154,7 +127,7 @@ pub(super) fn load_mcp(model: Signal<Model>, name: String) {
 /// Switches one client's MCP entry, guarded by the digest last read.
 pub(super) fn apply_mcp(model: Signal<Model>, client: &'static str, enabled: bool) {
     let m = model.get();
-    if matches!(client, "qoder" | "qoder_cn") && matches!(host(&m), Host::WindowsToWsl { .. }) {
+    if matches!(client, "qoder" | "qoder_cn") && windows_to_wsl(&m) {
         return;
     }
     let Some(name) = m.agents.project.clone() else {
@@ -230,7 +203,7 @@ pub(super) fn mcp_detail(m: &Model, client: &str) -> String {
         return m.word(Msg::McpUnavailable).into();
     }
     if precept_ui_core::agents::agent(client).is_some_and(|a| a.mcp == McpFormat::QoderProject)
-        && matches!(host(m), Host::WindowsToWsl { .. })
+        && windows_to_wsl(m)
     {
         return m.word(Msg::McpSameHostOnly).into();
     }
@@ -274,7 +247,7 @@ pub(super) fn mcp_cell(model: Signal<Model>, agent: &'static Agent, width: f32) 
             move || {
                 let m = model.get();
                 m.agents.mcp_busy.is_some()
-                    || (project_local && matches!(host(&m), Host::WindowsToWsl { .. }))
+                    || (project_local && windows_to_wsl(&m))
                     || m.agents
                         .mcp
                         .as_ref()
@@ -516,47 +489,22 @@ pub(crate) fn fetch_levels(model: Signal<Model>, name: String) {
     load_mcp(model, name);
 }
 
+/// Loads the Agents page for `name` once per daemon epoch.
 pub(crate) fn fetch(model: Signal<Model>, name: String) {
     let epoch = model.get_untracked().epoch;
     model.update(|m| {
         m.agents.project = Some(name.clone());
-        m.agents.busy = true;
         m.agents.error = None;
-        m.agents.copied = false;
+        m.agents.hooks_error = None;
         m.agents.levels_key = None;
-        m.agents.integrations_key = None;
+        m.agents.integrations_key = Some((epoch, name.clone()));
     });
     ensure_activity(model, name.clone());
     load_pointer(model, name.clone());
     load_exclude(model, name.clone());
-    model.update(|m| m.agents.hooks_error = None);
     load_hooks(model, name.clone());
-    load_mcp(model, name.clone());
+    load_mcp(model, name);
     load_refresh(model);
-    let project_name = name.clone();
-    crate::features::profile::call(
-        model,
-        "project.mcp",
-        serde_json::json!({ "name": name }),
-        move |_, m, r| {
-            m.agents.busy = false;
-            match r.and_then(|v| serde_json::from_value::<Launch>(v).map_err(|_| "Unavailable")) {
-                Ok(launch) => {
-                    m.agents.launch = Some(launch);
-                    if m.epoch == epoch
-                        && m.agents.project.as_deref() == Some(project_name.as_str())
-                    {
-                        m.agents.integrations_key = Some((epoch, project_name));
-                    }
-                }
-                Err(code) => {
-                    m.agents.launch = None;
-                    m.agents.integrations_key = None;
-                    m.agents.error = Some(code.into());
-                }
-            }
-        },
-    );
 }
 
 pub(crate) fn ensure_activity(model: Signal<Model>, name: String) {

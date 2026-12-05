@@ -7,28 +7,6 @@ use super::prelude::*;
 /// A right-pointing chevron; turned a quarter when open.
 const CHEVRON: &str = "M9 6L15 12L9 18";
 
-/// A collapsed-by-default region under a header that reads `label`, with
-/// `hint` beside it while closed, initialized from `initial` and calling
-/// `on_toggle` so callers can persist open state in `Model`.
-pub fn disclosure_state(
-    model: Signal<Model>,
-    label: impl Fn() -> SharedString + 'static,
-    hint: impl Fn() -> SharedString + 'static,
-    initial: bool,
-    on_toggle: impl Fn(bool) + 'static,
-    content: impl IntoElement,
-) -> impl IntoElement {
-    disclosure(
-        model,
-        None,
-        label,
-        hint,
-        signal(initial),
-        on_toggle,
-        content,
-    )
-}
-
 /// A disclosure whose open state and automation id belong to the caller.
 pub fn disclosure(
     model: Signal<Model>,

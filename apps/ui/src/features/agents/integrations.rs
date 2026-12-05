@@ -1,5 +1,5 @@
-use super::configuration::{configure, exclude_tile, hook_cell, pointer_tile};
-use super::state::{apply_exclude, apply_pointer, apply_refresh, caption, mcp_cell, word};
+use super::configuration::{exclude_tile, hook_cell, pointer_tile};
+use super::state::{apply_exclude, apply_pointer, apply_refresh, mcp_cell, word};
 use super::*;
 use precept_ui_core::mcp::Level;
 use ui::{ButtonSize, ChipVariant, Status, chip, list, list_row, list_surface, status_dot};
@@ -295,8 +295,7 @@ fn matrix_row(model: Signal<Model>, agent: &'static Agent) -> AnyElement {
 }
 
 /// Per-agent integrations rendered as a single harness matrix with an inline
-/// "Not set up" chip footer, followed by Repository integrations and folded
-/// manual setup.
+/// "Not set up" chip footer, followed by Repository integrations.
 pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
     let expanded = signal(std::collections::BTreeSet::<&'static str>::new());
     let active_names = computed(move || {
@@ -482,61 +481,6 @@ fn qoder_git_warning(model: Signal<Model>) -> impl IntoElement {
         .style_when(move || message().is_none(), |s| s.hidden())
         .text_size(scale::text::sized(scale::text::CAPTION))
         .text_color(move || palette(model).warning)
-}
-
-/// The exact hook command, for setting a hook up by hand.
-pub(super) fn hook_command(model: Signal<Model>) -> impl IntoElement {
-    view()
-        .gap_1()
-        .style_when(
-            move || {
-                model
-                    .get()
-                    .agents
-                    .hooks
-                    .as_ref()
-                    .and_then(|h| h.hooks.first())
-                    .is_none()
-            },
-            |s| s.hidden(),
-        )
-        .child(caption(model, |_| Some(Msg::IntegrationsCommand)))
-        .child(
-            text(move || {
-                model
-                    .get()
-                    .agents
-                    .hooks
-                    .as_ref()
-                    .and_then(|h| h.get("claude"))
-                    .map(|h| {
-                        h.command.replace(
-                            "--vendor claude",
-                            "--vendor <claude|codex|kimi|antigravity|qoder|qoder_cn|workbuddy|workbuddy_ai|codebuddy>",
-                        )
-                    })
-                    .unwrap_or_default()
-            })
-            .font_family(crate::ui::fonts::UI_MONO)
-            .text_size(scale::text::sized(scale::text::CAPTION))
-            .text_color(move || palette(model).muted),
-        )
-}
-
-/// Manual setup, folded away: the MCP configuration to paste (for agents on
-/// Windows or other clients) and the hook command.
-pub(super) fn advanced(model: Signal<Model>) -> impl IntoElement {
-    ui::disclosure_state(
-        model,
-        word(model, Msg::AdvancedSetup),
-        word(model, Msg::AdvancedHint),
-        model.get_untracked().agents.advanced_open,
-        move |open| model.update(|m| m.agents.advanced_open = open),
-        view()
-            .gap_4()
-            .child(configure(model))
-            .child(surface(model).child(hook_command(model))),
-    )
 }
 
 /// The pointer confirmation, previewing the exact block; a sibling of the
