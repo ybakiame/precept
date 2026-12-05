@@ -248,7 +248,27 @@ pub(crate) fn publish(source: &Path, target: &Path) -> Result<()> {
     {
         windows::publish(source, target)
     }
-    #[cfg(not(any(target_os = "linux", windows)))]
+    // macOS: the same atomic no-replace rename (`RENAME_EXCL`).
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let a = std::ffi::CString::new(source.as_os_str().as_bytes())
+            .map_err(|_| Error::UnsafeWorkspace)?;
+        let b = std::ffi::CString::new(target.as_os_str().as_bytes())
+            .map_err(|_| Error::UnsafeWorkspace)?;
+        let published = unsafe { libc::renamex_np(a.as_ptr(), b.as_ptr(), libc::RENAME_EXCL) };
+        if published != 0 {
+            return Err(
+                if std::io::Error::last_os_error().kind() == std::io::ErrorKind::AlreadyExists {
+                    Error::Collision
+                } else {
+                    Error::IoFailure
+                },
+            );
+        }
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
         let _ = (source, target);
         Err(Error::UnsafeWorkspace)
