@@ -123,6 +123,14 @@ impl Tabs {
         let selected: StateFn = Rc::new(selected);
         let on_press: PressFn = Rc::new(on_press);
         let color_sel = selected.clone();
+        let label_sel = selected.clone();
+        // The label carries its own color binding instead of inheriting the
+        // tab's: inherited text color did not reach labels inside a revealed
+        // collapsible region (they drew in the default dark color).
+        let label_color = move || {
+            let p = palette(model);
+            if label_sel() { p.text } else { p.muted }
+        };
         let weight_sel = selected.clone();
         let a11y_label = label.clone();
         let a11y_count = count.clone();
@@ -161,8 +169,8 @@ impl Tabs {
                 move || compact && weight_sel(),
                 |s| s.font_weight(FontWeight::MEDIUM),
             )
-            .hover(move |s| s.text_color(palette(model).text))
-            .focus(move |s| s.text_color(palette(model).text));
+            // The label colors itself, so hover is a wash on the tab.
+            .hover(move |s| s.bg(mix(palette(model).background, palette(model).text, 0.05)));
         tab = if let Some(count) = count {
             let count_vis = count.clone();
             tab.child(
@@ -170,7 +178,7 @@ impl Tabs {
                     .flex_row()
                     .items_center()
                     .gap_1p5()
-                    .child(text(move || label()))
+                    .child(text(move || label()).text_color(label_color))
                     .child(
                         text(move || count().map(|n| n.to_string()).unwrap_or_default())
                             .tabular_nums()
@@ -180,7 +188,7 @@ impl Tabs {
                     ),
             )
         } else {
-            tab.child(text(move || label()))
+            tab.child(text(move || label()).text_color(label_color))
         };
         let tab = match id {
             Some(id) => tab.test_id(&id),
