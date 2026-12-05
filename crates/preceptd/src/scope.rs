@@ -110,11 +110,7 @@ pub fn check(path: &Path, cx: &Context) -> Result<PathBuf, Refusal> {
         if meta.dev() != home_meta.dev() {
             return Err(Refusal::OtherFilesystem);
         }
-        // The daemon's own uid (`/proc/self` belongs to the running process).
-        let me = std::fs::metadata("/proc/self")
-            .map(|m| m.uid())
-            .unwrap_or(u32::MAX);
-        if meta.uid() != me {
+        if meta.uid() != own_uid() {
             return Err(Refusal::NotOwner);
         }
     }
@@ -133,6 +129,13 @@ pub fn check(path: &Path, cx: &Context) -> Result<PathBuf, Refusal> {
     Ok(root)
 }
 
+/// The daemon's own effective uid (every Unix, not only where `/proc` exists).
+#[cfg(unix)]
+fn own_uid() -> u32 {
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    unsafe { libc::geteuid() }
+}
+
 /// Validate and pin the same directory for `project.add`.
 pub fn check_open(path: &Path, cx: &Context) -> Result<(PathBuf, Repository), Refusal> {
     let root = check(path, cx)?;
@@ -149,13 +152,10 @@ pub fn check_open(path: &Path, cx: &Context) -> Result<(PathBuf, Repository), Re
         use std::os::unix::fs::MetadataExt;
         let home_meta = std::fs::metadata(cx.home.as_ref().ok_or(Refusal::NoHome)?)
             .map_err(|_| Refusal::NoHome)?;
-        let me = std::fs::metadata("/proc/self")
-            .map(|m| m.uid())
-            .unwrap_or(u32::MAX);
         if metadata.dev() != home_meta.dev() {
             return Err(Refusal::OtherFilesystem);
         }
-        if metadata.uid() != me {
+        if metadata.uid() != own_uid() {
             return Err(Refusal::NotOwner);
         }
     }
