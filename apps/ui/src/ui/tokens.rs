@@ -1,7 +1,7 @@
 //! Semantic colors shared by shell, cards, controls, inputs and states.
 use crate::*;
 use precept_ui_core::appearance::opacity::Layer;
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Palette {
     /// The page floor.
     pub background: AdaptiveColor,
@@ -63,7 +63,34 @@ pub fn is_dark(m: &Model) -> bool {
         precept_ui_core::appearance::ColorMode::Light => false,
     }
 }
+/// The theme resolved once per change (theme, seeds, live preview, mode,
+/// contrast) for the whole surface. Every color binding reads this one
+/// signal: a preview frame or an unrelated model change does not re-derive
+/// the theme or convert its colors once per binding.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Resolved(Option<(precept_ui_core::appearance::Colors, Palette)>);
+
+/// Keeps the resolved theme current for `model`; the app root installs it.
+/// Components rendered without it (headless page tests) resolve per call.
+pub(crate) fn follow_theme(model: Signal<Model>) {
+    effect(move || {
+        let colors = resolve_colors(model);
+        let next = Resolved(Some((colors, palette_of(&colors))));
+        let resolved = global::<Resolved>();
+        if resolved.get_untracked() != next {
+            resolved.set(next);
+        }
+    });
+}
+
 fn base_colors(model: Signal<Model>) -> precept_ui_core::appearance::Colors {
+    match global::<Resolved>().get().0 {
+        Some((colors, _)) => colors,
+        None => resolve_colors(model),
+    }
+}
+
+fn resolve_colors(model: Signal<Model>) -> precept_ui_core::appearance::Colors {
     let live_custom = custom_preview();
     model.with(|m| {
         let dark_mode = is_dark(m);
@@ -93,7 +120,13 @@ fn base_colors(model: Signal<Model>) -> precept_ui_core::appearance::Colors {
     })
 }
 pub fn palette(model: Signal<Model>) -> Palette {
-    let p = base_colors(model);
+    match global::<Resolved>().get().0 {
+        Some((_, palette)) => palette,
+        None => palette_of(&resolve_colors(model)),
+    }
+}
+
+fn palette_of(p: &precept_ui_core::appearance::Colors) -> Palette {
     let c = |v| AdaptiveColor::rgb(v, v);
     Palette {
         background: c(p.background),

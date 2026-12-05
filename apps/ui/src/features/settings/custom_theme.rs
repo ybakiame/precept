@@ -74,6 +74,10 @@ fn oklch_text(v: u32) -> String {
 
 fn seed_picker(model: Signal<Model>, colors: Memo<Colors>, seed: Seed) -> impl IntoElement {
     let title = move || model.with(|m| m.word(seed.word())).into();
+    // A drag reports more moves than the display shows frames; the window
+    // re-themes at most once per frame, with the latest color.
+    let pending = stored(None::<CustomTheme>);
+    let scheduled = stored(false);
     view().flex_1().min_w_0().child(ui::color_picker(
         model,
         move |open, anchor| {
@@ -110,16 +114,28 @@ fn seed_picker(model: Signal<Model>, colors: Memo<Colors>, seed: Seed) -> impl I
             ColorEdit::Preview(color) => {
                 let mut next = model.with_untracked(|m| m.custom_theme);
                 seed.set(&mut next, ui::color::seed_rgb(color));
-                tokens::set_custom_preview(Some(next));
+                pending.replace(Some(next));
+                if !scheduled.replace(true) {
+                    request_animation_frame(move |_| {
+                        scheduled.replace(false);
+                        if let Some(next) = pending.replace(None) {
+                            tokens::set_custom_preview(Some(next));
+                        }
+                    });
+                }
             }
             ColorEdit::Commit(color, _) => {
+                pending.replace(None);
                 model.update(|m| {
                     seed.set(&mut m.custom_theme, ui::color::seed_rgb(color));
                     m.theme = ThemeId::Custom;
                 });
                 tokens::set_custom_preview(None);
             }
-            ColorEdit::Dismiss => tokens::set_custom_preview(None),
+            ColorEdit::Dismiss => {
+                pending.replace(None);
+                tokens::set_custom_preview(None);
+            }
         },
     ))
 }

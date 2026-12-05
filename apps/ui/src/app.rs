@@ -118,6 +118,7 @@ pub fn App() -> impl IntoElement {
     });
     let model = signal(initial);
     crate::material::follow(model);
+    ui::tokens::follow_theme(model);
     // Every type step follows the operator's text size.
     effect(move || {
         let factor = precept_ui_core::appearance::text_size::factor(model.with(|m| m.text_size));
