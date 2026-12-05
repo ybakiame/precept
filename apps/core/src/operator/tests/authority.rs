@@ -183,3 +183,23 @@ fn set_up_profile_reads_never_fence_an_in_flight_workspace_request() {
     m.operator.info.as_mut().unwrap().remembered ^= true;
     assert!(!m.operator_current(&read));
 }
+
+#[test]
+fn a_read_fenced_after_leaving_review_does_not_leave_review_busy() {
+    let mut m = model();
+    m.operator.busy = false;
+    let read = m.operator_read("profile.info").unwrap();
+    assert!(m.operator.busy);
+    // The operator leaves Review while the read is in flight.
+    m.operator.open = false;
+    assert!(!m.complete_operator(&read, Ok(json!({"selected": false}))));
+    assert!(!m.operator.busy, "nothing is in flight any more");
+    // A later read is the one in flight: an earlier fenced reply leaves it busy.
+    m.operator.open = true;
+    let first = m.operator_read("profile.info").unwrap();
+    m.operator.busy = false;
+    let _second = m.operator_read("profile.info").unwrap();
+    m.operator.open = false;
+    assert!(!m.complete_operator(&first, Ok(json!({"selected": false}))));
+    assert!(m.operator.busy);
+}

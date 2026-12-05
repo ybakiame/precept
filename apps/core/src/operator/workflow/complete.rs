@@ -3,6 +3,13 @@ use super::*;
 impl Model {
     pub fn complete_operator(&mut self, request: &Review, result: Result<Value, &str>) -> bool {
         if !self.operator_current(request) {
+            // A read fenced by a later change (Review closed, another scope)
+            // that is still the last request sent leaves nothing in flight:
+            // its reply is dropped, and Review may read again. A write's
+            // outcome is never dropped this way.
+            if request.mutation.is_none() && request.guard.serial == self.operator.serial {
+                self.operator.busy = false;
+            }
             return false;
         }
         self.operator.busy = false;
