@@ -413,6 +413,14 @@ fn update_warnings(
         let now = crate::stamp::Stamp::with_worktree_in(&service.profiles, project, checkout);
         warnings.extend(claim_warnings(session, &now, changes));
     }
+    warnings.extend(cap_warnings(session));
+    warnings
+}
+
+/// Warnings for session caps that are close; decisions carried from a
+/// continued session do not count.
+pub(super) fn cap_warnings(session: &Session) -> Vec<String> {
+    let mut warnings = Vec::new();
     if session.items.len() >= MAX_ITEMS.saturating_sub(4) {
         warnings.push(format!(
             "items at {}/{MAX_ITEMS} (near cap; continue into a new session with start_session continues_session)",
@@ -422,7 +430,7 @@ fn update_warnings(
     let active_decisions = session
         .decisions
         .iter()
-        .filter(|d| d.superseded_by.is_none())
+        .filter(|d| d.counts_toward_cap())
         .count();
     if active_decisions >= MAX_DECISIONS.saturating_sub(2) {
         warnings.push(format!(

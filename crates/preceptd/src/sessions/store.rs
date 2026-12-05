@@ -411,10 +411,20 @@ impl Sessions {
 
             let new_item_ids: std::collections::HashSet<&str> =
                 items.iter().map(|i| i.id.as_str()).collect();
-            let decisions: Vec<Decision> = all[old_index]
+            // Carry the most recent active decisions (at most MAX_DECISIONS, so
+            // a chain of continuations stays bounded); older ones stay readable
+            // in the continued session.
+            let mut active: Vec<&Decision> = all[old_index]
                 .decisions
                 .iter()
                 .filter(|d| d.superseded_by.is_none())
+                .collect();
+            if active.len() > MAX_DECISIONS {
+                active.sort_by_key(|d| d.at_ms);
+                active.drain(..active.len() - MAX_DECISIONS);
+            }
+            let decisions: Vec<Decision> = active
+                .into_iter()
                 .map(|d| Decision {
                     id: d.id.clone(),
                     text: d.text.clone(),
@@ -430,6 +440,7 @@ impl Sessions {
                     by: d.by.clone(),
                     at_ms: d.at_ms,
                     on: d.on.clone(),
+                    carried: true,
                 })
                 .collect();
 
@@ -1158,9 +1169,12 @@ fn add_decision(
     let active_count = session
         .decisions
         .iter()
-        .filter(|d| d.superseded_by.is_none())
+        .filter(|d| d.counts_toward_cap())
         .count();
-    if supersedes_idx.is_none() && active_count >= MAX_DECISIONS {
+    // Superseding one of this session's own decisions frees its place;
+    // superseding a carried one does not, so the cap still applies.
+    let frees_place = supersedes_idx.is_some_and(|idx| session.decisions[idx].counts_toward_cap());
+    if !frees_place && active_count >= MAX_DECISIONS {
         return Err(invalid(
             field,
             format!(
@@ -1235,6 +1249,7 @@ fn add_decision(
         by,
         at_ms: now_ms(),
         on: stamp.clone(),
+        carried: false,
     });
     // Bound retained superseded decisions (drop the oldest beyond the cap).
     let mut superseded_count = session

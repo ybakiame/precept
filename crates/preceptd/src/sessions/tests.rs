@@ -1671,3 +1671,79 @@ fn a_session_without_claims_or_decisions_lists_no_null_fields() {
     assert!(!object.contains_key("decisions"), "{view}");
     assert!(view["items"].is_array());
 }
+
+#[test]
+fn carried_decisions_leave_room_and_stay_bounded() {
+    let (_dir, state) = state();
+    let sessions = Sessions::new();
+    let decide = |id: String, supersedes: Option<&str>| Operation::Decide {
+        decision: NewDecision {
+            id: Some(id.clone()),
+            text: format!("Decision {id}"),
+            reason: None,
+            files: vec![],
+            item: None,
+            supersedes: supersedes.map(str::to_owned),
+        },
+    };
+    let fill = |mut s: Session, prefix: &str| {
+        for i in 0..MAX_DECISIONS {
+            let mut change = update(&s.id, s.rev);
+            change.operations = Some(vec![decide(format!("{prefix}{i}"), None)]);
+            s = sessions
+                .update(&state, "alpha", change, false, stamp(), None)
+                .unwrap();
+        }
+        s
+    };
+    let continue_from = |old: &Session| {
+        let next = Update {
+            continues_session: Some(old.id.clone()),
+            expected_rev: Some(old.rev),
+            ..Default::default()
+        };
+        sessions.start(&state, "alpha", next, stamp()).unwrap()
+    };
+
+    // A session at the decision cap continues into one with room to decide.
+    let first = fill(started(&sessions, &state, "c1"), "a");
+    let second = continue_from(&first);
+    assert_eq!(second.decisions.len(), MAX_DECISIONS);
+    assert!(second.decisions.iter().all(|d| d.carried));
+    let mut change = update(&second.id, second.rev);
+    change.operations = Some(vec![decide("b-first".into(), None)]);
+    let reply = sessions
+        .update(&state, "alpha", change, false, stamp(), None)
+        .unwrap();
+    assert!(
+        super::api::cap_warnings(&reply).is_empty(),
+        "carried decisions must not count toward the cap"
+    );
+    let second = sessions.get(&state, "alpha", &second.id).unwrap();
+
+    // The session's own decisions are still capped; superseding a carried
+    // decision does not free a place.
+    let mut s = second;
+    for i in 1..MAX_DECISIONS {
+        let mut change = update(&s.id, s.rev);
+        change.operations = Some(vec![decide(format!("b{i}"), None)]);
+        s = sessions
+            .update(&state, "alpha", change, false, stamp(), None)
+            .unwrap();
+    }
+    let mut over = update(&s.id, s.rev);
+    over.operations = Some(vec![decide("b-over".into(), Some("a0"))]);
+    let (_, reason) = refused(sessions.update(&state, "alpha", over, false, stamp(), None));
+    assert!(reason.contains("continues_session"), "{reason}");
+    let mut own = update(&s.id, s.rev);
+    own.operations = Some(vec![decide("b1-v2".into(), Some("b1"))]);
+    let s = sessions
+        .update(&state, "alpha", own, false, stamp(), None)
+        .unwrap();
+
+    // A chain of continuations carries at most MAX_DECISIONS, the most recent.
+    let third = continue_from(&s);
+    assert_eq!(third.decisions.len(), MAX_DECISIONS);
+    assert!(third.decisions.iter().all(|d| !d.id.starts_with('a')));
+    assert!(third.decisions.iter().any(|d| d.id == "b1-v2"));
+}

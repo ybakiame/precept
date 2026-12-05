@@ -645,8 +645,10 @@ session's goal) atomically closes the old open or handed-over session as
 `handover`, starts a new open session carrying its open items (as `continues`
 links, with completed dependencies filtered out and unfinished dependencies
 retained), its constraints
-and its active decisions, and sets mutual `continues_session` / `continued_by`
-pointers on the two sessions. A stale `expected_rev` returns `Conflict`.
+and its most recent active decisions (at most 12, marked `carried: true`; older
+ones stay readable in the old session), and sets mutual `continues_session` /
+`continued_by` pointers on the two sessions. Carried decisions stay active and
+can be superseded but do not count toward the new session's active cap. A stale `expected_rev` returns `Conflict`.
 An already-continued session stays readable and cannot be resumed or continued
 again. Each
 start replies with `relevant_notes`, up to
@@ -738,7 +740,8 @@ most 12 active decisions per session, stamped with the release and HEAD.
 Passing `supersedes` marks an earlier active decision in the same session as
 superseded (`status: superseded`, `superseded_by`): it stays readable (up to 24
 superseded decisions retained, oldest dropped beyond that) and no longer counts
-toward the 12-active cap. Errors at any session cap (items, constraints, claims,
+toward the 12-active cap. Superseding a carried decision does not free a place
+under the cap. Errors at any session cap (items, constraints, claims,
 decisions) state the cap and name `start_session` `continues_session`.
 `session.update` (`update_work_state`) returns a compact reply containing only
 the new revision, one line per change (`changes`), and warnings (`warnings`):

@@ -127,6 +127,18 @@ pub struct Decision {
     pub by: Option<String>,
     pub at_ms: u64,
     pub on: crate::stamp::Stamp,
+    /// Carried from the continued session: it stays active (and can be
+    /// superseded) but does not count toward [`MAX_DECISIONS`], so a
+    /// continuation always has room for the decisions made in it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub carried: bool,
+}
+
+impl Decision {
+    /// Active and made in this session: what the active-decision cap counts.
+    pub fn counts_toward_cap(&self) -> bool {
+        self.superseded_by.is_none() && !self.carried
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
