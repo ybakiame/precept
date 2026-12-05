@@ -68,6 +68,39 @@ for f in "$app"/Contents/MacOS/*; do
   lipo -archs "$f" | grep -qx "$arch" || { echo "$f is not $arch" >&2; exit 1; }
 done
 
+# Smoke: the packaged daemon starts on macOS and answers the packaged CLI,
+# from a fresh private state like the Desktop's Start (x86_64 under Rosetta
+# on an Apple silicon runner; skipped with a warning where it is missing).
+if arch -"$arch" /usr/bin/true 2>/dev/null; then
+  smoke=$(mktemp -d /tmp/psmoke.XXXX)
+  chmod 700 "$smoke"
+  mkdir -m 700 "$smoke/state"
+  rt="$smoke/state/runtime"
+  "$app/Contents/MacOS/preceptd" --state-dir "$smoke/state" --runtime-dir "$rt" \
+    --endpoint "$rt/control.sock" >"$smoke/daemon.log" 2>&1 &
+  daemon=$!
+  ok=
+  for _ in $(seq 1 60); do
+    if "$app/Contents/MacOS/precept" --runtime-dir "$rt" --endpoint "$rt/control.sock" health >/dev/null 2>&1; then
+      ok=1
+      break
+    fi
+    kill -0 "$daemon" 2>/dev/null || break
+    sleep 0.25
+  done
+  kill "$daemon" 2>/dev/null || true
+  wait "$daemon" 2>/dev/null || true
+  if [[ -z $ok ]]; then
+    echo "::error::the packaged preceptd did not answer on macOS"
+    cat "$smoke/daemon.log" >&2
+    exit 1
+  fi
+  echo "smoke: preceptd answered"
+  rm -rf "$smoke"
+else
+  echo "::warning::cannot run $arch binaries on this runner; daemon smoke skipped"
+fi
+
 # Ad hoc: runs where the quarantine flag is cleared; not notarized.
 codesign --force --deep --sign - "$app"
 codesign --verify --deep --strict "$app"
