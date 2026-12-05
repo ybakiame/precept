@@ -633,6 +633,7 @@ text_catalog! {
     ChainOkDropped => "Chain intact · {n} entries (older ones dropped)",
     ChainBroken => "Chain broken at entry {n}: it was changed or removed outside Precept. Entries from there on cannot be trusted.",
     SessionHandover => "Waiting for pickup",
+    SessionContinuedStatus => "Continued",
     SessionConstraints => "Constraints",
     LevelsTitle => "Achieved levels",
     LevelsHelp => "Each level is separate: agents report claims; Precept itself observed, verified and enforced. A claim made on another commit is historical until re-run.",

@@ -129,7 +129,21 @@ pub struct WorkSession {
     /// What the daemon recorded itself at close or handover.
     #[serde(default)]
     pub attached: Option<Attached>,
+    /// The newer session that continued this one, if any.
+    #[serde(default)]
+    pub continued_by: Option<String>,
 }
+
+impl WorkSession {
+    /// Closed, or handed over into a newer session that carries its work:
+    /// nothing waits for pickup here.
+    pub fn finished(&self) -> bool {
+        self.status == "closed" || self.status == CONTINUED
+    }
+}
+
+/// The status a handed-over session shows once a newer session continued it.
+pub const CONTINUED: &str = "continued";
 
 /// One reported check, with its currency against the checkout now.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -220,6 +234,11 @@ pub fn parse(v: serde_json::Value) -> Result<Vec<WorkSession>, &'static str> {
             .map(|c| c.trim().to_owned())
             .filter(|c| !c.is_empty());
         session.goal = sanitize(&session.goal, 500);
+        session.continued_by = session.continued_by.as_deref().map(|id| sanitize(id, 32));
+        // Continued work lives in the newer session; this one waits for no one.
+        if session.status == "handover" && session.continued_by.is_some() {
+            session.status = CONTINUED.to_owned();
+        }
         if session.items.len() > 36 {
             return Err("Unavailable");
         }
@@ -533,6 +552,32 @@ mod tests {
         assert_eq!(found["b"], vec![Concern::SameGoal], "waiting is not stale");
         assert!(!found.contains_key("c"), "a closed session raises nothing");
         assert!(!found.contains_key("d"));
+    }
+
+    #[test]
+    fn a_continued_handover_is_finished_and_waits_for_no_one() {
+        let parsed = |status: &str, continued_by: Option<&str>| {
+            parse(
+                json!({"sessions":[{"id":"old","status":status,"goal":"Ship it",
+                "started_ms":0,"updated_ms":0,"items":[],"continued_by":continued_by}]}),
+            )
+            .unwrap()
+            .remove(0)
+        };
+        let continued = parsed("handover", Some("new"));
+        assert_eq!(continued.status, CONTINUED);
+        assert!(continued.finished());
+        let waiting = parsed("handover", None);
+        assert_eq!(waiting.status, "handover");
+        assert!(!waiting.finished());
+        // The newer session shares the goal; only one of them is unfinished.
+        let newer = parse(
+            json!({"sessions":[{"id":"new","status":"open","goal":"Ship it",
+            "started_ms":0,"updated_ms":0,"items":[]}]}),
+        )
+        .unwrap()
+        .remove(0);
+        assert!(concerns(&[continued, newer], 1).is_empty());
     }
 
     #[test]

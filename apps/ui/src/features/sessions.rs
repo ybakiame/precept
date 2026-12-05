@@ -256,6 +256,7 @@ fn status_badge(model: Signal<Model>, s: &WorkSession) -> AnyElement {
     let (key, variant) = match s.status.as_str() {
         "open" => (Msg::SessionOpen, BadgeVariant::Info),
         "handover" => (Msg::SessionHandover, BadgeVariant::Warning),
+        precept_ui_core::work::CONTINUED => (Msg::SessionContinuedStatus, BadgeVariant::Neutral),
         _ => (Msg::SessionClosed, BadgeVariant::Neutral),
     };
     badge(model, m.word(key)).variant(variant).into_element()
@@ -808,6 +809,7 @@ fn same_conversation_section(
         let status = m.word(match other.status.as_str() {
             "open" => Msg::SessionOpen,
             "handover" => Msg::SessionHandover,
+            precept_ui_core::work::CONTINUED => Msg::SessionContinuedStatus,
             _ => Msg::SessionClosed,
         });
         let started_time = relative_ms(m.locale, other.started_ms);
@@ -1125,7 +1127,7 @@ fn delete_dialog(model: Signal<Model>) -> impl IntoElement {
 pub(crate) fn controls(model: Signal<Model>) -> impl IntoElement {
     let counts = move |m: &Model| {
         m.sessions.list.as_deref().map(|list| {
-            let closed = list.iter().filter(|s| s.status == "closed").count();
+            let closed = list.iter().filter(|s| s.finished()).count();
             (list.len().saturating_sub(closed), closed)
         })
     };
@@ -1207,10 +1209,10 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                 )
                 .into_element();
         }
-        let closed_count = items.iter().filter(|s| s.status == "closed").count();
+        let closed_count = items.iter().filter(|s| s.finished()).count();
         let visible: Vec<&WorkSession> = items
             .iter()
-            .filter(|s| show_closed || s.status != "closed")
+            .filter(|s| show_closed || !s.finished())
             .collect();
         if visible.is_empty() {
             return surface(model)

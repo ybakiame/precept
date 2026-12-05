@@ -515,6 +515,7 @@ text_catalog! {
     ActivityEmpty => "还没有 Agent 使用过此项目。若已配置客户端，请重启其 MCP 服务器，让它调用 get_effective_context，然后刷新。",
     ChainOk => "链完整 · {n} 条", ChainOkDropped => "链完整 · {n} 条（较早的已移除）",
     SessionHandover => "等待接手",
+    SessionContinuedStatus => "已接续",
     SessionConstraints => "约束",
     LevelsTitle => "达成级别",
     LevelsHelp => "各级别彼此独立：声明由 Agent 报告；观察、验证与强制由 Precept 自身记录。在其他提交上做出的声明在重新运行前只是历史记录。",

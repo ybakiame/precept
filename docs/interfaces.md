@@ -710,7 +710,10 @@ edges removed deterministically. This is not a Profile schema migration.
 
 **Handover, constraints and claims.** A conversation works in one session at a
 time; a session spans conversations and clients only by explicit takeover.
-States: `open`, `handover` (waiting for pickup) and `closed`. `close_session`
+States: `open`, `handover` (waiting for pickup) and `closed`. A handed-over
+session that a newer one continued (`continued_by`) waits for no one: it is not
+resumable or offered as a candidate, and the Desktop shows it as Continued,
+finished like a closed one. `close_session`
 takes `outcome` `done` (default; final) or `handover`; a handed-over session
 takes no updates until an explicit resume (`resume_session_id` with
 `expected_rev`), which reopens it and appends a takeover `{by, at_ms, on, from,
