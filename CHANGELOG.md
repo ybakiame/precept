@@ -42,7 +42,8 @@ data between schemas with the versioned Profile export and import.
   --inherit`). New built-in: reuse-before-build.
 - **Fixes.** Closing the window while the rule editor or a daemon request is
   still open no longer panics the Desktop; tab labels keep their colour in
-  every theme; Settings no longer shows developer notes.
+  every theme; Settings no longer shows developer notes; Rules → Effective
+  lists a rule as soon as you confirm it in Review, without a refresh.
 
 ## 0.5.1
 
