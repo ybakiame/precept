@@ -73,7 +73,8 @@ done
 # from a fresh private state like the Desktop's Start (x86_64 under Rosetta
 # on an Apple silicon runner; skipped with a warning where it is missing).
 if arch -"$arch" /usr/bin/true 2>/dev/null; then
-  smoke=$(mktemp -d /tmp/psmoke.XXXX)
+  # The physical path: macOS's /tmp is a link, and a Profile path refuses links.
+  smoke=$(cd "$(mktemp -d /tmp/psmoke.XXXX)" && pwd -P)
   chmod 700 "$smoke"
   mkdir -m 700 "$smoke/state"
   rt="$smoke/state/runtime"
