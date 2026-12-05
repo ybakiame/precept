@@ -176,6 +176,7 @@ fn workspace_shell(
                                         .child(preference_input(model, filter_ref)),
                                 )
                                 .child(review::panel(model))
+                                .child(projects::add_dialog(model))
                                 .child(projects::remove_dialog(model))
                                 .child(projects::edit_dialog(model))
                                 .child(features::preferences::detail_dialog(model))

@@ -75,7 +75,7 @@ text_catalog! {
     SyncConnectFirst => "Connect to a live daemon before using personal sync.",
     SyncSaved => "Saved",
     SyncDone => "Done",
-    AddWorkspaceCta => "Add workspace…", ManagedWorkspaces => "Registered workspaces",
+    AddWorkspaceCta => "Add workspace…", AddWorkspaceTitle => "Add a workspace", ManagedWorkspaces => "Registered workspaces",
     WorkspacesIntro => "Register or remove Git repositories for this daemon. Switch active workspace in the sidebar.",
     ProfileOfflineTitle => "Connect to a daemon first",
     ProfileOfflineBody => "A Profile lives on the daemon's system. Connect to a local or WSL daemon in the Connection tab first.",

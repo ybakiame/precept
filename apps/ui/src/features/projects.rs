@@ -18,7 +18,6 @@ use precept_ui_core::{
 use tokens::palette;
 use ui::{
     BadgeVariant, ButtonSize, ButtonVariant, alert_dialog, badge, button, field, input, scale,
-    surface,
 };
 
 fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
@@ -566,13 +565,13 @@ fn list(model: Signal<Model>, guide: bool) -> impl IntoElement {
                 .style_when(
                     move || {
                         let m = model.get();
-                        !m.live || m.project_add.open || listed.get().1.is_empty()
+                        !m.live || listed.get().1.is_empty()
                     },
                     |s| s.hidden(),
                 )
                 .accessibility_elements_hidden(move || {
                     let m = model.get();
-                    !m.live || m.project_add.open || listed.get().1.is_empty()
+                    !m.live || listed.get().1.is_empty()
                 })
                 .child(add_button(model, guide, "workspace.add-page")),
         )
@@ -612,63 +611,69 @@ fn list(model: Signal<Model>, guide: bool) -> impl IntoElement {
         }))
 }
 
-/// The add form: folder (dialog or typed), the daemon's check, the name, Add.
-fn add_form(model: Signal<Model>, guide: bool) -> impl IntoElement {
-    let checked = computed(move || model.get().project_add.check.clone());
-    let status = dynamic(move || {
-        let (key, variant) = match checked.get() {
-            Check::Idle => return view().into_element(),
-            Check::Checking => (Msg::Checking, BadgeVariant::Neutral),
-            Check::Ok { known: true, .. } => (Msg::FolderKnown, BadgeVariant::Info),
-            Check::Ok { .. } => (Msg::FolderOk, BadgeVariant::Success),
-            Check::Refused(code) => (refusal(&code), BadgeVariant::Warning),
-            Check::Failed(code) => (refusal(code), BadgeVariant::Danger),
-        };
-        let reveal = ui::motion::reveal();
-        view()
-            .items_start()
-            .bind_motion(&reveal)
-            .child(badge(model, model.get_untracked().word(key)).variant(variant))
-            .into_element()
-    });
-    let folder = view()
-        .flex_row()
-        .items_center()
-        .gap_2()
-        .child(
-            view().flex_1().min_w_0().child(
-                input(model, "")
-                    .test_id("workspace.add.folder")
-                    .label_fn(word(model, Msg::ProjectFolder))
-                    .value(move || model.get().project_add.path.clone())
-                    .on_change(move |v: &str| model.update(|m| m.project_add.set_path(v.into())))
-                    .on_submit(move |_: &str| check(model)),
-            ),
-        )
-        .child(
-            button(model, "")
-                .test_id("workspace.add.choose")
-                .label_fn(word(model, Msg::ChooseFolder))
-                .on_press(move || choose(model)),
-        )
-        .child(
-            button(model, "")
-                .test_id("workspace.add.check")
-                .label_fn(word(model, Msg::CheckFolder))
-                .disabled(move || model.get().project_add.path.trim().is_empty())
-                .loading(move || model.get().project_add.check == Check::Checking)
-                .on_press(move || check(model)),
-        );
+/// Add workspace, as a dialog over the page: the folder (system dialog or
+/// typed), the daemon's check, the name, then Add.
+pub(crate) fn add_dialog(model: Signal<Model>) -> impl IntoElement {
     let has_profile = move || model.get().project_add.profile_selected == Some(true);
-    surface(model)
-        .title_fn(word(model, Msg::AddWorkspaceCta))
-        .child(
-            view()
-                .gap_4()
+    ui::dialog(model, "")
+        .icon(
+            icons::section_path(precept_ui_core::Section::Projects),
+            ui::DialogTone::Accent,
+        )
+        .title_fn(word(model, Msg::AddWorkspaceTitle))
+        .description_fn(word(model, Msg::ProjectFolderHelp))
+        .content_fn(move || {
+            let checked = computed(move || model.get().project_add.check.clone());
+            let status = dynamic(move || {
+                let (key, variant) = match checked.get() {
+                    Check::Idle => return view().into_element(),
+                    Check::Checking => (Msg::Checking, BadgeVariant::Neutral),
+                    Check::Ok { known: true, .. } => (Msg::FolderKnown, BadgeVariant::Info),
+                    Check::Ok { .. } => (Msg::FolderOk, BadgeVariant::Success),
+                    Check::Refused(code) => (refusal(&code), BadgeVariant::Warning),
+                    Check::Failed(code) => (refusal(code), BadgeVariant::Danger),
+                };
+                let reveal = ui::motion::reveal();
+                view()
+                    .items_start()
+                    .bind_motion(&reveal)
+                    .child(badge(model, model.get_untracked().word(key)).variant(variant))
+                    .into_element()
+            });
+            let folder = view()
+                .flex_row()
+                .items_center()
+                .gap_2()
                 .child(
-                    field(model, word(model, Msg::ProjectFolder), folder)
-                        .help(word(model, Msg::ProjectFolderHelp)),
+                    view().flex_1().min_w_0().child(
+                        input(model, "")
+                            .test_id("workspace.add.folder")
+                            .label_fn(word(model, Msg::ProjectFolder))
+                            .value(move || model.get().project_add.path.clone())
+                            .on_change(move |v: &str| {
+                                model.update(|m| m.project_add.set_path(v.into()))
+                            })
+                            .on_submit(move |_: &str| check(model)),
+                    ),
                 )
+                .child(
+                    button(model, "")
+                        .test_id("workspace.add.choose")
+                        .label_fn(word(model, Msg::ChooseFolder))
+                        .on_press(move || choose(model)),
+                )
+                .child(
+                    button(model, "")
+                        .test_id("workspace.add.check")
+                        .label_fn(word(model, Msg::CheckFolder))
+                        .disabled(move || model.get().project_add.path.trim().is_empty())
+                        .loading(move || model.get().project_add.check == Check::Checking)
+                        .on_press(move || check(model)),
+                );
+            view()
+                .w_full()
+                .gap_4()
+                .child(field(model, word(model, Msg::ProjectFolder), folder))
                 .child(status)
                 .child(
                     field(
@@ -706,45 +711,30 @@ fn add_form(model: Signal<Model>, guide: bool) -> impl IntoElement {
                     }
                     _ => None,
                 }))
-                .child(
-                    view()
-                        .flex_row()
-                        .flex_wrap()
-                        .gap_2()
-                        .child(
-                            button(model, "")
-                                .test_id("workspace.add.confirm")
-                                .label_fn(move || {
-                                    model
-                                        .get()
-                                        .word(if writes_on(model) {
-                                            Msg::AddConfirm
-                                        } else {
-                                            Msg::EnableAndAdd
-                                        })
-                                        .into()
-                                })
-                                .variant(if guide {
-                                    ButtonVariant::Default
-                                } else {
-                                    ButtonVariant::Primary
-                                })
-                                .disabled(move || {
-                                    !has_profile()
-                                        || model.get().project_add.ready().is_none()
-                                        || model.get().profile_setup.busy
-                                })
-                                .loading(move || model.get().project_add.busy)
-                                .on_press(move || add(model)),
-                        )
-                        .child(
-                            button(model, "")
-                                .test_id("workspace.add.cancel")
-                                .label_fn(word(model, Msg::Cancel))
-                                .on_press(move || model.update(|m| m.project_add.reset())),
-                        ),
-                ),
-        )
+                .into_element()
+        })
+        .cancel_fn(word(model, Msg::Cancel))
+        .confirm_fn(move || {
+            model
+                .get()
+                .word(if writes_on(model) {
+                    Msg::AddConfirm
+                } else {
+                    Msg::EnableAndAdd
+                })
+                .into()
+        })
+        .confirm_disabled(move || {
+            let m = model.get();
+            !has_profile()
+                || m.project_add.ready().is_none()
+                || m.profile_setup.busy
+                || m.project_add.busy
+        })
+        .action_ids("workspace.add.cancel", "workspace.add.confirm")
+        .open(move || model.get().project_add.open)
+        .on_cancel(move || model.update(|m| m.project_add.reset()))
+        .on_confirm(move || add(model))
 }
 
 fn page_content(model: Signal<Model>, guide: bool) -> impl IntoElement {
@@ -803,12 +793,6 @@ fn page_content(model: Signal<Model>, guide: bool) -> impl IntoElement {
         )
         .child(profile_notice)
         .child(list(model, guide))
-        .child(
-            view()
-                .style_when(move || !model.get().project_add.open, |s| s.hidden())
-                .accessibility_elements_hidden(move || !model.get().project_add.open)
-                .child(add_form(model, guide)),
-        )
 }
 
 /// The standalone Workspaces management page.

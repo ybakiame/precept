@@ -200,6 +200,8 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     contains(&mut app, "This folder can be added.");
     assert_eq!(app.screen().input_text("Name").unwrap(), Some("gamma"));
     contains(&mut app, "Set up your Profile first");
+    // The add dialog waits for a Profile; close it to set one up.
+    app.presses("id:workspace.add.cancel").unwrap();
     // Profile setup lives cleanly in the Profile tab of Runtime checks.
     app.presses("Go to Profile").unwrap();
     app.sees("Set up your Profile").unwrap();
@@ -220,13 +222,17 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
         "creating never enables writes"
     );
     app.presses("Workspaces").unwrap();
-    // With writes off, the one explicit click enables them for this run and adds.
-    app.sees("Enable writes and add").unwrap();
-    // Register says so too while writes are off, inside the row menu.
+    // Register says so while writes are off, inside the row menu.
     app.presses("Actions for alpha").unwrap();
     app.sees("Enable writes and register in this Profile: alpha")
         .unwrap();
     app.press_key("escape").unwrap();
+    // With writes off, the one explicit click enables them for this run and adds.
+    app.presses("id:workspace.add-page").unwrap();
+    app.type_text("Folder", gamma.canonicalize().unwrap().to_str().unwrap())
+        .unwrap();
+    app.presses("Check").unwrap();
+    contains(&mut app, "This folder can be added.");
     app.presses("Enable writes and add").unwrap();
     // The daemon's list now has gamma, ready, and its agent credential.
     contains(&mut app, "gamma");

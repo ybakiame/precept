@@ -73,7 +73,7 @@ text_catalog! {
     SyncConnectFirst => "使用个人同步前请先连接实时 Daemon。",
     SyncSaved => "已保存",
     SyncDone => "完成",
-    AddWorkspaceCta => "添加工作区…", ManagedWorkspaces => "已登记的工作区",
+    AddWorkspaceCta => "添加工作区…", AddWorkspaceTitle => "添加工作区", ManagedWorkspaces => "已登记的工作区",
     WorkspacesIntro => "管理此 Daemon 的本地 Git 仓库，并在左侧栏切换当前项目。",
     ProfileOfflineTitle => "请先连接 Daemon",
     ProfileOfflineBody => "Profile 保存在 Daemon 所在系统中。请先在“连接”标签页连接本机或 WSL Daemon。",

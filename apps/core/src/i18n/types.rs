@@ -41,7 +41,7 @@ msg_keys! {
     SyncOutputExists, SyncNoProfile,
     SyncConnectFirst, SyncSaved,
     SyncDone,
-    AddWorkspaceCta, ManagedWorkspaces, WorkspacesIntro, ProfileOfflineTitle,
+    AddWorkspaceCta, AddWorkspaceTitle, ManagedWorkspaces, WorkspacesIntro, ProfileOfflineTitle,
     ProfileOfflineBody, GoToConnection, GoToProfile, GoToWorkspaces,
     GoToRuntimeChecks, NextStepProfile, NextStepWorkspaces, ReviewOfflineTitle,
     ReviewOfflineBody, ReviewNeedsProjectTitle, ReviewNeedsProjectBody, AgentsProjectStatus,

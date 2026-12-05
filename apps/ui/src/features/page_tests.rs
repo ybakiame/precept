@@ -2206,7 +2206,11 @@ fn workspaces_use_row_menus_folder_names_and_cover_empty_unavailable_and_chinese
     ] {
         app.wait_for(id).unwrap();
     }
+    // Add workspace opens over the page as a dialog.
+    assert!(app.screen().matches("role:dialog").unwrap());
     app.press("id:workspace.add.cancel").unwrap();
+    app.wait_for_gone("id:workspace.add.folder", std::time::Duration::from_secs(5))
+        .unwrap();
 
     app.press_key("mod+l").unwrap();
     app.wait_for("已登记 2 个工作区。可在左侧栏切换当前工作区。")

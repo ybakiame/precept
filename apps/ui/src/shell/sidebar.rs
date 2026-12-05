@@ -246,7 +246,10 @@ fn workspace_switcher(model: Signal<Model>) -> impl IntoElement {
                 .variant(ui::ButtonVariant::Default)
                 .size(ui::ButtonSize::Small)
                 .full_width()
-                .on_press(move || go_setup(model, SetupTab::Workspaces))
+                .on_press(move || {
+                    go_setup(model, SetupTab::Workspaces);
+                    model.update(|m| m.project_add.open = true);
+                })
                 .into_element();
         }
         let avatar = view()
