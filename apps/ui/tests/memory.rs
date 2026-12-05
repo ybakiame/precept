@@ -270,11 +270,13 @@ fn agents_notes_are_shown_restored_pinned_and_deleted() {
     app.presses("Delete").unwrap();
     wait("deleted", &|e| e.len() == 1 && e[0]["title"] == "WSL paths");
     contains(&mut app, "Cautions · 1");
-    assert!(
-        !app.screen()
-            .matches("role:button[Open memory note Node]")
-            .unwrap()
-    );
+    // The row leaves with the closing sheet's re-render, which a slow runner
+    // may draw a frame after the counts.
+    app.wait_until("deleted row gone", patience::PATIENCE, |s| {
+        !s.matches("role:button[Open memory note Node]")
+            .unwrap_or(true)
+    })
+    .unwrap();
 
     let _dispute_at = tokio_runtime(|| async {
         let credential = precept_ipc::load_credential(&f.location, &cap).unwrap();
