@@ -163,9 +163,14 @@ fn read_all(url: &str) -> Result<Vec<u8>, UpdateError> {
 }
 
 pub fn check() -> Result<Option<Update>, UpdateError> {
-    if !cfg!(target_os = "windows") {
+    if !cfg!(any(target_os = "windows", target_os = "linux")) {
         return Err(UpdateError::Unavailable);
     }
+    // Check managed installation layout and writability before hitting the
+    // network so system packages (.deb, pacman), dev runs and unsafe trees
+    // report right away.
+    let executable = std::env::current_exe().map_err(|_| UpdateError::Unavailable)?;
+    let _ = installation_at(&executable)?;
     let config = config()?;
     let manifest = read_all(&config.manifest_url())?;
     let signature = match config.signature_url() {
@@ -352,7 +357,28 @@ fn relative_path(path: &str) -> Option<PathBuf> {
     Some(path.to_owned())
 }
 
+/// Inno Setup uninstaller files (`unins000.exe`, `.dat`, `.msg`) placed at
+/// the installation root by the per-user Windows installer (`nsh-updater`
+/// keeps them during directory-entry swaps).
+fn is_inno_uninstaller(name: &std::ffi::OsStr) -> bool {
+    let name = name.to_string_lossy().to_ascii_lowercase();
+    let Some((stem, extension)) = name.rsplit_once('.') else {
+        return false;
+    };
+    matches!(extension, "exe" | "dat" | "msg")
+        && stem.len() == 8
+        && stem.starts_with("unins")
+        && stem[5..].bytes().all(|b| b.is_ascii_digit())
+}
+
 fn verify_managed_root(root: &Path) -> Result<(), UpdateError> {
+    verify_managed_root_with_installer(root, cfg!(windows))
+}
+
+fn verify_managed_root_with_installer(
+    root: &Path,
+    allow_inno_uninstaller: bool,
+) -> Result<(), UpdateError> {
     let manifest_path = root.join("runtime/manifest.json");
     if !fs::symlink_metadata(&manifest_path)
         .map_err(|_| UpdateError::Unavailable)?
@@ -404,12 +430,140 @@ fn verify_managed_root(root: &Path) -> Result<(), UpdateError> {
                     return Err(UpdateError::UnsafeInstallation);
                 }
                 pending.push(entry.path());
-            } else if !metadata.is_file() || !files.contains(&relative) {
+            } else if !metadata.is_file() {
                 return Err(UpdateError::UnsafeInstallation);
+            } else if !files.contains(&relative) {
+                let allowed_uninstaller = allow_inno_uninstaller
+                    && relative.parent().is_none_or(|p| p.as_os_str().is_empty())
+                    && is_inno_uninstaller(relative.as_os_str());
+                if !allowed_uninstaller {
+                    return Err(UpdateError::UnsafeInstallation);
+                }
             }
         }
     }
     Ok(())
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn normalize_windows_path(raw: &str) -> String {
+    let slash_normalized = raw.trim().replace('/', "\\");
+    let without_prefix = slash_normalized
+        .strip_prefix(r"\\?\")
+        .unwrap_or(&slash_normalized);
+    without_prefix.trim_end_matches('\\').to_owned()
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn same_windows_install_location(registered: &str, root: &Path) -> bool {
+    let a = normalize_windows_path(registered);
+    let b = normalize_windows_path(&root.to_string_lossy());
+    !a.is_empty() && a.eq_ignore_ascii_case(&b)
+}
+
+#[cfg(target_os = "windows")]
+fn sync_windows_uninstall_version(root: &Path, version: &str) {
+    use std::os::windows::ffi::OsStrExt;
+
+    type Hkey = isize;
+    type Dword = u32;
+    type Lstatus = i32;
+
+    const HKEY_CURRENT_USER: Hkey = 0x8000_0001u32 as isize;
+    const KEY_QUERY_VALUE: Dword = 0x0001;
+    const KEY_SET_VALUE: Dword = 0x0002;
+    const REG_SZ: Dword = 1;
+    const ERROR_SUCCESS: Lstatus = 0;
+
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn RegOpenKeyExW(
+            hkey: Hkey,
+            subkey: *const u16,
+            options: Dword,
+            sam: Dword,
+            result: *mut Hkey,
+        ) -> Lstatus;
+        fn RegQueryValueExW(
+            hkey: Hkey,
+            value_name: *const u16,
+            reserved: *const Dword,
+            kind: *mut Dword,
+            data: *mut u8,
+            cb_data: *mut Dword,
+        ) -> Lstatus;
+        fn RegSetValueExW(
+            hkey: Hkey,
+            value_name: *const u16,
+            reserved: Dword,
+            kind: Dword,
+            data: *const u8,
+            cb_data: Dword,
+        ) -> Lstatus;
+        fn RegCloseKey(hkey: Hkey) -> Lstatus;
+    }
+
+    fn wide_nul(s: &str) -> Vec<u16> {
+        std::ffi::OsStr::new(s)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    }
+
+    let subkey =
+        wide_nul(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\org.precept.operator_is1");
+    let mut hkey: Hkey = 0;
+    let status = unsafe {
+        RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            0,
+            KEY_QUERY_VALUE | KEY_SET_VALUE,
+            &mut hkey,
+        )
+    };
+    if status != ERROR_SUCCESS || hkey == 0 {
+        return;
+    }
+
+    let install_location_name = wide_nul("InstallLocation");
+    let mut kind: Dword = 0;
+    let mut buf = vec![0u16; 4096];
+    let mut cb_data: Dword = (buf.len() * std::mem::size_of::<u16>()) as Dword;
+    let query_status = unsafe {
+        RegQueryValueExW(
+            hkey,
+            install_location_name.as_ptr(),
+            std::ptr::null(),
+            &mut kind,
+            buf.as_mut_ptr().cast::<u8>(),
+            &mut cb_data,
+        )
+    };
+    if query_status == ERROR_SUCCESS && kind == REG_SZ && cb_data >= 2 {
+        let units = (cb_data as usize / 2).min(buf.len());
+        let len = buf[..units].iter().position(|&c| c == 0).unwrap_or(units);
+        let registered = String::from_utf16_lossy(&buf[..len]);
+        if same_windows_install_location(&registered, root) {
+            let value_name = wide_nul("DisplayVersion");
+            let version_wide = wide_nul(version);
+            let bytes = (version_wide.len() * std::mem::size_of::<u16>()) as Dword;
+            unsafe {
+                let _ = RegSetValueExW(
+                    hkey,
+                    value_name.as_ptr(),
+                    0,
+                    REG_SZ,
+                    version_wide.as_ptr().cast::<u8>(),
+                    bytes,
+                );
+            }
+        }
+    }
+
+    unsafe {
+        let _ = RegCloseKey(hkey);
+    }
 }
 
 fn installation_at(executable: &Path) -> Result<nsh_updater::install::Installation, UpdateError> {
@@ -435,6 +589,10 @@ pub fn install(update: &DownloadedUpdate) -> Result<(), UpdateError> {
     installation
         .install(&update.archive)
         .map_err(|_| UpdateError::Install)?;
+    #[cfg(target_os = "windows")]
+    if let Some(root) = executable.parent().and_then(Path::parent) {
+        sync_windows_uninstall_version(root, &update.version);
+    }
     let _ = fs::remove_file(&update.archive);
     Ok(())
 }
@@ -635,6 +793,152 @@ mod tests {
         assert_eq!(
             fs::read(installed.join("bin").join(daemon)).unwrap(),
             b"new"
+        );
+    }
+
+    #[test]
+    fn inno_uninstaller_files_are_accepted_only_at_root_when_allowed() {
+        let directory = precept_test_support::tempdir().unwrap();
+        let root = directory.path().join("Precept");
+        fs::create_dir_all(root.join("bin")).unwrap();
+        fs::create_dir_all(root.join("runtime")).unwrap();
+        fs::write(root.join("bin/precept-desktop.exe"), b"app").unwrap();
+        fs::write(
+            root.join("runtime/manifest.json"),
+            r#"{"files":[{"file":"bin/precept-desktop.exe"}]}"#,
+        )
+        .unwrap();
+
+        for name in [
+            "unins000.exe",
+            "unins000.dat",
+            "unins000.msg",
+            "unins001.exe",
+        ] {
+            fs::write(root.join(name), b"uninstaller").unwrap();
+        }
+        verify_managed_root_with_installer(&root, true).unwrap();
+        assert_eq!(
+            verify_managed_root_with_installer(&root, false),
+            Err(UpdateError::UnsafeInstallation)
+        );
+        for name in [
+            "unins000.exe",
+            "unins000.dat",
+            "unins000.msg",
+            "unins001.exe",
+        ] {
+            fs::remove_file(root.join(name)).unwrap();
+        }
+
+        // Nested or misnamed files must still be refused even when Inno files are allowed.
+        for bad in [
+            "bin/unins000.exe",
+            "unins00.exe",
+            "unins0000.exe",
+            "uninsabc.exe",
+            "unins000.txt",
+        ] {
+            let path = root.join(bad);
+            fs::write(&path, b"bad").unwrap();
+            assert_eq!(
+                verify_managed_root_with_installer(&root, true),
+                Err(UpdateError::UnsafeInstallation),
+                "unexpectedly allowed {bad}"
+            );
+            fs::remove_file(&path).unwrap();
+        }
+
+        // A directory or symlink carrying an uninstaller name is refused.
+        fs::create_dir(root.join("unins000.exe")).unwrap();
+        assert_eq!(
+            verify_managed_root_with_installer(&root, true),
+            Err(UpdateError::UnsafeInstallation)
+        );
+        fs::remove_dir(root.join("unins000.exe")).unwrap();
+
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("bin/precept-desktop.exe", root.join("unins000.exe"))
+                .unwrap();
+            assert_eq!(
+                verify_managed_root_with_installer(&root, true),
+                Err(UpdateError::UnsafeInstallation)
+            );
+        }
+    }
+
+    #[test]
+    fn same_windows_install_location_matches_normalized_paths() {
+        let root = Path::new(r"C:\Users\Dev\AppData\Local\Programs\Precept");
+        assert!(same_windows_install_location(
+            r"C:\Users\Dev\AppData\Local\Programs\Precept",
+            root
+        ));
+        assert!(same_windows_install_location(
+            r"c:\users\dev\appdata\local\programs\precept\",
+            root
+        ));
+        assert!(same_windows_install_location(
+            r"\\?\C:/Users/Dev/AppData/Local/Programs/Precept/",
+            root
+        ));
+        assert!(!same_windows_install_location(
+            r"C:\Users\Dev\AppData\Local\Programs\Other",
+            root
+        ));
+        assert!(!same_windows_install_location("", root));
+    }
+
+    #[test]
+    fn manifest_selects_windows_linux_desktop_and_musl_independently() {
+        let secret = "lphK1iQwLNEvsKZSoj2WV+OrLIYPCb/F1H3/fJl7YXY=";
+        let public = "JbN/jR582oamAInt9GlG44z3y3fZtTb3kNaAZ6jdR2c=".to_owned();
+        let mut config = config().unwrap();
+        config.version = "0.7.0".into();
+        config.public_key = Some(public);
+        let version = "0.8.0";
+        let manifest = format!(
+            r#"{{"id":"org.precept.operator","version":"{version}","platforms":{{
+            "windows-x86_64":{{"url":"precept-{version}-windows-x86_64.zip","sha256":"{}","size":2}},
+            "linux-x86_64":{{"url":"precept-{version}-linux-x86_64.tar.gz","sha256":"{}","size":3}},
+            "{DAEMON_PLATFORM}":{{"url":"precept-{version}-linux-x86_64-musl.tar.gz","sha256":"{}","size":4}}}}}}"#,
+            "a".repeat(64),
+            "b".repeat(64),
+            "c".repeat(64),
+        );
+        let signature = nsh_updater::sign(secret, manifest.as_bytes()).unwrap();
+
+        let win = config
+            .check(
+                manifest.as_bytes(),
+                Some(signature.as_bytes()),
+                "windows-x86_64",
+            )
+            .unwrap()
+            .unwrap();
+        assert!(win.url.ends_with("/precept-0.8.0-windows-x86_64.zip"));
+
+        let linux = config
+            .check(
+                manifest.as_bytes(),
+                Some(signature.as_bytes()),
+                "linux-x86_64",
+            )
+            .unwrap()
+            .unwrap();
+        assert!(linux.url.ends_with("/precept-0.8.0-linux-x86_64.tar.gz"));
+
+        let musl = daemon_from(
+            &config,
+            manifest.as_bytes(),
+            Some(signature.as_bytes()),
+            version,
+        )
+        .unwrap();
+        assert!(
+            musl.url
+                .ends_with("/precept-0.8.0-linux-x86_64-musl.tar.gz")
         );
     }
 }

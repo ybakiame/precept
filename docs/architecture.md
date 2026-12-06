@@ -87,12 +87,16 @@ connection in use is this computer, the Desktop starts its daemon at launch
 unless it already answers (and **Start** does the same): the `preceptd.exe`
 beside the Desktop with the matching private daemon state directory. The daemon
 then serves its own Profile; the Desktop never chooses one. The daemon outlives
-the Desktop. On Linux and macOS the local check uses
+the Desktop. On Windows, the Desktop ships as a per-user `.exe` installer (defaulting
+to `%LOCALAPPDATA%\Programs\Precept`) and a portable ZIP, both keeping the daemon and
+CLI tools in `bin/`. On Linux and macOS the local check uses
 `$XDG_STATE_HOME/precept/runtime` (default `~/.local/state`); the start uses the
 packaged systemd user unit when it is installed, otherwise the `preceptd` beside the Desktop (inside `Precept.app` on
 macOS) or in `~/.local/bin`, run in its own process group with the unit's
-state, runtime and endpoint arguments. The macOS app is an ad hoc signed
-preview built as a workflow artifact, not a release.
+state, runtime and endpoint arguments. Linux Desktop releases ship a `.deb` package
+(installing binaries in `/usr/bin`, the user unit in `/usr/lib/systemd/user/preceptd.service`,
+and desktop integration in `/usr/share`) and a portable `.tar.gz` archive. The macOS
+app is an ad hoc signed preview built as a workflow artifact, not a release.
 
 On Windows, Desktop configuration (`connection.json`, `settings.toml`) lives in
 `%LOCALAPPDATA%/precept/config` and daemon state (the project set and the

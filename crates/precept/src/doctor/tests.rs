@@ -751,6 +751,57 @@ fn package_layers_are_bounded_redacted_and_do_not_claim_hash_verification() {
 }
 
 #[test]
+fn linux_desktop_package_manifest_and_share_layout_validate() {
+    let temp = TestDir::new("linux-package");
+    let root = temp.0.path().join("Precept");
+    for dir in [
+        "bin",
+        "lib/systemd/user",
+        "share/applications",
+        "share/icons/hicolor/256x256/apps",
+        "share/metainfo",
+        "runtime",
+    ] {
+        fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    let current = root.join("bin/precept");
+    let mut files = Vec::new();
+    let mut binaries = Vec::new();
+    for name in expected_binaries(true) {
+        let file = format!("bin/{name}");
+        fs::write(root.join(&file), b"").unwrap();
+        files.push(json!({"file":file,"size":0,"sha256":"0".repeat(64)}));
+        binaries.push(json!({"file":file,"size":0,"sha256":"0".repeat(64)}));
+    }
+    for extra in [
+        "lib/systemd/user/preceptd.service",
+        "share/applications/org.precept.operator.desktop",
+        "share/icons/hicolor/256x256/apps/org.precept.operator.png",
+        "share/metainfo/org.precept.operator.metainfo.xml",
+    ] {
+        fs::write(root.join(extra), b"").unwrap();
+        files.push(json!({"file":extra,"size":0,"sha256":"0".repeat(64)}));
+    }
+    let manifest = json!({
+        "format":1,
+        "layout":"Precept/{bin,lib,share,runtime,notices}",
+        "version":PRODUCT_VERSION,
+        "files":files,
+        "binaries":binaries
+    });
+    fs::write(
+        root.join("runtime/manifest.json"),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+
+    let checks = package_checks_at(&current);
+    assert_eq!(find(&checks, "package.manifest").status, Status::Ok);
+    assert_eq!(find(&checks, "package.version").status, Status::Ok);
+    assert_eq!(find(&checks, "package.inventory").status, Status::Ok);
+}
+
+#[test]
 fn an_entry_whose_program_is_gone_is_a_problem_with_one_remediation() {
     let hooks = Some(Ok(json!({
         "available":true,

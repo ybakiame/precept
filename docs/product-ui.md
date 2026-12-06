@@ -163,13 +163,16 @@ Organize navigation around two main groups plus utilities:
   it opens Runtime checks → Connection) beside the **Command Palette** search
   button (`Ctrl+K`) and the keyboard shortcuts button.
 
-Settings includes **Software updates** for a managed Windows portable installation.
-Checking is always an explicit action; startup never checks or installs automatically.
-The fixed GitHub source and Ed25519 public key are compiled into the app. An available
-update is downloaded with progress, checked for size and SHA-256, then offered as
-**Install and restart**. Unknown or linked files in the installation refuse self-update;
+Settings includes **Software updates** for a managed Windows installation (per-user
+`.exe` installer or portable ZIP) and a managed user-writable Linux portable Desktop
+installation. Checking is always an explicit action; startup never checks or installs
+automatically. The fixed GitHub source and Ed25519 public key are compiled into the
+app. An available update is downloaded with progress, checked for size and SHA-256,
+then offered as **Install and restart**. Unknown or linked files in the installation
+refuse self-update (top-level Inno Setup uninstaller files are recognized on Windows);
 configuration, runtime state and the WSL daemon are not replaced. Development runs,
-system packages and non-Windows installations report self-update as unavailable.
+system packages (`.deb`, pacman) and macOS previews report self-update as
+unavailable.
 
 On Windows, selecting a WSL distribution probes the bridge, packaged unit and daemon.
 If the helper or unit is missing or incompatible, Connection offers **Install / Update

@@ -56,8 +56,16 @@ pub(super) fn manifest_format(value: &Value) -> Option<u32> {
 }
 
 pub(super) fn manifest_valid(value: &Value) -> bool {
-    manifest_format(value) == Some(2)
-        && value.get("layout").and_then(Value::as_str) == Some("Precept/{bin,runtime,notices}")
+    let format = manifest_format(value);
+    let layout = value.get("layout").and_then(Value::as_str);
+    (format == Some(2) && layout == Some("Precept/{bin,runtime,notices}"))
+        || (format == Some(1)
+            && matches!(
+                layout,
+                Some(
+                    "Precept/{bin,lib,runtime,notices}" | "Precept/{bin,lib,share,runtime,notices}"
+                )
+            ))
 }
 
 pub(super) fn package_checks_at(current: &Path) -> Vec<Check> {
@@ -190,22 +198,26 @@ pub(super) fn safe_package_file(file: &str) -> bool {
     if file == "README.txt" || file == "LICENSE.txt" {
         return true;
     }
-    let mut parts = file.split('/');
-    let first = parts.next().unwrap_or("");
-    let second = parts.next().unwrap_or("");
-    matches!(first, "bin" | "runtime" | "notices")
-        && !second.is_empty()
-        && parts.next().is_none()
-        && !file.contains('\\')
-        && file.len() <= 128
-        && file.split('/').all(|part| {
-            !part.is_empty()
-                && part != "."
-                && part != ".."
-                && part
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
-        })
+    if file.contains('\\') || file.len() > 160 {
+        return false;
+    }
+    let parts: Vec<&str> = file.split('/').collect();
+    let valid_part = |part: &&str| {
+        !part.is_empty()
+            && *part != "."
+            && *part != ".."
+            && part
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+    };
+    if !parts.iter().all(valid_part) {
+        return false;
+    }
+    match parts.first().copied() {
+        Some("bin" | "runtime" | "notices") => parts.len() == 2 && file.len() <= 128,
+        Some("lib" | "share") => (2..=6).contains(&parts.len()),
+        _ => false,
+    }
 }
 
 pub(super) fn hash_metadata(value: &Value) -> bool {
