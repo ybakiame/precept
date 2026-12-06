@@ -160,7 +160,9 @@ The gate evaluates committed hard rules first and then enabled built-in hard
 guards not replaced by a repository rule of the same key: Profile conventions
 never deny a call. Built-in rules never turn on automatically. The personal
 defaults start empty. The operator can enable individual defaults or confirm
-the recommended set for all current and future projects. Each project can
+the recommended set for all current and future projects: retry memory, session
+handoff, project memory upkeep and lasting preference suggestions. The three
+hard guards remain available for explicit selection. Each project can
 explicitly turn a rule on or off, or inherit its default. A built-in hard
 guard requires the pre-tool gate to be on in that project. The operator can
 preview and export any catalog rule into `.precept/rules/` to customize it

@@ -181,7 +181,7 @@ pub const ALL: &[BuiltinRule] = &[
         category: Category::Workflow,
         enforcement: Enforcement::Advisory,
         tags: &["review", "testing"],
-        recommended: true,
+        recommended: false,
         guards: &[],
         body: VERIFICATION_HONESTY_BODY,
     },
@@ -229,7 +229,7 @@ pub const ALL: &[BuiltinRule] = &[
         category: Category::Workflow,
         enforcement: Enforcement::Advisory,
         tags: &["git", "review"],
-        recommended: true,
+        recommended: false,
         guards: &[],
         body: SCOPED_HYGIENE_BODY,
     },
@@ -241,7 +241,7 @@ pub const ALL: &[BuiltinRule] = &[
         category: Category::Workflow,
         enforcement: Enforcement::Advisory,
         tags: &["architecture", "review"],
-        recommended: true,
+        recommended: false,
         guards: &[],
         body: REUSE_BEFORE_BUILD_BODY,
     },
@@ -253,7 +253,7 @@ pub const ALL: &[BuiltinRule] = &[
         category: Category::Safety,
         enforcement: Enforcement::Advisory,
         tags: &["safety", "workflow"],
-        recommended: true,
+        recommended: false,
         guards: &[],
         body: OUTWARD_ACTIONS_BODY,
     },
@@ -265,7 +265,7 @@ pub const ALL: &[BuiltinRule] = &[
         category: Category::Safety,
         enforcement: Enforcement::Advisory,
         tags: &["safety", "security"],
-        recommended: true,
+        recommended: false,
         guards: &[],
         body: NO_SECRETS_BODY,
     },
@@ -277,7 +277,7 @@ pub const ALL: &[BuiltinRule] = &[
         category: Category::Safety,
         enforcement: Enforcement::Hard,
         tags: &["git", "safety"],
-        recommended: true,
+        recommended: false,
         guards: &[
             BuiltinGuard::Shell("git push --force"),
             BuiltinGuard::Shell("git push -f"),
@@ -297,7 +297,7 @@ pub const ALL: &[BuiltinRule] = &[
         category: Category::Safety,
         enforcement: Enforcement::Hard,
         tags: &["safety", "shell"],
-        recommended: true,
+        recommended: false,
         guards: &[
             BuiltinGuard::Shell("rm -rf /"),
             BuiltinGuard::Shell("rm -rf /*"),
@@ -320,7 +320,7 @@ pub const ALL: &[BuiltinRule] = &[
         category: Category::Safety,
         enforcement: Enforcement::Hard,
         tags: &["safety", "security"],
-        recommended: true,
+        recommended: false,
         guards: &[BuiltinGuard::Write(&[
             ".env",
             ".env.local",
@@ -423,7 +423,14 @@ mod tests {
         assert!(get("retry-memory-discipline").is_some());
         assert!(get("unknown-rule").is_none());
         let rec = recommended_ids();
-        assert_eq!(rec.len(), 12);
-        assert!(rec.contains(&"destructive-git-guard"));
+        assert_eq!(
+            rec,
+            [
+                "retry-memory-discipline",
+                "session-handoff-discipline",
+                "project-memory-upkeep",
+                "suggest-lasting-preferences",
+            ]
+        );
     }
 }

@@ -460,7 +460,9 @@ labeled **All projects** for the personal default, a **This project** segmented 
 (**Default · on/off**, **On**, **Off**) for project overrides, tags, and **Write to
 repository…** (which previews the exact file and path or a diff when updating an existing
 file). **Enable recommended** previews the recommended rules that will be added to the
-defaults for current and future projects. Changing defaults or overrides requires
+defaults for current and future projects: retry memory, session handoff,
+project memory upkeep and lasting preference suggestions. The launch guide
+connects agents without enabling built-ins. Changing defaults or overrides requires
 the daemon's Profile. The Built-in count shows the selected project's enabled set. A
 project must also turn on its pre-tool gate for an enabled built-in hard guard to
 apply.

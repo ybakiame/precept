@@ -23,6 +23,11 @@ rules come back as suggestions to confirm again.
   pre-tool gate and its hooks to the plan.
 - **The Kimi Code tool gate recognizes file writes and edits.** It checks the
   path sent by Kimi Code’s `Write` and `Edit` tools when the gate is enabled.
+- **Four built-in rules are recommended.** The set covers retry memory, session
+  handoff, project memory upkeep and lasting preference suggestions. The three
+  hard guards are no longer on by default when applying the recommended set.
+  Existing selections stay in place, and each guard remains available to enable
+  explicitly with a project's pre-tool gate.
 - **`precept` finds the daemon by itself.** `--runtime-dir` and `--endpoint`
   default to this user's runtime (`~/.local/state/precept/runtime`, or
   `%LOCALAPPDATA%\precept\state\runtime` on Windows) for every Precept

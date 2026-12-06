@@ -308,8 +308,8 @@ fn exercise_builtin_controls(f: &Fixture, app: &mut nsh_testing::Headless) {
     app.presses("id:rules.builtin.enable-recommended").unwrap();
     app.sees("Enable recommended built-in rules").unwrap();
     assert_eq!(project()["defaults"], json!([RULE]));
-    app.presses("Enable 11 rules").unwrap();
-    app.sees("11/12 enabled").unwrap();
+    app.presses("Enable 3 rules").unwrap();
+    app.sees("3/12 enabled").unwrap();
     assert_eq!(project()["overrides"]["off"], json!([RULE]));
     assert_eq!(
         project()["defaults"].as_array().unwrap().len(),
@@ -317,7 +317,7 @@ fn exercise_builtin_controls(f: &Fixture, app: &mut nsh_testing::Headless) {
     );
 
     app.presses(&format!("id:rules.builtin.on.{RULE}")).unwrap();
-    app.sees("12/12 enabled").unwrap();
+    app.sees("4/12 enabled").unwrap();
     assert_eq!(project()["overrides"], json!({"on":[RULE],"off":[]}));
 
     app.presses(&format!("id:rules.builtin.inherit.{RULE}"))

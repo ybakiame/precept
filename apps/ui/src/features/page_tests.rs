@@ -347,7 +347,7 @@ fn builtin_rules_tab_renders_catalog_gate_warning_and_recommend_preview() {
     // Pressing Enable recommended opens the preview dialog listing the rules.
     app.press("id:rules.builtin.enable-recommended").unwrap();
     app.wait_for("Enable recommended built-in rules").unwrap();
-    assert!(app.screen().shows("Enable 10 rules"));
+    assert!(app.screen().shows("Enable 3 rules"));
     assert!(app.screen().shows(
         "Add these rules to the defaults for current and future projects. Project overrides still apply."
     ));

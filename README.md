@@ -147,7 +147,10 @@ The actual `--operation-prefix` import creates suggestions that require exact
 operator review.
 
 `precept builtins defaults` manages curated workflow and safety rules inherited
-by all projects (`--enable`, `--disable`, `--recommended`).
+by all projects (`--enable`, `--disable`, `--recommended`). The recommended
+set covers retry memory, session handoff, project memory upkeep and lasting
+preference suggestions. Enable hard guards individually alongside the
+project's pre-tool gate.
 `precept project builtins PROJECT` lists the rule catalog and sets project
 overrides (`--enable`, `--disable`, `--inherit`).
 `precept lint-rules PROJECT` reports redacted, read-only repository-rule diagnostics

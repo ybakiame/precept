@@ -294,7 +294,10 @@ Use `--enable ID`, `--disable ID`, `--inherit ID` or `--recommended` to set
 project overrides. Use `precept builtins defaults` to read the personal
 defaults, with `--enable ID`, `--disable ID` or `--recommended` to change them.
 Both CLI commands require Profile writes for changes, and reading defaults
-directly also uses the write credential.
+directly also uses the write credential. Init and `--recommended` add
+`retry-memory-discipline`, `session-handoff-discipline`, `project-memory-upkeep`
+and `suggest-lasting-preferences` to the target set, preserving existing
+selections unless explicitly changed.
 
 Records carry a **stamp** so review orders them by version, not by time:
 `{release, head?}`, the daemon's release and the full commit id the project's

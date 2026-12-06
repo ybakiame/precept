@@ -356,11 +356,28 @@ fn init_applies_one_previewed_plan_for_the_harnesses_found_here() {
     let projects = fixture.json(&["projects"]);
     assert_eq!(projects[0]["agents"], true);
     assert_eq!(projects[0]["propose"], true);
-    assert!(!projects[0]["defaults"].as_array().unwrap().is_empty());
+    let recommended = json!([
+        "project-memory-upkeep",
+        "retry-memory-discipline",
+        "session-handoff-discipline",
+        "suggest-lasting-preferences"
+    ]);
+    assert_eq!(projects[0]["defaults"], recommended);
 
     // Running it again has nothing left to do.
     let again = applied(fixture.init(&[], ""));
     assert_eq!(again["changes"], json!([]));
+
+    let defaults = fixture.json(&[
+        "builtins",
+        "defaults",
+        "--enable",
+        "destructive-git-guard",
+        "--recommended",
+    ]);
+    let mut expected = recommended.as_array().unwrap().clone();
+    expected.insert(0, json!("destructive-git-guard"));
+    assert_eq!(defaults["defaults"], json!(expected));
 
     // The gate is opt-in; its hooks share the settings files written above.
     let gated = applied(fixture.init(&["--gate", "--yes"], ""));
