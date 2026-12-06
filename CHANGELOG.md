@@ -105,8 +105,8 @@ rules return confirmed in one step while pending suggestions remain in Review.
   and add", `precept profile write enable|disable` and the second credential
   file are gone. Every change still names the Profile and daemon run it was
   prepared for, so a request from before a restart is refused. Agents may
-  suggest rules wherever the project allows suggestions; what they suggest still
-  waits for your review.
+  suggest rules wherever the project allows suggestions; what they suggest
+  waits for your review unless you turned on an agent-maintain switch.
 - **Handoffs are gone; work sessions carry the work.** Saved Handoffs, the
   `get_handoff` MCP tool, the Activity → Handoff page, Save as Handoff and the
   `handoff`, `handoff-record` and `handoff-put` commands are removed. A work
