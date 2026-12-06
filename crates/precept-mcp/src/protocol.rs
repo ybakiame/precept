@@ -77,8 +77,8 @@ pub(super) fn tools() -> Value {
     ] = work_session::tools();
     json!([
         {"name":"get_effective_context","description":"Call this first, before planning or editing in this project: returns the developer's confirmed preferences (with tags) and the repository's effective contracts that apply. Optional selector labels (agent_id, path, language, task_tags) narrow applicability; they are not authorization.","annotations":read_annotations,"inputSchema":{"type":"object","properties":{"include_documents":{"type":"boolean","default":false},"selector":selector},"additionalProperties":false}},
-        {"name":"explain_rule","description":"Why a rule key applies to your request or not: every rule of that key (the developer's, the project's, the repository's), each delivered or not with the reason (not confirmed, switched off, applies elsewhere, replaced by a repository rule, value not allowed, outranked, uncommitted). Use it when a rule you expected is missing or two seem to disagree. Read-only.","annotations":read_annotations,"inputSchema":{"type":"object","properties":{"key":{"type":"string","maxLength":120},"selector":selector},"required":["key"],"additionalProperties":false}},
-        {"name":"suggest_rule","description":"File a lasting rule for the developer to review in Precept: a preference they stated, or a durable convention of this project you confirmed. It is NOT active until the developer confirms it, so keep following your current instructions. Use a short kebab-case key and state the rule itself as the value (one imperative sentence or a few lines). Do not file one-off task instructions, secrets or personal data. scope: project (this repository) or personal (the developer's habits across projects; facts about this machine go to remember). To update a rule that changed (a work-environment fact, a convention that moved on), pass replaces with its id from get_effective_context and the new value: the key comes from that rule, and the developer reviews the change against it.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
+        {"name":"explain_rule","description":"Show which rules for a key apply and why others do not. Use for missing or conflicting rules. Read-only.","annotations":read_annotations,"inputSchema":{"type":"object","properties":{"key":{"type":"string","maxLength":120},"selector":selector},"required":["key"],"additionalProperties":false}},
+        {"name":"suggest_rule","description":"Suggest a lasting preference or verified convention for operator review. Use a kebab-case key and omit one-off instructions and private data. It becomes active only after confirmation. To update a confirmed rule, pass replaces with its ID from get_effective_context and keep its scope. The key can be omitted.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
             "scope":{"type":"string","enum":["project","personal"]},
             "key":{"type":"string","maxLength":120},
             "value":{"type":"string","maxLength":4096},
@@ -96,14 +96,14 @@ pub(super) fn tools() -> Value {
         update_work_state,
         close_session,
         get_work_session,
-        {"name":"remember","description":"Keep a note in this project's memory so the next agent, harness or model knows it: kind environment (a fact about this machine: toolchain, path, service), caution (a pitfall or a step that must come first), lesson (a way of working that proved right) or attempt (what you tried and how it went, failures included). Notes are yours to keep current, not reviewed rules: rules and the current code win. Writing the same kind and title again updates that note (the same text reaffirms it). When the developer corrects an earlier belief, pass replaces with the wrong note's id and give the new note a distinct title or kind. If the correction is unsettled, dispute the note immediately. Keep notes short and specific. Omit secrets and personal data. When a lesson resolves an attempt you or another agent recorded, pass resolves with that attempt's id: the attempt is then marked resolved and leaves the briefing.","annotations":changing_annotations,"inputSchema":{"type":"object","properties":{
+        {"name":"remember","description":"Save a concise project environment fact, caution, lesson, or attempt. Omit secrets and personal data. Reuse the kind and title to update a note. For a settled correction, use replaces and a distinct title or kind. Dispute unsettled corrections. A lesson can resolve an attempt with resolves.","annotations":changing_annotations,"inputSchema":{"type":"object","properties":{
             "kind":{"type":"string","enum":["environment","caution","lesson","attempt"]},
             "title":{"type":"string","maxLength":120},
             "body":{"type":"string","maxLength":2000},
             "resolves":{"type":"string","description":"With kind lesson only, the id of the attempt this lesson resolves"},
             "replaces":{"type":"string","description":"The id of the wrong note to replace. Its history stays visible to the operator."}
         },"required":["kind","title","body"],"additionalProperties":false}},
-        {"name":"recall","description":"Search or inspect this project's memory (notes agents kept): by words in the title or text, by kind, by mine=true (notes written or last updated by this agent label), and/or since_ms (updated at or after this Unix ms timestamp). With index=true, matches come back as one-line summaries instead of full text. With upkeep=true, returns an ordered upkeep index without counting recalls: notes this session wrote, duplicates, unused notes older than 14 days, fading notes, unresolved attempts, and disputed notes (each line with id and why). Pass id alone to fetch one note's full text (including replaced or disputed notes).","annotations":annotations(true, false, false),"inputSchema":{"type":"object","properties":{
+        {"name":"recall","description":"Search project memory by text, kind, author or age. Use index for summaries, id alone for a full note, or upkeep for duplicates, fading notes, unresolved attempts and disputes without counting recalls.","annotations":annotations(true, false, false),"inputSchema":{"type":"object","properties":{
             "query":{"type":"string","maxLength":200},
             "kind":{"type":"string","enum":["environment","caution","lesson","attempt"]},
             "limit":{"type":"integer","minimum":1,"maximum":50},
@@ -113,15 +113,15 @@ pub(super) fn tools() -> Value {
             "upkeep":{"type":"boolean","default":false,"description":"Return the ordered upkeep index (does not count recalls; cannot be combined with query or index)"},
             "id":{"type":"string","description":"Fetch this note's full text instead of searching"}
         },"additionalProperties":false}},
-        {"name":"reaffirm","description":"Mark a memory note (its id from the briefing or recall) as still true, after you relied on it and it held. Optionally state what verified it in basis. A disputed note requires operator resolution.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
+        {"name":"reaffirm","description":"Mark a verified memory note as still true. Optionally cite evidence in basis. Disputed notes need operator resolution.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
             "id":{"type":"string"},
             "basis":{"type":"string","maxLength":300}
         },"required":["id"],"additionalProperties":false}},
-        {"name":"dispute","description":"Flag a project memory note contradicted by the developer, the code or a test when you cannot settle the correction. This removes the note from briefings and recall searches until the developer restores or deletes it. Give a brief reason in your own words.","annotations":changing_annotations,"inputSchema":{"type":"object","properties":{
+        {"name":"dispute","description":"Flag a contradicted memory note when you cannot settle the correction. Explain why. It leaves briefings and searches until the operator restores or deletes it.","annotations":changing_annotations,"inputSchema":{"type":"object","properties":{
             "id":{"type":"string"},
             "reason":{"type":"string","maxLength":240}
         },"required":["id","reason"],"additionalProperties":false}},
-        {"name":"forget","description":"Remove a project memory note that is no longer relevant. Agent forgetting moves the note to a recently forgotten list recoverable by the developer for 14 days. Never forget a developer-confirmed note or one you cannot judge (dispute instead); for a corrected belief, use remember with replaces.","annotations":changing_annotations,"inputSchema":{"type":"object","properties":{
+        {"name":"forget","description":"Remove an obsolete note. The operator can recover it for 14 days. Keep confirmed notes and dispute uncertain ones.","annotations":changing_annotations,"inputSchema":{"type":"object","properties":{
             "id":{"type":"string"}
         },"required":["id"],"additionalProperties":false}}
     ])
