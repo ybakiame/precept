@@ -102,3 +102,14 @@ pub(super) fn remove_owned(
     }
     Ok((files.len(), retained))
 }
+
+/// The `remove` mode: remove the inventory's files under `root` and report.
+pub(super) fn remove(root: &Path, inventory: &Path) {
+    let files: Vec<Value> = serde_json::from_slice(&fs::read(inventory).unwrap()).unwrap();
+    let (removed, retained) =
+        remove_owned(root, &files).unwrap_or_else(|e| panic!("removal refused: {e}"));
+    println!(
+        "{}",
+        json!({"result":"PASS","removed_files":removed,"retained_directories":retained})
+    );
+}

@@ -634,10 +634,6 @@ pub(super) fn run(surface: &str, out: &Path, window_script: &str, development: b
         }
         ui.capture(&format!("page-{n}"), out);
     }
-    ui.key("alt+6");
-    thread::sleep(Duration::from_millis(200));
-    ui.capture("sessions", out);
-    ui.key("escape");
     ui.key("alt+b");
     ui.key("ctrl+l");
     ui.key("alt+o");

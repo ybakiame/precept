@@ -2,7 +2,7 @@ use super::*;
 
 pub(super) struct Owned(pub(super) Child);
 impl Drop for Owned {
-    pub(super) fn drop(&mut self) {
+    fn drop(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }

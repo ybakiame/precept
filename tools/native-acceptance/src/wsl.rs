@@ -376,7 +376,6 @@ pub fn run(gui: &Path, out: &Path, script: &str, wsl: Wsl) {
     assert_eq!(r.info()["selected"], json!(true));
     evidence::finish("PASS");
 
-
     // CLI-only workflows stay CLI-only (inside WSL).
     r.mutate(
         "s1b-register-alpha",
@@ -555,7 +554,6 @@ pub fn run(gui: &Path, out: &Path, script: &str, wsl: Wsl) {
         json!({"listeners_owned":0,"helper_parent":parent_comm.trim(),"helper_argc":argv.len()}),
     );
     evidence::finish("PASS");
-
 
     evidence::begin(
         "wsl-gui-close-keeps-daemon-and-state",

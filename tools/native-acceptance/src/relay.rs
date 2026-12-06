@@ -66,7 +66,9 @@ pub async fn run(args: &[String]) {
                         value["params"]["binding"]["generation"] = json!("0".repeat(32))
                     }
                     Some("epoch") => {
-                        let epoch = value["params"]["binding"]["owner_epoch"].as_i64().unwrap_or(0);
+                        let epoch = value["params"]["binding"]["owner_epoch"]
+                            .as_i64()
+                            .unwrap_or(0);
                         value["params"]["binding"]["owner_epoch"] = json!(epoch + 1)
                     }
                     Some("profile") => {

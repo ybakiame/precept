@@ -17,6 +17,10 @@ mod fixture;
 mod package;
 mod removal;
 mod scenario;
+use archive::*;
+use fixture::*;
+use package::*;
+use removal::*;
 
 #[tokio::main]
 pub async fn main() {
