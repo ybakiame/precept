@@ -56,9 +56,10 @@ impl std::fmt::Display for Error {
 }
 impl std::error::Error for Error {}
 pub type Result<T> = std::result::Result<T, Error>;
-/// Where a daemon listens. Both coordinates default to this user's
-/// conventional runtime ([`defaults`]); a runtime directory given explicitly
-/// needs its endpoint too.
+// Where a daemon listens. Both coordinates default to this user's
+// conventional runtime (`defaults`); a runtime directory given explicitly
+// needs its endpoint too. (Not a doc comment: clap would print it as the
+// description of every binary that flattens these arguments.)
 #[derive(Clone, Args)]
 pub struct Location {
     /// The daemon's private runtime directory [default: `runtime` in this
