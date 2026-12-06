@@ -10,6 +10,15 @@ This release starts a new Profile schema (v3). Before upgrading, export your
 Profile with `precept profile export`, then import it into the new one; imported
 rules come back as suggestions to confirm again.
 
+- **The Desktop starts the daemon on this computer.** "This computer" is the
+  first and default connection: when it is the connection in use, the Desktop
+  starts its daemon at launch unless it already runs, then connects, and the
+  daemon keeps running after the Desktop closes. If it cannot start, Runtime
+  checks → Connection says why and offers Start. WSL stays available as an
+  extra connection you choose, with its own Start and Install / Update daemon.
+  The manual runtime, endpoint, WSL owner and helper fields are gone: every
+  coordinate comes from the checks. A Windows Desktop that saved a WSL
+  connection keeps it.
 - **The daemon keeps its own Profile.** It creates `profile.sqlite3` in its
   state directory on first start (or uses the file `--profile` names) and
   selects it at every start. Creating, selecting and "Select at start" are gone
