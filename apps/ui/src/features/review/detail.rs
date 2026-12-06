@@ -1,8 +1,10 @@
-use super::actions::{available, open_delete, refresh, review, status_is, writable};
-use super::formatting::{disguising, literal, origin_label, scope_label};
+use super::actions::{
+    available, open_delete, refresh, review, revoke_agent_rule, status_is, writable,
+};
+use super::formatting::{disguising, literal, origin_label, scope_label, switch_label};
 use super::records::status_word;
 use super::*;
-use precept_ui_core::presentation::relative_ms;
+use precept_ui_core::presentation::{relative_ms, relative_rfc3339};
 
 fn sheet_label(model: Signal<Model>, title: impl Into<SharedString>) -> AnyElement {
     text(title.into())
@@ -101,20 +103,23 @@ pub(super) fn detail_tab(model: Signal<Model>) -> AnyElement {
     };
 
     // Status + source strip
-    body = body.child(
-        view()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .child(ui::badge(model, status_word(&m, &r.status)).variant(variant))
-            .child(caption(format!(
-                "{} · {} {}",
-                scope_label(m.locale, &r.scope),
-                m.word(Msg::ReviewSource),
-                origin_label(m.locale, r.origin)
-            ))),
-    );
+    let mut strip = view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_2()
+        .child(ui::badge(model, status_word(&m, &r.status)).variant(variant));
+    if r.agent_confirmation.is_some() {
+        strip = strip.child(
+            ui::badge(model, m.word(Msg::AgentConfirmedBadge)).variant(ui::BadgeVariant::Warning),
+        );
+    }
+    body = body.child(strip.child(caption(format!(
+        "{} · {} {}",
+        scope_label(m.locale, &r.scope),
+        m.word(Msg::ReviewSource),
+        origin_label(m.locale, r.origin)
+    ))));
 
     if r.status == "suggested"
         && let Some(peer) = inspect.peer_demotions.first()
@@ -220,6 +225,30 @@ pub(super) fn detail_tab(model: Signal<Model>) -> AnyElement {
     }
     body = body.child(checks);
 
+    if let Some(ac) = &r.agent_confirmation {
+        let stamp = relative_rfc3339(m.locale, &ac.confirmed_at);
+        let switch = switch_label(m.locale, ac.switch);
+        let mut meta = view()
+            .gap_1()
+            .p_3()
+            .rounded(px(ui::scale::radius::CONTAINER))
+            .bg(move || palette(model).inset)
+            .child(sheet_label(model, m.word(Msg::AgentConfirmedMetaTitle)))
+            .child(caption(
+                m.word(Msg::AgentConfirmedMetaBody)
+                    .replace("{agent}", &sanitize(&ac.agent, 48))
+                    .replace("{switch}", switch)
+                    .replace("{time}", &stamp.absolute),
+            ));
+        if let Some(session) = &ac.session {
+            meta = meta.child(caption(
+                m.word(Msg::AgentConfirmedSessionLabel)
+                    .replace("{session}", &sanitize(session, 48)),
+            ));
+        }
+        body = body.child(meta);
+    }
+
     // 4. Provenance and digest (quiet one-line strip + info popover)
     body = body.child(
         view()
@@ -293,10 +322,21 @@ pub(super) fn detail_footer(model: Signal<Model>, delete_open: Signal<bool>) -> 
             .operator
             .record()
             .is_some_and(precept_ui_core::operator::editable);
-        (status, inspected, editable, m.operator.mode, m.locale)
+        let agent_confirmed = m
+            .operator
+            .record()
+            .is_some_and(|r| r.agent_confirmation.is_some());
+        (
+            status,
+            inspected,
+            editable,
+            agent_confirmed,
+            m.operator.mode,
+            m.locale,
+        )
     });
     dynamic(move || {
-        let (Some(status), inspected, editable, mode, _) = state.get() else {
+        let (Some(status), inspected, editable, agent_confirmed, mode, _) = state.get() else {
             return crate::ui::nothing();
         };
         if !inspected {
@@ -386,16 +426,33 @@ pub(super) fn detail_footer(model: Signal<Model>, delete_open: Signal<bool>) -> 
                         .on_press(move || review(model, "confirm")),
                 );
         } else if status == "confirmed" {
-            right = right.child(
-                ui::button(model, "")
-                    .test_id("review.deprecate")
-                    .label_fn(move || model.get().word(Msg::ReviewDeprecate).into())
-                    .variant(ui::ButtonVariant::Default)
-                    .disabled(move || {
-                        !(available(model) && writable(model) && status_is(model, "confirmed"))
-                    })
-                    .on_press(move || review(model, "deprecate")),
-            );
+            if agent_confirmed {
+                right = right.child(
+                    ui::button(model, "")
+                        .test_id("review.revoke")
+                        .label_fn(move || model.get().word(Msg::AgentConfirmedRevoke).into())
+                        .variant(ui::ButtonVariant::Danger)
+                        .disabled(move || {
+                            !(available(model) && writable(model) && status_is(model, "confirmed"))
+                        })
+                        .on_press(move || {
+                            if let Some(r) = model.get_untracked().operator.record().cloned() {
+                                revoke_agent_rule(model, r);
+                            }
+                        }),
+                );
+            } else {
+                right = right.child(
+                    ui::button(model, "")
+                        .test_id("review.deprecate")
+                        .label_fn(move || model.get().word(Msg::ReviewDeprecate).into())
+                        .variant(ui::ButtonVariant::Default)
+                        .disabled(move || {
+                            !(available(model) && writable(model) && status_is(model, "confirmed"))
+                        })
+                        .on_press(move || review(model, "deprecate")),
+                );
+            }
         }
 
         view()

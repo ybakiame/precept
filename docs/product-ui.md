@@ -225,10 +225,16 @@ Agent sharing is a separate per-project operator switch. Configuration text can 
 copied, but Precept never writes another tool's configuration automatically. Credentials
 are never displayed.
 
-**What agents may do** lists the project's three operator switches as hairline rows:
+**What agents may do** lists the project's operator switches as hairline rows:
 project sharing (`Read this project's context`), agent suggestions/sessions
-(`suggest_rule`, disabled while unshared), and the commit-scoped pre-tool gate
-(`project.gate`). **Harnesses on this computer** presents integrations as a single
+(`suggest_rule`, disabled while unshared), the off-by-default add-only
+**Agents maintain project conventions** switch (`project.agent_maintain`, labeled
+**Not recommended**, showing active agent-confirmed count and requiring agent
+proposals), and the commit-scoped pre-tool gate (`project.gate`). Both
+agent-maintain switches (**Agents maintain my personal preferences** and **Agents
+maintain project conventions**) also appear in **Settings → Agent rule trust**
+with plain add-only advisory bounds, **Not recommended** badges and active
+agent-confirmed counts. **Harnesses on this computer** presents integrations as a single
 **harness matrix**: one row per active or expanded harness (defaulting to Claude Code
 when none are connected yet) across seven columns (**Harness**, **MCP tools**,
 **Session briefing**, **Tool gate**, **Read warning**, **Compaction**, **Correction**).
@@ -483,7 +489,11 @@ every selected tag; filter text matches key, value, scope or tag, and a leading 
 matches tags only. Lists align footers to the leading edge and load further batches near
 the end, with a visible Load more control for keyboard use. The queue loads when Review
 opens and Refresh reads it again; a Profile change since it loaded is named ("The Profile
-changed N time(s)…").
+changed N time(s)…"). Below the queue, **Agent-confirmed rules** lists any active
+rules confirmed automatically while an agent-maintain switch was enabled, showing an
+**Agent-confirmed** warning badge, provenance (agent, session, relative time and
+allowing switch) and a one-action **Revoke** button (which also replaces Deprecate in the
+record sheet for confirmed agent-confirmed rules).
 
 **Check rules** runs the Operator-only, read-only lint report for the selected
 repository. It shows loading, waiting-for-project, connection-error, clean,

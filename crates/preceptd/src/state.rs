@@ -38,6 +38,10 @@ struct ProjectEntry {
     /// as off.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     propose: bool,
+    /// Agents may directly confirm new advisory project rules (off by default;
+    /// not recommended).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    agent_maintain: bool,
     /// The pre-tool gate answers for it (the operator's switch). Absent
     /// reads as off.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -65,6 +69,10 @@ pub struct Switches {
     pub withheld: BTreeSet<String>,
     /// Agents may suggest rules.
     pub proposers: BTreeSet<String>,
+    /// Agents may directly confirm new advisory project conventions.
+    pub agent_maintain_projects: BTreeSet<String>,
+    /// Agents may directly confirm new advisory personal preferences.
+    pub agent_maintain_personal: bool,
     /// The pre-tool gate answers for the project's hard rules.
     pub gated: BTreeSet<String>,
     /// Display names the operator gave (presentation only; never an identity).
@@ -78,6 +86,7 @@ impl Switches {
     pub fn reset(&mut self, name: &str) {
         self.withheld.remove(name);
         self.proposers.remove(name);
+        self.agent_maintain_projects.remove(name);
         self.gated.remove(name);
         self.labels.remove(name);
         self.builtin_overrides.remove(name);
@@ -111,6 +120,8 @@ struct ProjectsFile {
     projects: Vec<ProjectEntry>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     builtin_defaults: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    agent_maintain_personal: bool,
 }
 pub struct StateDir {
     dir: PathBuf,
@@ -205,6 +216,7 @@ impl StateDir {
         let mut identities = BTreeMap::new();
         let mut switches = Switches {
             builtin_defaults: file.builtin_defaults,
+            agent_maintain_personal: file.agent_maintain_personal,
             ..Switches::default()
         };
         if switches.builtin_defaults.len() > MAX_BUILTINS {
@@ -225,6 +237,9 @@ impl StateDir {
             }
             if entry.propose {
                 switches.proposers.insert(entry.name.clone());
+            }
+            if entry.agent_maintain {
+                switches.agent_maintain_projects.insert(entry.name.clone());
             }
             if entry.gate {
                 switches.gated.insert(entry.name.clone());
@@ -268,6 +283,7 @@ impl StateDir {
         let file = ProjectsFile {
             format: 1,
             builtin_defaults: switches.builtin_defaults.clone(),
+            agent_maintain_personal: switches.agent_maintain_personal,
             projects: projects
                 .iter()
                 .map(|(name, root)| {
@@ -282,6 +298,7 @@ impl StateDir {
                         identity: identities.get(name).cloned(),
                         agents: !switches.withheld.contains(name),
                         propose: switches.proposers.contains(name),
+                        agent_maintain: switches.agent_maintain_projects.contains(name),
                         gate: switches.gated.contains(name),
                         label: switches.labels.get(name).cloned(),
                         builtins: overrides.on,
@@ -349,6 +366,8 @@ mod tests {
         let switches = Switches {
             withheld: all.clone(),
             proposers: all.clone(),
+            agent_maintain_projects: all.clone(),
+            agent_maintain_personal: true,
             gated: all,
             labels: BTreeMap::from([("alpha".to_string(), "Alpha · 主线".to_string())]),
             builtin_defaults: BTreeSet::from(["destructive-git-guard".into()]),

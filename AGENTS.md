@@ -56,8 +56,15 @@ contracts. Code/contract disagreements require explicit human resolution.
   epoch is refused. Agent capabilities never carry operator writes.
 - MCP tools are project-bound; tool arguments never widen scope. Agents may read
   and, with the operator-granted `propose` capability, create suggestions and
-  their own session records. No agent, prompt or session record can confirm, reject,
-  edit, delete or enable a reviewed record, register a project or change an
+  their own session records. Unless an opt-in agent-maintained switch is on for
+  that scope, suggestions start as suggested; when enabled (off by default, not
+  recommended, operator-only), agents may only add new advisory rules (no
+  hard/verify rules, no edits, deletes, disables or confirmations of existing
+  records), each recording agent provenance (agent, session, time) and the
+  allowing switch with one-action operator revoke. Turning a switch off stops new
+  auto-confirmation while leaving existing rules active until revoked. No agent,
+  prompt or session record can edit, delete, disable or confirm an existing
+  reviewed record, turn either switch on, register a project or change an
   integration.
 - Each daemon serves one Profile: `profile.sqlite3` in its private state
   directory, or the path its `--profile` argument names. It creates that file
@@ -69,15 +76,22 @@ contracts. Code/contract disagreements require explicit human resolution.
 - Projects live in daemon-private state and change only through operator
   `project.add` / `project.remove` after a daemon-side check of the chosen path.
   No GUI, bridge or agent scans directories.
-- Rule proposals, including automatically mined ones and agent suggestions, start
-  as suggested. Confirmation requires an explicit operator action on the exact
-  record and revision. A rule the operator writes and saves after seeing its exact
-  text is that action: it is created confirmed in one transaction, with the
-  confirm decision recorded on the created revision. Imported rules (`import.scan`
-  candidates, Profile import of confirmed rules, Desktop import and `precept init`'s
-  import step) are likewise confirmed by accepting the import preview: they are
-  created confirmed in one transaction, with the confirm decision recorded on each
-  created revision.
+- Rule proposals, including automatically mined ones and agent suggestions when
+  agent-maintained rules are off, start as suggested. Confirmation requires an
+  explicit operator action on the exact record and revision. A rule the operator
+  writes and saves after seeing its exact text is that action: it is created
+  confirmed in one transaction, with the confirm decision recorded on the created
+  revision. Imported rules (`import.scan` candidates, Profile import of
+  confirmed rules, Desktop import and `precept init`'s import step) are likewise
+  confirmed by accepting the import preview: they are created confirmed in one
+  transaction, with the confirm decision recorded on each created revision. Two
+  opt-in operator switches — "Agents maintain project conventions" (per project)
+  and "Agents maintain my personal preferences" (Profile-wide), both off by
+  default, marked not recommended and changeable only via the authenticated
+  Operator capability — let `suggest_rule` create a new advisory rule as
+  confirmed (recording `channel = agent`, agent/session/time provenance and the
+  allowing switch), without touching existing confirmed records, hard/verify
+  rules or 3x-memory-promotion suggestions.
 - Precept writes repository or harness files only on an explicit operator action
   with a preview, only inside its own markers or hook groups (or as reviewed
   contract files the user commits), and always revocably. It never commits,

@@ -399,6 +399,54 @@ impl Profiles {
         self.set_switch(&p, |s| &mut s.proposers)?;
         Ok(json!({"name":p.name,"propose":p.enabled}))
     }
+    /// The operator turns on or off direct confirmation of new advisory project
+    /// rules submitted by agents (`suggest_rule`). Off by default; not
+    /// recommended.
+    pub(super) fn set_agent_maintain(&self, params: Value) -> Result<Value> {
+        let p: AgentsParams = crate::decode(params)?;
+        self.set_switch(&p, |s| &mut s.agent_maintain_projects)?;
+        Ok(json!({"name":p.name,"agent_maintain":p.enabled}))
+    }
+    /// Reads daemon-held operator trust settings and counts of active
+    /// agent-confirmed rules per scope.
+    pub(super) fn settings_get(&self, params: Value) -> Result<Value> {
+        crate::decode::<crate::Empty>(params)?;
+        let s = self.state.lock().unwrap();
+        let personal = s.switches.agent_maintain_personal;
+        let (personal_count, project_counts) = s
+            .selected
+            .as_ref()
+            .and_then(|sel| sel.reader().ok())
+            .and_then(|r| r.agent_maintained_counts().ok())
+            .unwrap_or_default();
+        Ok(json!({
+            "agent_maintain_personal": personal,
+            "agent_maintained_personal_count": personal_count,
+            "agent_maintained_project_counts": project_counts,
+        }))
+    }
+    /// The operator turns on or off direct confirmation of new advisory personal
+    /// rules submitted by agents (`suggest_rule`). Off by default; not
+    /// recommended.
+    pub(super) fn set_agent_maintain_personal(&self, params: Value) -> Result<Value> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct EnabledParams {
+            enabled: bool,
+        }
+        let p: EnabledParams = crate::decode(params)?;
+        let mut s = self.state.lock().unwrap();
+        let mut switches = s.switches.clone();
+        if switches.agent_maintain_personal != p.enabled {
+            switches.agent_maintain_personal = p.enabled;
+            let mut file = s.projects.clone();
+            file.extend(s.unavailable.clone());
+            self.state_dir
+                .save_projects(&file, &s.identities, &switches)?;
+            s.switches = switches;
+        }
+        Ok(json!({"agent_maintain_personal": p.enabled}))
+    }
     /// The operator lets the pre-tool gate answer for a project's hard rules,
     /// or stops it (then every call is allowed). No Profile write.
     pub(super) fn set_gate(&self, params: Value) -> Result<Value> {

@@ -245,3 +245,42 @@ fn ddl_contains_all_profile_statements() {
 fn input_paths_are_explicit() {
     assert!(SqliteStore::open(Path::new("relative.sqlite3")).is_err());
 }
+
+#[test]
+fn forged_agent_confirmation_metadata_is_refused() {
+    // Preference 5 is a suggested global record at revision 1. A forged
+    // agent-confirmation claiming hard enforcement or missing an agent-channel
+    // confirm decision must be refused by verification.
+    let (_t, p) = fresh();
+    let db = Connection::open(&p).unwrap();
+    db.execute(
+        "UPDATE preferences SET agent_confirmed_by='codex', agent_confirmed_at='2026-01-01T00:00:00Z', agent_confirmed_switch='personal_preferences' WHERE id=5",
+        [],
+    )
+    .unwrap();
+    drop(db);
+    assert!(SqliteStore::open(&p).is_err());
+
+    let (_t2, p2) = fresh();
+    let db2 = Connection::open(&p2).unwrap();
+    let digest: Vec<u8> = db2
+        .query_row(
+            "SELECT proposal_digest FROM preferences WHERE id=5",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let next_id: i64 = db2
+        .query_row("SELECT next_review_id FROM acp_profile", [], |r| r.get(0))
+        .unwrap();
+    // An agent-channel confirm decision on a non-agent-confirmed preference is refused.
+    db2.execute(
+        "INSERT INTO acp_review_decisions VALUES(?1,'global',NULL,5,'confirm',1,2,?2,1,'agent','2026-01-01T00:00:00Z',NULL,NULL)",
+        rusqlite::params![next_id, digest],
+    )
+    .unwrap();
+    db2.execute("UPDATE acp_profile SET next_review_id=?1", [next_id + 1])
+        .unwrap();
+    drop(db2);
+    assert!(SqliteStore::open(&p2).is_err());
+}

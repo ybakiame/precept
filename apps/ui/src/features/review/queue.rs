@@ -1,6 +1,6 @@
-use super::actions::{available, disarm, refresh, review, writable};
-use super::formatting::{origin_label, scope_label};
-use super::records::status_word;
+use super::actions::{available, disarm, refresh, review, revoke_agent_rule, writable};
+use super::formatting::{origin_label, scope_label, switch_label};
+use super::records::{open_record, status_word};
 use super::*;
 use precept_ui_core::operator::PreferenceRecord;
 use precept_ui_core::presentation::relative_rfc3339;
@@ -44,15 +44,17 @@ pub(super) fn queue_tab(model: Signal<Model>, delete_open: Signal<bool>) -> AnyE
         );
     }
     if queue.records.is_empty() {
-        return body
-            .child(
-                ui::list_surface(model).child(
-                    ui::empty(model, m.word(Msg::ReviewQueueEmpty))
-                        .icon(icons::REVIEW)
-                        .description(m.word(Msg::ReviewQueueEmptyHelp)),
-                ),
-            )
-            .into_element();
+        body = body.child(
+            ui::list_surface(model).child(
+                ui::empty(model, m.word(Msg::ReviewQueueEmpty))
+                    .icon(icons::REVIEW)
+                    .description(m.word(Msg::ReviewQueueEmptyHelp)),
+            ),
+        );
+        if let Some(section) = agent_confirmed_section(model, delete_open) {
+            body = body.child(section);
+        }
+        return body.into_element();
     }
     let filtered: Vec<PreferenceRecord> = queue
         .records
@@ -61,12 +63,14 @@ pub(super) fn queue_tab(model: Signal<Model>, delete_open: Signal<bool>) -> AnyE
         .cloned()
         .collect();
     if filtered.is_empty() {
-        return body
-            .child(
-                ui::list_surface(model)
-                    .child(ui::empty(model, m.word(Msg::NoMatching)).icon(icons::REVIEW)),
-            )
-            .into_element();
+        body = body.child(
+            ui::list_surface(model)
+                .child(ui::empty(model, m.word(Msg::NoMatching)).icon(icons::REVIEW)),
+        );
+        if let Some(section) = agent_confirmed_section(model, delete_open) {
+            body = body.child(section);
+        }
+        return body.into_element();
     }
     let records = std::rc::Rc::new(filtered);
     let selected_id = m.operator.selected_id;
@@ -123,12 +127,136 @@ pub(super) fn queue_tab(model: Signal<Model>, delete_open: Signal<bool>) -> AnyE
             }
         },
     );
-    body.child(list)
+    body = body.child(list).child(
+        text(m.word(Msg::ReviewQueueFootnote))
+            .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
+            .text_color(move || palette(model).muted),
+    );
+    if let Some(section) = agent_confirmed_section(model, delete_open) {
+        body = body.child(section);
+    }
+    body.into_element()
+}
+
+/// Active rules created confirmed by an agent while an opt-in maintain switch
+/// was enabled: disclosed with full provenance and one-action Revoke.
+fn agent_confirmed_section(model: Signal<Model>, delete_open: Signal<bool>) -> Option<AnyElement> {
+    let m = model.get();
+    let page = m.operator.agent_confirmed.as_ref()?;
+    let filtered: Vec<PreferenceRecord> = page
+        .records
+        .iter()
+        .filter(|r| matches_filter(r, &m.operator.filter))
+        .cloned()
+        .collect();
+    if filtered.is_empty() {
+        return None;
+    }
+    let heading = m
+        .word(Msg::AgentConfirmedHeading)
+        .replace("{n}", &filtered.len().to_string());
+    let mut list = ui::list_surface(model);
+    let selected_id = m.operator.selected_id;
+    for (idx, r) in filtered.into_iter().enumerate() {
+        if idx > 0 {
+            list = list.child(view().h(px(1.0)).bg(move || palette(model).hairline));
+        }
+        list = list.child(agent_confirmed_row(model, delete_open, r, selected_id));
+    }
+    Some(
+        view()
+            .w_full()
+            .pt_3()
+            .gap_1p5()
+            .flex_shrink_0()
+            .child(text(heading).font_weight(FontWeight::MEDIUM))
+            .child(
+                text(m.word(Msg::AgentConfirmedHelp))
+                    .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
+                    .text_color(move || palette(model).muted),
+            )
+            .child(list)
+            .into_element(),
+    )
+}
+
+fn agent_confirmed_row(
+    model: Signal<Model>,
+    delete_open: Signal<bool>,
+    r: PreferenceRecord,
+    selected_id: Option<i64>,
+) -> AnyElement {
+    let m = model.get_untracked();
+    let id = r.id;
+    let selected = selected_id == Some(id);
+    let label = format!("#{} · {} · r{}", id, sanitize(&r.key, 120), r.revision);
+    let badge = ui::badge(model, m.word(Msg::AgentConfirmedBadge))
+        .variant(ui::BadgeVariant::Warning)
+        .into_element();
+    let provenance = if let Some(ac) = &r.agent_confirmation {
+        let time = relative_rfc3339(m.locale, &ac.confirmed_at).relative;
+        let switch = switch_label(m.locale, ac.switch);
+        match &ac.session {
+            Some(session) => m
+                .word(Msg::AgentConfirmedProvenanceSession)
+                .replace("{agent}", &sanitize(&ac.agent, 48))
+                .replace("{session}", &sanitize(session, 32))
+                .replace("{time}", &time)
+                .replace("{switch}", switch),
+            None => m
+                .word(Msg::AgentConfirmedProvenance)
+                .replace("{agent}", &sanitize(&ac.agent, 48))
+                .replace("{time}", &time)
+                .replace("{switch}", switch),
+        }
+    } else {
+        String::new()
+    };
+    let revoke_record = r.clone();
+    let trailing = view()
+        .items_end()
+        .gap_1()
         .child(
-            text(m.word(Msg::ReviewQueueFootnote))
+            text(provenance)
                 .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         )
+        .child(
+            ui::button(model, "")
+                .label_fn(move || model.get().word(Msg::AgentConfirmedRevoke).into())
+                .size(ui::ButtonSize::Small)
+                .variant(ui::ButtonVariant::Danger)
+                .disabled(move || !(available(model) && writable(model)))
+                .on_press(move || revoke_agent_rule(model, revoke_record.clone())),
+        );
+    view()
+        .px_4()
+        .py_2p5()
+        .bg(move || {
+            if selected {
+                palette(model).inset
+            } else {
+                ui::tokens::canvas_panel(model)
+            }
+        })
+        .hover(move |s| {
+            s.bg(move || {
+                if selected {
+                    palette(model).inset
+                } else {
+                    palette(model).text.opacity(ui::tokens::wash::HOVER)
+                }
+            })
+        })
+        .child(record_line(
+            model,
+            &r,
+            label,
+            &format!("#{id} · r{}", r.revision),
+            Some(badge),
+            move || open_record(model, delete_open, id),
+            trailing.into_element(),
+        ))
         .into_element()
 }
 /// One pending suggestion: pressing its title inspects the exact record.

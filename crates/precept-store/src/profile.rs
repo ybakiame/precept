@@ -48,9 +48,22 @@ pub const PREFERENCES: &str = r#"CREATE TABLE preferences (
     priority INTEGER NOT NULL CHECK (priority BETWEEN -100 AND 100),
     enforcement TEXT NOT NULL CHECK (enforcement IN ('advisory', 'verify', 'hard')),
     enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+    agent_confirmed_by TEXT CHECK (agent_confirmed_by IS NULL OR length(agent_confirmed_by) BETWEEN 1 AND 64),
+    agent_confirmed_session TEXT CHECK (agent_confirmed_session IS NULL OR length(agent_confirmed_session) BETWEEN 1 AND 32),
+    agent_confirmed_at TEXT,
+    agent_confirmed_switch TEXT CHECK (agent_confirmed_switch IS NULL OR agent_confirmed_switch IN ('project_conventions', 'personal_preferences')),
     CHECK (
       (scope = 'global' AND project IS NULL) OR
       (scope = 'project' AND project IS NOT NULL)
+    ),
+    CHECK (
+      (agent_confirmed_switch IS NULL AND agent_confirmed_by IS NULL AND agent_confirmed_session IS NULL AND agent_confirmed_at IS NULL) OR
+      (agent_confirmed_switch IS NOT NULL AND agent_confirmed_by IS NOT NULL AND agent_confirmed_at IS NOT NULL AND origin = 'agent' AND enforcement = 'advisory')
+    ),
+    CHECK (
+      agent_confirmed_switch IS NULL OR
+      (scope = 'project' AND agent_confirmed_switch = 'project_conventions') OR
+      (scope = 'global' AND agent_confirmed_switch = 'personal_preferences')
     )
 )"#;
 /// Stored rule options: the canonical `applies_to` JSON the writer produces,
@@ -111,7 +124,7 @@ pub const REVIEW_DECISIONS: &str = r#"CREATE TABLE acp_review_decisions (
     to_revision INTEGER NOT NULL CHECK (to_revision > 0),
     proposal_digest BLOB NOT NULL CHECK (length(proposal_digest) = 32),
     receipt_commit_sequence INTEGER NOT NULL CHECK (receipt_commit_sequence > 0),
-    channel TEXT NOT NULL CHECK (channel IN ('cli', 'desktop')),
+    channel TEXT NOT NULL CHECK (channel IN ('cli', 'desktop', 'agent')),
     decided_at TEXT NOT NULL,
     note TEXT CHECK (note IS NULL OR length(note) BETWEEN 1 AND 500),
     replaced_by INTEGER CHECK (replaced_by IS NULL OR replaced_by > preference_id),
@@ -387,10 +400,11 @@ pub fn verify(db: &Connection) -> Result<Metadata> {
     let mut pref_bindings: BTreeMap<i64, (String, Option<String>)> = BTreeMap::new();
     let mut pref_statuses: BTreeMap<i64, String> = BTreeMap::new();
     let mut pref_enabled: BTreeMap<i64, bool> = BTreeMap::new();
+    let mut agent_confirmed_ids: BTreeSet<i64> = BTreeSet::new();
     let mut decision_enabled: BTreeMap<i64, bool> = BTreeMap::new();
     for r in rows(
         db,
-        "SELECT id,scope,project,pref_key,value,status,tags,revision,created_at,updated_at,origin,proposal_digest,applies_to,priority,enforcement,enabled FROM preferences",
+        "SELECT id,scope,project,pref_key,value,status,tags,revision,created_at,updated_at,origin,proposal_digest,applies_to,priority,enforcement,enabled,agent_confirmed_by,agent_confirmed_session,agent_confirmed_at,agent_confirmed_switch FROM preferences",
     )? {
         let id = positive(&r[0])?;
         max_id = max_id.max(id);
@@ -425,6 +439,38 @@ pub fn verify(db: &Connection) -> Result<Metadata> {
             .ok_or(Error::InvalidRecord)?;
         valid(matches!(&r[15], Value::Integer(0 | 1)))?;
         pref_enabled.insert(id, r[15] == Value::Integer(1));
+        match &r[19] {
+            Value::Null => {
+                valid(r[16] == Value::Null && r[17] == Value::Null && r[18] == Value::Null)?;
+            }
+            Value::Text(switch_raw) => {
+                let switch = precept_core::operator::AgentMaintainSwitch::parse(switch_raw)
+                    .ok_or(Error::InvalidRecord)?;
+                valid(
+                    origin_enum == precept_core::operator::Origin::Agent
+                        && rule.enforcement == precept_core::operator::Enforcement::Advisory,
+                )?;
+                valid(matches!(
+                    (scope, switch),
+                    (
+                        "project",
+                        precept_core::operator::AgentMaintainSwitch::ProjectConventions
+                    ) | (
+                        "global",
+                        precept_core::operator::AgentMaintainSwitch::PersonalPreferences
+                    )
+                ))?;
+                let by = str_valid(&r[16], 64, true)?;
+                valid(!by.chars().any(char::is_control))?;
+                if r[17] != Value::Null {
+                    let sess = string(&r[17])?;
+                    valid((1..=32).contains(&sess.len()) && hex(sess, sess.len()))?;
+                }
+                valid(timestamp_valid(string(&r[18])?))?;
+                agent_confirmed_ids.insert(id);
+            }
+            _ => return Err(Error::InvalidRecord),
+        }
         let expected = precept_core::operator::proposal_digest(
             &scope_enum,
             scope_enum.project(),
@@ -554,7 +600,7 @@ pub fn verify(db: &Connection) -> Result<Metadata> {
     // status must both be explained by this chain; a suggestion with no
     // decision stays `suggested` at revision 1.
     let mut decision_state: BTreeMap<i64, (i64, String)> = BTreeMap::new();
-    let mut decision_actions: BTreeMap<i64, Vec<String>> = BTreeMap::new();
+    let mut decision_actions: BTreeMap<i64, Vec<(String, String)>> = BTreeMap::new();
     for r in &decisions {
         let did = positive(&r[0])?;
         max_review_id = max_review_id.max(did);
@@ -625,7 +671,16 @@ pub fn verify(db: &Connection) -> Result<Metadata> {
                     }))
                 && !v.deleted
         }))?;
-        valid(["cli", "desktop"].contains(&string(&r[9])?))?;
+        let channel = string(&r[9])?;
+        valid(["cli", "desktop", "agent"].contains(&channel))?;
+        if channel == "agent" {
+            valid(
+                action == "confirm"
+                    && from == 1
+                    && to == 2
+                    && agent_confirmed_ids.contains(&pref_id),
+            )?;
+        }
         valid(timestamp_valid(string(&r[10])?))?;
         // Replay the writer's status machine over the ordered decision chain.
         let entry = decision_state
@@ -649,7 +704,7 @@ pub fn verify(db: &Connection) -> Result<Metadata> {
         decision_actions
             .entry(pref_id)
             .or_default()
-            .push(action.to_owned());
+            .push((action.to_owned(), channel.to_owned()));
     }
     for (seq, record, revision) in &skipped {
         if erased_preferences.contains(record) {
@@ -671,8 +726,20 @@ pub fn verify(db: &Connection) -> Result<Metadata> {
         valid(pref_statuses[pref_id] == expected_status)?;
         if let Some(steps) = created_preference_steps.get(&pref_id.to_string()) {
             valid(decision_actions.get(pref_id).is_some_and(|actions| {
-                actions.first().is_some_and(|action| action == "confirm")
-                    && (*steps != 2 || actions.get(1).is_some_and(|action| action == "disable"))
+                actions
+                    .first()
+                    .is_some_and(|(action, _)| action == "confirm")
+                    && (*steps != 2
+                        || actions
+                            .get(1)
+                            .is_some_and(|(action, _)| action == "disable"))
+            }))?;
+        }
+        if agent_confirmed_ids.contains(pref_id) {
+            valid(decision_actions.get(pref_id).is_some_and(|actions| {
+                actions
+                    .first()
+                    .is_some_and(|(action, channel)| action == "confirm" && channel == "agent")
             }))?;
         }
         // On unless the last switch turned it off.

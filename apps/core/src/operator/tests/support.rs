@@ -42,6 +42,7 @@ pub(in crate::operator) fn model() -> Model {
             )),
             created_at: "2026-01-01T00:00:00Z".into(),
             updated_at: "2026-01-01T00:00:00Z".into(),
+            agent_confirmation: None,
         }],
         next_after_id: None,
     });
@@ -91,6 +92,7 @@ pub(super) fn synthetic_record(
         )),
         created_at: "2026-01-01T00:00:00Z".into(),
         updated_at: "2026-01-01T00:00:00Z".into(),
+        agent_confirmation: None,
     }
 }
 pub(super) fn queue_of(

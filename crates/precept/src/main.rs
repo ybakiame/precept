@@ -37,6 +37,11 @@ enum Query {
         #[command(subcommand)]
         command: operator::Builtins,
     },
+    /// Daemon-held operator trust settings.
+    Settings {
+        #[command(subcommand)]
+        command: operator::Settings,
+    },
     /// Pending suggested preferences only, with a commit-sequence watermark.
     ReviewQueue(operator::ReviewQueueArgs),
     /// Exact record, bounded decision history and projected peer demotions.
@@ -129,6 +134,7 @@ async fn run(args: Args) -> precept_ipc::Result<serde_json::Value> {
         Query::Sync { command } => return sync::run(&args.location, command).await,
         Query::Project { command } => return operator::project(&args.location, command).await,
         Query::Builtins { command } => return operator::builtins(&args.location, command).await,
+        Query::Settings { command } => return operator::settings(&args.location, command).await,
         Query::Preferences { command } => {
             return operator::preferences(&args.location, command).await;
         }

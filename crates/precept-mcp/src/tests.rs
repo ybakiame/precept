@@ -171,11 +171,16 @@ fn suggestion_replies_say_it_is_not_active_and_whether_to_retry() {
     assert_eq!(ok["isError"], false);
     let text = ok["content"][0]["text"].as_str().unwrap();
     assert!(text.contains("#7") && text.contains("not active"));
+    let maintained = suggestion_reply(Ok(json!({"status":"confirmed","id":"8"})));
+    assert_eq!(maintained["isError"], false);
+    let maintained_text = maintained["content"][0]["text"].as_str().unwrap();
+    assert!(maintained_text.contains("#8") && maintained_text.contains("revoke"));
     for (e, needle) in [
         (Error::Unauthorized, "not allowed"),
         (Error::Unavailable, "writes are off"),
         (Error::Conflict, "already"),
         (Error::Capacity, "limit"),
+        (Error::InvalidTransition, "only add new advisory rules"),
         (Error::InvalidRequest, "Invalid suggestion"),
     ] {
         let r = suggestion_reply(Err(e));

@@ -81,9 +81,12 @@ impl Service {
                     | "project.remove"
                     | "project.agents"
                     | "project.propose"
+                    | "project.agent_maintain"
                     | "project.gate"
                     | "project.builtins"
                     | "builtins.defaults"
+                    | "settings.get"
+                    | "settings.agent_maintain_personal"
             )
         {
             return self
@@ -1077,9 +1080,23 @@ impl Service {
             if !rule.valid() {
                 return Err(Error::InvalidRequest);
             }
-            return self
-                .profiles
-                .agent_suggest(&project, scope, key, p.value, tags, rule);
+            let agent_label = p
+                .client
+                .as_deref()
+                .and_then(activity::client_label)
+                .unwrap_or_else(|| "unknown".to_owned());
+            return self.profiles.agent_suggest(
+                &project,
+                scope,
+                key,
+                p.value,
+                tags,
+                rule,
+                true,
+                agent_label,
+                session.map(str::to_owned),
+                target.is_some(),
+            );
         }
         let (store, roots) = self.profiles.read()?;
         if request.method == "context.resolve" {

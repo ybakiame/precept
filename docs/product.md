@@ -83,10 +83,18 @@ Per project, the operator grants agents up to three capabilities: **read**
 (context, explanations, conflicts, search, work sessions), **propose** (create
 suggestions; record their own session work state and evidence)
 and **gate** (answer pre-tool checks). No agent capability confirms, rejects,
-edits, deletes, enables or disables a reviewed record, registers a project or
-changes an integration. Agent suggestions are durable only after the operator
-confirms the exact record; editing a reviewed value is a new suggestion. A rule
-the operator writes in Precept is saved confirmed in one step: writing it is the
+edits, deletes, enables or disables a reviewed record, enables agent-maintained
+switches, registers a project or changes an integration. By default, agent
+suggestions are durable only after the operator confirms the exact record;
+editing a reviewed value is a new suggestion. Optionally, the operator can turn
+on one or both off-by-default, non-recommended switches — **Agents maintain
+project conventions** (per project) and **Agents maintain my personal
+preferences** (Profile-wide) — so `suggest_rule` creates new **advisory** rules
+directly as confirmed (never hard/verify rules, never replacing or modifying
+existing rules), with recorded agent/session/time provenance and one-action
+revocation in Review. Turning either switch off stops future auto-confirmation
+while leaving existing agent-confirmed rules active until revoked. A rule the
+operator writes in Precept is saved confirmed in one step: writing it is the
 review.
 
 Automatic learning (for example, a repeated gate denial or test failure becoming a

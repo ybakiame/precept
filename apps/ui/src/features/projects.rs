@@ -436,6 +436,7 @@ fn entries(m: &Model) -> Vec<ProjectEntry> {
                 state: "ready".into(),
                 agents: true,
                 propose: false,
+                agent_maintain: false,
                 gate: false,
                 builtins: Vec::new(),
                 overrides: Default::default(),

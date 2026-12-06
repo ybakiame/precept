@@ -1,4 +1,4 @@
-use super::{Channel, Origin, PersonalSyncChange, RuleOptions};
+use super::{AgentMaintainSwitch, Channel, Origin, PersonalSyncChange, RuleOptions};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,6 +118,21 @@ pub enum Command {
         #[serde(default)]
         rule: RuleOptions,
         expected: Expected,
+    },
+    /// Daemon-only command used when an agent submits a new advisory rule via
+    /// `suggest_rule` in a scope where the operator enabled an
+    /// "Agents maintain ..." switch. Refused over `profile.mutate`.
+    AgentConfirmPreference {
+        scope: Scope,
+        key: String,
+        value: String,
+        tags: Vec<String>,
+        #[serde(default)]
+        rule: RuleOptions,
+        agent: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
+        switch: AgentMaintainSwitch,
     },
     /// A rule the operator wrote, saved confirmed in one write: created with
     /// origin `operator`, then that exact revision confirmed (operator only;

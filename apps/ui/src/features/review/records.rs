@@ -414,6 +414,11 @@ pub(super) fn record_row(
             .variant(variant)
             .into_element(),
     };
+    let inline_badge = r.agent_confirmation.as_ref().map(|_| {
+        ui::badge(model, m.word(Msg::AgentConfirmedBadge))
+            .variant(ui::BadgeVariant::Warning)
+            .into_element()
+    });
     let trailing = view()
         .items_end()
         .gap_0p5()
@@ -443,7 +448,7 @@ pub(super) fn record_row(
             r,
             label,
             &format!("#{id} · r{}", r.revision),
-            None,
+            inline_badge,
             move || open_record(model, delete_open, id),
             trailing.into_element(),
         ))

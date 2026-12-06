@@ -544,3 +544,133 @@ fn an_imported_batch_confirms_and_preserves_disabled_state_in_one_write() {
             .is_err()
     );
 }
+
+#[test]
+fn agent_confirm_creates_advisory_rule_with_provenance_and_never_overwrites_existing_confirmed() {
+    let (_t, p) = ready();
+    let scope = project_scope("alpha");
+    let cmd = Command::AgentConfirmPreference {
+        scope: scope.clone(),
+        key: "agent-rule".into(),
+        value: "Prefer short functions.".into(),
+        tags: vec!["agent".into()],
+        rule: Default::default(),
+        agent: "codex".into(),
+        session: Some("deadbeef".into()),
+        switch: precept_core::operator::AgentMaintainSwitch::ProjectConventions,
+    };
+    let receipt = p
+        .writer()
+        .unwrap()
+        .execute(&request(&p, "agent-confirm-1", cmd.clone()))
+        .unwrap();
+    let id: i64 = receipt.affected[0].record_id.parse().unwrap();
+    assert_eq!(receipt.affected[0].revision, 2);
+    let store = SqliteStore::open(&p.path).unwrap();
+    let inspect = store.operator_review_inspect(&scope, id).unwrap();
+    assert_eq!(inspect.record.status, "confirmed");
+    assert_eq!(inspect.record.origin, precept_core::operator::Origin::Agent);
+    let ac = inspect.record.agent_confirmation.unwrap();
+    assert_eq!(ac.agent, "codex");
+    assert_eq!(ac.session.as_deref(), Some("deadbeef"));
+    assert_eq!(
+        ac.switch,
+        precept_core::operator::AgentMaintainSwitch::ProjectConventions
+    );
+    assert_eq!(inspect.decisions.len(), 1);
+    assert_eq!(
+        inspect.decisions[0].channel,
+        precept_core::operator::Channel::Agent
+    );
+    assert_eq!(
+        store.operator_review_count(&scope).unwrap().agent_confirmed,
+        1
+    );
+    assert_eq!(
+        store
+            .operator_agent_confirmed(&scope, 0)
+            .unwrap()
+            .records
+            .len(),
+        1
+    );
+    validated(&p);
+
+    // Same key in same scope cannot be overwritten/demoted by AgentConfirmPreference.
+    let overwrite = Command::AgentConfirmPreference {
+        scope: scope.clone(),
+        key: "agent-rule".into(),
+        value: "Changed text.".into(),
+        tags: vec!["agent".into()],
+        rule: Default::default(),
+        agent: "codex".into(),
+        session: None,
+        switch: precept_core::operator::AgentMaintainSwitch::ProjectConventions,
+    };
+    assert_eq!(
+        p.writer()
+            .unwrap()
+            .execute(&request(&p, "agent-overwrite", overwrite))
+            .err(),
+        Some(Error::Conflict)
+    );
+
+    // Hard or verify rules are refused.
+    let hard = Command::AgentConfirmPreference {
+        scope: scope.clone(),
+        key: "hard-rule".into(),
+        value: "Never run rm".into(),
+        tags: vec!["agent".into()],
+        rule: precept_core::operator::RuleOptions {
+            enforcement: precept_core::operator::Enforcement::Hard,
+            ..Default::default()
+        },
+        agent: "codex".into(),
+        session: None,
+        switch: precept_core::operator::AgentMaintainSwitch::ProjectConventions,
+    };
+    assert_eq!(
+        p.writer()
+            .unwrap()
+            .execute(&request(&p, "agent-hard", hard))
+            .err(),
+        Some(Error::InvalidCommand)
+    );
+
+    // Scope mismatch with switch is refused.
+    let wrong_switch = Command::AgentConfirmPreference {
+        scope: Scope::Global,
+        key: "personal-rule".into(),
+        value: "Use concise replies".into(),
+        tags: vec!["agent".into()],
+        rule: Default::default(),
+        agent: "codex".into(),
+        session: None,
+        switch: precept_core::operator::AgentMaintainSwitch::ProjectConventions,
+    };
+    assert_eq!(
+        p.writer()
+            .unwrap()
+            .execute(&request(&p, "agent-wrong-switch", wrong_switch))
+            .err(),
+        Some(Error::InvalidCommand)
+    );
+
+    // Operator commands cannot claim Channel::Agent.
+    let bad_channel = Command::AuthorPreference {
+        scope,
+        key: "op-rule".into(),
+        value: "Value".into(),
+        tags: vec!["style".into()],
+        rule: Default::default(),
+        channel: precept_core::operator::Channel::Agent,
+        note: None,
+    };
+    assert_eq!(
+        p.writer()
+            .unwrap()
+            .execute(&request(&p, "op-bad-channel", bad_channel))
+            .err(),
+        Some(Error::InvalidCommand)
+    );
+}

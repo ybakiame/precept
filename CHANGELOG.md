@@ -37,6 +37,17 @@ rules return confirmed in one step while pending suggestions remain in Review.
   previously confirmed rules) creates those rules confirmed in one transaction
   without a second review step. Automatically mined memory rules and agent
   suggestions still wait in Review.
+- **Opt-in agent-maintained advisory rule switches (off by default, not
+  recommended).** Operators can enable `Agents maintain project conventions` per
+  project (`precept project agent-maintain`) and `Agents maintain my personal
+  preferences` Profile-wide (`precept settings agent-maintain-personal`, or
+  Desktop Settings / Agents) over the authenticated Operator capability. When
+  on, `suggest_rule` creates new **advisory** rules already confirmed (never
+  hard/verify rules, never editing/replacing/disabling/deleting existing rules),
+  recording agent/session/time provenance and the allowing switch, with
+  one-action **Revoke** and active counts in Review and Settings. Turning a
+  switch off stops future auto-confirmation while leaving existing rules active
+  until revoked.
 - **Work sessions prompt agents to capture new constraints as they arise.**
   Supported prompt hooks also remind agents when they detect constraint phrasing.
   Handover lists untouched open items so the agent can reconcile them or

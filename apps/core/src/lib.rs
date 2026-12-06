@@ -176,6 +176,9 @@ pub struct ProjectEntry {
     /// Agents may suggest rules for it (`suggest_rule`).
     #[serde(default)]
     pub propose: bool,
+    /// Agents may directly confirm new advisory project rules (`project.agent_maintain`).
+    #[serde(default)]
+    pub agent_maintain: bool,
     /// The pre-tool gate answers for its hard rules (`project.gate`).
     #[serde(default)]
     pub gate: bool,
@@ -326,6 +329,21 @@ pub enum DistributionNote {
     Daemon(String),
     NoDaemon,
 }
+/// Daemon-held operator trust settings (`settings.get`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct DaemonSettings {
+    pub agent_maintain_personal: bool,
+    pub agent_maintained_personal_count: u64,
+    pub agent_maintained_project_counts: BTreeMap<String, u64>,
+    #[serde(skip)]
+    pub loaded_epoch: Option<u64>,
+    #[serde(skip)]
+    pub busy: bool,
+    #[serde(skip)]
+    pub error: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Model {
     pub operator: operator::Operator,
@@ -357,6 +375,7 @@ pub struct Model {
     /// The project-scoped Agents (MCP) page.
     pub agents_page: bool,
     pub agents: mcp::AgentsPage,
+    pub daemon_settings: DaemonSettings,
     /// The project-scoped Sessions page (agents' work sessions).
     pub sessions_page: bool,
     pub sessions: work::SessionsPage,

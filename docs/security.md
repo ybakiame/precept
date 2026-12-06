@@ -175,10 +175,21 @@ separate design with its own threat model.
   administrative previews, decisions, context-driven approval or tool-supplied
   project selector. `suggest_rule` is accepted only for a project whose agents
   the operator allowed to suggest (`project.propose`, off by default, persisted in
-  daemon state) and only while a Profile is selected; it
-  can create nothing but a `suggested` record with origin `agent` in its own
-  project or the personal scope, with duplicates refused. There is no separate
-  per-run or waiting-queue count limit. Nothing is queued without a Profile.
+  daemon state) and only while a Profile is selected; normally it
+  creates only a `suggested` record with origin `agent` in its own
+  project or the personal scope, with duplicates refused. Only when the operator
+  explicitly enabled the matching add-only trust switch (`project.agent_maintain`
+  for project conventions or `settings.agent_maintain_personal` for personal
+  preferences; both off by default, changeable only via Operator capability,
+  never by an agent/MCP/prompt) may `suggest_rule` create a **new advisory** rule
+  already `confirmed` with `channel = agent`, agent/session/time provenance and
+  the allowing switch; hard/verify rules (`InvalidTransition`), replacements of
+  existing confirmed rules (`InvalidTransition` / `Conflict`), edits, deletes,
+  disables and confirmations of existing records remain refused, and turning a
+  switch off stops new auto-confirmation while leaving existing rules active
+  until the operator revokes them. Automatically promoted memory suggestions
+  always remain `suggested`. There is no separate per-run or waiting-queue count
+  limit. Nothing is queued without a Profile.
 - Work sessions are agents' own coordination notes: one goal plus a bounded,
   flat list of milestone/task items with explicit state, dependencies, owner and
   blocked reason. Single-item operations and required revision checks prevent

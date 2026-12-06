@@ -4,7 +4,7 @@ use precept_core::operator::*;
 use rusqlite::OptionalExtension;
 
 /// One column list for every exact preference read, including review provenance.
-const PREFERENCE_COLUMNS: &str = "id,project,pref_key,value,tags,status,revision,origin,proposal_digest,created_at,updated_at,scope,applies_to,priority,enforcement,enabled";
+const PREFERENCE_COLUMNS: &str = "id,project,pref_key,value,tags,status,revision,origin,proposal_digest,created_at,updated_at,scope,applies_to,priority,enforcement,enabled,agent_confirmed_by,agent_confirmed_session,agent_confirmed_at,agent_confirmed_switch";
 
 fn malformed(index: usize, column: &str) -> rusqlite::Error {
     rusqlite::Error::InvalidColumnType(index, column.to_owned(), rusqlite::types::Type::Text)
@@ -29,6 +29,24 @@ fn preference(row: &rusqlite::Row<'_>) -> rusqlite::Result<PreferenceRecord> {
     let rule = crate::profile::stored_rule(&applies, row.get(13)?, &enforcement)
         .ok_or_else(|| malformed(12, "applies_to"))?;
     let enabled: i64 = row.get(15)?;
+    let ac_by: Option<String> = row.get(16)?;
+    let ac_session: Option<String> = row.get(17)?;
+    let ac_at: Option<String> = row.get(18)?;
+    let ac_switch: Option<String> = row.get(19)?;
+    let agent_confirmation = match (ac_by, ac_at, ac_switch) {
+        (None, None, None) if ac_session.is_none() => None,
+        (Some(agent), Some(confirmed_at), Some(raw_switch)) => {
+            let switch = AgentMaintainSwitch::parse(&raw_switch)
+                .ok_or_else(|| malformed(19, "agent_confirmed_switch"))?;
+            Some(AgentConfirmation {
+                agent,
+                session: ac_session,
+                confirmed_at,
+                switch,
+            })
+        }
+        _ => return Err(malformed(19, "agent_confirmed_switch")),
+    };
     Ok(PreferenceRecord {
         id: row.get(0)?,
         scope,
@@ -43,6 +61,7 @@ fn preference(row: &rusqlite::Row<'_>) -> rusqlite::Result<PreferenceRecord> {
         proposal_digest: hex_digest(row, 8, "proposal_digest")?,
         created_at: row.get(9)?,
         updated_at: row.get(10)?,
+        agent_confirmation,
     })
 }
 fn decision(row: &rusqlite::Row<'_>) -> rusqlite::Result<ReviewDecisionRecord> {
@@ -117,7 +136,8 @@ impl SqliteStore {
             Ok(ReviewQueue { binding: metadata.binding, commit_sequence: metadata.commit_sequence, records, next_after_id })
         })
     }
-    /// How many records of the scope are suggested, at one watermark.
+    /// How many records of the scope are suggested, and how many active
+    /// confirmed records were added by agents under an enabled maintain switch.
     pub fn operator_review_count(&self, scope: &Scope) -> Result<ReviewCount> {
         self.snapshot(|metadata| {
             let (kind, project) = scoped(self, scope)?;
@@ -129,11 +149,86 @@ impl SqliteStore {
                     |row| row.get(0),
                 )
                 .map_err(|_| Error::ReadFailed)?;
+            let agent_confirmed: i64 = self
+                .db
+                .query_row(
+                    "SELECT COUNT(*) FROM preferences WHERE scope=?1 AND project IS ?2 AND status='confirmed' AND agent_confirmed_switch IS NOT NULL",
+                    (kind, project),
+                    |row| row.get(0),
+                )
+                .map_err(|_| Error::ReadFailed)?;
             Ok(ReviewCount {
                 binding: metadata.binding,
                 commit_sequence: metadata.commit_sequence,
                 suggested,
+                agent_confirmed,
             })
+        })
+    }
+    /// Active confirmed rules in `scope` that were directly confirmed under an
+    /// "Agents maintain ..." switch, newest first for Review visibility and
+    /// one-action revoke.
+    pub fn operator_agent_confirmed(&self, scope: &Scope, after_id: i64) -> Result<PreferencePage> {
+        if after_id < 0 {
+            return Err(Error::InvalidRecord);
+        }
+        self.snapshot(|metadata| {
+            let (kind, project) = scoped(self, scope)?;
+            let mut stmt = self
+                .db
+                .prepare(&format!(
+                    "SELECT {PREFERENCE_COLUMNS} FROM preferences WHERE scope=?1 AND project IS ?2 AND status='confirmed' AND agent_confirmed_switch IS NOT NULL AND (?3=0 OR id<?3) ORDER BY id DESC LIMIT 13"
+                ))
+                .map_err(|_| Error::ReadFailed)?;
+            let mut records = stmt
+                .query_map((kind, project, after_id), preference)
+                .map_err(|_| Error::ReadFailed)?
+                .collect::<std::result::Result<Vec<_>, _>>()
+                .map_err(|_| Error::InvalidRecord)?;
+            let next_after_id = (records.len() > 12).then(|| records[11].id);
+            records.truncate(12);
+            Ok(PreferencePage {
+                binding: metadata.binding,
+                records,
+                next_after_id,
+            })
+        })
+    }
+    /// Active confirmed agent-maintained rule counts across personal scope and
+    /// each project.
+    pub fn agent_maintained_counts(
+        &self,
+    ) -> Result<(u64, std::collections::BTreeMap<String, u64>)> {
+        self.snapshot(|_| {
+            let mut stmt = self
+                .db
+                .prepare(
+                    "SELECT scope, project, COUNT(*) FROM preferences WHERE status='confirmed' AND agent_confirmed_switch IS NOT NULL GROUP BY scope, project",
+                )
+                .map_err(|_| Error::ReadFailed)?;
+            let rows = stmt
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, Option<String>>(1)?,
+                        row.get::<_, i64>(2)?,
+                    ))
+                })
+                .map_err(|_| Error::ReadFailed)?;
+            let mut personal = 0u64;
+            let mut projects = std::collections::BTreeMap::new();
+            for row in rows {
+                let (scope, project, count) = row.map_err(|_| Error::InvalidRecord)?;
+                let count = u64::try_from(count).map_err(|_| Error::InvalidRecord)?;
+                match (scope.as_str(), project) {
+                    ("global", None) => personal = count,
+                    ("project", Some(name)) => {
+                        projects.insert(name, count);
+                    }
+                    _ => return Err(Error::InvalidRecord),
+                }
+            }
+            Ok((personal, projects))
         })
     }
     /// Before an agent's suggestion: whether the scope already holds this exact

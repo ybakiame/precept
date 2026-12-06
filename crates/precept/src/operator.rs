@@ -227,6 +227,32 @@ pub async fn profile(location: &Location, command: Profile) -> Result<Value> {
     precept_ipc::operator::control(location, method, params).await
 }
 #[derive(Subcommand)]
+pub enum Settings {
+    /// Show daemon-held trust settings and active agent-maintained rule counts.
+    Show,
+    /// Let agents confirm new advisory personal preferences directly (off by
+    /// default; not recommended).
+    AgentMaintainPersonal {
+        #[arg(value_parser = ["on", "off"])]
+        state: String,
+    },
+}
+
+pub async fn settings(location: &Location, command: Settings) -> Result<Value> {
+    match command {
+        Settings::Show => control(location, "settings.get", json!({})).await,
+        Settings::AgentMaintainPersonal { state } => {
+            control(
+                location,
+                "settings.agent_maintain_personal",
+                json!({"enabled": state == "on"}),
+            )
+            .await
+        }
+    }
+}
+
+#[derive(Subcommand)]
 pub enum Builtins {
     /// Read or change the built-in rules inherited by all projects.
     Defaults {
@@ -291,6 +317,13 @@ pub enum Project {
     /// Whether this project's agents may suggest rules (`suggest_rule`); each
     /// suggestion still waits for your review. Off by default.
     Suggestions {
+        name: String,
+        #[arg(value_parser = ["on", "off"])]
+        state: String,
+    },
+    /// Let this project's agents confirm new advisory conventions directly
+    /// (add-only; off by default; not recommended).
+    AgentMaintain {
         name: String,
         #[arg(value_parser = ["on", "off"])]
         state: String,
@@ -371,6 +404,14 @@ pub async fn project(location: &Location, command: Project) -> Result<Value> {
             precept_ipc::operator::control(
                 location,
                 "project.propose",
+                json!({"name":name,"enabled":state == "on"}),
+            )
+            .await
+        }
+        Project::AgentMaintain { name, state } => {
+            precept_ipc::operator::control(
+                location,
+                "project.agent_maintain",
                 json!({"name":name,"enabled":state == "on"}),
             )
             .await

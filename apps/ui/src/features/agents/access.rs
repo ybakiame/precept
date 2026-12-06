@@ -60,10 +60,80 @@ pub(super) fn project_access(model: Signal<Model>) -> impl IntoElement {
                 list(model)
                     .row(share_row)
                     .row(suggest_row(model, &entry))
+                    .row(agent_maintain_row(model, &entry))
                     .row(gate_row(model)),
             )
             .into_element()
     })
+}
+
+/// Whether agents may add new advisory project conventions as confirmed (off by
+/// default; not recommended).
+fn agent_maintain_row(model: Signal<Model>, entry: &ProjectEntry) -> impl IntoElement {
+    let m = model.get_untracked();
+    let on = entry.agent_maintain;
+    let name = entry.name.clone();
+    let active_count = m
+        .daemon_settings
+        .agent_maintained_project_counts
+        .get(&entry.name)
+        .copied()
+        .unwrap_or(0);
+    let count_text = m
+        .word(Msg::AgentMaintainCount)
+        .replace("{n}", &active_count.to_string());
+    let can_toggle = entry.agents && entry.propose;
+    let mut left = view()
+        .flex_1()
+        .min_w(px(160.0))
+        .gap_0p5()
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_1p5()
+                .child(
+                    text(word(model, Msg::AgentMaintainProjectTitle))
+                        .font_weight(FontWeight::MEDIUM),
+                )
+                .child(
+                    ui::badge(model, m.word(Msg::AgentMaintainNotRecommended))
+                        .variant(ui::BadgeVariant::Warning),
+                ),
+        )
+        .child(
+            text(m.word(Msg::AgentMaintainProjectHelp))
+                .text_size(scale::text::sized(scale::text::CAPTION))
+                .text_color(move || palette(model).muted),
+        )
+        .child(
+            text(count_text)
+                .text_size(scale::text::sized(scale::text::CAPTION))
+                .text_color(move || palette(model).muted),
+        );
+    if !can_toggle {
+        left = left.child(
+            text(m.word(Msg::AgentMaintainRequiresPropose))
+                .text_size(scale::text::sized(scale::text::CAPTION))
+                .text_color(move || palette(model).muted),
+        );
+    }
+    list_row(model).child(left).child(ui::switch_id(
+        model,
+        "agents.access.maintain",
+        word(model, Msg::AgentMaintainProjectTitle),
+        move || on,
+        move || {
+            let m = model.get();
+            m.agents.busy
+                || m.daemon_settings.busy
+                || !active_entry(&m).is_some_and(|e| e.agents && e.propose)
+        },
+        move |enabled| {
+            crate::features::settings::set_agent_maintain_project(model, name.clone(), enabled)
+        },
+    ))
 }
 
 /// Whether the project's agents may suggest rules (`suggest_rule`).

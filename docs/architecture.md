@@ -113,7 +113,8 @@ or move existing data automatically.
 | Data | Authority / source of truth | State and change path |
 | --- | --- | --- |
 | Personal preferences, including project-scoped choices | Human-reviewed user-local SQLite | Explicit operator action; never tracked Profile files |
-| Project switches (`propose`, `gate`) | Daemon-private `projects.json` | Explicit operator action per project (`project.propose`, `project.gate`). Both default off |
+| Project switches (`propose`, `gate`, `agent_maintain`) | Daemon-private `projects.json` | Explicit operator action per project (`project.propose`, `project.gate`, `project.agent_maintain`). All three default off |
+| Daemon rule-trust setting (`agent_maintain_personal`) | Daemon-private `projects.json` | Explicit operator action (`settings.agent_maintain_personal`). Defaults off |
 | Built-in rule activation | Daemon-private `projects.json` | Operator `builtins.defaults` and `project.builtins` set personal defaults and project overrides |
 | Personal sync identity, trust, clocks, tombstones and apply recovery | Daemon-private per-Profile sidecar (`personal-sync-<profile_id>.json`, format 1) | Explicit operator pairing/trust/export; preference changes go through the daemon-owned writer |
 | Project contracts | Repository-owned AGENTS/docs and reviewed engineering configuration | Bounded live reads; no automatic prose interpretation or file creation |

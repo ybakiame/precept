@@ -237,6 +237,7 @@ fn BuiltinRulesView() -> impl IntoElement {
         state: "ready".into(),
         agents: true,
         propose: false,
+        agent_maintain: false,
         gate: false,
         builtins: vec!["destructive-git-guard".into(), "reuse-before-build".into()],
         overrides: precept_ui_core::BuiltinOverrides {
@@ -944,6 +945,7 @@ fn ready_live_dashboard_model() -> Model {
         state: "ready".into(),
         agents: true,
         propose: true,
+        agent_maintain: false,
         gate: true,
         builtins: vec!["destructive-git-guard".into()],
         overrides: Default::default(),
@@ -1283,6 +1285,7 @@ fn RulesRedesignWorkbench() -> impl IntoElement {
         state: "ready".into(),
         agents: true,
         propose: true,
+        agent_maintain: false,
         gate: false,
         builtins: vec!["destructive-git-guard".into()],
         overrides: Default::default(),
@@ -1395,6 +1398,7 @@ fn AgentsMatrixWorkbench() -> impl IntoElement {
         state: "ready".into(),
         agents: true,
         propose: true,
+        agent_maintain: false,
         gate: true,
         builtins: Vec::new(),
         overrides: Default::default(),
@@ -1533,6 +1537,7 @@ fn MemoryRedesignWorkbench() -> impl IntoElement {
         state: "ready".into(),
         agents: false,
         propose: false,
+        agent_maintain: false,
         gate: false,
         builtins: Vec::new(),
         overrides: Default::default(),
@@ -1960,6 +1965,7 @@ fn setup_model() -> Model {
             state: "ready".into(),
             agents: true,
             propose: true,
+            agent_maintain: false,
             gate: true,
             builtins: Vec::new(),
             overrides: Default::default(),
@@ -1972,6 +1978,7 @@ fn setup_model() -> Model {
             state: "unregistered".into(),
             agents: false,
             propose: false,
+            agent_maintain: false,
             gate: false,
             builtins: Vec::new(),
             overrides: Default::default(),
@@ -2250,4 +2257,63 @@ fn personal_sync_forms_status_errors_offline_recovery_and_chinese_fit() {
             .any(|text| text.starts_with("Personal sync failed:"))
     );
     assert_horizontal_fit(&error, &["id:sync.error"]);
+}
+
+#[component]
+fn AgentTrustSettingsWorkbench() -> impl IntoElement {
+    let mut initial = Model::fixture();
+    initial.live = true;
+    initial.settings = true;
+    initial.select(0);
+    let snapshot = Arc::make_mut(initial.data.as_mut().unwrap());
+    let name = snapshot.projects[0].name.clone();
+    snapshot.directory = vec![precept_ui_core::ProjectEntry {
+        name: name.clone(),
+        label: None,
+        root: "/home/u/project".into(),
+        state: "ready".into(),
+        agents: true,
+        propose: true,
+        agent_maintain: true,
+        gate: true,
+        builtins: Vec::new(),
+        overrides: Default::default(),
+        defaults: Vec::new(),
+    }];
+    initial.daemon_settings.agent_maintain_personal = false;
+    initial.daemon_settings.agent_maintained_personal_count = 2;
+    initial
+        .daemon_settings
+        .agent_maintained_project_counts
+        .insert(name, 3);
+    initial.daemon_settings.loaded_epoch = Some(initial.epoch);
+    let model = signal(initial);
+    nsh_core::element::desktop::window()
+        .id("main")
+        .content(move || {
+            view().flex_1().child(
+                scroll()
+                    .flex_1()
+                    .child(features::settings::appearance(model)),
+            )
+        })
+        .into_element()
+}
+
+#[test]
+fn settings_and_agents_show_agent_maintain_warnings_and_counts() {
+    let mut app =
+        nsh_testing::Headless::start(desktop_config(Root::of::<AgentTrustSettingsWorkbench>()))
+            .unwrap();
+    app.wait_for("Agent rule trust").unwrap();
+    app.wait_for("id:settings.agent-maintain.personal").unwrap();
+    app.wait_for("id:settings.agent-maintain.project").unwrap();
+    app.wait_for("Not recommended").unwrap();
+    app.wait_for("2 agent-confirmed rule(s) active").unwrap();
+    app.wait_for("3 agent-confirmed rule(s) active").unwrap();
+
+    let mut agents =
+        nsh_testing::Headless::start(desktop_config(Root::of::<AgentsMatrixWorkbench>())).unwrap();
+    agents.wait_for("id:agents.access.maintain").unwrap();
+    agents.wait_for("Not recommended").unwrap();
 }

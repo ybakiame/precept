@@ -3,7 +3,9 @@
 //! colors as data.
 use crate::*;
 mod custom_theme;
+mod daemon;
 mod material;
+pub(crate) use daemon::{set_agent_maintain_project, watch};
 use precept_ui_core::{
     appearance::{ColorMode, ThemeId},
     i18n::{Locale, Msg},
@@ -220,4 +222,5 @@ pub(crate) fn appearance(model: Signal<Model>) -> impl IntoElement {
                     .child(super::updates::row(model, true)),
             ),
         )
+        .child(daemon::agent_trust_surface(model))
 }

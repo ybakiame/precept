@@ -78,7 +78,7 @@ pub(super) fn tools() -> Value {
     json!([
         {"name":"get_effective_context","description":"Call this first, before planning or editing in this project: returns the developer's confirmed preferences and applicable rules, plus session and memory summaries. Use get_work_session for full work state and recall for note bodies. Optional selector labels (agent_id, path, language, task_tags) narrow applicability; they are not authorization.","annotations":read_annotations,"inputSchema":{"type":"object","properties":{"include_documents":{"type":"boolean","default":false},"selector":selector},"additionalProperties":false}},
         {"name":"explain_rule","description":"Show which rules for a key apply and why others do not. Use for missing or conflicting rules. Read-only.","annotations":read_annotations,"inputSchema":{"type":"object","properties":{"key":{"type":"string","maxLength":120},"selector":selector},"required":["key"],"additionalProperties":false}},
-        {"name":"suggest_rule","description":"Suggest a lasting preference or verified convention for operator review. Use a kebab-case key and omit one-off instructions and private data. It becomes active only after confirmation. To update a confirmed rule, pass replaces with its ID from get_effective_context and keep its scope. The key can be omitted.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
+        {"name":"suggest_rule","description":"Suggest a lasting preference or verified convention for operator review. Use a kebab-case key and omit one-off instructions and private data. Normally it stays suggested until the developer confirms it; if the developer opted into agent-maintained rules for that scope, new advisory rules (not replacements) are confirmed immediately. To update a confirmed rule, pass replaces with its ID from get_effective_context and keep its scope (the key can be omitted).","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
             "scope":{"type":"string","enum":["project","personal"]},
             "key":{"type":"string","maxLength":120},
             "value":{"type":"string","maxLength":4096},
@@ -140,6 +140,11 @@ pub(super) fn suggestion_reply(result: Result<Value, Error>) -> Value {
     let text = match result {
         Ok(v) => {
             let id = v.get("id").and_then(Value::as_str).unwrap_or("?");
+            if v.get("status").and_then(Value::as_str) == Some("confirmed") {
+                return json!({"content":[{"type":"text","text":format!(
+                    "Added and confirmed rule #{id} under the developer's agent-maintained rules setting. The developer can review or revoke it in Precept."
+                )}],"isError":false});
+            }
             return json!({"content":[{"type":"text","text":format!(
                 "Filed as suggestion #{id}. It is not active: the developer reviews it in Precept. Keep following your current instructions; you may mention the suggestion in your reply."
             )}],"isError":false});
@@ -151,7 +156,7 @@ pub(super) fn suggestion_reply(result: Result<Value, Error>) -> Value {
             "Precept is not accepting suggestions now (writes are off for this daemon run). Do not retry; mention the rule in your reply instead."
         }
         Err(Error::Conflict) => {
-            "This exact rule is already suggested or confirmed. Nothing was filed."
+            "This exact rule is already suggested or confirmed, or an existing confirmed rule already uses this key under agent-maintained rules. Nothing was filed."
         }
         Err(Error::Capacity) => {
             "The suggestion limit is reached for now. Do not file more; mention further rules in your reply."
@@ -159,7 +164,10 @@ pub(super) fn suggestion_reply(result: Result<Value, Error>) -> Value {
         Err(Error::NotFound) => {
             "replaces names no confirmed rule of that scope. Check the id and scope in get_effective_context, or file a new rule without replaces."
         }
-        Err(Error::ScopeMismatch | Error::InvalidRequest | Error::InvalidTransition) => {
+        Err(Error::InvalidTransition) => {
+            "When agent-maintained rules are enabled, you may only add new advisory rules (no hard or verify rules, and no replacements of existing rules)."
+        }
+        Err(Error::ScopeMismatch | Error::InvalidRequest) => {
             "Invalid suggestion: check the key (short, kebab-case), value, tags, applies_to and enforcement."
         }
         Err(_) => {

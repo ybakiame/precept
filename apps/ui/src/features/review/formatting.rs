@@ -33,6 +33,20 @@ pub(super) fn channel_word(locale: Locale, channel: Channel) -> &'static str {
     match channel {
         Channel::Cli => tr(locale, Msg::ChannelCli),
         Channel::Desktop => tr(locale, Msg::ChannelDesktop),
+        Channel::Agent => tr(locale, Msg::ChannelAgent),
+    }
+}
+pub(super) fn switch_label(
+    locale: Locale,
+    switch: precept_ui_core::operator::AgentMaintainSwitch,
+) -> &'static str {
+    match switch {
+        precept_ui_core::operator::AgentMaintainSwitch::ProjectConventions => {
+            tr(locale, Msg::AgentSwitchProjectConventions)
+        }
+        precept_ui_core::operator::AgentMaintainSwitch::PersonalPreferences => {
+            tr(locale, Msg::AgentSwitchPersonalPreferences)
+        }
     }
 }
 /// The displayed preview never reveals the full digest without deliberate

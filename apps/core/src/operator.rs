@@ -89,6 +89,9 @@ pub struct Operator {
     pub channel: Channel,
     pub review_tab: ReviewTab,
     pub queue: Option<ReviewQueue>,
+    /// Active confirmed rules added directly by agents under an enabled
+    /// "Agents maintain ..." switch, newest first.
+    pub agent_confirmed: Option<PreferencePage>,
     pub inspect: Option<ReviewInspect>,
     /// Queue paging cursor; paging is not a stable snapshot.
     pub queue_after_id: i64,

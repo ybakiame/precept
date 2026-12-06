@@ -416,6 +416,7 @@ impl Profiles {
                     "state": state,
                     "agents": !switches.withheld.contains(name),
                     "propose": switches.proposers.contains(name),
+                    "agent_maintain": switches.agent_maintain_projects.contains(name),
                     "gate": switches.gated.contains(name),
                     "builtins": switches.effective_builtins(name),
                     "overrides": switches.builtin_overrides.get(name).cloned().unwrap_or_default(),

@@ -11,7 +11,10 @@ pub use command::{
     BatchDecision, BatchItem, Binding, Command, Expected, ImportItem, MAX_BATCH, Mutation, Receipt,
     RecordVersion, Scope,
 };
-pub use record::{PreferencePage, PreferencePreview, PreferenceRecord, ProfileInfo};
+pub use record::{
+    AgentConfirmation, AgentMaintainSwitch, PreferencePage, PreferencePreview, PreferenceRecord,
+    ProfileInfo,
+};
 pub use review::{
     Channel, DecisionAction, MAX_NOTE, PeerDemotion, ReviewCount, ReviewDecisionRecord,
     ReviewEvidence, ReviewInspect, ReviewQueue, ReviewRelated, ReviewRelation, canonical_note,

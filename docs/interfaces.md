@@ -122,7 +122,16 @@ peers, and an immediate `disable` when `enabled` is false). Duplicate
 `(scope, key)` items in one batch are refused.
 
 Operator-only `profile.review.queue` remains suggested-only, ascending-id and
-bounded paging with a disclosed commit watermark. `profile.review.inspect
+bounded paging with a disclosed commit watermark. Operator-only
+`profile.review.agent_confirmed {scope, after_id}` lists active confirmed rules
+that agents added while an agent-maintain switch was enabled (`agent_confirmation`
+carrying `agent`, optional `session`, `confirmed_at` and `switch`), sorted newest
+first; the CLI/IPC also exposes Operator-only `project.agent_maintain {name,
+enabled}` (`precept project agent-maintain NAME on|off`), `settings.get`
+(`precept settings show`), and `settings.agent_maintain_personal {enabled}`
+(`precept settings agent-maintain-personal on|off`). `Channel::Agent` (`agent`) is
+accepted only inside the daemon's `Command::AgentConfirmPreference` writer path
+and is refused on Operator mutation requests. `profile.review.inspect
 {scope, id, revision}` adds bounded review evidence: `related` and `related_total`
 point to suggested or confirmed records in the same scope with the same key or
 value. A relation is `duplicate` only when key, value, tags and rule options all
@@ -634,11 +643,22 @@ Confirming it demotes the rule it updates. The daemon accepts it only when the
 operator allowed suggestions for the project (`project.propose {name, enabled}`,
 Operator; `precept project suggestions NAME on|off`; off by default, listed as
 `propose` in `project.list`) and a Profile is selected; otherwise
-`Unauthorized` or `Unavailable`, and nothing is queued. The record is created as
-`suggested` with origin `agent` (an untagged one is tagged `agent`; priority 0). The same scope, key and value already suggested
+`Unauthorized` or `Unavailable`, and nothing is queued. By default the record is
+created as `suggested` with origin `agent` (an untagged one is tagged `agent`;
+priority 0). When the operator also turned on the matching opt-in switch
+(`project.agent_maintain` for `scope = project`, or
+`settings.agent_maintain_personal` for `scope = personal`; both off by default,
+not recommended), a **new** **advisory** rule (not `replaces`, no `hard`/`verify`
+enforcement, and not sharing a key with an existing confirmed rule in that
+scope) is created directly `confirmed` (`channel = agent`) with agent, session,
+timestamp and switch provenance (`{"status":"confirmed","id":...,"switch":...}`).
+Hard/verify enforcement or `replaces` under an active maintain switch is refused
+with `InvalidTransition`, an existing confirmed rule on the same key with
+`Conflict`. The same scope, key and value already suggested
 or confirmed is `Conflict`. There is no separate per-run or waiting-queue count
-limit. The tool's reply says the rule is not active until the operator confirms it,
-and whether to retry. Each call is in the activity log as `suggested` with its outcome.
+limit. The tool's reply says whether the rule is confirmed under the opt-in
+setting or waiting as a suggestion, and whether to retry. Each call is in the
+activity log as `suggested` with its outcome.
 
 `explain_rule {key, selector?}` calls agent `context.explain` (also operator
 `context.explain {project, key, selector?}`, CLI `precept explain PROJECT KEY
@@ -1027,7 +1047,7 @@ persists them.
 | --- | --- | --- | --- |
 | `get_effective_context` | optional boolean `include_documents`; optional `selector` object | compatible confirmed preferences, effective repository contracts, explicit resolution status, work-session summaries, memory index and opt-in allowlisted documents | Read-only |
 | `explain_rule` | string `key`; optional `selector` | every rule of the key with outcome and reason | Read-only |
-| `suggest_rule` | `scope`, `key`, `value`, optional `tags`, `applies_to`, `enforcement`, `replaces` | the suggestion's id; never active until confirmed | A `suggested` record, where allowed and writes are on |
+| `suggest_rule` | `scope`, `key`, `value`, optional `tags`, `applies_to`, `enforcement`, `replaces` | the rule's id and status (`suggested`, or `confirmed` when the matching opt-in maintain switch is on) | A `suggested` record, or a new `confirmed` advisory rule with provenance when the matching add-only switch is enabled |
 | `start_session`, `update_work_state`, `close_session`, `get_work_session` | goal (optional with `continues_session`), structured `items` (with `continues`) and `constraints`; `resume_session_id` or `continues_session` with `expected_rev`; ordered single-item `operations` including `claim` (latest per check with `runs`), `decide` (with optional `supersedes`), `constrain` and `unconstrain`; required `expected_rev` for update/close/resume/continue; close `outcome` (`done`/`handover`), `summary`, final `claims` and handover-only `carry_open_items`; session id | `start_session`, `close_session` and `get_work_session` return full session state including `rev`, claims with `level`, `runs` and `currency`, active/superseded decisions, `continues_session`/`continued_by`, `attached`, takeovers; `update_work_state` replies compactly with only `rev`, one line per change and warnings | Daemon-private session record, where allowed; a stale `expected_rev` is `Conflict` |
 | `remember`, `recall`, `reaffirm`, `dispute`, `forget` | kind, title, body and optional ids of the note replaced or attempt resolved; query/kind/`mine`/`since_ms`/`upkeep` or note id alone; note id and optional basis or reason as appropriate | the note(s), index lines, upkeep index (id + reason) or status | Daemon-private project memory, where allowed (`recall` counts recalls; fetch by id and `upkeep` do not; agent `forget` is recoverable for 14 days) |
 

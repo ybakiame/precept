@@ -45,11 +45,16 @@ impl Operator {
         {
             return Some((r, &p.binding));
         }
-        self.queue.as_ref().and_then(|q| {
-            q.records
+        if let Some(q) = &self.queue
+            && let Some(r) = q.records.iter().find(|r| r.id == id)
+        {
+            return Some((r, &q.binding));
+        }
+        self.agent_confirmed.as_ref().and_then(|p| {
+            p.records
                 .iter()
                 .find(|r| r.id == id)
-                .map(|r| (r, &q.binding))
+                .map(|r| (r, &p.binding))
         })
     }
     pub fn record(&self) -> Option<&PreferenceRecord> {
@@ -67,6 +72,7 @@ impl Operator {
     }
     pub(super) fn clear_review_snapshots(&mut self) {
         self.queue = None;
+        self.agent_confirmed = None;
         self.inspect = None;
         self.inspection = None;
         self.queue_after_id = 0;

@@ -141,7 +141,7 @@ pub fn fixture(base: &Path) -> PathBuf {
             1,
         );
         db.execute(
-                "INSERT INTO preferences VALUES(?1,?2,?3,?4,?5,'suggested',?6,1,?7,?7,'agent',?8,'{\"agents\":[],\"languages\":[],\"paths\":[],\"task_tags\":[]}',0,'advisory',1)",
+                "INSERT INTO preferences VALUES(?1,?2,?3,?4,?5,'suggested',?6,1,?7,?7,'agent',?8,'{\"agents\":[],\"languages\":[],\"paths\":[],\"task_tags\":[]}',0,'advisory',1,NULL,NULL,NULL,NULL)",
                 params![
                     pref_id,
                     scope,

@@ -354,4 +354,53 @@ impl Model {
         self.operator.busy = true;
         Some(review)
     }
+
+    /// Prepares and immediately commits a single-action revoke (deprecate) of an
+    /// active agent-confirmed rule from Review.
+    pub fn operator_revoke_agent_confirmed(
+        &mut self,
+        record: &PreferenceRecord,
+        operation_id: &str,
+    ) -> Option<Review> {
+        if self.operator.busy || self.operator.outcome_unknown || !self.operator.open {
+            return None;
+        }
+        if record.status != "confirmed" || record.agent_confirmation.is_none() {
+            return None;
+        }
+        let scope = self.operator_scope()?;
+        if record.scope != scope {
+            return None;
+        }
+        let info = self.operator.info.as_ref()?;
+        if !info.selected {
+            return None;
+        }
+        let binding = info.binding.clone()?;
+        let guard = self.operator_guard()?;
+        let mutation = Mutation {
+            version: 2,
+            binding,
+            operation_id: operation_id.into(),
+            command: Command::DeprecatePreference {
+                id: record.id,
+                scope,
+                proposal_digest: record.proposal_digest.clone(),
+                channel: self.operator.channel,
+                expected: Expected::Revision(record.revision),
+                note: None,
+            },
+        };
+        let review = Review {
+            guard,
+            method: "profile.mutate".into(),
+            params: json!({}),
+            mutation: Some(mutation),
+            record: Some(record.clone()),
+        };
+        self.operator.busy = true;
+        self.operator.receipt = None;
+        self.operator.pending = Some(review.clone());
+        Some(review)
+    }
 }

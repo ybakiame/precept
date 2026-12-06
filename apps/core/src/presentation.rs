@@ -708,6 +708,7 @@ mod display_name_tests {
             state: "ready".into(),
             agents: false,
             propose: false,
+            agent_maintain: false,
             gate: false,
             builtins: Vec::new(),
             overrides: Default::default(),

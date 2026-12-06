@@ -24,6 +24,52 @@ pub(super) fn status_is(model: Signal<Model>, status: &str) -> bool {
         .record()
         .is_some_and(|r| r.status == status)
 }
+pub(super) fn load_agent_confirmed(model: Signal<Model>) {
+    let m = model.get_untracked();
+    if !matches!(m.connection.target, Target::Local | Target::Wsl)
+        || !m.connection.validate()
+        || !m.operator.info.as_ref().is_some_and(|i| i.selected)
+    {
+        return;
+    }
+    let Some(scope) = m.operator_scope() else {
+        return;
+    };
+    let epoch = m.epoch;
+    let global = m.operator.global;
+    crate::features::profile::call(
+        model,
+        "profile.review.agent_confirmed",
+        serde_json::json!({ "scope": scope, "after_id": 0 }),
+        move |_, m, r| {
+            if m.epoch != epoch || m.operator.global != global {
+                return;
+            }
+            if let Ok(v) = r
+                && let Ok(page) =
+                    serde_json::from_value::<precept_ui_core::operator::PreferencePage>(v)
+            {
+                m.operator.agent_confirmed = Some(page);
+            }
+        },
+    );
+}
+pub(super) fn revoke_agent_rule(
+    model: Signal<Model>,
+    record: precept_ui_core::operator::PreferenceRecord,
+) {
+    if !available(model) || !writable(model) {
+        return;
+    }
+    let Ok(id) = precept_ui_client::operator::operation_id() else {
+        return;
+    };
+    let mut request = None;
+    model.update(|m| request = m.operator_revoke_agent_confirmed(&record, &id));
+    if let Some(request) = request {
+        send(model, request);
+    }
+}
 pub(super) fn refresh(model: Signal<Model>, method: &str) {
     let mut request = None;
     model.update(|m| request = m.operator_read(method));
@@ -55,6 +101,7 @@ pub(super) fn send(model: Signal<Model>, request: Review) {
             };
             let mut next = None;
             let mut update_of = None;
+            let mut refresh_agent_confirmed = false;
             model.update(|m| {
                 m.complete_operator(&request, result);
                 // A decision the daemon confirmed with this request's receipt
@@ -62,17 +109,30 @@ pub(super) fn send(model: Signal<Model>, request: Review) {
                 // Review is idle. Saving a suggestion changes nothing agents
                 // receive, and its record opens next for confirmation, which
                 // is fenced to the current snapshot.
-                if request.mutation.as_ref().is_some_and(|w| {
-                    !matches!(
-                        w.command,
-                        Command::SuggestPreference { .. } | Command::RevisePreference { .. }
-                    ) && m
-                        .operator
+                if let Some(w) = request.mutation.as_ref()
+                    && m.operator
                         .receipt
                         .as_ref()
                         .is_some_and(|r| r.operation_id == w.operation_id)
-                }) {
-                    m.context_refresh_due = true;
+                {
+                    if !matches!(
+                        w.command,
+                        Command::SuggestPreference { .. } | Command::RevisePreference { .. }
+                    ) {
+                        m.context_refresh_due = true;
+                    }
+                    if matches!(w.command, Command::DeprecatePreference { .. }) {
+                        m.daemon_settings.loaded_epoch = None;
+                    }
+                    if m.operator.open && m.operator.mode == ReviewMode::Inbox {
+                        refresh_agent_confirmed = true;
+                    }
+                }
+                if request.method == "profile.review.queue"
+                    && m.operator.open
+                    && m.operator.mode == ReviewMode::Inbox
+                {
+                    refresh_agent_confirmed = true;
                 }
                 next = m.operator.follow_up.take();
                 // An inspected suggestion that would replace a confirmed
@@ -86,6 +146,9 @@ pub(super) fn send(model: Signal<Model>, request: Review) {
                     update_of = Some((i.record.scope.clone(), peer.id));
                 }
             });
+            if refresh_agent_confirmed {
+                load_agent_confirmed(model);
+            }
             if let Some((scope, id)) = update_of {
                 fetch_update_of(model, scope, id);
             }

@@ -324,3 +324,45 @@ fn decisions_require_current_exact_inspection_and_failed_prepare_cancels() {
         );
     }
 }
+
+#[test]
+fn operator_revoke_agent_confirmed_builds_one_action_deprecate() {
+    use crate::operator::{AgentConfirmation, AgentMaintainSwitch};
+
+    let mut m = model();
+    m.operator.channel = Channel::Desktop;
+    let mut r = m.operator.page.as_ref().unwrap().records[0].clone();
+    r.status = "confirmed".into();
+    r.revision = 2;
+    r.agent_confirmation = Some(AgentConfirmation {
+        agent: "claude".into(),
+        session: Some("sess-1".into()),
+        confirmed_at: "2026-12-06T00:00:00Z".into(),
+        switch: AgentMaintainSwitch::ProjectConventions,
+    });
+
+    let review = m
+        .operator_revoke_agent_confirmed(&r, "op-revoke-1")
+        .expect("revoke builds one-action DeprecatePreference");
+    assert_eq!(review.method, "profile.mutate");
+    let mutation = review.mutation.expect("mutation");
+    assert_eq!(mutation.operation_id, "op-revoke-1");
+    assert!(matches!(
+        mutation.command,
+        Command::DeprecatePreference { id, channel: Channel::Desktop, expected: Expected::Revision(2), .. }
+        if id == r.id
+    ));
+    assert!(m.operator.pending.is_some());
+    assert!(m.operator.busy);
+
+    // Suggested or non-agent-confirmed records cannot use one-action revoke.
+    let mut plain_confirmed = r.clone();
+    plain_confirmed.agent_confirmation = None;
+    let mut idle = model();
+    assert!(
+        idle.operator_revoke_agent_confirmed(&plain_confirmed, "op-2")
+            .is_none()
+    );
+    r.status = "suggested".into();
+    assert!(idle.operator_revoke_agent_confirmed(&r, "op-3").is_none());
+}

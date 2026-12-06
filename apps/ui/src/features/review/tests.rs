@@ -39,6 +39,7 @@ fn record(id: i64, status: &str, revision: i64) -> PreferenceRecord {
         )),
         created_at: "2026-01-01T00:00:00Z".into(),
         updated_at: "2026-01-01T00:00:00Z".into(),
+        agent_confirmation: None,
     }
 }
 fn observe_inspect(m: &mut Model) {
@@ -836,4 +837,55 @@ fn closing_the_surface_with_the_rule_editor_open_does_not_panic() {
     std::panic::set_hook(previous);
     let panics = panics.lock().unwrap();
     assert!(panics.is_empty(), "{panics:?}");
+}
+
+#[component]
+fn AgentConfirmedConsole() -> impl IntoElement {
+    let mut m = queue_model();
+    m.operator.queue = Some(ReviewQueue {
+        binding: binding(),
+        records: vec![],
+        next_after_id: None,
+        commit_sequence: 4,
+    });
+    let mut ac = record(19, "confirmed", 2);
+    ac.agent_confirmation = Some(precept_ui_core::operator::AgentConfirmation {
+        agent: "claude".into(),
+        session: Some("sess-9".into()),
+        confirmed_at: "2026-12-06T00:00:00Z".into(),
+        switch: precept_ui_core::operator::AgentMaintainSwitch::PersonalPreferences,
+    });
+    m.operator.agent_confirmed = Some(PreferencePage {
+        binding: binding(),
+        records: vec![ac.clone()],
+        next_after_id: None,
+    });
+    m.operator.selected_id = Some(ac.id);
+    m.operator.inspect = Some(ReviewInspect {
+        binding: binding(),
+        commit_sequence: 6,
+        record: ac,
+        decisions: vec![],
+        peer_demotions: vec![],
+        peer_demotion_total: 0,
+        related: vec![],
+        related_total: 0,
+        evidence: None,
+    });
+    m.operator.inspect_revision = 2;
+    let model = signal(m);
+    nsh_core::element::desktop::window()
+        .id("main")
+        .content(move || panel(model))
+        .into_element()
+}
+
+#[test]
+fn agent_confirmed_rules_disclose_provenance_and_one_action_revoke() {
+    let mut app = start::<AgentConfirmedConsole>();
+    app.wait_for("Agent-confirmed rules (1)").unwrap();
+    app.wait_for("Agent-confirmed").unwrap();
+    app.wait_for("Revoke").unwrap();
+    app.wait_for("id:review.revoke").unwrap();
+    assert!(app.screen().shows("Agent confirmation"));
 }

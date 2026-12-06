@@ -123,15 +123,58 @@ impl Request {
                 }
                 (expected, Some(scope))
             }
+            Command::AgentConfirmPreference {
+                scope,
+                key,
+                value,
+                tags,
+                rule,
+                agent,
+                session,
+                switch,
+            } => {
+                use precept_core::operator::{AgentMaintainSwitch, Enforcement};
+                let scope_ok = matches!(
+                    (scope, switch),
+                    (
+                        Scope::Project { .. },
+                        AgentMaintainSwitch::ProjectConventions
+                    ) | (Scope::Global, AgentMaintainSwitch::PersonalPreferences)
+                );
+                let agent_ok = !agent.is_empty()
+                    && agent.trim() == agent
+                    && agent.chars().count() <= 64
+                    && !agent.chars().any(char::is_control);
+                let session_ok = session.as_deref().is_none_or(|s| {
+                    !s.is_empty()
+                        && s.len() <= 32
+                        && s.bytes()
+                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                });
+                if !scope_ok
+                    || !text(key, 120, true)
+                    || !text(value, 4096, true)
+                    || !precept_core::operator::tags_canonical(tags)
+                    || !rule.valid()
+                    || rule.enforcement != Enforcement::Advisory
+                    || !agent_ok
+                    || !session_ok
+                {
+                    return Err(Error::InvalidCommand);
+                }
+                (&Expected::Absent, Some(scope))
+            }
             Command::AuthorPreference {
                 scope,
                 key,
                 value,
                 tags,
                 rule,
+                channel,
                 ..
             } => {
-                if !text(key, 120, true)
+                if *channel == precept_core::operator::Channel::Agent
+                    || !text(key, 120, true)
                     || !text(value, 4096, true)
                     || !precept_core::operator::tags_canonical(tags)
                     || !rule.valid()
@@ -143,10 +186,14 @@ impl Request {
             Command::SetPreferenceEnabled {
                 id,
                 scope,
+                channel,
                 expected,
                 ..
             } => {
-                if *id <= 0 || !matches!(expected, Expected::Revision(n) if *n>0) {
+                if *channel == precept_core::operator::Channel::Agent
+                    || *id <= 0
+                    || !matches!(expected, Expected::Revision(n) if *n>0)
+                {
                     return Err(Error::InvalidCommand);
                 }
                 (expected, Some(scope))
@@ -155,6 +202,7 @@ impl Request {
                 id,
                 scope,
                 proposal_digest,
+                channel,
                 expected,
                 ..
             }
@@ -162,6 +210,7 @@ impl Request {
                 id,
                 scope,
                 proposal_digest,
+                channel,
                 expected,
                 ..
             }
@@ -169,6 +218,7 @@ impl Request {
                 id,
                 scope,
                 proposal_digest,
+                channel,
                 expected,
                 ..
             }
@@ -176,10 +226,11 @@ impl Request {
                 id,
                 scope,
                 proposal_digest,
+                channel,
                 expected,
-                ..
             } => {
-                if *id <= 0
+                if *channel == precept_core::operator::Channel::Agent
+                    || *id <= 0
                     || !digest(proposal_digest)
                     || !matches!(expected, Expected::Revision(n) if *n>0)
                 {
@@ -195,10 +246,12 @@ impl Request {
                 value,
                 tags,
                 rule,
+                channel,
                 expected,
                 ..
             } => {
-                if *id <= 0
+                if *channel == precept_core::operator::Channel::Agent
+                    || *id <= 0
                     || !digest(proposal_digest)
                     || !matches!(expected, Expected::Revision(n) if *n>0)
                     || !text(key, 120, true)
@@ -210,9 +263,10 @@ impl Request {
                 }
                 (expected, Some(scope))
             }
-            Command::ImportBatch { items, .. } => {
+            Command::ImportBatch { items, channel, .. } => {
                 let mut keys = std::collections::BTreeSet::new();
-                if items.is_empty()
+                if *channel == precept_core::operator::Channel::Agent
+                    || items.is_empty()
                     || items.len() > precept_core::operator::MAX_BATCH
                     || items.iter().any(|i| {
                         !text(&i.key, 120, true)
@@ -227,9 +281,10 @@ impl Request {
                 }
                 (&Expected::Absent, Some(&items[0].scope))
             }
-            Command::DecideBatch { items, .. } => {
+            Command::DecideBatch { items, channel, .. } => {
                 let mut ids = std::collections::BTreeSet::new();
-                if items.is_empty()
+                if *channel == precept_core::operator::Channel::Agent
+                    || items.is_empty()
                     || items.len() > precept_core::operator::MAX_BATCH
                     || items.iter().any(|i| {
                         i.id <= 0
@@ -248,11 +303,12 @@ impl Request {
                 bundle_digest,
                 device_id,
                 expected_commit,
-                channel: _,
+                channel,
                 changes,
             } => {
                 let mut keys = std::collections::BTreeSet::new();
-                if !hex(bundle_id)
+                if *channel == precept_core::operator::Channel::Agent
+                    || !hex(bundle_id)
                     || !digest(bundle_digest)
                     || !hex(device_id)
                     || *expected_commit < 0

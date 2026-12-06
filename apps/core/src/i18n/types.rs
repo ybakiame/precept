@@ -405,4 +405,15 @@ msg_keys! {
     DistributionDefault, DistributionNoDaemon, DistributionDaemon,
     StateAnswering, StateAnsweringMs, // Rules
     RulesFilterTags, RulesNoTags, BuiltinEnabledByDefault, BuiltinEnabledByProject,
+    // Agent-maintained rules
+    ChannelAgent, AgentConfirmedBadge, AgentConfirmedHeading, AgentConfirmedHelp,
+    AgentConfirmedRevoke, AgentConfirmedProvenance, AgentConfirmedProvenanceSession,
+    AgentSwitchProjectConventions, AgentSwitchPersonalPreferences,
+    AgentTrustHeading, AgentMaintainPersonalTitle, AgentMaintainPersonalHelp,
+    AgentMaintainProjectTitle, AgentMaintainProjectHelp, AgentMaintainRequiresPropose,
+    AgentMaintainNotRecommended, AgentMaintainCount,
+    ToastAgentMaintainPersonalOn, ToastAgentMaintainPersonalOff,
+    ToastAgentMaintainProjectOn, ToastAgentMaintainProjectOff,
+    ToastAgentRuleRevoked, AgentConfirmedMetaTitle, AgentConfirmedMetaBody,
+    AgentConfirmedSessionLabel,
 }

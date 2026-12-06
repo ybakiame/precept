@@ -20,10 +20,13 @@ impl Profiles {
             }
             let raw = serde_json::to_vec(&params).map_err(|_| Error::InvalidRequest)?;
             let request = precept_write::Request::from_json(&raw).map_err(storage_error)?;
-            // These change daemon state too: only their own methods send them.
+            // These change daemon state or are daemon-internal: only their own
+            // methods or paths execute them.
             if matches!(
                 request.command,
-                Command::ApplyPersonalSync { .. } | Command::RelocateProject { .. }
+                Command::ApplyPersonalSync { .. }
+                    | Command::RelocateProject { .. }
+                    | Command::AgentConfirmPreference { .. }
             ) {
                 return Err(Error::InvalidRequest);
             }
@@ -41,7 +44,9 @@ impl Profiles {
                     }
                     Some(name)
                 }
-                Command::ApplyPersonalSync { .. } | Command::RelocateProject { .. } => None,
+                Command::ApplyPersonalSync { .. }
+                | Command::RelocateProject { .. }
+                | Command::AgentConfirmPreference { .. } => None,
                 // Every item's project must be served; the first is the one
                 // whose root is rechecked at admission.
                 Command::DecideBatch { .. } | Command::ImportBatch { .. } => {
@@ -187,6 +192,15 @@ impl Profiles {
         if method == "project.propose" {
             return self.set_propose(params);
         }
+        if method == "project.agent_maintain" {
+            return self.set_agent_maintain(params);
+        }
+        if method == "settings.get" {
+            return self.settings_get(params);
+        }
+        if method == "settings.agent_maintain_personal" {
+            return self.set_agent_maintain_personal(params);
+        }
         if method == "project.label" {
             return self.set_label(params);
         }
@@ -202,6 +216,7 @@ impl Profiles {
                 | "profile.preferences.get"
                 | "profile.review.queue"
                 | "profile.review.count"
+                | "profile.review.agent_confirmed"
                 | "profile.review.inspect"
         ) {
             let (store, roots) = self.read()?;
@@ -267,6 +282,18 @@ impl Profiles {
                     serde_json::to_value(
                         store
                             .operator_review_count(&p.scope)
+                            .map_err(|_| Error::Unavailable)?,
+                    )
+                }
+                "profile.review.agent_confirmed" => {
+                    let p: PreferenceList = crate::decode(params)?;
+                    if p.after_id < 0 {
+                        return Err(Error::InvalidRequest);
+                    }
+                    check_scope(&p.scope)?;
+                    serde_json::to_value(
+                        store
+                            .operator_agent_confirmed(&p.scope, p.after_id)
                             .map_err(|_| Error::Unavailable)?,
                     )
                 }

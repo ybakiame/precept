@@ -176,6 +176,10 @@ impl Service {
             entry.body.clone(),
             tags,
             Default::default(),
+            false,
+            "memory-promotion".to_owned(),
+            None,
+            false,
         );
         let rule = match filed {
             Ok(v) => v["id"].as_str().map(str::to_owned).unwrap_or_default(),

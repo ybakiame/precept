@@ -57,6 +57,7 @@ fn channel_name(channel: precept_core::operator::Channel) -> &'static str {
     match channel {
         precept_core::operator::Channel::Cli => "cli",
         precept_core::operator::Channel::Desktop => "desktop",
+        precept_core::operator::Channel::Agent => "agent",
     }
 }
 fn check_project(db: &Connection, name: &str) -> Result<()> {
@@ -734,6 +735,87 @@ fn mutate(
                 &mut next_review_id,
                 *channel,
             )?;
+        }
+        Command::AgentConfirmPreference {
+            scope: requested,
+            key,
+            value,
+            tags,
+            rule,
+            agent,
+            session,
+            switch,
+        } => {
+            let (want_scope, want_project) = scope(requested);
+            if let Some(p) = want_project {
+                check_project(db, p)?
+            }
+            // Add-only: never overwrite or demote an existing confirmed rule.
+            if db
+                .query_row(
+                    "SELECT 1 FROM preferences WHERE scope=?1 AND project IS ?2 AND pref_key=?3 AND status='confirmed'",
+                    params![want_scope, want_project, key],
+                    |_| Ok(()),
+                )
+                .optional()
+                .map_err(crate::sql_error)?
+                .is_some()
+            {
+                return Err(Error::Conflict);
+            }
+            let next = next_revision(allocated)?;
+            let digest = precept_core::operator::proposal_digest(
+                requested,
+                want_project,
+                key,
+                value,
+                precept_core::operator::Origin::Agent,
+                tags,
+                rule,
+            );
+            db.execute(
+                "INSERT INTO preferences(id,scope,project,pref_key,value,status,tags,revision,created_at,updated_at,origin,proposal_digest,applies_to,priority,enforcement,enabled,agent_confirmed_by,agent_confirmed_session,agent_confirmed_at,agent_confirmed_switch) VALUES(?1,?2,?3,?4,?5,'confirmed',?6,2,?7,?7,'agent',?8,?9,?10,'advisory',1,?11,?12,?7,?13)",
+                params![
+                    allocated,
+                    want_scope,
+                    want_project,
+                    key,
+                    value,
+                    precept_core::operator::tags_json(tags),
+                    now,
+                    digest.to_vec(),
+                    rule.applies_to.json(),
+                    rule.priority,
+                    agent,
+                    session.as_deref(),
+                    switch.as_str(),
+                ],
+            )
+            .map_err(crate::sql_error)?;
+            db.execute(
+                "UPDATE acp_profile SET next_preference_id=?1 WHERE singleton=1",
+                [next],
+            )
+            .map_err(crate::sql_error)?;
+            db.execute(
+                "INSERT INTO acp_review_decisions(id,scope,project,preference_id,action,from_revision,to_revision,proposal_digest,receipt_commit_sequence,channel,decided_at) VALUES(?1,?2,?3,?4,'confirm',1,2,?5,?6,'agent',?7)",
+                params![
+                    next_review_id,
+                    want_scope,
+                    want_project,
+                    allocated,
+                    digest.to_vec(),
+                    sequence,
+                    now
+                ],
+            )
+            .map_err(crate::sql_error)?;
+            db.execute(
+                "UPDATE acp_profile SET next_review_id=?1 WHERE singleton=1",
+                [next_review_id.checked_add(1).ok_or(Error::Capacity)?],
+            )
+            .map_err(crate::sql_error)?;
+            versions.insert(pref_key(allocated), (2, false));
         }
         Command::AuthorPreference {
             scope: requested,

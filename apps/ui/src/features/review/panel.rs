@@ -409,6 +409,23 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
             }
         });
     });
+    let agent_confirmed_trigger = computed(move || {
+        let m = model.get();
+        let o = &m.operator;
+        (
+            o.open && o.mode == ReviewMode::Inbox,
+            o.global,
+            o.info.as_ref().is_some_and(|i| i.selected),
+            m.epoch,
+            m.phase == precept_ui_core::Phase::Loading,
+        )
+    });
+    effect(move || {
+        let (inbox, _, selected, _, loading) = agent_confirmed_trigger.get();
+        if inbox && selected && !loading {
+            untracked(|| super::actions::load_agent_confirmed(model));
+        }
+    });
     // The native modals belong to the visible workspace root, never to the
     // clipped/scrolled document that may place its insertion point off-screen.
     view()

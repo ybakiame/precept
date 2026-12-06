@@ -7,6 +7,8 @@ pub enum Channel {
     #[default]
     Cli,
     Desktop,
+    /// Daemon-confirmed under an explicit "Agents maintain ..." operator switch.
+    Agent,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,6 +85,8 @@ pub struct ReviewCount {
     pub binding: Binding,
     pub commit_sequence: i64,
     pub suggested: i64,
+    #[serde(default)]
+    pub agent_confirmed: i64,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]

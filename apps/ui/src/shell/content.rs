@@ -48,6 +48,7 @@ fn workspace_shell(model: Signal<Model>, filter_ref: ElementRef) -> impl IntoEle
     profile::watch(model);
     profile::watch_count(model);
     agents::watch(model);
+    settings::watch(model);
     sessions::watch(model);
     memory::watch(model);
     assess::watch(model);
