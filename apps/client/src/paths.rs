@@ -34,7 +34,6 @@ fn unix_config(xdg_config_home: Option<PathBuf>, home: Option<PathBuf>) -> Optio
 }
 
 #[cfg(unix)]
-#[cfg(unix)]
 fn unix_user_unit_dir(xdg_config_home: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
     xdg_config_home
         .filter(|path| path.is_absolute())
@@ -43,17 +42,6 @@ fn unix_user_unit_dir(xdg_config_home: Option<PathBuf>, home: Option<PathBuf>) -
                 .map(|path| path.join(".config"))
         })
         .map(|path| path.join("systemd/user"))
-}
-
-#[cfg(unix)]
-fn unix_state(xdg_state_home: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
-    let base = xdg_state_home
-        .filter(|path| path.is_absolute())
-        .or_else(|| {
-            home.filter(|path| path.is_absolute())
-                .map(|path| path.join(".local/state"))
-        });
-    app_dir(base)
 }
 
 pub(crate) fn config_dir() -> Option<PathBuf> {
@@ -72,15 +60,9 @@ pub(crate) fn user_unit_dir() -> Option<PathBuf> {
     unix_user_unit_dir(env_path("XDG_CONFIG_HOME"), env_path("HOME"))
 }
 
+/// The daemon's state directory, shared with every Precept binary.
 pub(crate) fn state_dir() -> Option<PathBuf> {
-    #[cfg(windows)]
-    {
-        windows_dir(env_path("LOCALAPPDATA"), "state")
-    }
-    #[cfg(unix)]
-    {
-        unix_state(env_path("XDG_STATE_HOME"), env_path("HOME"))
-    }
+    precept_ipc::defaults::state_dir()
 }
 
 #[cfg(test)]
@@ -95,15 +77,11 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn windows_separates_config_and_state_under_the_app_directory() {
+    fn windows_config_lives_under_the_app_directory() {
         let base = std::env::temp_dir();
         let root = base.join(APP_DIR);
-        assert_eq!(
-            windows_dir(Some(base.clone()), "config"),
-            Some(root.join("config"))
-        );
-        assert_eq!(windows_dir(Some(base), "state"), Some(root.join("state")));
-        assert_eq!(windows_dir(Some(PathBuf::from("relative")), "state"), None);
+        assert_eq!(windows_dir(Some(base), "config"), Some(root.join("config")));
+        assert_eq!(windows_dir(Some(PathBuf::from("relative")), "config"), None);
     }
 
     #[cfg(unix)]
@@ -145,29 +123,5 @@ mod tests {
             unix_user_unit_dir(None, Some(PathBuf::from("relative"))),
             None
         );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn unix_state_prefers_xdg_and_falls_back_to_home() {
-        assert_eq!(
-            unix_state(
-                Some(PathBuf::from("/xdg/state")),
-                Some(PathBuf::from("/home/u"))
-            ),
-            Some(PathBuf::from("/xdg/state/precept"))
-        );
-        assert_eq!(
-            unix_state(None, Some(PathBuf::from("/home/u"))),
-            Some(PathBuf::from("/home/u/.local/state/precept"))
-        );
-        assert_eq!(
-            unix_state(
-                Some(PathBuf::from("relative")),
-                Some(PathBuf::from("/home/u"))
-            ),
-            Some(PathBuf::from("/home/u/.local/state/precept"))
-        );
-        assert_eq!(unix_state(Some(PathBuf::from("relative")), None), None);
     }
 }

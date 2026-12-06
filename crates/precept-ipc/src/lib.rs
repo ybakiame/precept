@@ -10,6 +10,7 @@ use std::{
 };
 use subtle::ConstantTimeEq;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+pub mod defaults;
 pub mod operator;
 pub mod peer;
 pub mod transport;
@@ -55,12 +56,27 @@ impl std::fmt::Display for Error {
 }
 impl std::error::Error for Error {}
 pub type Result<T> = std::result::Result<T, Error>;
+/// Where a daemon listens. Both coordinates default to this user's
+/// conventional runtime ([`defaults`]); a runtime directory given explicitly
+/// needs its endpoint too.
 #[derive(Clone, Args)]
 pub struct Location {
-    #[arg(long)]
+    /// The daemon's private runtime directory [default: `runtime` in this
+    /// user's Precept state directory].
+    #[arg(long, default_value_os_t = defaults::runtime_dir(), hide_default_value = true, requires = "endpoint")]
     pub runtime_dir: PathBuf,
-    #[arg(long)]
+    /// The daemon's endpoint [default: `control.sock` in the default runtime
+    /// directory; the named pipe `precept` on Windows].
+    #[arg(long, default_value_t = defaults::endpoint(), hide_default_value = true)]
     pub endpoint: String,
+}
+impl Default for Location {
+    fn default() -> Self {
+        Self {
+            runtime_dir: defaults::runtime_dir(),
+            endpoint: defaults::endpoint(),
+        }
+    }
 }
 impl Location {
     pub fn root(&self) -> Result<PathBuf> {

@@ -2,8 +2,14 @@
 
 ## Native local operator
 
-`precept` talks to an explicitly addressed native daemon through authenticated
-IPC v2. It supports Profile info, exact scoped Preference previews and typed
+`precept` talks to a native daemon through authenticated IPC v2. Every binary
+(`preceptd`, `precept`, `precept-mcp`, `precept-hook`) addresses the daemon
+with `--runtime-dir` and `--endpoint`, which default to this user's
+conventional runtime: `$XDG_STATE_HOME/precept/runtime` (default
+`~/.local/state/precept/runtime`) with `control.sock` in it on Unix, and
+`%LOCALAPPDATA%/precept/state/runtime` with the named pipe `precept` on
+Windows; the Desktop checks the same place. An explicit `--runtime-dir` needs
+its `--endpoint` too. It supports Profile info, exact scoped Preference previews and typed
 mutations. Use its command help for current syntax. The daemon serves one Profile,
 `profile.sqlite3` in its `--state-dir` unless `--profile PATH` names another: it
 creates the file when absent and selects it at start, holding its write owner for
@@ -28,8 +34,7 @@ a cooperative gate achieved enforcement. Its final `context.get` is the first
 useful-context check; the result distinguishes configured gate state from any
 enforcement claim.
 
-`precept --runtime-dir R --endpoint E doctor [--project NAME] [--json]` checks an
-explicit installation without changing it. It never starts the daemon, creates or
+`precept doctor [--project NAME] [--json]` checks an installation without changing it. It never starts the daemon, creates or
 selects a Profile, enables writes, registers a project, repairs an integration or
 writes a report. JSON output is `format: precept-doctor`, version 1, with a redacted
 summary and checks carrying stable `id`, `status`, `reason` and `remediation`

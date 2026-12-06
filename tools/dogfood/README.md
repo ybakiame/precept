@@ -81,8 +81,7 @@ installed manifest, and keeps unknown files.
 
 Status and logs: `systemctl --user status preceptd`, `journalctl --user -u preceptd`.
 Agent activity (did a configured MCP client start `precept-mcp` and read?): Agents →
-**Recent agent activity** in the Desktop, or `precept --runtime-dir $R --endpoint
-$R/control.sock activity --project NAME`. It is kept in daemon memory since the
+**Recent agent activity** in the Desktop, or `precept activity --project NAME`. It is kept in daemon memory since the
 last start, by count only. `precept-mcp` also writes one line per failure to stderr,
 which the MCP client shows in its own server log.
 Stop is SIGTERM (graceful: capabilities removed, lease released).

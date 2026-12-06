@@ -214,6 +214,32 @@ fn stdout(output: &std::process::Output) -> Value {
     })
 }
 
+/// Without location arguments `precept` reaches the daemon at this user's
+/// default runtime (the fixture's daemon listens there on Unix).
+#[cfg(unix)]
+#[test]
+fn precept_reaches_the_daemon_at_the_default_runtime_without_location_arguments() {
+    let fixture = Fixture::new();
+    let output = Command::new(env!("CARGO_BIN_EXE_precept"))
+        .arg("health")
+        .env("HOME", &fixture.home)
+        .env_remove("XDG_STATE_HOME")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let health: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(health["ready"], true);
+    // An explicit runtime directory needs its endpoint too.
+    let output = Command::new(env!("CARGO_BIN_EXE_precept"))
+        .arg("--runtime-dir")
+        .arg(&fixture.location.runtime_dir)
+        .arg("health")
+        .env("HOME", &fixture.home)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+}
+
 #[test]
 fn doctor_json_reports_real_daemon_layers_without_echoing_private_paths() {
     let fixture = Fixture::new();

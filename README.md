@@ -119,13 +119,13 @@ cargo build --manifest-path apps/Cargo.toml --workspace \
 
 ## Operator CLI
 
-With an explicitly started daemon and its `--runtime-dir` / `--endpoint` arguments,
-`precept setup --plan` previews first activation without changing anything, and
+With the daemon running (the Desktop starts it, or the packaged user service),
+`precept` reaches it at this user's default runtime; `--runtime-dir` and
+`--endpoint` address another one. `precept setup --plan` previews first activation without changing anything, and
 `precept setup` asks before each Profile, project, access or integration change.
 Use `precept setup --help` for
 the available choices.
 
-With the daemon already addressed by `--runtime-dir` and `--endpoint`,
 `precept doctor --json` reports redacted, read-only installation diagnostics. Add
 `--project NAME` to check a bound project. Exit codes are 0 (ok), 1 (attention), 2
 (problem) and 3 (incomplete); it never starts the daemon or changes state. The

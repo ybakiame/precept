@@ -74,13 +74,9 @@ mod host {
         let user = std::env::var("USER")
             .or_else(|_| std::env::var("LOGNAME"))
             .unwrap_or_default();
-        let state = crate::paths::state_dir().unwrap_or_default();
-        let runtime = state.join("runtime");
-        let endpoint = runtime.join("control.sock");
-        let location = precept_ipc::Location {
-            runtime_dir: runtime.clone(),
-            endpoint: endpoint.to_string_lossy().into_owned(),
-        };
+        let location = precept_ipc::Location::default();
+        let runtime = location.runtime_dir.clone();
+        let endpoint = PathBuf::from(&location.endpoint);
         let daemon = if std::fs::symlink_metadata(&endpoint).is_err() {
             DaemonStatus::NotRunning
         } else {
@@ -167,14 +163,14 @@ mod host {
             std::fs::create_dir_all(parent).map_err(|_| LOCAL_START_FAILED)?;
         }
         precept_ipc::transport::private_dir(&state, true).map_err(|_| LOCAL_START_FAILED)?;
-        let runtime = state.join("runtime");
+        let location = precept_ipc::Location::default();
         let mut child = std::process::Command::new(executable)
             .arg("--state-dir")
             .arg(&state)
             .arg("--runtime-dir")
-            .arg(&runtime)
+            .arg(&location.runtime_dir)
             .arg("--endpoint")
-            .arg(runtime.join("control.sock"))
+            .arg(&location.endpoint)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -203,7 +199,7 @@ mod windows_host {
     use precept_ui_core::connection::{DISCOVERY_VERSION, DaemonStatus, RELEASE};
     use std::path::PathBuf;
 
-    const ENDPOINT: &str = "precept";
+    const ENDPOINT: &str = precept_ipc::defaults::WINDOWS_ENDPOINT;
 
     fn executable() -> Option<PathBuf> {
         let path = std::env::current_exe().ok()?.parent()?.join("preceptd.exe");
