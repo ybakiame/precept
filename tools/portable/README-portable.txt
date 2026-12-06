@@ -60,7 +60,7 @@ Start (replace placeholders; use synthetic data for this prototype)
 Start the daemon in its own console. It creates only its owned state, runtime and
 credentials, and its Profile (profile.sqlite3 in its state directory) on first start;
 it never replaces an existing file. Add projects (Git repository roots in your home)
-in the Desktop's Workspaces page or with precept project check|add|remove.
+in the Desktop's Projects page or with precept project check|add|remove.
 In a second console:
  .\bin\precept.exe --runtime-dir <same-runtime> --endpoint <same-name> health
  .\bin\precept.exe --runtime-dir <same-runtime> --endpoint <same-name> profile info

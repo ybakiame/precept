@@ -301,7 +301,7 @@ pub fn Gallery() -> impl IntoElement {
             guide_step(
                 model,
                 3,
-                || "Workspace".into(),
+                || "Project".into(),
                 || "Complete Profile first.".into(),
             )
             .selected(move || guide_place.get() == 2)

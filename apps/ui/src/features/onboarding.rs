@@ -654,17 +654,17 @@ mod tests {
         let mut app = nsh_testing::Headless::start(cfg).unwrap();
         app.wait_for("Connect to your daemon").unwrap();
         app.press("Continue").unwrap();
-        app.wait_for("Choose your private Profile").unwrap();
+        app.wait_for("Your private Profile").unwrap();
         app.press("Back").unwrap();
         app.wait_for("Connect to your daemon").unwrap();
         app.press("Continue").unwrap();
-        app.wait_for("Choose your private Profile").unwrap();
+        app.wait_for("Your private Profile").unwrap();
         app.press("Continue").unwrap();
-        app.wait_for("Add your first workspace").unwrap();
+        app.wait_for("Add your first project").unwrap();
         app.press("Continue").unwrap();
         app.wait_for("Connect an agent when you are ready").unwrap();
         app.press("Finish setup").unwrap();
-        app.wait_for("Your workspace is ready").unwrap();
+        app.wait_for("Your project is ready").unwrap();
         app.press("Open Dashboard").unwrap();
         app.wait_for("What agents receive in alpha").unwrap();
     }
@@ -688,7 +688,7 @@ mod tests {
         assert_eq!(app.screen().count("id:guide.back").unwrap(), 0);
         let _ = app.press("Continue");
         app.wait_for("Connect to your daemon").unwrap();
-        assert!(!app.screen().shows("Choose your private Profile"));
+        assert!(!app.screen().shows("Your private Profile"));
     }
 
     #[test]
@@ -698,10 +698,10 @@ mod tests {
         let mut app = nsh_testing::Headless::start(cfg).unwrap();
         app.wait_for("Connect to your daemon").unwrap();
         let _ = app.press("Profile");
-        assert!(!app.screen().shows("Choose your private Profile"));
+        assert!(!app.screen().shows("Your private Profile"));
         app.wait_for("3 of 3 required steps done").unwrap();
         app.press("Profile").unwrap();
-        app.wait_for("Choose your private Profile").unwrap();
+        app.wait_for("Your private Profile").unwrap();
     }
 
     #[test]
@@ -711,7 +711,7 @@ mod tests {
         let mut app = nsh_testing::Headless::start(cfg).unwrap();
         app.wait_for("Connect to your daemon").unwrap();
         app.press("Continue").unwrap();
-        app.wait_for("Choose your private Profile").unwrap();
+        app.wait_for("Your private Profile").unwrap();
         app.press("Back").unwrap();
         app.wait_for("Connect to your daemon").unwrap();
     }
@@ -732,7 +732,7 @@ mod tests {
         let mut app = nsh_testing::Headless::start(cfg).unwrap();
         app.wait_for("Connect an agent when you are ready").unwrap();
         let _ = app.press("Finish setup");
-        assert!(!app.screen().shows("Your workspace is ready"));
+        assert!(!app.screen().shows("Your project is ready"));
         app.wait_until(
             "agent sharing enabled",
             std::time::Duration::from_secs(5),
@@ -744,7 +744,7 @@ mod tests {
         )
         .unwrap();
         app.press("Finish setup").unwrap();
-        app.wait_for("Your workspace is ready").unwrap();
+        app.wait_for("Your project is ready").unwrap();
     }
 
     #[test]
@@ -793,7 +793,7 @@ mod tests {
             app.wait_for(id).unwrap();
         }
         app.press("id:guide.step.profile").unwrap();
-        app.wait_for("Choose your private Profile").unwrap();
+        app.wait_for("Your private Profile").unwrap();
         app.wait_for("id:guide.back").unwrap();
 
         let mut cfg = EngineConfig::new(Root::of::<ChineseGuide>());
@@ -801,7 +801,7 @@ mod tests {
         let mut app = nsh_testing::Headless::start(cfg).unwrap();
         app.wait_for("设置 Precept").unwrap();
         app.press("id:guide.step.profile").unwrap();
-        app.wait_for("选择私有 Profile").unwrap();
+        app.wait_for("你的私有 Profile").unwrap();
         for id in ["id:guide.step.profile", "id:guide.back", "id:guide.primary"] {
             let bounds = app.screen().layout(id).unwrap().unwrap().bounds;
             assert!(bounds.origin.x.0 >= 0.0, "{id}: {bounds:?}");

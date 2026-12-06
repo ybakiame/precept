@@ -59,21 +59,21 @@ Tasks, by how often they happen:
 | 2 | Review a suggestion and confirm or reject the exact record | Review | The sidebar, Dashboard, toast |
 | 3 | See why a rule reaches agents or not; add a preference (saved as a suggestion) | Rules (`Effective`, `Personal`, `Project conventions`) | The sidebar, Dashboard |
 | 4 | Resume an agent's work session | Activity → Sessions | Sidebar, Dashboard |
-| 5 | Share a project with an agent (copy its MCP line) | Agents (under Set up, after Workspaces) | Sidebar, Dashboard |
-| 6 | First-time setup: connection, Profile, one workspace, optional agent access | Independent launch guide; Runtime checks remains the reusable setup surface | First launch, Dashboard attention list, Runtime checks |
+| 5 | Share a project with an agent (copy its MCP line) | Agents (under Set up, after Projects) | Sidebar, Dashboard |
+| 6 | First-time setup: connection, Profile, one project, optional agent access | Independent launch guide; Runtime checks remains the reusable setup surface | First launch, Dashboard attention list, Runtime checks |
 
 ### First-launch guide
 
 The first launch without a saved connection opens a focused guide instead of the
-workspace shell. It has one job: get the operator to a usable project without
+app shell. It has one job: get the operator to a usable project without
 making them learn the navigation first.
 
 | Step | Required | Primary result | Reused workflow |
 | --- | --- | --- | --- |
 | 1 · Connection | Yes | A live daemon answers | Connection checks, Start and Connect |
 | 2 · Profile | Yes | The daemon serves its Profile | The Profile file, or why it is unavailable |
-| 3 · Workspace | Yes | One existing Git checkout is registered | Folder check and Add |
-| 4 · Agent access | No | The selected workspace is shared, or the operator continues without sharing | Existing per-project agent switch |
+| 3 · Project | Yes | One existing Git checkout is registered | Folder check and Add |
+| 4 · Agent access | No | The selected project is shared, or the operator continues without sharing | Existing per-project agent switch |
 | Done | — | A clear completion state before Dashboard | Open Dashboard |
 
 - A 248-point rail names the four steps and each one's observed state in a word
@@ -91,7 +91,7 @@ making them learn the navigation first.
 - **Reopen launch guide…** in Runtime checks starts at the first incomplete step.
   The Dashboard's attention list uses the same observed order, so skipping never
   leaves the user without a route back.
-- Connection, Profile and workspace actions keep their existing labels, guards,
+- Connection, Profile and project actions keep their existing labels, guards,
   previews and error copy. The guide adds context, not a second write path.
 
 ## 3. The shell
@@ -101,7 +101,7 @@ making them learn the navigation first.
 | Region | Size | Surface | Contents |
 | --- | --- | --- | --- |
 | Title bar | 36 high | Chrome, based on `panel` | Drag region, window caption buttons; the close button washes `danger` on hover |
-| Sidebar | 220 wide, the window's full height (a wrapped row below 900) | `sidebar`, trailing hairline | Brand mark and name; workspace switcher (28 rounded avatar tile, name, `branch · clean/changes` caption, chevron) above Dashboard, Review (with waiting count pill), Rules, Activity and Memory; collapsible **Set up** (`Runtime checks` with `✓` or `n/2`, `Workspaces`, `Agents` with warning dot when outdated, `Personal sync`; collapses to one row with `✓` once setup is complete); foot destinations (`Diagnostics`, `Settings`); a top hairline above the one-line status row (dot + target name), search button and shortcuts button |
+| Sidebar | 220 wide, the window's full height (a wrapped row below 900) | `sidebar`, trailing hairline | Brand mark and name; project switcher (28 rounded avatar tile, name, `branch · clean/changes` caption, chevron) above Dashboard, Review (with waiting count pill), Rules, Activity and Memory; collapsible **Set up** (`Runtime checks` with `✓` or `n/2`, `Projects`, `Agents` with warning dot when outdated, `Personal sync`; collapses to one row with `✓` once setup is complete); foot destinations (`Diagnostics`, `Settings`); a top hairline above the one-line status row (dot + target name), search button and shortcuts button |
 | Page | the rest, inset 24 (8 when compact); content at most 960, wide multi-column layouts at most 1080 | `background` | Header, page toolbar, one scroll region (active page mounted only) |
 | Overlay layer | the window | — | Toasts (bottom-right, 16 from the edges), menus, popovers, dialogs, sheets |
 
@@ -144,7 +144,7 @@ same tooltip, and the page header does not repeat them.
 
 **Page header (title bar).** 15 pt semibold (`HEADER`, a header role) beside
 the sidebar toggle, plus an information button when the page has a longer
-explanation. The active workspace lives in the sidebar switcher rather than a
+explanation. The active project lives in the sidebar switcher rather than a
 header scope badge; target and read details live only in the sidebar status
 tooltip and spoken name. The right side of the top bar holds **only** the
 small ghost `Reconnect` button and window caption controls—no user avatar, no
@@ -337,7 +337,7 @@ name and, when its meaning is not universal, a tooltip.
 | `BRAND` (a P and its full stop) | Precept | One-color places (Launch guide button); the sidebar, header and setup title use `icon::brand`, the P in `primary` and the stop in `success` |
 | `CONNECTION` (link) | Daemon connection | Set up 1 |
 | `PROFILE` (card) | The Profile | Set up 2 |
-| `WORKSPACES` (folder) | Projects (workspaces) | Set up 3 |
+| `WORKSPACES` (folder) | Projects | Set up 3 |
 | `AGENTS` (plug) | Agents reading through MCP | Set up 4 |
 | `DASHBOARD` (four tiles) | Project dashboard | Project |
 | `PREFERENCES` (sliders) | Preferences | Project, Personal |
@@ -498,7 +498,7 @@ work is called done. "RM" is what reduced motion does.
 | A future step is locked | No motion; disabled opacity and the step's text explain why | — |
 | Back / Continue / Skip / Finish | Shared button hover, press and focus feedback; no layout motion | Instant, no scale |
 | Connection check starts / settles | Existing spinner and result reveal (`BASE`); the guide does not replay the page entrance | Spinner rests; result appears |
-| Profile or workspace write runs | Existing button loading state; the step remains mounted and the input keeps its value | Spinner rests |
+| Profile or project write runs | Existing button loading state; the step remains mounted and the input keeps its value | Spinner rests |
 | Agent sharing changes | Existing switch thumb and track transition, `FAST`; the completion copy updates in place | Instant |
 | Guide completes | The completion check pops once, `BASE`; Open Dashboard uses the shared button feedback | Check appears |
 | Dashboard attention list updates | Observed rows replace in place with the page rebuild; no entrance replay on routine refreshes; each row's action button uses shared button feedback (`FAST` on `SETTLE`, press scale 0.97) and navigates with the shared page transition | Instant, no scale |
@@ -517,7 +517,7 @@ work is called done. "RM" is what reduced motion does.
 | Rules Tags filter popover opens / closes | Shared anchored popup fades and scales in (`SLOW`, 0.97 → 1) and fades out (`BASE`); Escape closes and restores focus to the Tags chip | Appears / disappears |
 | Review scope tab or filter input changes | Scope tabs slide their native selection fill; grouped hairline rows narrow in place without entrance replay | Instant |
 | Review suggestion row selected | Row takes `inset` fill (`FAST`); single trailing decision sheet presents from the trailing edge over a fading scrim with pinned Confirm / Reject footer | Appears |
-| Built-in default or workspace override changes | The switch uses the shared `FAST` track and thumb transitions. The segmented control uses its native selection indicator. Controls are disabled during the write and refreshed counts and sources appear in place | Instant |
+| Built-in default or project override changes | The switch uses the shared `FAST` track and thumb transitions. The segmented control uses its native selection indicator. Controls are disabled during the write and refreshed counts and sources appear in place | Instant |
 | Enable recommended opens or closes | Uses the shared confirmation dialog and its scrim and panel transitions | Appears |
 | Resolution arrives or changes | The count row, marks and reasons appear in place with the page's rebuild; no entrance, no motion on data | — |
 | Rule resolution read starts | A muted "Reading how each rule resolves…" line in place of the counts, no spinner on the page | — |
@@ -605,7 +605,7 @@ work is called done. "RM" is what reduced motion does.
 | Copy report | Shared toast appears | Appears |
 | Long contract list expands / collapses | Shared disclosure animates its reveal | Instant |
 
-**Runtime checks, Workspaces, Agents**
+**Runtime checks, Projects, Agents**
 
 | Change | Motion | RM |
 | --- | --- | --- |
@@ -614,8 +614,8 @@ work is called done. "RM" is what reduced motion does.
 | A disclosure opens / closes | The shared disclosure chevron turns with `FAST`; the region reveals with the shared collapsible motion and does not move other chrome | Instant |
 | Check / Start / Connect / Add running | The button dims, holds its width and shows a turning spinner; the label stays | Spinner rests |
 | Local daemon executable found or missing | The same result reveal; no layout-shifting decoration | Appears |
-| Workspace row menu opens / closes | The shared menu grows from its trigger with `SLOW` and leaves with `BASE`; focus returns to the trigger | Appears / disappears |
-| Workspace added, registered, moved or removed | The affected hairline row updates in place without an entrance; the menu command closes before the guarded write | — |
+| Project row menu opens / closes | The shared menu grows from its trigger with `SLOW` and leaves with `BASE`; focus returns to the trigger | Appears / disappears |
+| Project added, registered, moved or removed | The affected hairline row updates in place without an entrance; the menu command closes before the guarded write | — |
 | Status tooltip opens on hover or keyboard focus | The shared tooltip fades in place; the page does not move | Appears |
 | Configuration copied | As every copy button: glyph swap and "Copied" in place, no toast | Swap without scale |
 | Agent activity refreshing | The Refresh button shows its turning spinner; rows stay until the reply replaces them | Spinner rests |
@@ -650,7 +650,7 @@ or need more input. Sentence case in English.
 | --- | --- | --- | --- |
 | The local service | daemon | Daemon | server, backend |
 | Personal store | Profile | Profile | database, account |
-| A checkout Precept knows | workspace / project | 工作区 / 项目 | repo (in UI copy) |
+| A checkout Precept knows | project | 项目 | workspace, repo (in UI copy) |
 | An agent's proposal | suggestion | 建议 | request, ticket |
 | Accept a suggestion | Confirm | 确认 | Approve, OK |
 | Daemon status | Connected, Reading…, Unreachable | 已连接、读取中…、无法连接 | Online, Healthy |
@@ -676,7 +676,7 @@ id from project, preference or other runtime data.
 
 **Shortcuts live in one panel, not on pages.** The catalog is
 `apps/core/src/keys.rs`: every action has a stable id, a group (General, Navigation,
-Review workspace), a label and its default keystrokes. Every binding goes
+Review project), a label and its default keystrokes. Every binding goes
 through `shortcuts::bind`, so a change takes effect at once. Pages do not print
 shortcut lists.
 

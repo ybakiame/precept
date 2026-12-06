@@ -177,13 +177,13 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     // Daemon status, and Workspaces is reachable under Runtime checks (alt+2).
     app.sees("Daemon status").unwrap();
     app.press_key("alt+2").unwrap();
-    app.sees("Registered workspaces").unwrap();
+    app.sees("Registered projects").unwrap();
     // No legacy bottom summary card on Workspaces.
     assert!(
         !app.screen()
             .shows("Only the daemon's projects; switching clears the task lookup.")
     );
-    app.sees("Add workspace…").unwrap();
+    app.sees("Add project…").unwrap();
     app.presses("id:workspace.add-page").unwrap();
     // A folder that is not a repository root is refused by the daemon.
     app.type_text("Folder", f.root.path().to_str().unwrap())
@@ -379,7 +379,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     let delta = f.root.path().join("delta");
     std::fs::create_dir_all(delta.join(".git")).unwrap();
     app.press_key("alt+2").unwrap();
-    app.sees("Add workspace…").unwrap();
+    app.sees("Add project…").unwrap();
     app.presses("id:workspace.add-page").unwrap();
     // The form may still be settling from the previous add: type until the
     // field holds the path.

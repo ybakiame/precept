@@ -62,7 +62,7 @@ installed manifest, and keeps unknown files.
    release is left as it is and reported there.
 3. The daemon writes to the selected Profile for as long as it runs; there is
    no separate write switch.
-4. Add projects in **Workspaces → Add project…**: choose a folder (a Git
+4. Add projects in **Projects → Add project…**: choose a folder (a Git
    repository root in your Linux home; on Windows the dialog opens in
    `\\wsl.localhost\<distro>\home\<user>`) or type its path; the daemon checks
    it, then adds and registers it. Or `precept ... project check|add|remove`.
@@ -93,7 +93,7 @@ Paths (fixed in the unit): state in `~/.local/state/precept` (0700: `projects.js
 
 Upgrading from a build that used `/etc/precept/daemon.env`: pacman removes it (or
 leaves `daemon.env.pacsave` if you edited it, which nothing reads any more).
-Re-add your projects once in **Workspaces**; a Profile that already has them
+Re-add your projects once in **Projects**; a Profile that already has them
 just rejoins its records.
 
 ## Desktop (Windows)

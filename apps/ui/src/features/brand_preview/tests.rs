@@ -68,6 +68,6 @@ fn themes_and_language_preserve_scope_and_untranslated_evidence() {
     app.wait_for("有效上下文").unwrap();
     app.press_key("mod+l").unwrap();
     app.wait_for("Effective context").unwrap();
-    app.press("Current workspace beta").unwrap();
+    app.press("Current project beta").unwrap();
     assert!(app.screen().clipboard().is_none());
 }

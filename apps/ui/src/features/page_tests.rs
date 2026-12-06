@@ -341,7 +341,7 @@ fn builtin_rules_tab_renders_catalog_gate_warning_and_recommend_preview() {
         assert!(screen.accessibility_state(id).unwrap().selected);
     }
     assert!(app.screen().shows(
-        "Pre-tool gate is off for this workspace — turn it on in Agents to enforce safety guards."
+        "Pre-tool gate is off for this project — turn it on in Agents to enforce safety guards."
     ));
 
     // Pressing Enable recommended opens the preview dialog listing the rules.
@@ -349,7 +349,7 @@ fn builtin_rules_tab_renders_catalog_gate_warning_and_recommend_preview() {
     app.wait_for("Enable recommended built-in rules").unwrap();
     assert!(app.screen().shows("Enable 10 rules"));
     assert!(app.screen().shows(
-        "Add these rules to the defaults for current and future workspaces. Workspace overrides still apply."
+        "Add these rules to the defaults for current and future projects. Project overrides still apply."
     ));
     app.press("Cancel").unwrap();
     app.wait_for_gone(
@@ -2120,7 +2120,7 @@ fn workspaces_use_row_menus_folder_names_and_cover_empty_unavailable_and_chinese
         nsh_testing::Headless::start(desktop_config(Root::of::<SetupWorkbench>())).unwrap();
     app.wait_for("Precept is running").unwrap();
     app.press("id:nav.workspaces").unwrap();
-    app.wait_for("2 workspace(s) registered. Switch the active workspace in the sidebar.")
+    app.wait_for("2 project(s) registered. Switch the active project in the sidebar.")
         .unwrap();
     app.wait_for("Alpha display").unwrap();
     app.wait_for("alpha · alpha · master · Shared with agents · suggestions on")
@@ -2162,7 +2162,7 @@ fn workspaces_use_row_menus_folder_names_and_cover_empty_unavailable_and_chinese
         .unwrap();
 
     app.press_key("mod+l").unwrap();
-    app.wait_for("已登记 2 个工作区。可在左侧栏切换当前工作区。")
+    app.wait_for("已登记 2 个项目。可在左侧栏切换当前项目。")
         .unwrap();
     assert_horizontal_fit(&app, &["id:workspace.status", "id:workspace.list"]);
 
@@ -2170,7 +2170,7 @@ fn workspaces_use_row_menus_folder_names_and_cover_empty_unavailable_and_chinese
         nsh_testing::Headless::start(desktop_config(Root::of::<EmptyWorkspacesWorkbench>()))
             .unwrap();
     empty
-        .wait_for("No workspaces registered yet. Add an existing Git checkout.")
+        .wait_for("No projects registered yet. Add an existing Git checkout.")
         .unwrap();
     empty.wait_for("id:workspace.add-empty").unwrap();
     assert_eq!(empty.screen().count("id:workspace.row").unwrap(), 0);
@@ -2179,7 +2179,7 @@ fn workspaces_use_row_menus_folder_names_and_cover_empty_unavailable_and_chinese
         nsh_testing::Headless::start(desktop_config(Root::of::<UnavailableWorkspacesWorkbench>()))
             .unwrap();
     unavailable
-        .wait_for("The workspace list could not be read. Reconnect, then try again.")
+        .wait_for("The project list could not be read. Reconnect, then try again.")
         .unwrap();
 }
 

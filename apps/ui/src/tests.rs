@@ -410,7 +410,7 @@ fn component_inputs_selection_empty_scope_and_explicit_copy() {
     app.type_text("Filter preferences", "no-match").unwrap();
     app.wait_for("No matching preferences").unwrap();
     app.press_key("alt+2").unwrap();
-    app.wait_for("Registered workspaces").unwrap();
+    app.wait_for("Registered projects").unwrap();
     // Workspaces manages registrations only: no legacy summary card and no
     // click-to-switch button on workspace rows.
     assert!(!app.screen().shows("Only the daemon's projects."));
@@ -419,7 +419,7 @@ fn component_inputs_selection_empty_scope_and_explicit_copy() {
     app.press_key("mod+shift+h").unwrap();
     app.press_key("Escape").unwrap();
     for (key, label) in [
-        ("alt+2", "Registered workspaces"),
+        ("alt+2", "Registered projects"),
         ("alt+3", "Preferences · 0"),
         ("alt+5", "id:doctor.checks"),
     ] {
@@ -602,8 +602,8 @@ fn navigation_separates_workspaces_review_rules_and_diagnostics() {
     assert!(position("Rules") < position("Activity"));
     assert!(position("Activity") < position("Memory"));
     assert!(position("Memory") < position("Set up"));
-    assert!(position("Set up") < position("Workspaces"));
-    assert!(position("Workspaces") < position("Agents"));
+    assert!(position("Set up") < position("Projects"));
+    assert!(position("Projects") < position("Agents"));
     assert!(position("Agents") < position("Personal sync"));
     assert_eq!(app.screen().count("id:nav.runtime-checks").unwrap(), 1);
     assert_eq!(app.screen().count("id:nav.personal-sync").unwrap(), 1);
@@ -617,7 +617,7 @@ fn navigation_separates_workspaces_review_rules_and_diagnostics() {
     app.press("Go to Connection").unwrap();
     app.wait_for("Use demo data").unwrap();
     app.press("id:nav.workspaces").unwrap();
-    app.wait_for("Registered workspaces").unwrap();
+    app.wait_for("Registered projects").unwrap();
     assert!(!app.screen().shows("Only the daemon's projects."));
     assert_eq!(app.screen().count("role:button[beta]").unwrap(), 0);
     // One Rules destination: how each rule resolves, then the reviewed

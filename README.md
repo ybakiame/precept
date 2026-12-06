@@ -191,10 +191,10 @@ mask compatible global preferences, but neither can override repository contract
 Work-session claims remain historical and must be revalidated against the
 current checkout.
 
-The desktop app groups navigation into **Workspace** (Dashboard, Sessions, Memory
-and Checks by commit for the selected project), **Context** (Review for pending
+The desktop app groups navigation into the selected **project** (Dashboard,
+Sessions, Memory and Checks by commit), **Context** (Review for pending
 suggestions and Rules for effective resolution and reviewed records) and **Set up**
-(Runtime checks, Workspaces, Agents and Personal sync), with Diagnostics and
+(Runtime checks, Projects, Agents and Personal sync), with Diagnostics and
 Settings at the foot. See the [operator app guide](apps/README.md) for its review
 workflow.
 

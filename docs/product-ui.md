@@ -84,8 +84,8 @@ and restore focus, and pointer-only approval is forbidden.
 ## Navigation and scope
 
 The first launch without a saved connection opens an independent **launch guide**
-instead of the workspace shell. It presents four ordered steps: Connection,
-Profile, one Workspace and optional Agent access. The first three must be observed
+instead of the app shell. It presents four ordered steps: Connection,
+Profile, one Project and optional Agent access. The first three must be observed
 complete before Finish; Agent sharing may be deferred. The guide reuses the normal
 setup actions, creates nothing on its own and may
 be skipped at any time. Completing or skipping records presentation state only.
@@ -94,10 +94,10 @@ step.
 
 Organize navigation around two main groups plus utilities:
 
-- **Workspace:** one persistent workspace switcher at the top of the sidebar
-  (a 28-point rounded avatar tile with the workspace initial, display name,
+- **Project:** one persistent project switcher at the top of the sidebar
+  (a 28-point rounded avatar tile with the project initial, display name,
   `"branch · clean/changes"` caption and chevron, or an explicit `Add
-  workspace…` button when none exist), followed in daily-priority order by
+  project…` button when none exist), followed in daily-priority order by
   **Dashboard** (`Overview`), **Review** (pending queue with personal vs
   current-project scope toggle and live waiting count pill), **Rules** (four
   views via segmented bar: **Effective**, **Built-in**, **Personal**
@@ -115,10 +115,10 @@ Organize navigation around two main groups plus utilities:
   unknown and the levels by commit. On **Dashboard**, the focal hierarchy leads
   with **"N things need you"** and an ordered list of attention rows (or
   **"Nothing needs you"** in one line with no empty card), followed by the
-  **"What agents receive in \<workspace\>"** 4-fact strip (`Rules in effect`,
+  **"What agents receive in \<project\>"** 4-fact strip (`Rules in effect`,
   `Repository rules`, `Pre-tool gate`, `Worktree`), then a `3fr / 2fr` split
   showing **Work in progress** (open sessions) beside
-  connected **Agents**. There is one workspace switcher in the app; selected
+  connected **Agents**. There is one project switcher in the app; selected
   sidebar destinations use an `inset` fill with the icon in `primary` and no
   click outline (keeping the visible focus ring for keyboard focus only).
 - **Set up:** collapsible from its group header toggle to one row carrying its
@@ -142,19 +142,19 @@ Organize navigation around two main groups plus utilities:
   then connects; a daemon that cannot start leaves the app unreachable with the
   reason and **Start** here, never on demo data. A WSL daemon starts only from
   **Start** or **Install / Update daemon**. Each screen has at
-  most one primary commitment. **Workspaces** is a separate management page directly
+  most one primary commitment. **Projects** is a separate management page directly
   below Runtime checks, strictly for registration, editing (a display name,
   and the new folder of a moved project) and removal. It leads with the
-  observed registration state and one primary **Add workspace…**. Each
-  workspace is one hairline row: display name, folder name only (never the
+  observed registration state and one primary **Add project…**. Each
+  project is one hairline row: display name, folder name only (never the
   full path), branch, registration and agent-sharing state, with register,
   edit and remove commands in a row menu. A project this Profile records at
   its old folder (moved while another Profile was selected) is listed as such,
-  with **Use current folder** to move the record; clicking a workspace row
+  with **Use current folder** to move the record; clicking a project row
   never switches the active project. A display name leads wherever a project
   is shown; the row keeps the name beside its folder.
-  **Agents** follows Workspaces and keeps the launch-guide order: its first section
-  shares the workspace selected above, followed by active-first MCP and hook
+  **Agents** follows Projects and keeps the launch-guide order: its first section
+  shares the project selected above, followed by active-first MCP and hook
   integrations.
   **Personal sync** manages this Profile's manual encrypted file exchange.
 - **Foot:** **Diagnostics**, **Settings**, then a top hairline above one status
@@ -190,7 +190,7 @@ Desktop draws its own frame (`nsh.json` `"window"`: no system frame, a least siz
 of 960 × 600 so the desktop never falls back to the compact layout). The sidebar
 runs from the window's top edge, its brand level with the window buttons; the page
 column's top bar holds the sidebar toggle, the 15/600 page title and optional
-help button on the left (omitting any scope badge, since the active workspace is
+help button on the left (omitting any scope badge, since the active project is
 shown in the sidebar), **only** `Reconnect` (as a small ghost button) and the
 window caption buttons on the right, and its empty space moves the window. The
 persistent top bar omits user avatars, `Copy visible page` (plain-text page copy
@@ -198,12 +198,12 @@ stays available via `Ctrl+Shift+C` and Diagnostics **Copy report**) and
 permanent version pills (the product version lives in **Settings → Software
 updates** and **Diagnostics**). `Ctrl+K` (Cmd+K on macOS, or the sidebar footer
 search button) opens a global command palette indexing destinations, registered
-workspaces, active rules and quick actions. The sidebar status button shows only the status dot and target
+projects, active rules and quick actions. The sidebar status button shows only the status dot and target
 name on one line; its tooltip and accessible name carry the full state, target,
 last read result and successful-read time, also shown on keyboard focus, and
 page content does not repeat them. The sidebar hides and shows from that toggle
 or `Ctrl+B`, and the choice is saved; hidden, the brand mark leads the top bar.
-The active workspace owns one primary scroll region.
+The active project owns one primary scroll region.
 Project/target switches clear stale task and record detail and invalidate
 late completions. Draft connection settings remain distinct from the applied
 target.
@@ -222,7 +222,7 @@ Agent sharing is a separate per-project operator switch. Configuration text can 
 copied, but Precept never writes another tool's configuration automatically. Credentials
 are never displayed.
 
-**What agents may do** lists the workspace's three operator switches as hairline rows:
+**What agents may do** lists the project's three operator switches as hairline rows:
 project sharing (`Read this project's context`), agent suggestions/sessions
 (`suggest_rule`, disabled while unshared), and the commit-scoped pre-tool gate
 (`project.gate`). **Harnesses on this computer** presents integrations as a single
@@ -298,12 +298,12 @@ confirmation). Nothing else is editable here. **Checks by commit** leads with th
 3-column fact strip (**Evidence chain**, **Coverage**, **Still unknown**), followed by
 **By commit** and **Still unknown** hairline lists.
 
-**Memory** (in the Workspace group, after Activity) uses one toolbar with counted
+**Memory** (in the Project group, after Activity) uses one toolbar with counted
 **Current**, **Disputed**, **Fading** and **History** state tabs. **Unstable** and
 **Pinned** appear when they have matches. The filter input and **Select…** sit beside
 the tabs. Row checkboxes appear in selection mode. The actions menu offers
 **Select fading & resolved**, **Refresh** and **Clear all…**, with confirmation for
-clearing notes. The intro names the workspace by its display name.
+clearing notes. The intro names the project by its display name.
 
 The virtualized hairline list groups notes by kind (**Cautions**, **Environment**,
 **Lessons**, **Attempts**), with an unresolved count on Attempts. Within each kind,
@@ -454,12 +454,12 @@ records.
 Rules → **Built-in** groups the curated catalog into two hairline lists (**Workflow &
 memory discipline** and **Safety guards (pre-tool gate)**). Each row carries a switch
 labeled **All projects** for the personal default, a **This project** segmented control
-(**Default · on/off**, **On**, **Off**) for workspace overrides, tags, and **Write to
+(**Default · on/off**, **On**, **Off**) for project overrides, tags, and **Write to
 repository…** (which previews the exact file and path or a diff when updating an existing
 file). **Enable recommended** previews the recommended rules that will be added to the
-defaults for current and future workspaces. Changing defaults or overrides requires
-Profile writes. The Built-in count shows the selected workspace's enabled set. A
-workspace must also turn on its pre-tool gate for an enabled built-in hard guard to
+defaults for current and future projects. Changing defaults or overrides requires
+the daemon's Profile. The Built-in count shows the selected project's enabled set. A
+project must also turn on its pre-tool gate for an enabled built-in hard guard to
 apply.
 
 Review lists waiting suggestions as hairline rows grouped by scope, with a segmented
@@ -489,7 +489,7 @@ one, reads the exact target path and text, and copies it for repository review.
 Precept never writes a template. **New repository rule…** opens the rule document
 with **Repository** selected. Review's **New preference…** and the scoped lists'
 **Add preference** and **Add convention** open the same document with their Profile destination selected.
-The document header carries the scope caption (for example `Repository · <workspace>`), the destination switch (**Personal** / **This project** / **Repository**, locked on edits) and the close button. Below it sit a borderless heading-size title input and one caption line holding the inline monospace rule key (derived from the title until edited) and, for Repository rules, the target `.precept/rules/<key>.md` path.
+The document header carries the scope caption (for example `Repository · <project>`), the destination switch (**Personal** / **This project** / **Repository**, locked on edits) and the close button. Below it sit a borderless heading-size title input and one caption line holding the inline monospace rule key (derived from the title until edited) and, for Repository rules, the target `.precept/rules/<key>.md` path.
 Properties appear as compact one-line rows in order: **Enforcement** (segmented control plus one muted line stating what it means), **Applies to** (removable scope chips or `All agents` when none, plus one add popover to add a path, language, agent or task tag), **Tags** (removable tag chips plus an add popover holding the tag input and suggested tags), **Priority** (a compact summary such as `Normal · 0` edited in a stepper/input popover), **Source** (`I wrote it` / `An agent suggested it` as a compact segmented control for new Profile suggestions only), and **Hard guards** (only when Enforcement is Hard; repository rules expose blocked shell commands and protected write paths).
 
 The body is Markdown, placed directly beneath the properties and filling the remaining height of the document dialog (minimum 240 pt) while scrolling inside; the dialog keeps its size and the footer stays visible with a one-line note of what saving does on the left and **Cancel** and the primary action on the right. At the start of a paragraph, type `/` to choose a heading,
@@ -515,10 +515,10 @@ The Dashboard leads with **"N things need you"** (20/600) and one muted
 sentence above a hairline list of attention rows built strictly from observed
 state in priority order: incomplete setup steps, suggestions waiting in Review,
 outdated or broken agent entries, disputed memory notes, unresolved attempt
-notes that failed twice, and a workspace not shared with agents. Each row has
+notes that failed twice, and a project not shared with agents. Each row has
 one action opening its page, and only the first row's action is Primary. When
 nothing is waiting, the heading reads **"Nothing needs you"** with one muted
-sentence and no empty card. Below it, **"What agents receive in \<workspace\>"**
+sentence and no empty card. Below it, **"What agents receive in \<project\>"**
 presents a 4-fact strip (**Rules in effect**, **Repository rules**, **Pre-tool
 gate**, **Worktree** — each opening its page, never showing unobserved counts
 as zero), followed by a `3fr / 2fr` split when wide: **Work in progress** (open
@@ -571,9 +571,9 @@ success badge. Historical PASS remains labeled historical.
 
 Diagnostics opens with the observed connection and last read, followed by the
 Doctor check summary. **Checks** is a single hairline list with one row per link an
-agent needs to receive the selected workspace's context, in the order a fix usually
+agent needs to receive the selected project's context, in the order a fix usually
 has to happen (daemon,
-Profile and writes, workspace registration and agent sharing, preferences
+Profile, project registration and agent sharing, preferences
 delivered and waiting, disputed memory notes waiting for a decision, repository rules (invalid files, failing checks, files not
 committed) and the pre-tool gate (switch, gate hooks; reported as set up, never as
 enforcement achieved), each harness's session-start hook and every supported
