@@ -2084,23 +2084,20 @@ fn runtime_setup_is_status_led_listed_keyboard_reachable_and_chinese_fits() {
         "id:connection.target.local",
         "id:connection.target.synthetic",
         "id:connection.check-again",
-        "id:connection.advanced",
     ] {
         app.wait_for(id).unwrap();
     }
+    // This computer is the first target; every coordinate comes from the
+    // checks, so there are no manual fields.
+    let x = |app: &nsh_testing::Headless, id: &str| {
+        app.screen().layout(id).unwrap().unwrap().bounds.origin.x.0
+    };
+    assert!(x(&app, "id:connection.target.local") < x(&app, "id:connection.target.synthetic"));
+    for removed in ["id:connection.advanced", "id:connection.runtime"] {
+        assert_eq!(app.screen().count(removed).unwrap(), 0, "{removed}");
+    }
     // No duplicate bottom Reconnect/Reload button while already connected with these settings.
     assert_eq!(app.screen().count("id:connection.connect").unwrap(), 0);
-    app.press("id:connection.advanced").unwrap();
-    app.wait_for("id:connection.runtime").unwrap();
-    app.clear("id:connection.runtime").unwrap();
-    app.type_text("id:connection.runtime", "relative/runtime")
-        .unwrap();
-    assert_eq!(
-        app.screen().input_text("id:connection.runtime").unwrap(),
-        Some("relative/runtime")
-    );
-    // Changing the draft reveals Connect so the operator can apply the new coordinates.
-    app.wait_for("id:connection.connect").unwrap();
     app.press("id:setup.profile").unwrap();
     app.wait_for("id:profile.copy-path").unwrap();
     app.wait_for("/home/u/.local/state/precept/profile.sqlite3")

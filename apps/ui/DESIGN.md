@@ -611,7 +611,7 @@ work is called done. "RM" is what reduced motion does.
 | --- | --- | --- |
 | Runtime Connection ↔ Profile selection | The shared step-tab border, fill and label color transition with `INSTANT`; the selected panel stays mounted and appears without replaying the page entrance | Instant |
 | Runtime status or check result arrives | The status words and hairline rows replace in place; a newly completed check reveals with `BASE`, rising 4, once | Appears |
-| Advanced disclosure opens / closes | The shared disclosure chevron turns with `FAST`; the region reveals with the shared collapsible motion and does not move other chrome | Instant |
+| A disclosure opens / closes | The shared disclosure chevron turns with `FAST`; the region reveals with the shared collapsible motion and does not move other chrome | Instant |
 | Check / Start / Connect / Add running | The button dims, holds its width and shows a turning spinner; the label stays | Spinner rests |
 | Local daemon executable found or missing | The same result reveal; no layout-shifting decoration | Appears |
 | Workspace row menu opens / closes | The shared menu grows from its trigger with `SLOW` and leaves with `BASE`; focus returns to the trigger | Appears / disappears |

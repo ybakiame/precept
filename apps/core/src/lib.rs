@@ -376,8 +376,6 @@ pub struct Model {
     pub probe_epoch: u64,
     /// Round-trip duration of the latest discovery probe, in milliseconds.
     pub probe_duration_ms: Option<u64>,
-    /// The manual fields of the connection page are shown.
-    pub connection_advanced: bool,
     /// Workspace page: adding a project, and the project armed for removal.
     pub project_add: projects::AddDraft,
     pub project_remove: Option<String>,

@@ -35,7 +35,6 @@ impl Model {
             probe: Probe::Idle,
             probe_epoch: 0,
             probe_duration_ms: None,
-            connection_advanced: false,
             project_add: Default::default(),
             project_remove: None,
             project_edit: None,
@@ -140,19 +139,24 @@ impl Model {
             self.probe_duration_ms = Some(duration_ms);
         }
     }
-    /// A discovery result. Ignored if a newer check started since; a valid
-    /// report fills the draft's coordinates for its target.
     /// Whether the last check found a running daemon for the connection in
-    /// use (the draft is that connection): an explicit start just made it
-    /// reachable, so the app may read again.
+    /// use: a start just made it reachable, so the app may connect. This
+    /// computer has one daemon, so any local draft is the local connection in
+    /// use; a WSL draft must be exactly the connection in use.
     pub fn started_connection_in_use(&self) -> bool {
+        let same = match self.connection.target {
+            connection::Target::Local => self.connection_draft.target == connection::Target::Local,
+            _ => self.connection_draft == self.connection,
+        };
         self.live
-            && self.connection_draft == self.connection
+            && same
             && matches!(
                 &self.probe,
                 Probe::Found(d) if matches!(d.daemon, connection::DaemonStatus::Ready { .. })
             )
     }
+    /// A discovery result. Ignored if a newer check started since; a valid
+    /// report fills the draft's coordinates for its target.
     pub fn finish_probe(
         &mut self,
         epoch: u64,
@@ -198,15 +202,6 @@ impl Model {
                 Probe::Failed(e)
             }
         };
-    }
-    /// A manual edit of the draft. An in-flight check can no longer overwrite it.
-    pub fn edit_draft(&mut self, edit: impl FnOnce(&mut connection::Connection)) {
-        edit(&mut self.connection_draft);
-        self.connection_invalid = false;
-        if matches!(self.probe, Probe::Checking) {
-            self.probe_epoch = self.probe_epoch.wrapping_add(1);
-            self.probe = Probe::Idle;
-        }
     }
     /// Selecting another target or distribution forgets the previous check.
     pub fn select_target(&mut self, target: connection::Target, distribution: Option<&str>) {

@@ -64,8 +64,8 @@ only a configuration format no entry uses yet needs a new edit module in
 
 ## Windows GUI → WSL2
 
-The Windows-native Desktop can operate a daemon inside one explicitly selected WSL2
-distribution. WSL owns Linux project paths, daemon and Profile/runtime state. The GUI starts one long-lived `precept-bridge` helper per
+The Windows-native Desktop can also operate a daemon inside one explicitly
+selected WSL2 distribution. WSL owns Linux project paths, daemon and Profile/runtime state. The GUI starts one long-lived `precept-bridge` helper per
 connection through `wsl.exe --exec`, without a shell, TCP, port forwarding or
 mirrored networking.
 
@@ -78,14 +78,18 @@ The secondary WSLg Linux GUI path connects directly to the same WSL daemon over
 Unix IPC and does not use the bridge. WSLg evidence is not standalone Linux support
 evidence.
 
-A Windows Desktop may instead connect to a Windows daemon over its current-user
-named pipe. Its conventional local check uses
-`%LOCALAPPDATA%/precept/state/runtime` and endpoint `precept`; an explicit Start
-action launches the `preceptd.exe` beside the Desktop with the matching private
-daemon state directory. This never selects a Profile or enables writes. On Linux
-and macOS the local check uses `$XDG_STATE_HOME/precept/runtime` (default
-`~/.local/state`); explicit start uses the packaged systemd user unit when it is
-installed, otherwise the `preceptd` beside the Desktop (inside `Precept.app` on
+By default a Windows Desktop connects to the daemon on this computer over its
+current-user named pipe; WSL is an extra target the operator chooses, needed by
+agents that run inside WSL, which reach only the WSL daemon. The two daemons
+keep separate Profiles. Its conventional local check uses
+`%LOCALAPPDATA%/precept/state/runtime` and endpoint `precept`. When the
+connection in use is this computer, the Desktop starts its daemon at launch
+unless it already answers (and **Start** does the same): the `preceptd.exe`
+beside the Desktop with the matching private daemon state directory. The daemon
+then serves its own Profile; the Desktop never chooses one. The daemon outlives
+the Desktop. On Linux and macOS the local check uses
+`$XDG_STATE_HOME/precept/runtime` (default `~/.local/state`); the start uses the
+packaged systemd user unit when it is installed, otherwise the `preceptd` beside the Desktop (inside `Precept.app` on
 macOS) or in `~/.local/bin`, run in its own process group with the unit's
 state, runtime and endpoint arguments. The macOS app is an ad hoc signed
 preview built as a workflow artifact, not a release.

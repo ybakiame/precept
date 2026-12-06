@@ -31,11 +31,11 @@ fn stale_or_superseded_checks_never_overwrite_the_draft() {
     assert!(matches!(m.probe, Probe::Found(_)));
     assert_eq!(m.connection_draft.distribution, "Ubuntu-24.04");
     assert!(m.connection_draft.validate());
-    // A manual edit during a check wins over its late result.
+    // Choosing another distribution during a check wins over its late result.
     let third = m.begin_probe(false);
-    m.edit_draft(|d| d.wsl_runtime = "/srv/precept/runtime".into());
+    m.select_target(Target::Wsl, Some("archlinux"));
     m.finish_probe(third, Ok(report()));
-    assert_eq!(m.connection_draft.wsl_runtime, "/srv/precept/runtime");
+    assert_eq!(m.connection_draft.distribution, "archlinux");
     assert_eq!(m.probe, Probe::Idle);
     // An invalid report fails closed and changes nothing.
     let fourth = m.begin_probe(false);
@@ -50,7 +50,7 @@ fn stale_or_superseded_checks_never_overwrite_the_draft() {
         m.probe,
         Probe::Failed(connection::discovery_status::INVALID_REPORT)
     );
-    assert_eq!(m.connection_draft.wsl_runtime, "/srv/precept/runtime");
+    assert_eq!(m.connection_draft.wsl_runtime, report().runtime);
     // Applying never happens implicitly.
     assert_eq!(m.connection.target, Target::Synthetic);
 }
@@ -103,5 +103,27 @@ fn a_start_for_the_connection_in_use_reads_again_but_a_draft_never_applies() {
             ..report()
         }),
     );
+    assert!(!m.started_connection_in_use());
+}
+
+#[test]
+fn a_local_start_connects_the_local_connection_in_use_whatever_its_coordinates() {
+    let mut m = Model::loading();
+    // Launch on this computer before the daemon reported its coordinates.
+    m.connection.target = Target::Local;
+    m.live = true;
+    m.select_target(Target::Local, None);
+    let epoch = m.begin_probe(true);
+    let local = Discovery {
+        helper: String::new(),
+        ..report()
+    };
+    m.finish_probe(epoch, Ok(local.clone()));
+    if cfg!(unix) {
+        assert!(m.connection_draft.validate());
+        assert!(m.started_connection_in_use());
+    }
+    // A local check while WSL is in use never connects by itself.
+    m.connection.target = Target::Wsl;
     assert!(!m.started_connection_in_use());
 }

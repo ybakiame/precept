@@ -74,6 +74,8 @@ saves a personal or project suggestion or a reviewed `.precept/rules/` file:
 - Agent entries that follow the installation: entries left by an older install
   location are detected, reported as broken when their program is gone and
   rewritten together from one preview.
+- A Desktop that starts the daemon on this computer when it opens and connects
+  to it, with no connection fields to fill in.
 - A Windows desktop workflow that operates a daemon inside WSL2 through the typed
   `precept-bridge` helper, without TCP or shell forwarding. Connection installs or
   updates the user-local WSL daemon from the release (no sudo, no package
@@ -131,8 +133,8 @@ Windows package verifier `tools/portable/windows-doctor.ps1` additionally suppor
 bounded native and optional WSL checks.
 
 `precept profile import FILE --preflight` reports a redacted, read-only import plan.
-The actual `--operation-prefix` import still needs writes enabled for the run and
-creates suggestions that require exact operator review.
+The actual `--operation-prefix` import creates suggestions that require exact
+operator review.
 
 `precept builtins defaults` manages curated workflow and safety rules inherited
 by all projects (`--enable`, `--disable`, `--recommended`).

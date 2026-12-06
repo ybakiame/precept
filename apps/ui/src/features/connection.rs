@@ -1,15 +1,16 @@
 //! Connection: pick where the daemon runs, check it, connect.
 //!
-//! WSL (Windows): choose a detected distribution; a read-only check runs inside
-//! it (`precept-bridge --discover`) and reports systemd, the packaged user unit,
-//! the daemon and the Profile. This computer uses the platform's conventional
-//! runtime and an explicit Start action: the systemd user unit on Linux when it is
-//! installed, otherwise the `preceptd` beside the Desktop (always so on Windows
-//! and macOS). A missing or incompatible WSL
-//! daemon also offers an explicit install/update through the verified release archive.
-//! The manual fields stay available
-//! under Advanced for a non-standard install. The applied choice is saved privately
-//! for the next launch. No shell, TCP or credential crosses any boundary.
+//! This computer is the first and default target, at the platform's
+//! conventional runtime: the Desktop starts its daemon at launch (the systemd
+//! user unit on Linux when it is installed, otherwise the `preceptd` beside the
+//! Desktop, always so on Windows and macOS) and Start does the same again.
+//! WSL (Windows) is a manual extra path: choose a detected distribution; a
+//! read-only check runs inside it (`precept-bridge --discover`) and reports
+//! systemd, the packaged user unit, the daemon and the Profile. A missing or
+//! incompatible WSL daemon offers an explicit install/update through the
+//! verified release archive. Every coordinate comes from these checks; none is
+//! typed. The applied choice is saved privately for the next launch. No shell,
+//! TCP or credential crosses any boundary.
 use crate::*;
 use precept_ui_core::{
     DistributionNote, Probe,
@@ -17,7 +18,7 @@ use precept_ui_core::{
     i18n::Msg,
 };
 use tokens::palette;
-use ui::{BadgeVariant, ButtonSize, ButtonVariant, button, field, input, radio_group, scale, tabs};
+use ui::{BadgeVariant, ButtonSize, ButtonVariant, button, radio_group, scale, tabs};
 
 /// Applies the draft (if valid), reads through it and saves it for the next launch.
 pub(crate) fn apply(model: Signal<Model>) {
@@ -62,6 +63,19 @@ fn list_distributions(model: Signal<Model>) {
 
 /// Runs the check for the draft's target, or the explicit daemon start.
 fn check(model: Signal<Model>, start: bool) {
+    run_check(model, start, false);
+}
+
+/// Launch on this computer: start its daemon unless it already runs (never a
+/// WSL one), then connect. A daemon that cannot start leaves the app
+/// unreachable on this target, with the reason and Start on Runtime checks →
+/// Connection; it never falls back to demo data.
+pub(crate) fn start_at_launch(model: Signal<Model>) {
+    model.update(|m| m.select_target(Target::Local, None));
+    run_check(model, true, true);
+}
+
+fn run_check(model: Signal<Model>, start: bool, launch: bool) {
     let mut epoch = 0;
     model.update(|m| epoch = m.begin_probe(start));
     let draft = model.get().connection_draft.clone();
@@ -76,23 +90,41 @@ fn check(model: Signal<Model>, start: bool) {
                 .unwrap_or(Err(wsl_status::LAUNCH_FAILED));
             let elapsed_ms = started.elapsed().as_millis() as u64;
             let mut resume = false;
+            let mut same = false;
             model.update(|m| {
                 m.finish_probe(epoch, result);
                 m.record_probe_duration(epoch, elapsed_ms);
                 resume = start && m.started_connection_in_use();
+                same = m.connection == m.connection_draft;
             });
-            // The daemon of the connection in use now runs: read again, so
-            // the app comes back without a Connect step or a restart.
-            if resume {
+            // The daemon of the connection in use now runs: connect, so the
+            // app comes back without a Connect step or a restart. A local
+            // daemon may report coordinates the app did not have yet.
+            if resume && same {
                 crate::reconnect(model);
+            } else if resume {
+                apply(model);
+            } else if launch {
+                launch_failed(model);
             }
         });
     });
     #[cfg(not(feature = "ipc"))]
     {
-        let _ = (draft, start);
+        let _ = (draft, start, launch);
         model.update(|m| m.finish_probe(epoch, Err(wsl_status::HOST_UNAVAILABLE)));
     }
+}
+
+/// The launch start failed: read the connection in use, so the app shows it
+/// unreachable, and open the Connection checks unless the launch guide (whose
+/// first step they are) is open.
+#[cfg(feature = "ipc")]
+fn launch_failed(model: Signal<Model>) {
+    if !model.get_untracked().onboarding_open {
+        shell::go_setup(model, precept_ui_core::SetupTab::Connection);
+    }
+    crate::reconnect(model);
 }
 
 #[cfg(feature = "ipc")]
@@ -222,8 +254,12 @@ fn caption(
 /// The Connection tab. Its target choices and checks are hairline lists;
 /// manual coordinates stay behind one shared disclosure.
 pub(crate) fn connection(model: Signal<Model>, show_next: bool) -> impl IntoElement {
-    let advanced_open = signal(model.get_untracked().connection_advanced);
-    let mut targets = tabs(model);
+    let mut targets = tabs(model).add_fn_id(
+        "connection.target.local",
+        word(model, Msg::LocalTarget),
+        move || model.get().connection_draft.target == Target::Local,
+        move || select(model, Target::Local, None),
+    );
     if cfg!(target_os = "windows") {
         targets = targets.add_fn_id(
             "connection.target.wsl",
@@ -232,19 +268,12 @@ pub(crate) fn connection(model: Signal<Model>, show_next: bool) -> impl IntoElem
             move || select(model, Target::Wsl, None),
         );
     }
-    targets = targets
-        .add_fn_id(
-            "connection.target.local",
-            word(model, Msg::LocalTarget),
-            move || model.get().connection_draft.target == Target::Local,
-            move || select(model, Target::Local, None),
-        )
-        .add_fn_id(
-            "connection.target.synthetic",
-            word(model, Msg::SyntheticTarget),
-            move || model.get().connection_draft.target == Target::Synthetic,
-            move || select(model, Target::Synthetic, None),
-        );
+    targets = targets.add_fn_id(
+        "connection.target.synthetic",
+        word(model, Msg::SyntheticTarget),
+        move || model.get().connection_draft.target == Target::Synthetic,
+        move || select(model, Target::Synthetic, None),
+    );
     let target = computed(move || model.get().connection_draft.target);
     view()
         .w_full()
@@ -263,7 +292,7 @@ pub(crate) fn connection(model: Signal<Model>, show_next: bool) -> impl IntoElem
             if target == Target::Synthetic {
                 return crate::ui::nothing();
             }
-            untracked(|| runtime_checks_body(model, target, show_next, advanced_open))
+            untracked(|| runtime_checks_body(model, target, show_next))
         }))
         .child(
             view()
@@ -349,34 +378,16 @@ fn target_body(model: Signal<Model>, target: Target, show_next: bool) -> AnyElem
             )
             .into_element(),
         Target::Wsl => distributions(model).into_element(),
-        Target::Local if !discoverable(target) => {
-            caption(model, |_| Some(Msg::LocalManual)).into_element()
-        }
         Target::Local => crate::ui::nothing(),
     }
 }
 
-fn runtime_checks_body(
-    model: Signal<Model>,
-    target: Target,
-    show_next: bool,
-    advanced_open: Signal<bool>,
-) -> AnyElement {
+fn runtime_checks_body(model: Signal<Model>, target: Target, show_next: bool) -> AnyElement {
     let mut section = view().gap_4();
     if discoverable(target) {
-        section = section.child(checks(model, advanced_open));
-    } else {
-        section = section.child(
-            view()
-                .flex_row()
-                .justify_end()
-                .child(advanced_toggle(model, advanced_open)),
-        );
+        section = section.child(checks(model, target));
     }
-    section
-        .child(advanced_panel(model, target, advanced_open))
-        .child(actions(model, show_next))
-        .into_element()
+    section.child(actions(model, show_next)).into_element()
 }
 
 fn rescan_button(model: Signal<Model>) -> impl IntoElement {
@@ -543,22 +554,7 @@ fn labeled_row(
     row.into_element()
 }
 
-fn advanced_toggle(model: Signal<Model>, open: Signal<bool>) -> impl IntoElement {
-    button(model, "")
-        .test_id("connection.advanced")
-        .label_fn(word(model, Msg::AdvancedFields))
-        .variant(ButtonVariant::Ghost)
-        .size(ButtonSize::Small)
-        .expanded(move || Some(open.get()))
-        .selected(move || open.get())
-        .on_press(move || {
-            let next = !open.get();
-            open.set(next);
-            model.update(|m| m.connection_advanced = next);
-        })
-}
-
-fn checks(model: Signal<Model>, advanced_open: Signal<bool>) -> impl IntoElement {
+fn checks(model: Signal<Model>, target: Target) -> impl IntoElement {
     let state = computed(move || {
         let m = model.get();
         let unchosen =
@@ -659,7 +655,17 @@ fn checks(model: Signal<Model>, advanced_open: Signal<bool>) -> impl IntoElement
                         })
                         .on_press(move || check(model, false)),
                 )
-                .child(advanced_toggle(model, advanced_open)),
+                // WSL: detect distributions again (one installed since). An
+                // empty or failed list carries its own Rescan.
+                .child(dynamic(move || {
+                    let listed = model
+                        .with(|m| matches!(&m.distributions, Some(Ok(names)) if !names.is_empty()));
+                    if target == Target::Wsl && listed {
+                        untracked(|| rescan_button(model).into_element())
+                    } else {
+                        crate::ui::nothing()
+                    }
+                })),
         )
         .child(rows)
 }
@@ -848,9 +854,7 @@ fn found(
 fn actions(model: Signal<Model>, show_next: bool) -> impl IntoElement {
     let target_ready = move || {
         let m = model.get();
-        !discoverable(m.connection_draft.target)
-            || m.connection_advanced
-            || matches!(m.probe, Probe::Found(_))
+        !discoverable(m.connection_draft.target) || matches!(m.probe, Probe::Found(_))
     };
     let busy = move || matches!(model.get().probe, Probe::Checking | Probe::Starting);
     let applied = move || {
@@ -878,83 +882,4 @@ fn actions(model: Signal<Model>, show_next: bool) -> impl IntoElement {
                 .disabled(move || !target_ready() || busy())
                 .on_press(move || apply(model)),
         )
-}
-
-fn advanced_fields(model: Signal<Model>, target: Target) -> impl IntoElement {
-    let edit = |id: &'static str,
-                get: fn(&Connection) -> &String,
-                set: fn(&mut Connection, String),
-                key: Msg| {
-        field(
-            model,
-            word(model, key),
-            input(model, "")
-                .test_id(id)
-                .label_fn(word(model, key))
-                .value(move || get(&model.get().connection_draft).clone())
-                .invalid(move || model.get().connection_invalid)
-                .on_submit(move |_: &str| apply(model))
-                .on_change(move |v: &str| {
-                    let value: String = v.chars().take(1024).collect();
-                    model.update(|m| m.edit_draft(|draft| set(draft, value)))
-                }),
-        )
-    };
-    let fields = view().gap_4();
-    match target {
-        Target::Wsl => fields
-            .child(view().items_start().child(rescan_button(model)))
-            .child(edit(
-                "connection.owner",
-                |c| &c.user,
-                |c, v| c.user = v,
-                Msg::Owner,
-            ))
-            .child(edit(
-                "connection.helper",
-                |c| &c.helper,
-                |c, v| c.helper = v,
-                Msg::Helper,
-            ))
-            .child(edit(
-                "connection.wsl-runtime",
-                |c| &c.wsl_runtime,
-                |c, v| c.wsl_runtime = v,
-                Msg::WslRuntime,
-            ))
-            .child(edit(
-                "connection.wsl-endpoint",
-                |c| &c.wsl_endpoint,
-                |c, v| c.wsl_endpoint = v,
-                Msg::WslEndpoint,
-            )),
-        _ => fields
-            .child(edit(
-                "connection.runtime",
-                |c| &c.runtime,
-                |c, v| c.runtime = v,
-                Msg::Runtime,
-            ))
-            .child(edit(
-                "connection.endpoint",
-                |c| &c.endpoint,
-                |c, v| c.endpoint = v,
-                Msg::Endpoint,
-            )),
-    }
-}
-
-/// The manual coordinates (and WSL distribution re-detection). Opened from
-/// the "Advanced" toggle beside Checks; edits change the draft until Connect.
-fn advanced_panel(model: Signal<Model>, target: Target, open: Signal<bool>) -> impl IntoElement {
-    dynamic(move || {
-        if !open.get() {
-            return crate::ui::nothing();
-        }
-        let reveal = ui::motion::reveal();
-        view()
-            .bind_motion(&reveal)
-            .child(ui::surface(model).child(advanced_fields(model, target)))
-            .into_element()
-    })
 }

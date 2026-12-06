@@ -19,6 +19,10 @@ pub fn App() -> impl IntoElement {
     #[cfg(all(feature = "ipc", not(test)))]
     let mut saved_onboarding_seen = false;
     let mut initial = Model::loading();
+    // This computer's daemon is started at launch (see below); never in
+    // unit tests or for explicit launch arguments.
+    #[cfg_attr(any(test, not(feature = "ipc")), allow(unused_mut))]
+    let mut start_local = false;
     initial.operator.channel = precept_ui_core::operator::Channel::Desktop;
     #[cfg(feature = "ipc")]
     {
@@ -77,18 +81,23 @@ pub fn App() -> impl IntoElement {
         initial.connection = inputs.connection();
         initial.connection_draft = initial.connection.clone();
         initial.live = inputs.is_live();
-        // Explicit launch arguments win; otherwise the saved connection, and on a
-        // first desktop launch Runtime checks (Connection tab). Never in unit
-        // tests, which must not read or write the developer's settings.
+        // Explicit launch arguments win; otherwise the saved connection, else
+        // this computer (with the launch guide on a first desktop launch). A
+        // connection to this computer starts its daemon unless it runs. Never
+        // in unit tests, which must not read or write the developer's settings.
         #[cfg(not(test))]
         if !inputs.is_live() && inputs.synthetic_rows.is_none() {
+            use precept_ui_core::connection::Target;
             match precept_ui_client::settings::load() {
                 Some(saved) => {
-                    initial.live = saved.target != precept_ui_core::connection::Target::Synthetic;
+                    initial.live = saved.target != Target::Synthetic;
                     initial.connection = saved.clone();
                     initial.connection_draft = saved;
                 }
                 None => {
+                    initial.connection.target = Target::Local;
+                    initial.connection_draft.target = Target::Local;
+                    initial.live = true;
                     let guided_launch = !inputs.connection_settings
                         && !inputs.settings
                         && !inputs.operator
@@ -100,12 +109,9 @@ pub fn App() -> impl IntoElement {
                         initial.setup_open = true;
                         initial.setup_tab = precept_ui_core::SetupTab::Connection;
                     }
-                    // The primary workflow: a daemon inside WSL2.
-                    if cfg!(target_os = "windows") {
-                        initial.connection_draft.target = precept_ui_core::connection::Target::Wsl;
-                    }
                 }
             }
+            start_local = initial.connection.target == Target::Local;
         }
         initial.selected_project = inputs.project;
     }
@@ -142,12 +148,17 @@ pub fn App() -> impl IntoElement {
             let _ = precept_ui_client::settings::save_settings(&settings);
         });
     }
-    if model.get_untracked().setup_open
-        && model.get_untracked().setup_tab == precept_ui_core::SetupTab::Connection
-    {
-        features::connection::opened(model);
+    if start_local {
+        // Reads once the daemon answers (or shows why it cannot).
+        features::connection::start_at_launch(model);
+    } else {
+        if model.get_untracked().setup_open
+            && model.get_untracked().setup_tab == precept_ui_core::SetupTab::Connection
+        {
+            features::connection::opened(model);
+        }
+        load(model);
     }
-    load(model);
     #[cfg(feature = "ipc")]
     wsl_watch(model);
     console(model).into_element()

@@ -130,11 +130,18 @@ Organize navigation around two main groups plus utilities:
   shows the daemon's Profile file with **Copy path**, or, when the daemon serves
   none, why (another release's file, an unsafe place) and what to do; it never
   creates, selects or replaces a Profile.
-  Connection presents its target choices and checks as hairline lists with check
-  icons and words for OK states (and status dots for warnings or errors);
-  **Check again** and **Advanced** sit beside the Checks heading, **Daemon
-  service** includes its version, **Daemon** shows its answer time, and each WSL
-  distribution row shows its observed state on the right. Each screen has at
+  Connection presents its target choices (**This computer** first and by
+  default, then **WSL** on Windows, then **Demo data**) and checks as hairline
+  lists with check icons and words for OK states (and status dots for warnings
+  or errors); **Check again** (and, for WSL, **Rescan**) sits beside the Checks
+  heading, **Daemon service** includes its version, **Daemon** shows its answer
+  time, and each WSL distribution row shows its observed state on the right.
+  Every coordinate comes from these checks; there are no manual runtime,
+  endpoint, owner or helper fields. When the connection in use is this
+  computer, the Desktop starts its daemon at launch unless it already answers,
+  then connects; a daemon that cannot start leaves the app unreachable with the
+  reason and **Start** here, never on demo data. A WSL daemon starts only from
+  **Start** or **Install / Update daemon**. Each screen has at
   most one primary commitment. **Workspaces** is a separate management page directly
   below Runtime checks, strictly for registration, editing (a display name,
   and the new folder of a moved project) and removal. It leads with the

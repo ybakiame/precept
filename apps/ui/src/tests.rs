@@ -432,7 +432,7 @@ fn component_inputs_selection_empty_scope_and_explicit_copy() {
     app.set_viewport(Size::new(px(1080.0), px(760.0))).unwrap();
 }
 #[test]
-fn real_console_edits_connection_without_implicit_reads_and_localizes() {
+fn real_console_checks_connection_without_implicit_reads_and_localizes() {
     let mut config = EngineConfig::new(Root::of::<App>());
     // The Desktop's default window: the Rules table is laid out for it.
     config.viewport = Size::new(px(1180.0), px(780.0));
@@ -450,27 +450,10 @@ fn real_console_edits_connection_without_implicit_reads_and_localizes() {
         // Windows-local discovery checks the daemon beside the Desktop.
         app.wait_for("Daemon executable").unwrap();
     }
-    app.press("Advanced").unwrap();
-    // The check may already have filled the fields; replace them by hand.
-    app.clear("Private runtime directory").unwrap();
-    app.type_text("Private runtime directory", "relative/runtime")
-        .unwrap();
-    app.clear("IPC endpoint").unwrap();
-    app.type_text("IPC endpoint", "synthetic").unwrap();
-    assert_eq!(
-        app.screen()
-            .input_text("Private runtime directory")
-            .unwrap(),
-        Some("relative/runtime")
-    );
-    assert_eq!(
-        app.screen().input_text("IPC endpoint").unwrap(),
-        Some("synthetic")
-    );
-    app.press("Connect").unwrap();
-    app.wait_for("Invalid connection fields; the active target is unchanged.")
-        .unwrap();
-    // Invalid drafts cannot clear a usable snapshot or replace its source.
+    // Every coordinate comes from the check: no manual fields to type.
+    assert!(!app.screen().shows("Advanced"));
+    assert!(!app.screen().shows("Private runtime directory"));
+    // A check alone never clears a usable snapshot or replaces its source.
     app.wait_for("Demo data").unwrap();
     assert!(
         !app.screen().shows("Preview · Demo data"),
