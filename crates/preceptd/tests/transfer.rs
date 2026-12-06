@@ -84,7 +84,7 @@ fn records(f: &Fixture, scope: Scope) -> Vec<Value> {
 }
 
 #[test]
-fn export_then_import_moves_preferences_as_suggestions_and_replays() {
+fn export_then_import_confirms_confirmed_rules_keeps_suggestions_and_replays() {
     let alpha = Scope::Project {
         name: "alpha".into(),
     };
@@ -154,7 +154,7 @@ fn export_then_import_moves_preferences_as_suggestions_and_replays() {
         &["profile", "import", file.to_str().unwrap(), "--preflight"],
     );
     assert!(ok, "{report}");
-    assert_eq!(report["preferences"][0]["action"], "suggest");
+    assert_eq!(report["preferences"][0]["action"], "confirm");
     assert_eq!(report["preferences"][1]["skip_reason"], "status");
     assert_eq!(report["preferences"][2]["skip_reason"], "not_served");
     assert!(records(&bare, Scope::Global).is_empty());
@@ -169,10 +169,11 @@ fn export_then_import_moves_preferences_as_suggestions_and_replays() {
         ],
     );
     assert!(ok, "{out}");
-    assert_eq!(out["suggested"], 1);
+    assert_eq!(out["confirmed"], 1);
+    assert_eq!(out["suggested"], 0);
     assert_eq!(out["skipped"].as_array().unwrap().len(), 2);
 
-    // Destination with alpha: both arrive as suggestions; a repeat replays.
+    // Destination with alpha: confirmed arrives confirmed, pending stays suggested; a repeat replays.
     let dst = Fixture::created();
     let db = dst.daemon.binding();
     dst.register(&db, "alpha");
@@ -189,7 +190,8 @@ fn export_then_import_moves_preferences_as_suggestions_and_replays() {
         );
         assert!(ok, "{out}");
         if round == 0 {
-            assert_eq!(out["suggested"], 2);
+            assert_eq!(out["confirmed"], 1);
+            assert_eq!(out["suggested"], 1);
             assert_eq!(out["skipped"], json!([{"file_index":1,"reason":"status"}]));
             assert_eq!(
                 out["preflight"]["source"]["format"],
@@ -204,6 +206,7 @@ fn export_then_import_moves_preferences_as_suggestions_and_replays() {
             assert_eq!(out["preflight"]["memory"]["environment"]["omitted"], true);
             assert_eq!(out["preflight"]["preferences"][1]["file_index"], 1);
         } else {
+            assert_eq!(out["confirmed"], 0, "a repeat adds nothing");
             assert_eq!(out["suggested"], 0, "a repeat adds nothing");
             assert_eq!(
                 out["skipped"],
@@ -214,7 +217,8 @@ fn export_then_import_moves_preferences_as_suggestions_and_replays() {
     let global = records(&dst, Scope::Global);
     assert_eq!(global.len(), 1);
     assert_eq!(global[0]["key"], "confirmed-key");
-    assert_eq!(global[0]["status"], "suggested");
+    assert_eq!(global[0]["status"], "confirmed");
+    assert_eq!(global[0]["revision"], 2);
     assert_eq!(global[0]["value"], "confirmed-key-value\nsecond line");
     assert_eq!(global[0]["tags"], json!(["style", "移动"]));
     assert_eq!(global[0]["origin"], "agent");
@@ -234,6 +238,7 @@ fn export_then_import_moves_preferences_as_suggestions_and_replays() {
         ],
     );
     assert!(ok, "{out}");
+    assert_eq!(out["confirmed"], 0);
     assert_eq!(out["suggested"], 0);
     assert_eq!(out["preflight"]["conflicts"].as_array().unwrap().len(), 3);
     assert_eq!(records(&dst, Scope::Global).len(), 1);
@@ -243,7 +248,7 @@ fn export_then_import_moves_preferences_as_suggestions_and_replays() {
     );
     assert_eq!(global[0]["rule"]["priority"], 7);
     assert_eq!(global[0]["rule"]["enforcement"], "verify");
-    // A version 1 export (before rule options) still imports, with defaults.
+    // A version 1 export (before rule options) still imports, with defaults, confirmed.
     let v1 = dst.temp.path().join("v1.json");
     std::fs::write(
         &v1,
@@ -261,8 +266,35 @@ fn export_then_import_moves_preferences_as_suggestions_and_replays() {
         ],
     );
     assert!(ok, "{out}");
-    assert_eq!(out["suggested"], 1);
+    assert_eq!(out["confirmed"], 1);
+    assert_eq!(out["suggested"], 0);
     assert_eq!(out["preflight"]["source"]["version"], 1);
+    // An exported confirmed rule that was switched off keeps enabled=false at rev 3.
+    let disabled = dst.temp.path().join("disabled.json");
+    std::fs::write(
+        &disabled,
+        r#"{"format":"precept-profile-export","version":3,"preferences":[{"scope":{"kind":"global"},"key":"off-key","value":"off value","tags":["legacy"],"origin":"operator","status":"confirmed","enabled":false}]}"#,
+    )
+    .unwrap();
+    let (ok, out) = cli(
+        &dst,
+        &[
+            "profile",
+            "import",
+            disabled.to_str().unwrap(),
+            "--operation-prefix",
+            "off",
+        ],
+    );
+    assert!(ok, "{out}");
+    assert_eq!(out["confirmed"], 1);
+    let off = records(&dst, Scope::Global)
+        .into_iter()
+        .find(|r| r["key"] == "off-key")
+        .unwrap();
+    assert_eq!(off["status"], "confirmed");
+    assert_eq!(off["enabled"], false);
+    assert_eq!(off["revision"], 3);
     // Malformed files, unsupported schemas and prefixes are refused.
     std::fs::write(dst.temp.path().join("bad.json"), "{}").unwrap();
     let bad = dst.temp.path().join("bad.json");
@@ -545,7 +577,8 @@ fn preflight_reports_every_omission_and_conflict_without_confirming() {
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     let (ok, out) = cli(&f, &refs);
     assert!(ok, "{out}");
-    assert_eq!(out["suggested"], 2);
+    assert_eq!(out["confirmed"], 1);
+    assert_eq!(out["suggested"], 1);
     assert_eq!(out["skipped"].as_array().unwrap().len(), 9);
     assert_eq!(out["memory"]["alpha"], json!({"corrected":1,"added":1}));
     let report = &out["preflight"];
@@ -585,7 +618,7 @@ fn preflight_reports_every_omission_and_conflict_without_confirming() {
         .map(|plan| plan["file_index"].as_u64().unwrap())
         .collect();
     assert_eq!(indexes, (0..=10).collect::<Vec<_>>());
-    assert_eq!(report["preferences"][9]["action"], "suggest");
+    assert_eq!(report["preferences"][9]["action"], "confirm");
     for (index, reason) in [
         (3, "status"),
         (4, "status"),
@@ -601,11 +634,16 @@ fn preflight_reports_every_omission_and_conflict_without_confirming() {
         assert!(!redacted.contains(private), "report leaked {private}");
     }
     assert!(!redacted.contains(&f.temp.path().to_string_lossy().to_string()));
-    assert_eq!(confirmations(), 0);
+    assert_eq!(confirmations(), 1);
     assert_eq!(records(&f, Scope::Global).len(), 2);
-    assert_eq!(records(&f, alpha).len(), 1);
+    assert_eq!(records(&f, alpha.clone()).len(), 1);
     assert!(
         records(&f, Scope::Global)
+            .iter()
+            .any(|record| record["key"] == "new-key" && record["status"] == "confirmed")
+    );
+    assert!(
+        records(&f, alpha.clone())
             .iter()
             .all(|record| record["status"] == "suggested")
     );
@@ -632,23 +670,21 @@ fn preflight_reports_every_omission_and_conflict_without_confirming() {
     assert_eq!(logical(&f.db), before);
     let (ok, replay) = cli(&f, &refs);
     assert!(ok, "{replay}");
+    assert_eq!(replay["confirmed"], 0);
     assert_eq!(replay["suggested"], 0);
     assert_eq!(records(&f, Scope::Global).len(), 2);
-    assert_eq!(confirmations(), 0);
+    assert_eq!(confirmations(), 1);
 
-    // Only an exact operator review of the imported revision confirms it.
+    // Unreviewed imported suggestions still wait for an exact operator confirm.
     let queue = f
         .daemon
-        .control(
-            "profile.review.queue",
-            json!({"scope":Scope::Global,"after_id":0}),
-        )
+        .control("profile.review.queue", json!({"scope":alpha,"after_id":0}))
         .unwrap();
     let imported = queue["records"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|record| record["key"] == "new-key")
+        .find(|record| record["key"] == "pending-key")
         .unwrap()
         .clone();
     f.daemon
@@ -657,7 +693,7 @@ fn preflight_reports_every_omission_and_conflict_without_confirming() {
             "operator-review",
             Command::ConfirmPreference {
                 id: imported["id"].as_i64().unwrap(),
-                scope: Scope::Global,
+                scope: alpha.clone(),
                 proposal_digest: imported["proposal_digest"].as_str().unwrap().into(),
                 channel: Channel::Desktop,
                 expected: Expected::Revision(imported["revision"].as_i64().unwrap()),
@@ -665,11 +701,11 @@ fn preflight_reports_every_omission_and_conflict_without_confirming() {
             },
         )
         .unwrap();
-    assert_eq!(confirmations(), 1);
+    assert_eq!(confirmations(), 2);
     assert_eq!(records(&f, Scope::Global).len(), 2);
     assert!(
-        records(&f, Scope::Global)
+        records(&f, alpha)
             .iter()
-            .any(|record| record["key"] == "new-key" && record["status"] == "confirmed")
+            .any(|record| record["key"] == "pending-key" && record["status"] == "confirmed")
     );
 }

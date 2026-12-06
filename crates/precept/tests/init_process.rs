@@ -301,7 +301,7 @@ fn init_applies_one_previewed_plan_for_the_harnesses_found_here() {
     assert_eq!(result["enforcement_claimed"], false);
     for change in [
         "agent_propose",
-        "imported_suggestions",
+        "imported_rules",
         "recommended_builtins",
         "mcp_entry",
         "hook_entry",
@@ -342,7 +342,7 @@ fn init_applies_one_previewed_plan_for_the_harnesses_found_here() {
     }
     assert!(!fixture.checkout.join(".qoder").exists());
 
-    // The imported section waits in Review; nothing was confirmed.
+    // Imported instruction sections are confirmed in one step; none wait in Review.
     let queue = fixture.json(&[
         "review-queue",
         "--scope",
@@ -350,9 +350,27 @@ fn init_applies_one_previewed_plan_for_the_harnesses_found_here() {
         "--project",
         "checkout",
     ]);
-    let queued = queue["records"].as_array().unwrap();
-    assert_eq!(queued.len(), 1, "{queue}");
-    assert_eq!(queued[0]["status"], "suggested");
+    assert!(queue["records"].as_array().unwrap().is_empty(), "{queue}");
+    let listed = fixture.json(&[
+        "preferences",
+        "list",
+        "--scope",
+        "project",
+        "--project",
+        "checkout",
+    ]);
+    let prefs = listed["records"].as_array().unwrap();
+    assert_eq!(prefs.len(), 1, "{listed}");
+    assert_eq!(prefs[0]["status"], "confirmed");
+    assert_eq!(prefs[0]["revision"], 2);
+    let context = fixture.json(&["context", "checkout"]);
+    assert!(
+        context["preferences"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["value"] == "Keep functions short.")
+    );
     let projects = fixture.json(&["projects"]);
     assert_eq!(projects[0]["agents"], true);
     assert_eq!(projects[0]["propose"], true);

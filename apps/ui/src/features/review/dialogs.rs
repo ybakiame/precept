@@ -66,7 +66,7 @@ pub(super) fn apply_dialog(model: Signal<Model>, destructive: bool) -> impl Into
                                 lines.push(sanitize(key, 120));
                                 lines.extend(literal(value).into_iter().take(6));
                             }
-                            Command::SuggestBatch { items } => {
+                            Command::ImportBatch { items, .. } => {
                                 lines.push(
                                     m.word(Msg::ImportLine)
                                         .replace("{n}", &items.len().to_string()),
@@ -78,6 +78,7 @@ pub(super) fn apply_dialog(model: Signal<Model>, destructive: bool) -> impl Into
                                         scope_label(m.locale, &i.scope)
                                     ));
                                 }
+                                lines.push(m.word(Msg::OperatorPeerWarning).into());
                             }
                             Command::DecideBatch {
                                 decision, items, ..

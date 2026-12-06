@@ -430,3 +430,117 @@ fn an_authored_rule_is_created_and_confirmed_in_one_write() {
     }
     assert_eq!(dump(&w.db), before);
 }
+
+#[test]
+fn an_imported_batch_confirms_and_preserves_disabled_state_in_one_write() {
+    let (_t, p) = ready();
+    let scope = project_scope("alpha");
+    let peer = inserted(&p, "peer", scope.clone());
+    p.writer()
+        .unwrap()
+        .execute(&request(
+            &p,
+            "peer-confirm",
+            transition(peer, scope.clone(), 1, 0),
+        ))
+        .unwrap();
+    let import = Command::ImportBatch {
+        items: vec![
+            precept_core::operator::ImportItem {
+                scope: scope.clone(),
+                key: "formatter".into(),
+                value: "run cargo fmt".into(),
+                tags: vec!["imported".into()],
+                origin: precept_core::operator::Origin::Operator,
+                rule: Default::default(),
+                enabled: true,
+            },
+            precept_core::operator::ImportItem {
+                scope: Scope::Global,
+                key: "disabled-rule".into(),
+                value: "keep off".into(),
+                tags: vec!["imported".into()],
+                origin: precept_core::operator::Origin::Agent,
+                rule: Default::default(),
+                enabled: false,
+            },
+        ],
+        channel: precept_core::operator::Channel::Desktop,
+        note: None,
+    };
+    let receipt = p
+        .writer()
+        .unwrap()
+        .execute(&request(&p, "import-batch", import))
+        .unwrap();
+    let first = peer + 1;
+    let second = peer + 2;
+    assert!(
+        receipt
+            .affected
+            .iter()
+            .any(|v| v.record_id == first.to_string() && v.revision == 2)
+    );
+    assert!(
+        receipt
+            .affected
+            .iter()
+            .any(|v| v.record_id == second.to_string() && v.revision == 3)
+    );
+    assert!(
+        receipt
+            .affected
+            .iter()
+            .any(|v| v.record_id == peer.to_string() && v.revision == 3)
+    );
+    let store = SqliteStore::open(&p.path).unwrap();
+    let first_inspect = store.operator_review_inspect(&scope, first).unwrap();
+    assert_eq!(first_inspect.record.status, "confirmed");
+    assert!(first_inspect.record.enabled);
+    let second_inspect = store
+        .operator_review_inspect(&Scope::Global, second)
+        .unwrap();
+    assert_eq!(second_inspect.record.status, "confirmed");
+    assert!(!second_inspect.record.enabled);
+    assert_eq!(second_inspect.decisions.len(), 2);
+    assert_eq!(
+        second_inspect.decisions[0].action,
+        precept_core::operator::DecisionAction::Disable
+    );
+    assert_eq!(
+        second_inspect.decisions[1].action,
+        precept_core::operator::DecisionAction::Confirm
+    );
+    validated(&p);
+    // Duplicate (scope, key) in one batch is refused.
+    let dup = Command::ImportBatch {
+        items: vec![
+            precept_core::operator::ImportItem {
+                scope: scope.clone(),
+                key: "same".into(),
+                value: "one".into(),
+                tags: vec!["imported".into()],
+                origin: precept_core::operator::Origin::Operator,
+                rule: Default::default(),
+                enabled: true,
+            },
+            precept_core::operator::ImportItem {
+                scope,
+                key: "same".into(),
+                value: "two".into(),
+                tags: vec!["imported".into()],
+                origin: precept_core::operator::Origin::Operator,
+                rule: Default::default(),
+                enabled: true,
+            },
+        ],
+        channel: precept_core::operator::Channel::Cli,
+        note: None,
+    };
+    assert!(
+        p.writer()
+            .unwrap()
+            .execute(&request(&p, "dup", dup))
+            .is_err()
+    );
+}

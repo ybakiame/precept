@@ -163,13 +163,13 @@ pub(super) fn prepare(
     if model.selected_project.as_deref() != Some(scan.project.as_str()) {
         return None;
     }
-    let items: Vec<precept_core::operator::SuggestItem> = model
+    let items: Vec<precept_core::operator::ImportItem> = model
         .operator
         .import_picked
         .iter()
         .filter_map(|i| scan.candidates.get(*i))
         .filter(|c| !c.exists)
-        .map(|c| precept_core::operator::SuggestItem {
+        .map(|c| precept_core::operator::ImportItem {
             scope: Scope::Project {
                 name: scan.project.clone(),
             },
@@ -178,6 +178,7 @@ pub(super) fn prepare(
             tags: c.tags.clone(),
             origin: Origin::Operator,
             rule: c.rule.clone(),
+            enabled: true,
         })
         .collect();
     if items.is_empty() || items.len() > precept_core::operator::MAX_BATCH {
@@ -187,7 +188,11 @@ pub(super) fn prepare(
         version: 2,
         binding,
         operation_id: operation_id.into(),
-        command: Command::SuggestBatch { items },
+        command: Command::ImportBatch {
+            items,
+            channel: model.operator.channel,
+            note: None,
+        },
     };
     Some(("profile.mutate", json!({}), Some(mutation)))
 }
@@ -290,9 +295,12 @@ mod tests {
         m.operator.import_picked = vec![0];
         assert!(m.operator_review("import", "import-op"));
         let request = m.operator_confirm().unwrap();
-        let Command::SuggestBatch { items } = &request.mutation.as_ref().unwrap().command else {
-            panic!("expected SuggestBatch");
+        let Command::ImportBatch { items, channel, .. } =
+            &request.mutation.as_ref().unwrap().command
+        else {
+            panic!("expected ImportBatch");
         };
+        assert_eq!(*channel, model().operator.channel);
         assert_eq!(items.len(), 1);
         assert!(
             items[0].scope
@@ -301,6 +309,7 @@ mod tests {
                 }
         );
         assert_eq!(items[0].origin, Origin::Operator);
+        assert!(items[0].enabled);
         assert_eq!(items[0].rule, Default::default());
     }
 }

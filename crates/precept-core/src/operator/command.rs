@@ -188,9 +188,16 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         note: Option<String>,
     },
-    /// Files several suggestions in one write (an import the operator
-    /// picked): each is an ordinary `suggested` record, none is confirmed.
-    SuggestBatch { items: Vec<SuggestItem> },
+    /// Imports operator-accepted rules in one write: each is created and
+    /// confirmed in the same transaction (with a `confirm` decision on
+    /// `channel`, demoting same-key peers, and an immediate `disable` when
+    /// `enabled` is false).
+    ImportBatch {
+        items: Vec<ImportItem>,
+        channel: Channel,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+    },
     /// Confirms or rejects several exact suggestions in one write, each as
     /// its own decision: every item must still be the reviewed revision and
     /// proposal, or nothing is written.
@@ -234,10 +241,10 @@ pub struct BatchItem {
     pub proposal_digest: String,
     pub expected: Expected,
 }
-/// One suggestion of a [`Command::SuggestBatch`].
+/// One rule of a [`Command::ImportBatch`].
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct SuggestItem {
+pub struct ImportItem {
     pub scope: Scope,
     pub key: String,
     pub value: String,
@@ -245,6 +252,11 @@ pub struct SuggestItem {
     pub origin: Origin,
     #[serde(default)]
     pub rule: RuleOptions,
+    #[serde(default = "import_enabled_default")]
+    pub enabled: bool,
+}
+fn import_enabled_default() -> bool {
+    true
 }
 /// The most suggestions one batch decides.
 pub const MAX_BATCH: usize = 50;
@@ -258,6 +270,7 @@ impl Command {
             | Command::DeprecatePreference { note, .. }
             | Command::RevisePreference { note, .. }
             | Command::AuthorPreference { note, .. }
+            | Command::ImportBatch { note, .. }
             | Command::DecideBatch { note, .. } => note.as_deref(),
             _ => None,
         }

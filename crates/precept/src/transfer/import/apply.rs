@@ -3,10 +3,12 @@ use crate::transfer::format::{Export, file_indexes, valid_prefix};
 use precept_ipc::{Error, Location, Result, operator::*};
 use serde_json::{Value, json};
 
-/// Suggests every confirmed or pending preference of `export` into the selected
-/// Profile, one reviewed write each (`<prefix>-<file_index>`, so an uncertain
-/// write can be retried exactly). Apply reruns preflight and rechecks its
-/// destination snapshot before the first write. Nothing is confirmed here.
+/// Imports every confirmed or pending preference of `export` into the
+/// selected Profile, one write each (`<prefix>-<file_index>`, so an uncertain
+/// write can be retried exactly). Confirmed entries arrive confirmed in one
+/// step (preserving their enabled state); pending entries arrive as
+/// suggestions. Apply reruns preflight and rechecks its destination snapshot
+/// before the first write.
 pub async fn import(location: &Location, export: &Export, prefix: &str) -> Result<Value> {
     if !valid_prefix(prefix) {
         return Err(Error::InvalidRequest);
@@ -22,10 +24,12 @@ pub async fn import(location: &Location, export: &Export, prefix: &str) -> Resul
         .as_array()
         .ok_or(Error::Unavailable)?
         .clone();
+    let mut confirmed = 0;
     let mut suggested = 0;
     let mut skipped = Vec::new();
     for plan in &plans {
-        if plan["action"] != json!("suggest") {
+        let action = plan["action"].as_str().unwrap_or("skip");
+        if !matches!(action, "confirm" | "suggest") {
             skipped.push(json!({"file_index":plan["file_index"],"reason":plan["skip_reason"]}));
             continue;
         }
@@ -36,25 +40,43 @@ pub async fn import(location: &Location, export: &Export, prefix: &str) -> Resul
             .ok_or(Error::Unavailable)?;
         let p = &export.preferences[index];
         let tags = canonical_tags(&p.tags).ok_or(Error::InvalidRequest)?;
+        let command = if action == "confirm" {
+            Command::ImportBatch {
+                items: vec![ImportItem {
+                    scope: p.scope.clone(),
+                    key: p.key.clone(),
+                    value: p.value.clone(),
+                    tags,
+                    origin: p.origin,
+                    rule: p.rule.clone(),
+                    enabled: p.enabled,
+                }],
+                channel: Channel::Cli,
+                note: None,
+            }
+        } else {
+            Command::SuggestPreference {
+                rule: p.rule.clone(),
+                scope: p.scope.clone(),
+                key: p.key.clone(),
+                value: p.value.clone(),
+                tags,
+                origin: p.origin,
+                expected: Expected::Absent,
+            }
+        };
         let result = mutate(
             location,
             &Mutation {
                 version: 2,
                 binding: before.binding.clone(),
                 operation_id: format!("{prefix}-{file_index}"),
-                command: Command::SuggestPreference {
-                    rule: p.rule.clone(),
-                    scope: p.scope.clone(),
-                    key: p.key.clone(),
-                    value: p.value.clone(),
-                    tags,
-                    origin: p.origin,
-                    expected: Expected::Absent,
-                },
+                command,
             },
         )
         .await;
         match result {
+            Ok(_) if action == "confirm" => confirmed += 1,
             Ok(_) => suggested += 1,
             Err(e) => skipped.push(json!({"file_index":file_index,"reason":e})),
         }
@@ -99,6 +121,7 @@ pub async fn import(location: &Location, export: &Export, prefix: &str) -> Resul
         memory.insert(project.to_owned(), outcome);
     }
     Ok(json!({
+        "confirmed":confirmed,
         "suggested":suggested,
         "skipped":skipped,
         "total":export.preferences.len() + export.dropped.len(),

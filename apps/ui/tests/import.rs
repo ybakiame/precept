@@ -1,5 +1,5 @@
 //! Import known project rule files over a real daemon: the scan lists sources
-//! and explicit skips, picks become suggestions in one write. Real NSH
+//! and explicit skips, accepting picks confirms them in one write. Real NSH
 //! components and IPC; not native GUI/Wayland/TTY evidence.
 #![cfg(feature = "native")]
 #[path = "support/patience.rs"]
@@ -165,7 +165,7 @@ fn workspace_read(app: &mut nsh_testing::Headless) {
     .unwrap();
 }
 #[test]
-fn rules_in_the_projects_files_are_picked_and_filed_as_suggestions() {
+fn rules_in_the_projects_files_are_picked_and_confirmed_on_import() {
     let f = Fixture::new();
     f.register();
     std::fs::write(
@@ -250,14 +250,17 @@ fn rules_in_the_projects_files_are_picked_and_filed_as_suggestions() {
     contains(&mut app, "agents-commits");
     // New rules start picked; leave Testing out.
     app.presses("Import agents-testing").unwrap();
-    app.sees("Suggest 1…").unwrap();
-    app.presses("Suggest 1…").unwrap();
+    app.sees("Import and confirm 1…").unwrap();
+    app.presses("Import and confirm 1…").unwrap();
     app.sees("Nothing is written until you apply it").unwrap();
-    contains(&mut app, "Suggest 1 imported rules as project conventions");
+    contains(
+        &mut app,
+        "Import and confirm 1 rules as project conventions",
+    );
     app.press_key("alt+shift+v").unwrap();
-    let queue = || {
+    let records = || {
         f.call(
-            "profile.review.queue",
+            "profile.preferences.list",
             json!({"scope":{"kind":"project","name":"alpha"},"after_id":0}),
         )
         .unwrap()["records"]
@@ -266,17 +269,18 @@ fn rules_in_the_projects_files_are_picked_and_filed_as_suggestions() {
             .clone()
     };
     let start = Instant::now();
-    while queue().is_empty() {
+    while records().is_empty() {
         assert!(start.elapsed() < patience::PATIENCE, "import applied");
         std::thread::sleep(Duration::from_millis(20));
     }
-    let records = queue();
+    let records = records();
     assert_eq!(records.len(), 1);
     assert_eq!(records[0]["key"], "agents-commits");
-    assert_eq!(records[0]["status"], "suggested");
+    assert_eq!(records[0]["status"], "confirmed");
+    assert_eq!(records[0]["revision"], 2);
     assert_eq!(records[0]["value"], "Use conventional commits.");
     // A second scan marks it as already in Precept and leaves it unpicked.
     app.presses("Import rule files…").unwrap();
     contains(&mut app, "Already in Precept");
-    app.sees("Suggest 1…").unwrap();
+    app.sees("Import and confirm 1…").unwrap();
 }

@@ -147,6 +147,11 @@ fn preference_plans_keep_original_indexes_and_name_every_refusal() {
             (9, "skip", None, Some("invalid_record")),
         ]
     );
+    let mut confirmed_export = export;
+    confirmed_export.preferences = vec![preference("confirmed", "confirmed-rule", Scope::Global)];
+    confirmed_export.dropped = vec![];
+    let confirmed_plans = preference_plan(&confirmed_export, &projects, &[]);
+    assert_eq!(confirmed_plans[0]["action"], "confirm");
     let redacted = serde_json::to_string(&plans).unwrap();
     assert!(!redacted.contains("private-value"));
     assert!(!redacted.contains("bad-rule"));

@@ -210,7 +210,8 @@ impl Request {
                 }
                 (expected, Some(scope))
             }
-            Command::SuggestBatch { items } => {
+            Command::ImportBatch { items, .. } => {
+                let mut keys = std::collections::BTreeSet::new();
                 if items.is_empty()
                     || items.len() > precept_core::operator::MAX_BATCH
                     || items.iter().any(|i| {
@@ -219,6 +220,7 @@ impl Request {
                             || !precept_core::operator::tags_canonical(&i.tags)
                             || !i.rule.valid()
                             || matches!(&i.scope, Scope::Project { name } if !name_valid(name))
+                            || !keys.insert((i.scope.kind(), i.scope.project(), i.key.as_str()))
                     })
                 {
                     return Err(Error::InvalidCommand);

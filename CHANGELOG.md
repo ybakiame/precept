@@ -7,8 +7,8 @@ data between schemas with the versioned Profile export and import.
 ## 0.7.0
 
 This release starts a new Profile schema (v3). Before upgrading, export your
-Profile with `precept profile export`, then import it into the new one; imported
-rules come back as suggestions to confirm again.
+Profile with `precept profile export`, then import it into the new one; confirmed
+rules return confirmed in one step while pending suggestions remain in Review.
 
 - **Per-user Windows `.exe` installer.** Each release now builds
   `precept-<version>-windows-x86_64-setup.exe` alongside the portable ZIP,
@@ -26,12 +26,17 @@ rules come back as suggestions to confirm again.
   and the launch guide (项目 in Chinese).
 - **`precept init` replaces `precept setup`.** Run it in a Git checkout: it
   registers the checkout, then shows one plan (let agents suggest rules and keep
-  work sessions, file the repository's AGENTS.md, CLAUDE.md, Cursor and Copilot
-  instructions as suggestions to review, turn on the recommended built-in
+  work sessions, import the repository's AGENTS.md, CLAUDE.md, Cursor and Copilot
+  instructions as confirmed rules, turn on the recommended built-in
   rules, connect the harnesses it finds on this computer) and applies it on one
   answer. It ends with the briefing an agent receives and its size. `--plan`
   previews, `--yes` applies without asking, and `--gate` adds the cooperative
   pre-tool gate and its hooks to the plan.
+- **Imported rules are confirmed by the import itself.** Accepting the preview in
+  `precept init`, Desktop rule-file import, or `precept profile import` (for
+  previously confirmed rules) creates those rules confirmed in one transaction
+  without a second review step. Automatically mined memory rules and agent
+  suggestions still wait in Review.
 - **Work sessions prompt agents to capture new constraints as they arise.**
   Supported prompt hooks also remind agents when they detect constraint phrasing.
   Handover lists untouched open items so the agent can reconcile them or

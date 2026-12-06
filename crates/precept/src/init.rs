@@ -1,14 +1,14 @@
 //! `precept init`: make one checkout useful to its agents from one previewed
 //! plan. It registers the checkout as a project (asked first, because every
 //! other step reads the registered project), then previews in one list: agent
-//! sharing, the repository's instruction files as suggestions, the recommended
-//! built-in rules, and the MCP entry and session-start hook of each harness
-//! found on this computer. One answer applies that list exactly as shown; the
-//! briefing an agent then receives is printed with its size. Nothing is
-//! confirmed for the operator: imported rules wait in Review.
+//! sharing, the repository's instruction files to import and confirm, the
+//! recommended built-in rules, and the MCP entry and session-start hook of
+//! each harness found on this computer. One answer applies that list exactly as
+//! shown; accepting the preview confirms the imported rules in one transaction,
+//! and the briefing an agent then receives is printed with its size.
 use clap::Args;
 use precept_core::operator::{
-    Binding, Command, MAX_BATCH, Mutation, Origin, RuleOptions, Scope, SuggestItem,
+    Binding, Channel, Command, ImportItem, MAX_BATCH, Mutation, Origin, RuleOptions, Scope,
 };
 use precept_ipc::{Access, Client, Error, Location, Result, load_credential, operator::control};
 use serde::Deserialize;
@@ -105,7 +105,7 @@ impl Plan {
             "agent_propose": self.propose,
             "cooperative_gate": self.gate,
             "import": {
-                "suggestions": self.imports.iter().map(|c| json!({"source":c.source,"title":c.title,"key":c.key})).collect::<Vec<_>>(),
+                "rules": self.imports.iter().map(|c| json!({"source":c.source,"title":c.title,"key":c.key})).collect::<Vec<_>>(),
                 "more": self.import_more,
                 "skipped": self.import_skipped,
             },
@@ -134,7 +134,7 @@ impl Plan {
         }
         if !self.imports.is_empty() {
             eprintln!(
-                "  - File {} rule(s) from the repository's instruction files as suggestions to review:",
+                "  - Import and confirm {} rule(s) from the repository's instruction files:",
                 self.imports.len()
             );
             for c in &self.imports {
@@ -485,13 +485,14 @@ async fn apply(
         let items = plan
             .imports
             .iter()
-            .map(|c| SuggestItem {
+            .map(|c| ImportItem {
                 scope: Scope::Project { name: name.into() },
                 key: c.key.clone(),
                 value: c.value.clone(),
                 tags: c.tags.clone(),
                 origin: Origin::Operator,
                 rule: c.rule.clone(),
+                enabled: true,
             })
             .collect();
         precept_ipc::operator::mutate(
@@ -500,11 +501,15 @@ async fn apply(
                 version: 2,
                 binding: binding.clone(),
                 operation_id: precept_ipc::operator::operation_id()?,
-                command: Command::SuggestBatch { items },
+                command: Command::ImportBatch {
+                    items,
+                    channel: Channel::Cli,
+                    note: None,
+                },
             },
         )
         .await?;
-        changes.push("imported_suggestions");
+        changes.push("imported_rules");
     }
     if !plan.builtins.is_empty() {
         precept_ipc::operator::project_write(

@@ -79,8 +79,9 @@ enum Query {
         project: Option<String>,
     },
     /// Set up this checkout from one previewed plan: register it, share it
-    /// with agents, file its instruction files as suggestions, turn on the
-    /// recommended built-in rules and connect the harnesses found here.
+    /// with agents, import its instruction files as confirmed project rules,
+    /// turn on the recommended built-in rules and connect the harnesses found
+    /// here.
     Init(init::Options),
     /// Precept's entries in the agents' configuration that name an older
     /// installation: previewed, or with --update rewritten exactly as

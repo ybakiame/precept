@@ -432,9 +432,10 @@ with bounded detail for duplicates, unsupported metadata or applicability, and
 budget exhaustion. The dialog says that reads are non-recursive, links are not
 followed, source files are unchanged and unsupported glob/manual activation is
 not guessed. Literal source paths are shown as Precept path filters, not as a
-claim of identical source-tool auto-attachment. Saving prepares one write that files the picks as suggestions; they
-are confirmed like any other. Loading, empty, partial-skip and over-batch states
-use the existing dialog motion and do not introduce a separate import workflow.
+claim of identical source-tool auto-attachment. Saving prepares one write that
+imports and confirms the picks in one transaction. Loading, empty, partial-skip
+and over-batch states use the existing dialog motion and do not introduce a
+separate import workflow.
 
 Rules → **Effective** reads operator `context.resolve` for the active project and
 presents rules in one unified table-like hairline list (**Rule**, **Source**,

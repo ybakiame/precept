@@ -148,7 +148,8 @@ Only fresh Rust-native Profile v3 (`PRAGMA user_version=3`) is accepted. It is n
 compatible with the retired Python prototype's v1 or the historical synthetic v2.
 There are no legacy readers, in-place migrations, downgrades, repair paths or
 runtime fallbacks. Moving data between schemas uses only the operator's explicit,
-versioned Profile export and import; imported rules still require exact review.
+versioned Profile export and import; accepting the import confirms its
+previously confirmed rules in one transaction.
 
 The daemon creates its Profile only when the file is absent, never overwrites an
 existing one, and selects it at every start. A file that is not this release's
@@ -197,8 +198,8 @@ and exhaustion. Each served rule carries `verified`, `failing` (with the first f
 sources. Ordinary repository prose is not automatically parsed into rules. The
 only prose-import path is an explicit Operator `import.scan` over the fixed,
 bounded agent-rule inventory in [interfaces](interfaces.md); it remains a read,
-and selected text enters the Profile only as suggestions through the normal
-reviewed write path. Onboarding never scans, scaffolds or rewrites AGENTS.md or
+and accepting the previewed selection creates those rules confirmed in one
+transaction. Onboarding never scans, scaffolds or rewrites AGENTS.md or
 rule files.
 
 The resolver binds one registered project, rechecks registration and reads live

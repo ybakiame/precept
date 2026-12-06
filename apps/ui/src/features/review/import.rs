@@ -152,7 +152,7 @@ fn import_row(
         .into_element()
 }
 /// What the project's files hold, to pick from; saving prepares one write
-/// that files the picks as suggestions.
+/// that imports and confirms the picks in one transaction.
 pub(super) fn import_dialog(model: Signal<Model>) -> impl IntoElement {
     let count = move || model.get().operator.import_picked.len();
     ui::dialog(model, "")

@@ -31,8 +31,9 @@ project set goes through `project.check` and is added (or registered again)
 after its own confirmation, because the rest reads the registered project.
 Then one preview lists everything else: `project.propose` on, the
 `import.scan` candidates the Profile does not hold (at most one
-`suggest_batch`, filed as suggestions with operator origin), the recommended
-built-in rules missing from the personal defaults (`builtins.defaults`), and
+`import_batch`, created confirmed with operator origin on accepting the preview),
+the recommended built-in rules missing from the personal defaults
+(`builtins.defaults`), and
 for each harness found on this computer (its user-level hook or MCP file
 exists) the MCP entry and session-start hook that are not already current,
 with their exact command; `--gate` adds `project.gate` on and the pre-tool
@@ -80,7 +81,7 @@ plus `channel` and an optional `note`, and no `origin` or `expected` (always
 `operator` and absent). In one transaction it creates the record, confirms that
 exact revision with a `confirm` decision on the operator's channel and demotes
 any confirmed record of the same key and scope, as a confirm does. The receipt
-names revision 2. `precept preference-add` sends it; imports and agents can only
+names revision 2. `precept preference-add` sends it; agents can only
 suggest.
 
 Every preference is a rule. `suggest_preference` also carries `rule`: `applies_to`
@@ -114,8 +115,11 @@ switched on before it is edited. Agents have no edit path; they propose updates
 expected}], channel, note?}` decides 1 to 50 exact suggestions in one write, each
 as its own decision with the note; any stale item, or two items touching one record
 (two suggestions of one key in a confirm batch), refuses the whole batch.
-`suggest_batch {items: [{scope, key, value, tags, origin, rule}]}` files 1 to 50
-suggestions in one write (an import the operator picked); none is confirmed.
+`import_batch {items: [{scope, key, value, tags, origin, rule, enabled?}],
+channel, note?}` creates and confirms 1 to 50 operator-accepted imported rules in
+one write (with a `confirm` decision on each created revision, demoting same-key
+peers, and an immediate `disable` when `enabled` is false). Duplicate
+`(scope, key)` items in one batch are refused.
 
 Operator-only `profile.review.queue` remains suggested-only, ascending-id and
 bounded paging with a disclosed commit watermark. `profile.review.inspect
@@ -174,8 +178,9 @@ value plus rule options keep the earliest source and report the later source as
 bounded detail. No raw OS error, absolute path, link target or file body is
 reported as a skip detail. Nothing is written; source files are not changed.
 Precept's own `.precept/rules` is never an import source. The Desktop presents
-these candidates for explicit selection and files them through `suggest_batch`;
-import never confirms, enables or creates a repository contract.
+these candidates for explicit selection and imports them through `import_batch`;
+accepting the preview confirms them in one transaction without creating a
+repository contract.
 
 Effective context keeps a confirmed, enabled rule unless the request's selector
 definitely mismatches its `applies_to` (a dimension the request does not name
@@ -444,13 +449,15 @@ per-note memory changes. It exposes no preference values, memory bodies, paths, 
 receipts are not readable by preflight, and apply-time authority/capacity/storage
 refusals remain authoritative.
 
-`precept profile import FILE --operation-prefix P` only ever creates
-suggestions through the ordinary reviewed write path (`<P>-<file_index>` operation
-ids, so an uncertain write can be retried exactly). Import reruns preflight and
-refuses a changed destination binding, project set, records, memory or
-commit watermark before its first write. It skips other statuses, records
-the Profile already holds (same scope, key, value and tags) and project records
-whose project is not served; the operator confirms imported suggestions again.
+`precept profile import FILE --operation-prefix P` imports each entry through
+one write per record (`<P>-<file_index>` operation ids, so an uncertain write
+can be retried exactly): exported `confirmed` rules are created confirmed in one
+transaction via `import_batch` (preserving `enabled: false` as an immediate
+disable), while exported `suggested` rules remain suggestions for review. Import
+reruns preflight and refuses a changed destination binding, project set, records,
+memory or commit watermark before its first write. It skips other statuses,
+records the Profile already holds (same scope, key, value and tags) and project
+records whose project is not served.
 Records of the retired `environment` scope are skipped (`file_index`, reason
 `environment`). Memory notes go to the projects the daemon serves through
 `memories.import` (reported per project; a project it does not serve is

@@ -50,9 +50,10 @@ pub enum Profile {
         #[arg(long, requires = "with_memory")]
         with_environment: bool,
     },
-    /// Suggest every confirmed or pending preference of an export into the
-    /// selected Profile. Each arrives as a suggestion to
-    /// confirm again; a repeat with the same prefix replays, adding nothing.
+    /// Import confirmed and pending preferences of an export into the
+    /// selected Profile. Confirmed rules arrive confirmed in one step; pending
+    /// ones arrive as suggestions; a repeat with the same prefix replays,
+    /// adding nothing.
     Import {
         file: PathBuf,
         /// Print the redacted read-only plan; do not import.

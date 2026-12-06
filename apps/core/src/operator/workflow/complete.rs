@@ -296,7 +296,7 @@ impl Model {
                     self.operator.receipt = Some(receipt);
                     self.operator.note.clear();
                     self.operator.batch.clear();
-                    if matches!(&mutation.command, Command::SuggestBatch { .. }) {
+                    if matches!(&mutation.command, Command::ImportBatch { .. }) {
                         self.operator.clear_import();
                     }
                     self.operator.pending = None;

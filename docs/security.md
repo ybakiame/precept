@@ -218,7 +218,9 @@ separate design with its own threat model.
   reports only closed skip reasons without OS errors, absolute paths or link
   targets. Agents cannot scan. Imported text is untrusted:
   front matter is strictly bounded, unsupported activation/applicability is
-  disclosed rather than guessed, and selected items can become only suggestions.
+  disclosed rather than guessed, and accepting the previewed import creates the
+  selected rules confirmed in one transaction, with the confirm decision recorded
+  on each created revision.
 - Operator rule lint uses the same project-bound, bounded no-follow rule inventory.
   It accepts no caller root, path or source text, opens only the
   persisted expected root identity, and is unavailable to agents/MCP. Diagnostics carry

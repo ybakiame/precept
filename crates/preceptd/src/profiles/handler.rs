@@ -44,12 +44,14 @@ impl Profiles {
                 Command::ApplyPersonalSync { .. } | Command::RelocateProject { .. } => None,
                 // Every item's project must be served; the first is the one
                 // whose root is rechecked at admission.
-                Command::DecideBatch { .. } | Command::SuggestBatch { .. } => {
+                Command::DecideBatch { .. } | Command::ImportBatch { .. } => {
                     let scopes: Vec<&Scope> = match &request.command {
                         Command::DecideBatch { items, .. } => {
                             items.iter().map(|i| &i.scope).collect()
                         }
-                        Command::SuggestBatch { items } => items.iter().map(|i| &i.scope).collect(),
+                        Command::ImportBatch { items, .. } => {
+                            items.iter().map(|i| &i.scope).collect()
+                        }
                         _ => Vec::new(),
                     };
                     let names: Vec<&String> = scopes

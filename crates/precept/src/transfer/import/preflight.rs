@@ -163,9 +163,16 @@ pub(in crate::transfer) fn preference_plan(
                 None
             }
         });
+        let action = if reason.is_some() {
+            "skip"
+        } else if p.status == "confirmed" {
+            "confirm"
+        } else {
+            "suggest"
+        };
         plans.push(json!({
             "file_index":file_index,
-            "action":if reason.is_some() { "skip" } else { "suggest" },
+            "action":action,
             "conflict":matches!(reason, Some("exists" | "source_duplicate")).then_some(reason),
             "skip_reason":reason
         }));

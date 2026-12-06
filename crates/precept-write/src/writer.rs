@@ -791,16 +791,20 @@ fn mutate(
                 next_review_id,
             )?);
         }
-        Command::SuggestBatch { items } => {
+        Command::ImportBatch {
+            items,
+            channel,
+            note,
+        } => {
             for item in items {
-                let next: i64 = db
+                let next_id: i64 = db
                     .query_row(
                         "SELECT next_preference_id FROM acp_profile WHERE singleton=1",
                         [],
                         |r| r.get(0),
                     )
                     .map_err(crate::sql_error)?;
-                let single = Command::SuggestPreference {
+                let created = Command::SuggestPreference {
                     scope: item.scope.clone(),
                     key: item.key.clone(),
                     value: item.value.clone(),
@@ -809,7 +813,72 @@ fn mutate(
                     rule: item.rule.clone(),
                     expected: Expected::Absent,
                 };
-                versions.extend(mutate(db, &single, now, next, sequence, next_review_id)?);
+                versions.extend(mutate(
+                    db,
+                    &created,
+                    now,
+                    next_id,
+                    sequence,
+                    next_review_id,
+                )?);
+                let (_, project) = scope(&item.scope);
+                let digest = precept_core::operator::proposal_digest(
+                    &item.scope,
+                    project,
+                    &item.key,
+                    &item.value,
+                    item.origin,
+                    &item.tags,
+                    &item.rule,
+                );
+                let review_id: i64 = db
+                    .query_row(
+                        "SELECT next_review_id FROM acp_profile WHERE singleton=1",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .map_err(crate::sql_error)?;
+                let confirm = Command::ConfirmPreference {
+                    id: next_id,
+                    scope: item.scope.clone(),
+                    proposal_digest: precept_core::operator::digest_hex(&digest),
+                    channel: *channel,
+                    expected: Expected::Revision(1),
+                    note: note.clone(),
+                };
+                let next_allocated = next_revision(next_id)?;
+                versions.extend(mutate(
+                    db,
+                    &confirm,
+                    now,
+                    next_allocated,
+                    sequence,
+                    review_id,
+                )?);
+                if !item.enabled {
+                    let disable_review_id: i64 = db
+                        .query_row(
+                            "SELECT next_review_id FROM acp_profile WHERE singleton=1",
+                            [],
+                            |r| r.get(0),
+                        )
+                        .map_err(crate::sql_error)?;
+                    let disable = Command::SetPreferenceEnabled {
+                        id: next_id,
+                        scope: item.scope.clone(),
+                        enabled: false,
+                        channel: *channel,
+                        expected: Expected::Revision(2),
+                    };
+                    versions.extend(mutate(
+                        db,
+                        &disable,
+                        now,
+                        next_allocated,
+                        sequence,
+                        disable_review_id,
+                    )?);
+                }
             }
         }
         Command::DecideBatch {

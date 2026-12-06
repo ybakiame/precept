@@ -1,10 +1,10 @@
 //! Importing the rules a repository's AGENTS.md already writes down, through a
 //! real daemon: the scan reads only that file,
-//! the operator's picks become ordinary suggestions in one write, and a
-//! second scan marks them as already in the Profile.
+//! accepting the operator's picks creates confirmed rules in one transaction,
+//! and a second scan marks them as already in the Profile.
 #[allow(dead_code)] // Shared harness; this suite uses part of it.
 mod support;
-use precept_core::operator::{Origin, SuggestItem};
+use precept_core::operator::{Channel, ImportItem, Origin};
 use precept_ipc::Error;
 use precept_write::{Command, Scope};
 use serde_json::{Value, json};
@@ -12,7 +12,7 @@ use std::fs;
 use support::*;
 
 #[test]
-fn a_scan_suggests_and_the_operator_files_picks_as_suggestions() {
+fn a_scan_suggests_and_the_operator_imports_picks_as_confirmed() {
     let mut f = Fixture::created();
     let b = f.daemon.binding();
     f.register(&b, "alpha");
@@ -47,40 +47,58 @@ fn a_scan_suggests_and_the_operator_files_picks_as_suggestions() {
         Err(Error::Unauthorized)
     );
 
-    // The operator picks two; they arrive as suggestions in one write.
-    let item = |c: &Value| SuggestItem {
+    // The operator picks one; it arrives confirmed in one write with a confirm decision.
+    let item = |c: &Value| ImportItem {
         scope: serde_json::from_value(c["scope"].clone()).unwrap(),
         key: c["key"].as_str().unwrap().into(),
         value: c["value"].as_str().unwrap().into(),
         tags: serde_json::from_value(c["tags"].clone()).unwrap(),
         origin: Origin::Operator,
         rule: serde_json::from_value(c["rule"].clone()).unwrap(),
+        enabled: true,
     };
     let receipt = f
         .daemon
         .mutate(
             &b,
             "import-1",
-            Command::SuggestBatch {
+            Command::ImportBatch {
                 items: vec![item(&candidates[0])],
+                channel: Channel::Desktop,
+                note: None,
             },
         )
         .unwrap();
     assert_eq!(receipt["affected"].as_array().unwrap().len(), 1);
-    let queue = |scope: Scope| {
+    assert_eq!(receipt["affected"][0]["revision"], 2);
+    let list = |scope: Scope| {
         f.daemon
-            .control("profile.review.queue", json!({"scope":scope,"after_id":0}))
+            .control(
+                "profile.preferences.list",
+                json!({"scope":scope,"after_id":0}),
+            )
             .unwrap()["records"]
             .as_array()
             .unwrap()
             .clone()
     };
-    let project = queue(Scope::Project {
+    let project = list(Scope::Project {
         name: "alpha".into(),
     });
     assert_eq!(project.len(), 1);
-    assert_eq!(project[0]["status"], "suggested");
+    assert_eq!(project[0]["status"], "confirmed");
+    assert_eq!(project[0]["revision"], 2);
     assert_eq!(project[0]["tags"], json!(["agents-md", "imported"]));
+    let queue = f
+        .daemon
+        .control(
+            "profile.review.queue",
+            json!({"scope":Scope::Project { name: "alpha".into() },"after_id":0}),
+        )
+        .unwrap();
+    assert!(queue["records"].as_array().unwrap().is_empty());
+    let agent_ctx = f.daemon.call(&agent, "context.get", json!({})).unwrap();
+    assert!(agent_ctx.to_string().contains("Use conventional commits."));
     let again = scan();
     let exists: Vec<bool> = again["candidates"]
         .as_array()
@@ -92,7 +110,15 @@ fn a_scan_suggests_and_the_operator_files_picks_as_suggestions() {
     // An empty batch is malformed.
     assert_eq!(
         f.daemon
-            .mutate(&b, "import-empty", Command::SuggestBatch { items: vec![] })
+            .mutate(
+                &b,
+                "import-empty",
+                Command::ImportBatch {
+                    items: vec![],
+                    channel: Channel::Desktop,
+                    note: None,
+                }
+            )
             .err(),
         Some(Error::InvalidRequest)
     );
@@ -100,12 +126,12 @@ fn a_scan_suggests_and_the_operator_files_picks_as_suggestions() {
     assert_eq!(
         f.daemon.control("profile.info", json!({})).unwrap()["selected"],
         true,
-        "imported suggestions verify"
+        "imported confirmed rules verify"
     );
 }
 
 #[test]
-fn known_sources_are_project_scoped_read_only_and_suggestion_only() {
+fn known_sources_are_project_scoped_read_only_and_confirmed_on_import() {
     let f = Fixture::created();
     let b = f.daemon.binding();
     f.register(&b, "alpha");
@@ -213,23 +239,28 @@ fn known_sources_are_project_scoped_read_only_and_suggestion_only() {
         .iter()
         .find(|c| c["source"] == ".cursor/rules/style.mdc")
         .unwrap();
-    let item = SuggestItem {
+    let item = ImportItem {
         scope: serde_json::from_value(cursor["scope"].clone()).unwrap(),
         key: cursor["key"].as_str().unwrap().into(),
         value: cursor["value"].as_str().unwrap().into(),
         tags: serde_json::from_value(cursor["tags"].clone()).unwrap(),
         origin: Origin::Operator,
         rule: serde_json::from_value(cursor["rule"].clone()).unwrap(),
+        enabled: true,
     };
     f.daemon
         .mutate(
             &b,
             "import-cursor",
-            Command::SuggestBatch { items: vec![item] },
+            Command::ImportBatch {
+                items: vec![item],
+                channel: Channel::Desktop,
+                note: None,
+            },
         )
         .unwrap();
     let context = f.daemon.call(&agent, "context.get", json!({})).unwrap();
-    assert!(!context.to_string().contains("Cursor style instructions."));
+    assert!(context.to_string().contains("Cursor style instructions."));
     let again = f
         .daemon
         .control("import.scan", json!({"project":"alpha"}))

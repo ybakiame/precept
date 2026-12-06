@@ -65,9 +65,7 @@ pub(super) fn send(model: Signal<Model>, request: Review) {
                 if request.mutation.as_ref().is_some_and(|w| {
                     !matches!(
                         w.command,
-                        Command::SuggestPreference { .. }
-                            | Command::RevisePreference { .. }
-                            | Command::SuggestBatch { .. }
+                        Command::SuggestPreference { .. } | Command::RevisePreference { .. }
                     ) && m
                         .operator
                         .receipt

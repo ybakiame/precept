@@ -94,9 +94,9 @@ suggested rule) may only create suggestions, never bind a rule.
 
 An Operator can explicitly preview rules from known AGENTS.md, CLAUDE.md, Cursor,
 Continue and Copilot files in one registered project. The bounded import keeps
-source provenance, reports anything it cannot represent exactly, changes no
-source file and creates only selected suggestions. Confirmation remains a
-separate exact-record/revision action; import is never an import-to-confirm path.
+source provenance, reports anything it cannot represent exactly and changes no
+source file; accepting the preview confirms the selected rules in one transaction
+with the confirm decision recorded on each created revision.
 
 ## Connecting agents
 
@@ -207,7 +207,7 @@ the truth.
 
 1. **Set up a project.** Register a checkout explicitly, share it with agents,
    apply the integrations you choose from a preview, import existing rule files
-   as suggestions, and lint repository rules with line/column diagnostics. Rust,
+   from their preview, and lint repository rules with line/column diagnostics. Rust,
    Git, security and testing templates are previewed and copied for review; Precept
    does not write them.
 2. **Review.** Inspect suggestions from agents and imports with their source, scope,

@@ -8,8 +8,8 @@ mod sync;
 mod tests;
 
 pub use command::{
-    BatchDecision, BatchItem, Binding, Command, Expected, MAX_BATCH, Mutation, Receipt,
-    RecordVersion, Scope, SuggestItem,
+    BatchDecision, BatchItem, Binding, Command, Expected, ImportItem, MAX_BATCH, Mutation, Receipt,
+    RecordVersion, Scope,
 };
 pub use record::{PreferencePage, PreferencePreview, PreferenceRecord, ProfileInfo};
 pub use review::{
