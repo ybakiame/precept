@@ -218,6 +218,10 @@ fn valid_id(id: &str) -> bool {
 }
 
 /// Parses and bounds a daemon reply; every text is sanitized for display.
+/// The most decisions a session reply carries: the daemon keeps up to 24
+/// active and 24 superseded or landed ones (`sessions/model.rs`).
+pub const MAX_DECISIONS: usize = 48;
+
 pub fn parse(v: serde_json::Value) -> Result<Vec<WorkSession>, &'static str> {
     let raw = serde_json::from_value::<Reply>(v).map_err(|_| "Unavailable")?;
     if raw.sessions.len() > 50 {
@@ -290,7 +294,7 @@ pub fn parse(v: serde_json::Value) -> Result<Vec<WorkSession>, &'static str> {
             claim.reverifies = claim.reverifies.as_deref().map(|r| sanitize(r, 64));
             claim.ran_on = claim.ran_on.as_deref().map(|r| sanitize(r, 64));
         }
-        if session.decisions.len() > 12 {
+        if session.decisions.len() > MAX_DECISIONS {
             return Err("Unavailable");
         }
         for d in &mut session.decisions {
@@ -484,6 +488,26 @@ mod tests {
         assert!(list[0].claims.is_empty());
         assert_eq!(list[0].decisions[0].text, "Drop the card");
         assert_eq!(list[0].items[0].continued_in[0].state, WorkItemState::Done);
+    }
+
+    #[test]
+    fn a_session_with_every_active_and_inactive_decision_parses() {
+        let reply = |count: usize| {
+            let decisions: Vec<_> = (0..count)
+                .map(|i| {
+                    json!({"id":format!("d{i}"),"text":"Keep it","at_ms":1,
+                    "on":{"release":"0.7.0"},"level":"reported",
+                    "status":if i < 24 { "active" } else { "superseded" }})
+                })
+                .collect();
+            json!({"sessions":[{"id":"ab","status":"open","goal":"Ship","started_ms":0,
+                "updated_ms":0,"items":[],"decisions":decisions}]})
+        };
+        // 24 active + 24 superseded or landed is the daemon's bound; the
+        // Sessions page once refused any session past 12 and showed the whole
+        // list as unreachable.
+        assert_eq!(parse(reply(MAX_DECISIONS)).unwrap()[0].decisions.len(), 48);
+        assert!(parse(reply(MAX_DECISIONS + 1)).is_err());
     }
 
     #[test]
