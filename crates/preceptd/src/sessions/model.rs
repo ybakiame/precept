@@ -2,22 +2,14 @@ use precept_ipc::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::HashMap;
 
-pub const MAX_SESSIONS: usize = 20;
 pub const MAX_GOAL: usize = 500;
-pub const MAX_ITEMS: usize = 36;
 pub const MAX_ITEM: usize = 200;
 pub const MAX_ITEM_ID: usize = 24;
 pub const MAX_OWNER: usize = 64;
 pub const MAX_SUMMARY: usize = 1000;
 pub const IN_CONTEXT: usize = 5;
-pub const MAX_CLAIMS: usize = 24;
 pub const MAX_CHECK: usize = 120;
-pub const MAX_CONSTRAINTS: usize = 8;
-pub const MAX_TAKEOVERS: usize = 16;
 pub const MAX_CANDIDATES: usize = 5;
-pub const MAX_DECISIONS: usize = 24;
-/// Superseded and landed decisions kept readable; the oldest drop beyond it.
-pub const MAX_INACTIVE_DECISIONS: usize = 24;
 pub const MAX_DECISION_FILES: usize = 8;
 pub const MAX_PATH: usize = 200;
 
@@ -129,8 +121,8 @@ pub struct Decision {
     pub at_ms: u64,
     pub on: crate::stamp::Stamp,
     /// Carried from the continued session: it stays active (and can be
-    /// superseded or landed) but does not count toward [`MAX_DECISIONS`], so
-    /// a continuation always has room for the decisions made in it.
+    /// superseded or landed) but does not count toward the active-decision cap,
+    /// so a continuation always has room for the decisions made in it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub carried: bool,
     /// When the agent reported that the decision now lives in its contract
@@ -717,12 +709,12 @@ pub fn valid_item_id(id: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-pub fn validate_items(items: &[Item]) -> Result<(), Error> {
-    if items.len() > MAX_ITEMS {
+pub fn validate_items_bounded(items: &[Item], max_items: usize) -> Result<(), Error> {
+    if items.len() > max_items {
         return Err(invalid(
             "items",
             format!(
-                "at most {MAX_ITEMS} items; continue into a new session with start_session continues_session"
+                "at most {max_items} items; continue into a new session with start_session continues_session"
             ),
         ));
     }
@@ -739,10 +731,10 @@ pub fn validate_items(items: &[Item]) -> Result<(), Error> {
             return Err(invalid(format!("{field}.id"), "duplicate id"));
         }
         required_text(&item.text, MAX_ITEM, &format!("{field}.text"))?;
-        if item.depends_on.len() > MAX_ITEMS {
+        if item.depends_on.len() > max_items {
             return Err(invalid(
                 format!("{field}.depends_on"),
-                format!("at most {MAX_ITEMS} dependencies"),
+                format!("at most {max_items} dependencies"),
             ));
         }
         let mut seen = std::collections::HashSet::new();

@@ -178,3 +178,57 @@ fn failures_read_in_words_and_worded_text_passes_through() {
         "That title is taken"
     );
 }
+
+#[test]
+fn session_caps_draft_round_trips_and_validates_bounds() {
+    use precept_core::operator::SessionCaps;
+
+    let defaults = SessionCaps::default();
+    let draft = SessionCapsDraft::from_caps(defaults);
+    assert_eq!(draft.parse(), Some(defaults));
+
+    let mut padded = draft.clone();
+    padded.max_claims = " 42 ".into();
+    padded.max_inactive_decisions = "0".into();
+    assert_eq!(
+        padded.parse(),
+        Some(SessionCaps {
+            max_claims: 42,
+            max_inactive_decisions: 0,
+            ..defaults
+        })
+    );
+
+    for invalid in [
+        SessionCapsDraft {
+            max_sessions: "0".into(),
+            ..draft.clone()
+        },
+        SessionCapsDraft {
+            max_sessions: "201".into(),
+            ..draft.clone()
+        },
+        SessionCapsDraft {
+            max_constraints: "65".into(),
+            ..draft.clone()
+        },
+        SessionCapsDraft {
+            max_takeovers: "0".into(),
+            ..draft.clone()
+        },
+        SessionCapsDraft {
+            max_inactive_decisions: "201".into(),
+            ..draft.clone()
+        },
+        SessionCapsDraft {
+            max_items: "abc".into(),
+            ..draft.clone()
+        },
+        SessionCapsDraft {
+            max_decisions: "".into(),
+            ..draft
+        },
+    ] {
+        assert_eq!(invalid.parse(), None);
+    }
+}

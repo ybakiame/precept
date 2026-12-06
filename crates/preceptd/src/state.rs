@@ -79,6 +79,8 @@ pub struct Switches {
     pub labels: BTreeMap<String, String>,
     pub builtin_defaults: BTreeSet<String>,
     pub builtin_overrides: BTreeMap<String, BuiltinOverrides>,
+    /// Configurable per-project and per-session limits for work sessions.
+    pub session_caps: precept_core::operator::SessionCaps,
 }
 impl Switches {
     /// A project (re)joins or leaves: shared with agents, no suggestions, no gate,
@@ -122,6 +124,11 @@ struct ProjectsFile {
     builtin_defaults: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     agent_maintain_personal: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "precept_core::operator::SessionCaps::is_default"
+    )]
+    session_caps: precept_core::operator::SessionCaps,
 }
 pub struct StateDir {
     dir: PathBuf,
@@ -214,9 +221,13 @@ impl StateDir {
         let mut seen = HashSet::new();
         let mut projects = BTreeMap::new();
         let mut identities = BTreeMap::new();
+        if !file.session_caps.is_valid() {
+            return Err(Error::InvalidRequest);
+        }
         let mut switches = Switches {
             builtin_defaults: file.builtin_defaults,
             agent_maintain_personal: file.agent_maintain_personal,
+            session_caps: file.session_caps,
             ..Switches::default()
         };
         if switches.builtin_defaults.len() > MAX_BUILTINS {
@@ -284,6 +295,7 @@ impl StateDir {
             format: 1,
             builtin_defaults: switches.builtin_defaults.clone(),
             agent_maintain_personal: switches.agent_maintain_personal,
+            session_caps: switches.session_caps,
             projects: projects
                 .iter()
                 .map(|(name, root)| {
@@ -378,6 +390,11 @@ mod tests {
                     off: BTreeSet::from(["destructive-git-guard".into()]),
                 },
             )]),
+            session_caps: precept_core::operator::SessionCaps {
+                max_claims: 40,
+                max_decisions: 32,
+                ..Default::default()
+            },
         };
         let identities = BTreeMap::from([("alpha".to_string(), identity())]);
         s.save_projects(&p, &identities, &switches).unwrap();
@@ -508,5 +525,17 @@ mod tests {
         )
         .unwrap();
         assert!(StateDir::open(&temp.path().join("open")).is_err());
+    }
+
+    #[test]
+    fn load_projects_refuses_out_of_range_session_caps() {
+        let (_t, s) = scratch("precept-state-bad-caps-");
+        for payload in [
+            br#"{"format":1,"projects":[],"session_caps":{"max_sessions":0,"max_items":36,"max_claims":24,"max_constraints":8,"max_takeovers":16,"max_decisions":24,"max_inactive_decisions":24}}"#.as_slice(),
+            br#"{"format":1,"projects":[],"session_caps":{"max_sessions":20,"max_items":36,"max_claims":201,"max_constraints":8,"max_takeovers":16,"max_decisions":24,"max_inactive_decisions":24}}"#.as_slice(),
+        ] {
+            s.write(PROJECTS, payload).unwrap();
+            assert_eq!(s.load_projects().err(), Some(Error::InvalidRequest));
+        }
     }
 }

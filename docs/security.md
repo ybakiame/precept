@@ -196,7 +196,13 @@ separate design with its own threat model.
   parallel agents from silently replacing each other's work. They are written
   only where the operator allows agent writes for the project, kept in the
   daemon's private state directory (`sessions-<project>.json`, 0600, never in the
-  Profile or the repository) and deleted by the operator at will. Format 1
+  Profile or the repository) and deleted by the operator at will. Per-project
+  and per-session counts (`session_caps`: sessions, items, claims, constraints,
+  takeovers, active decisions, inactive decisions) are bounded within
+  daemon-enforced hard upper bounds and configurable only through the
+  authenticated Operator capability (`settings.session_caps`), never by agents or
+  MCP tools; lowering a cap keeps existing sessions readable while refusing new
+  additions past the lower cap. Format 1
   coordination lists normalize into item states on read; Profile data is never
   migrated. Sessions are read back by the project's agents as context, never as
   rules, and grant nothing. Validation errors name the field and reason.

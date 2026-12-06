@@ -3,6 +3,7 @@ mod command;
 mod record;
 mod review;
 mod rule;
+mod session_caps;
 mod sync;
 #[cfg(test)]
 mod tests;
@@ -24,6 +25,7 @@ pub use rule::{
     AppliesTo, Enforcement, MAX_APPLIES, MAX_TAG_CHARS, MAX_TAGS, Origin, PRIORITY_MAX,
     PRIORITY_MIN, RuleOptions, canonical_tags, normalize_tag, tags_canonical, tags_json,
 };
+pub use session_caps::SessionCaps;
 pub use sync::{
     MAX_SYNC_CLOCK_DEVICES, MAX_SYNC_COUNTER, MAX_SYNC_ENVELOPE_BYTES, MAX_SYNC_ITEMS,
     MAX_SYNC_PAYLOAD_BYTES, PERSONAL_SYNC_FORMAT, PERSONAL_SYNC_VERSION, PersonalSyncAbortRequest,

@@ -329,13 +329,61 @@ pub enum DistributionNote {
     Daemon(String),
     NoDaemon,
 }
-/// Daemon-held operator trust settings (`settings.get`).
+/// Draft text inputs for the Settings work-session caps form.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SessionCapsDraft {
+    pub max_sessions: String,
+    pub max_items: String,
+    pub max_claims: String,
+    pub max_constraints: String,
+    pub max_takeovers: String,
+    pub max_decisions: String,
+    pub max_inactive_decisions: String,
+}
+
+impl SessionCapsDraft {
+    pub fn from_caps(caps: precept_core::operator::SessionCaps) -> Self {
+        Self {
+            max_sessions: caps.max_sessions.to_string(),
+            max_items: caps.max_items.to_string(),
+            max_claims: caps.max_claims.to_string(),
+            max_constraints: caps.max_constraints.to_string(),
+            max_takeovers: caps.max_takeovers.to_string(),
+            max_decisions: caps.max_decisions.to_string(),
+            max_inactive_decisions: caps.max_inactive_decisions.to_string(),
+        }
+    }
+
+    pub fn parse(&self) -> Option<precept_core::operator::SessionCaps> {
+        let caps = precept_core::operator::SessionCaps {
+            max_sessions: self.max_sessions.trim().parse().ok()?,
+            max_items: self.max_items.trim().parse().ok()?,
+            max_claims: self.max_claims.trim().parse().ok()?,
+            max_constraints: self.max_constraints.trim().parse().ok()?,
+            max_takeovers: self.max_takeovers.trim().parse().ok()?,
+            max_decisions: self.max_decisions.trim().parse().ok()?,
+            max_inactive_decisions: self.max_inactive_decisions.trim().parse().ok()?,
+        };
+        caps.is_valid().then_some(caps)
+    }
+}
+
+impl Default for SessionCapsDraft {
+    fn default() -> Self {
+        Self::from_caps(precept_core::operator::SessionCaps::default())
+    }
+}
+
+/// Daemon-held operator trust settings and work-session caps (`settings.get`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 pub struct DaemonSettings {
     pub agent_maintain_personal: bool,
     pub agent_maintained_personal_count: u64,
     pub agent_maintained_project_counts: BTreeMap<String, u64>,
+    pub session_caps: precept_core::operator::SessionCaps,
+    #[serde(skip)]
+    pub session_caps_draft: SessionCapsDraft,
     #[serde(skip)]
     pub loaded_epoch: Option<u64>,
     #[serde(skip)]

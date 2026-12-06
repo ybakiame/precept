@@ -223,4 +223,5 @@ pub(crate) fn appearance(model: Signal<Model>) -> impl IntoElement {
             ),
         )
         .child(daemon::agent_trust_surface(model))
+        .child(daemon::session_caps_surface(model))
 }

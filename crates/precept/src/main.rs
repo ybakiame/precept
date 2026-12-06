@@ -37,7 +37,7 @@ enum Query {
         #[command(subcommand)]
         command: operator::Builtins,
     },
-    /// Daemon-held operator trust settings.
+    /// Daemon-held operator trust settings and work-session caps.
     Settings {
         #[command(subcommand)]
         command: operator::Settings,

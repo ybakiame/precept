@@ -1,12 +1,11 @@
 use super::model::{
     self, Attached, Claim, ClaimStatus, Decision, IN_CONTEXT, Item, ItemState, LegacySession,
-    MAX_CANDIDATES, MAX_CHECK, MAX_CLAIMS, MAX_CONSTRAINTS, MAX_DECISION_FILES, MAX_DECISIONS,
-    MAX_GOAL, MAX_INACTIVE_DECISIONS, MAX_ITEM, MAX_ITEMS, MAX_SESSIONS, MAX_SUMMARY,
-    MAX_TAKEOVERS, NewClaim, NewDecision, Operation, Session, Takeover, Update, invalid,
-    required_text, valid_item_id,
+    MAX_CANDIDATES, MAX_CHECK, MAX_DECISION_FILES, MAX_GOAL, MAX_ITEM, MAX_SUMMARY, NewClaim,
+    NewDecision, Operation, Session, Takeover, Update, invalid, required_text, valid_item_id,
 };
 use crate::stamp::Stamp;
 use crate::state::StateDir;
+use precept_core::operator::SessionCaps;
 use precept_ipc::Error;
 use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -32,7 +31,7 @@ struct FileV1 {
     sessions: Vec<LegacySession>,
 }
 
-const MAX_SESSION_FILE: u64 = 768 * 1024;
+const MAX_SESSION_FILE: u64 = 4 * 1024 * 1024;
 
 fn continuation_texts(sessions: &[Session]) -> HashMap<String, String> {
     sessions
@@ -133,7 +132,7 @@ impl Sessions {
             }
             _ => return Err(Error::Unavailable),
         };
-        if sessions.len() > MAX_SESSIONS {
+        if sessions.len() > SessionCaps::MAX_SESSIONS {
             return Err(Error::Unavailable);
         }
         resolve_continuation_text(&mut sessions)?;
@@ -143,7 +142,7 @@ impl Sessions {
                     item.owner = model::owner(owner, &format!("items[{index}].owner"))?;
                 }
             }
-            model::validate_items(&session.items)?;
+            model::validate_items_bounded(&session.items, SessionCaps::MAX_ITEMS)?;
         }
         Ok(sessions)
     }
@@ -153,6 +152,7 @@ impl Sessions {
         project: &str,
         mut sessions: Vec<Session>,
         keep: Option<&str>,
+        max_sessions: usize,
     ) -> Result<(), Error> {
         sessions.sort_by_key(|s| std::cmp::Reverse(s.updated_ms));
         let predecessor = sessions
@@ -162,11 +162,12 @@ impl Sessions {
         let removable = |s: &Session| {
             Some(s.id.as_str()) != keep && Some(s.id.as_str()) != predecessor.as_deref()
         };
-        while sessions.len() > MAX_SESSIONS {
+        while sessions.len() > max_sessions {
             let at = sessions
                 .iter()
                 .rposition(|s| removable(s) && (s.status == "closed" || s.continued_by.is_some()))
                 .or_else(|| sessions.iter().rposition(removable))
+                .or_else(|| sessions.iter().rposition(|s| Some(s.id.as_str()) != keep))
                 .ok_or(Error::Unavailable)?;
             sessions.remove(at);
         }
@@ -237,6 +238,7 @@ impl Sessions {
         self.start_with_attached(state, project, update, stamp, None)
     }
 
+    #[cfg(test)]
     pub fn start_with_attached(
         &self,
         state: &StateDir,
@@ -244,6 +246,25 @@ impl Sessions {
         update: Update,
         stamp: Stamp,
         attached: Option<Attached>,
+    ) -> Result<Session, Error> {
+        self.start_with_caps(
+            state,
+            project,
+            update,
+            stamp,
+            attached,
+            SessionCaps::default(),
+        )
+    }
+
+    pub fn start_with_caps(
+        &self,
+        state: &StateDir,
+        project: &str,
+        update: Update,
+        stamp: Stamp,
+        attached: Option<Attached>,
+        caps: SessionCaps,
     ) -> Result<Session, Error> {
         if update.operations.is_some() {
             return Err(invalid("operations", "not allowed when starting a session"));
@@ -267,7 +288,10 @@ impl Sessions {
                 "cannot be combined with resume_session_id",
             ));
         }
-        let constraints = constraints(update.constraints.as_deref().unwrap_or_default())?;
+        let constraints = constraints(
+            update.constraints.as_deref().unwrap_or_default(),
+            caps.max_constraints,
+        )?;
         let conversation = update
             .conversation
             .as_deref()
@@ -361,11 +385,12 @@ impl Sessions {
                 })
                 .collect();
             let known = continuable(&all, None);
-            if items.len() + initial.len() > MAX_ITEMS {
+            if items.len() + initial.len() > caps.max_items {
                 return Err(invalid(
                     "items",
                     format!(
-                        "at most {MAX_ITEMS} items; continue into a new session with start_session continues_session"
+                        "at most {} items; continue into a new session with start_session continues_session",
+                        caps.max_items
                     ),
                 ));
             }
@@ -385,36 +410,39 @@ impl Sessions {
                 item.changed_on = Some(stamp.clone());
                 items.push(item);
             }
-            model::validate_items(&items)?;
+            model::validate_items_bounded(&items, caps.max_items)?;
 
             let mut merged_constraints = all[old_index].constraints.clone();
+            let mut added_constraints = false;
             for text in constraints {
                 if !merged_constraints.contains(&text) {
                     merged_constraints.push(text);
+                    added_constraints = true;
                 }
             }
-            if merged_constraints.len() > MAX_CONSTRAINTS {
+            if added_constraints && merged_constraints.len() > caps.max_constraints {
                 return Err(invalid(
                     "constraints",
                     format!(
-                        "at most {MAX_CONSTRAINTS} constraints; remove one with unconstrain or continue into a new session with start_session continues_session"
+                        "at most {} constraints; remove one with unconstrain or continue into a new session with start_session continues_session",
+                        caps.max_constraints
                     ),
                 ));
             }
 
             let new_item_ids: std::collections::HashSet<&str> =
                 items.iter().map(|i| i.id.as_str()).collect();
-            // Carry the most recent active decisions (at most MAX_DECISIONS, so
-            // a chain of continuations stays bounded); older ones stay readable
-            // in the continued session.
+            // Carry the most recent active decisions (at most caps.max_decisions,
+            // so a chain of continuations stays bounded); older ones stay
+            // readable in the continued session.
             let mut active: Vec<&Decision> = all[old_index]
                 .decisions
                 .iter()
                 .filter(|d| d.is_active())
                 .collect();
-            if active.len() > MAX_DECISIONS {
+            if active.len() > caps.max_decisions {
                 active.sort_by_key(|d| d.at_ms);
-                active.drain(..active.len() - MAX_DECISIONS);
+                active.drain(..active.len() - caps.max_decisions);
             }
             let decisions: Vec<Decision> = active
                 .into_iter()
@@ -485,7 +513,7 @@ impl Sessions {
                 continued_by: None,
             };
             all.push(session.clone());
-            Self::save(state, project, all, Some(&session.id))?;
+            Self::save(state, project, all, Some(&session.id), caps.max_sessions)?;
             return Ok(session);
         }
 
@@ -536,24 +564,28 @@ impl Sessions {
             if conversation.is_some() {
                 session.conversation = conversation;
             }
-            if session.takeovers.len() > MAX_TAKEOVERS {
-                session.takeovers.remove(0);
+            if session.takeovers.len() > caps.max_takeovers {
+                let excess = session.takeovers.len() - caps.max_takeovers;
+                session.takeovers.drain(..excess);
             }
             session.status = "open".into();
             for item in &mut session.items {
                 item.reconciled = false;
             }
             session.goal = goal;
+            let mut added_constraints = false;
             for text in constraints {
                 if !session.constraints.contains(&text) {
                     session.constraints.push(text);
+                    added_constraints = true;
                 }
             }
-            if session.constraints.len() > MAX_CONSTRAINTS {
+            if added_constraints && session.constraints.len() > caps.max_constraints {
                 return Err(invalid(
                     "constraints",
                     format!(
-                        "at most {MAX_CONSTRAINTS} constraints; remove one with unconstrain or continue into a new session with start_session continues_session"
+                        "at most {} constraints; remove one with unconstrain or continue into a new session with start_session continues_session",
+                        caps.max_constraints
                     ),
                 ));
             }
@@ -561,7 +593,7 @@ impl Sessions {
             session.updated_on = Some(stamp.clone());
             session.rev += 1;
             let found = session.clone();
-            Self::save(state, project, all, Some(&found.id))?;
+            Self::save(state, project, all, Some(&found.id), caps.max_sessions)?;
             return Ok(found);
         }
         if conversation.is_some()
@@ -591,7 +623,7 @@ impl Sessions {
             session.updated_on = Some(stamp.clone());
             session.rev += 1;
             let found = session.clone();
-            Self::save(state, project, all, Some(&found.id))?;
+            Self::save(state, project, all, Some(&found.id), caps.max_sessions)?;
             return Ok(found);
         }
         if update.expected_rev.is_some() {
@@ -600,11 +632,12 @@ impl Sessions {
                 "only allowed when resuming or continuing an existing session",
             ));
         }
-        if initial.len() > MAX_ITEMS {
+        if initial.len() > caps.max_items {
             return Err(invalid(
                 "items",
                 format!(
-                    "at most {MAX_ITEMS} items; continue into a new session with start_session continues_session"
+                    "at most {} items; continue into a new session with start_session continues_session",
+                    caps.max_items
                 ),
             ));
         }
@@ -626,7 +659,7 @@ impl Sessions {
             item.changed_on = Some(stamp.clone());
             items.push(item);
         }
-        model::validate_items(&items)?;
+        model::validate_items_bounded(&items, caps.max_items)?;
         let mut nonce = [0_u8; 8];
         getrandom::fill(&mut nonce).map_err(|_| Error::Unavailable)?;
         let session = Session {
@@ -653,7 +686,7 @@ impl Sessions {
             continued_by: None,
         };
         all.push(session.clone());
-        Self::save(state, project, all, Some(&session.id))?;
+        Self::save(state, project, all, Some(&session.id), caps.max_sessions)?;
         Ok(session)
     }
 
@@ -672,6 +705,7 @@ impl Sessions {
             .0)
     }
 
+    #[cfg(test)]
     pub fn update_detailed(
         &self,
         state: &StateDir,
@@ -680,6 +714,28 @@ impl Sessions {
         close: bool,
         stamp: Stamp,
         attached: Option<Attached>,
+    ) -> Result<(Session, Vec<String>), Error> {
+        self.update_detailed_with_caps(
+            state,
+            project,
+            update,
+            close,
+            stamp,
+            attached,
+            SessionCaps::default(),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_detailed_with_caps(
+        &self,
+        state: &StateDir,
+        project: &str,
+        update: Update,
+        close: bool,
+        stamp: Stamp,
+        attached: Option<Attached>,
+        caps: SessionCaps,
     ) -> Result<(Session, Vec<String>), Error> {
         let id = update
             .id
@@ -777,6 +833,7 @@ impl Sessions {
             }
         }
         let mut changes = Vec::new();
+        let prev_items_len = session.items.len();
         if let Some(goal) = &update.goal {
             session.goal = required_text(goal, MAX_GOAL, "goal")?;
             changes.push("updated goal".to_owned());
@@ -801,6 +858,7 @@ impl Sessions {
                         agent.clone(),
                         &stamp,
                         &format!("{field}.claim"),
+                        caps.max_claims,
                     )?,
                     Operation::Decide { decision } => add_decision(
                         session,
@@ -808,26 +866,40 @@ impl Sessions {
                         agent.clone(),
                         &stamp,
                         &format!("{field}.decision"),
+                        caps.max_decisions,
+                        caps.max_inactive_decisions,
                     )?,
-                    Operation::Land { id, files } => {
-                        land_decision(session, id, files, &stamp, &field)?
-                    }
+                    Operation::Land { id, files } => land_decision(
+                        session,
+                        id,
+                        files,
+                        &stamp,
+                        &field,
+                        caps.max_inactive_decisions,
+                    )?,
                     Operation::Add { item } => {
                         check_continues(
                             item.continues.as_deref(),
                             &known,
                             &format!("{field}.item"),
                         )?;
-                        apply_operation(&mut session.items, operation, agent.as_deref(), index)?
+                        apply_operation(
+                            &mut session.items,
+                            operation,
+                            agent.as_deref(),
+                            index,
+                            caps.max_items,
+                        )?
                     }
                     Operation::Constrain { text } => {
                         let text = required_text(text, MAX_ITEM, &format!("{field}.text"))?;
                         if !session.constraints.contains(&text) {
-                            if session.constraints.len() >= MAX_CONSTRAINTS {
+                            if session.constraints.len() >= caps.max_constraints {
                                 return Err(invalid(
                                     field,
                                     format!(
-                                        "at most {MAX_CONSTRAINTS} constraints; remove one with unconstrain or continue into a new session with start_session continues_session"
+                                        "at most {} constraints; remove one with unconstrain or continue into a new session with start_session continues_session",
+                                        caps.max_constraints
                                     ),
                                 ));
                             }
@@ -848,7 +920,13 @@ impl Sessions {
                         let removed = session.constraints.remove(at);
                         format!("removed constraint: {removed}")
                     }
-                    _ => apply_operation(&mut session.items, operation, agent.as_deref(), index)?,
+                    _ => apply_operation(
+                        &mut session.items,
+                        operation,
+                        agent.as_deref(),
+                        index,
+                        caps.max_items,
+                    )?,
                 };
                 changes.push(summary);
             }
@@ -861,6 +939,7 @@ impl Sessions {
                     agent.clone(),
                     &stamp,
                     &format!("claims[{index}]"),
+                    caps.max_claims,
                 )?;
                 changes.push(summary);
             }
@@ -871,7 +950,7 @@ impl Sessions {
         {
             return Err(invalid("request", "no changes supplied"));
         }
-        model::validate_items(&session.items)?;
+        model::validate_items_bounded(&session.items, caps.max_items.max(prev_items_len))?;
         // Done means finished: open work is completed, deferred, removed or
         // handed over, never left behind in a closed session.
         if close && !handover {
@@ -925,7 +1004,7 @@ impl Sessions {
         }
         session.updated_on = Some(stamp);
         let out = session.clone();
-        Self::save(state, project, all, Some(&out.id))?;
+        Self::save(state, project, all, Some(&out.id), caps.max_sessions)?;
         Ok((out, changes))
     }
 
@@ -937,7 +1016,7 @@ impl Sessions {
         if sessions.len() == before {
             return Err(Error::NotFound);
         }
-        Self::save(state, project, sessions, None)
+        Self::save(state, project, sessions, None, SessionCaps::MAX_SESSIONS)
     }
 }
 
@@ -965,7 +1044,7 @@ fn rank(session: &Session) -> u8 {
 }
 
 /// Start constraints: trimmed, distinct, bounded.
-fn constraints(raw: &[String]) -> Result<Vec<String>, Error> {
+fn constraints(raw: &[String], max_constraints: usize) -> Result<Vec<String>, Error> {
     let mut out: Vec<String> = Vec::new();
     for (index, text) in raw.iter().enumerate() {
         let text = required_text(text, MAX_ITEM, &format!("constraints[{index}]"))?;
@@ -973,11 +1052,11 @@ fn constraints(raw: &[String]) -> Result<Vec<String>, Error> {
             out.push(text);
         }
     }
-    if out.len() > MAX_CONSTRAINTS {
+    if out.len() > max_constraints {
         return Err(invalid(
             "constraints",
             format!(
-                "at most {MAX_CONSTRAINTS} constraints; remove one with unconstrain or continue into a new session with start_session continues_session"
+                "at most {max_constraints} constraints; remove one with unconstrain or continue into a new session with start_session continues_session"
             ),
         ));
     }
@@ -1001,6 +1080,7 @@ fn add_claim(
     by: Option<String>,
     stamp: &Stamp,
     field: &str,
+    max_claims: usize,
 ) -> Result<String, Error> {
     let check = required_text(&new.check, MAX_CHECK, &format!("{field}.check"))?;
     let reason = new
@@ -1090,11 +1170,11 @@ fn add_claim(
         ));
     }
 
-    if session.claims.len() >= MAX_CLAIMS {
+    if session.claims.len() >= max_claims {
         return Err(invalid(
             field,
             format!(
-                "at most {MAX_CLAIMS} distinct claims; re-recording an existing check replaces it, or continue into a new session with start_session continues_session"
+                "at most {max_claims} distinct claims; re-recording an existing check replaces it, or continue into a new session with start_session continues_session"
             ),
         ));
     }
@@ -1173,13 +1253,15 @@ fn check_continues(
 
 /// Records one decision the developer made, as the agent reports it.
 /// Optional `supersedes` marks an earlier active decision as superseded so it
-/// no longer counts toward [`MAX_DECISIONS`].
+/// no longer counts toward the active-decision cap.
 fn add_decision(
     session: &mut Session,
     new: &NewDecision,
     by: Option<String>,
     stamp: &Stamp,
     field: &str,
+    max_decisions: usize,
+    max_inactive_decisions: usize,
 ) -> Result<String, Error> {
     let supersedes_idx = if let Some(target_id) = new.supersedes.as_deref() {
         if !valid_item_id(target_id) {
@@ -1223,11 +1305,11 @@ fn add_decision(
     // Superseding one of this session's own decisions frees its place;
     // superseding a carried one does not, so the cap still applies.
     let frees_place = supersedes_idx.is_some_and(|idx| session.decisions[idx].counts_toward_cap());
-    if !frees_place && active_count >= MAX_DECISIONS {
+    if !frees_place && active_count >= max_decisions {
         return Err(invalid(
             field,
             format!(
-                "at most {MAX_DECISIONS} active decisions; land one that now lives in its files, supersede an earlier one, or continue into a new session with start_session continues_session"
+                "at most {max_decisions} active decisions; land one that now lives in its files, supersede an earlier one, or continue into a new session with start_session continues_session"
             ),
         ));
     }
@@ -1290,7 +1372,7 @@ fn add_decision(
         carried: false,
         landed: None,
     });
-    bound_inactive(session);
+    bound_inactive(session, max_inactive_decisions);
     Ok(match superseded_label {
         Some(old) => format!("decided `{id}` (supersedes `{old}`): {text}"),
         None => format!("decided `{id}`: {text}"),
@@ -1321,10 +1403,10 @@ fn add_files(files: &mut Vec<String>, new: &[String], field: &str) -> Result<(),
     Ok(())
 }
 
-/// Keeps at most [`MAX_INACTIVE_DECISIONS`] superseded or landed decisions,
-/// dropping the oldest.
-fn bound_inactive(session: &mut Session) {
-    while session.decisions.iter().filter(|d| !d.is_active()).count() > MAX_INACTIVE_DECISIONS {
+/// Keeps at most `max_inactive` superseded or landed decisions, dropping the
+/// oldest.
+fn bound_inactive(session: &mut Session, max_inactive: usize) {
+    while session.decisions.iter().filter(|d| !d.is_active()).count() > max_inactive {
         match session.decisions.iter().position(|d| !d.is_active()) {
             Some(oldest) => {
                 session.decisions.remove(oldest);
@@ -1336,13 +1418,14 @@ fn bound_inactive(session: &mut Session) {
 
 /// Records the agent's report that an active decision now lives in its
 /// contract files. The decision stays readable but leaves the active set, so
-/// it no longer counts toward [`MAX_DECISIONS`] or carries into a continuation.
+/// it no longer counts toward the active cap or carries into a continuation.
 fn land_decision(
     session: &mut Session,
     id: &str,
     files: &[String],
     stamp: &Stamp,
     field: &str,
+    max_inactive: usize,
 ) -> Result<String, Error> {
     let idx = session
         .decisions
@@ -1370,7 +1453,7 @@ fn land_decision(
         on: stamp.clone(),
     });
     let summary = format!("landed `{id}` in {}", decision.files.join(", "));
-    bound_inactive(session);
+    bound_inactive(session, max_inactive);
     Ok(summary)
 }
 
@@ -1441,6 +1524,7 @@ fn apply_operation(
     operation: &Operation,
     default_owner: Option<&str>,
     index: usize,
+    max_items: usize,
 ) -> Result<String, Error> {
     let field = format!("operations[{index}]");
     let summary = match operation {
@@ -1453,11 +1537,11 @@ fn apply_operation(
             return Err(Error::Unavailable);
         }
         Operation::Add { item } => {
-            if items.len() >= MAX_ITEMS {
+            if items.len() >= max_items {
                 return Err(invalid(
                     field,
                     format!(
-                        "at most {MAX_ITEMS} items; continue into a new session with start_session continues_session"
+                        "at most {max_items} items; continue into a new session with start_session continues_session"
                     ),
                 ));
             }

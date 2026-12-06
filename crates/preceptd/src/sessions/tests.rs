@@ -1,4 +1,5 @@
 use super::{model::*, store::Sessions};
+use precept_core::operator::SessionCaps;
 use precept_ipc::Error;
 use serde_json::{Value, json};
 
@@ -265,7 +266,7 @@ fn cas_and_bounds_refuse_without_writing() {
 fn capacity_keeps_the_commit_and_evicts_the_oldest_other_open_session() {
     for (tied, removed, retained) in [(true, "s19", "s00"), (false, "s00", "s19")] {
         let (_dir, state) = state();
-        let old: Vec<Value> = (0..MAX_SESSIONS)
+        let old: Vec<Value> = (0..SessionCaps::DEFAULT_SESSIONS)
             .map(|index| {
                 let updated = if tied { u64::MAX } else { index as u64 + 1 };
                 json!({"id":format!("s{index:02}"),"agent":null,"conversation":null,
@@ -292,7 +293,7 @@ fn capacity_keeps_the_commit_and_evicts_the_oldest_other_open_session() {
             )
             .unwrap();
         let listed = sessions.list(&state, "alpha").unwrap();
-        assert_eq!(listed.len(), MAX_SESSIONS);
+        assert_eq!(listed.len(), SessionCaps::DEFAULT_SESSIONS);
         assert!(listed.iter().any(|session| session.id == started.id));
         assert!(!listed.iter().any(|session| session.id == removed));
         assert!(listed.iter().any(|session| session.id == retained));
@@ -1230,7 +1231,7 @@ fn decisions_can_be_superseded_and_superseded_history_is_bounded() {
         },
     };
     // Fill every active decision slot.
-    for i in 0..MAX_DECISIONS {
+    for i in 0..SessionCaps::DEFAULT_DECISIONS {
         let mut change = update(&s.id, s.rev);
         change.operations = Some(vec![make_decision(
             &format!("d{i}"),
@@ -1295,8 +1296,8 @@ fn decisions_can_be_superseded_and_superseded_history_is_bounded() {
         .iter()
         .filter(|d| d.superseded_by.is_some())
         .count();
-    assert_eq!(active, MAX_DECISIONS);
-    assert_eq!(superseded, MAX_INACTIVE_DECISIONS);
+    assert_eq!(active, SessionCaps::DEFAULT_DECISIONS);
+    assert_eq!(superseded, SessionCaps::DEFAULT_INACTIVE_DECISIONS);
     assert!(
         !s.decisions.iter().any(|d| d.id == "d0"),
         "oldest superseded decision should have been evicted"
@@ -1322,7 +1323,7 @@ fn a_landed_decision_frees_its_place_and_stays_readable() {
         id: id.into(),
         files: files.into_iter().map(str::to_owned).collect(),
     };
-    for i in 0..MAX_DECISIONS {
+    for i in 0..SessionCaps::DEFAULT_DECISIONS {
         let mut change = update(&s.id, s.rev);
         let files = if i == 0 {
             vec!["docs/product.md"]
@@ -1381,7 +1382,7 @@ fn a_landed_decision_frees_its_place_and_stays_readable() {
     assert_eq!(field, "operations[0].decision.supersedes");
     assert_eq!(
         s.decisions.iter().filter(|d| d.counts_toward_cap()).count(),
-        MAX_DECISIONS
+        SessionCaps::DEFAULT_DECISIONS
     );
 }
 
@@ -1391,7 +1392,7 @@ fn claims_replace_same_check_and_increment_runs() {
     let sessions = Sessions::new();
     let mut s = started(&sessions, &state, "c1");
     // Fill all 24 distinct claim slots.
-    for i in 0..MAX_CLAIMS {
+    for i in 0..SessionCaps::DEFAULT_CLAIMS {
         let mut c = claim(&format!("check-{i}"), ClaimStatus::Fail);
         c.id = Some(format!("c{i}"));
         let mut change = update(&s.id, s.rev);
@@ -1400,7 +1401,7 @@ fn claims_replace_same_check_and_increment_runs() {
             .update(&state, "alpha", change, false, stamp(), None)
             .unwrap();
     }
-    assert_eq!(s.claims.len(), MAX_CLAIMS);
+    assert_eq!(s.claims.len(), SessionCaps::DEFAULT_CLAIMS);
     // Distinct 25th check hits cap and names continues_session.
     let mut over = update(&s.id, s.rev);
     over.operations = Some(vec![Operation::Claim {
@@ -1418,7 +1419,7 @@ fn claims_replace_same_check_and_increment_runs() {
     let (s, changes) = sessions
         .update_detailed(&state, "alpha", change, false, stamp(), None)
         .unwrap();
-    assert_eq!(s.claims.len(), MAX_CLAIMS);
+    assert_eq!(s.claims.len(), SessionCaps::DEFAULT_CLAIMS);
     assert_eq!(s.claims[0].id, "c0");
     assert_eq!(s.claims[0].status, ClaimStatus::Pass);
     assert_eq!(s.claims[0].runs, 2);
@@ -1711,7 +1712,7 @@ fn carried_decisions_leave_room_and_stay_bounded() {
         },
     };
     let fill = |mut s: Session, prefix: &str| {
-        for i in 0..MAX_DECISIONS {
+        for i in 0..SessionCaps::DEFAULT_DECISIONS {
             let mut change = update(&s.id, s.rev);
             change.operations = Some(vec![decide(format!("{prefix}{i}"), None)]);
             s = sessions
@@ -1732,7 +1733,7 @@ fn carried_decisions_leave_room_and_stay_bounded() {
     // A session at the decision cap continues into one with room to decide.
     let first = fill(started(&sessions, &state, "c1"), "a");
     let second = continue_from(&first);
-    assert_eq!(second.decisions.len(), MAX_DECISIONS);
+    assert_eq!(second.decisions.len(), SessionCaps::DEFAULT_DECISIONS);
     assert!(second.decisions.iter().all(|d| d.carried));
     let mut change = update(&second.id, second.rev);
     change.operations = Some(vec![decide("b-first".into(), None)]);
@@ -1748,7 +1749,7 @@ fn carried_decisions_leave_room_and_stay_bounded() {
     // The session's own decisions are still capped; superseding a carried
     // decision does not free a place.
     let mut s = second;
-    for i in 1..MAX_DECISIONS {
+    for i in 1..SessionCaps::DEFAULT_DECISIONS {
         let mut change = update(&s.id, s.rev);
         change.operations = Some(vec![decide(format!("b{i}"), None)]);
         s = sessions
@@ -1765,9 +1766,9 @@ fn carried_decisions_leave_room_and_stay_bounded() {
         .update(&state, "alpha", own, false, stamp(), None)
         .unwrap();
 
-    // A chain of continuations carries at most MAX_DECISIONS, the most recent.
+    // A chain of continuations carries at most SessionCaps::DEFAULT_DECISIONS, the most recent.
     let third = continue_from(&s);
-    assert_eq!(third.decisions.len(), MAX_DECISIONS);
+    assert_eq!(third.decisions.len(), SessionCaps::DEFAULT_DECISIONS);
     assert!(third.decisions.iter().all(|d| !d.id.starts_with('a')));
     assert!(third.decisions.iter().any(|d| d.id == "b1-v2"));
 }
@@ -1838,4 +1839,54 @@ fn handover_requires_reconciling_or_carrying_untouched_open_items_after_each_tak
     let (_, reason) = refused(close(&taken, None));
     assert!(reason.contains("`tests`"), "{reason}");
     assert_eq!(close(&taken, Some(true)).unwrap().status, "handover");
+}
+
+#[test]
+fn continuing_with_max_sessions_one_evicts_predecessor_and_materializes_item_text() {
+    let (_dir, state) = state();
+    let sessions = Sessions::new();
+    let caps = SessionCaps {
+        max_sessions: 1,
+        ..Default::default()
+    };
+    let first = sessions
+        .start_with_caps(
+            &state,
+            "alpha",
+            Update {
+                goal: Some("Initial work".into()),
+                conversation: Some("c1".into()),
+                items: Some(vec![item(
+                    "carry-me",
+                    "Inherited item text",
+                    ItemState::Todo,
+                    &[],
+                )]),
+                ..Default::default()
+            },
+            stamp(),
+            None,
+            caps,
+        )
+        .unwrap();
+    let continued = sessions
+        .start_with_caps(
+            &state,
+            "alpha",
+            Update {
+                continues_session: Some(first.id.clone()),
+                expected_rev: Some(first.rev),
+                conversation: Some("c2".into()),
+                ..Default::default()
+            },
+            stamp(),
+            None,
+            caps,
+        )
+        .unwrap();
+    let listed = sessions.list(&state, "alpha").unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id, continued.id);
+    assert_eq!(listed[0].items.len(), 1);
+    assert_eq!(listed[0].items[0].text, "Inherited item text");
 }

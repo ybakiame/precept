@@ -1,8 +1,10 @@
-use super::word;
+use super::{note, word};
 use crate::*;
-use precept_ui_core::{DaemonSettings, i18n::Msg, projects::active_entry};
+use precept_ui_core::{
+    DaemonSettings, SessionCapsDraft, i18n::Msg, operator::SessionCaps, projects::active_entry,
+};
 use tokens::palette;
-use ui::{scale, setting_row, surface};
+use ui::{button, scale, setting_row, surface};
 
 /// Reads daemon-held settings (`settings.get`) including agent-maintain state and
 /// active agent-confirmed counts per scope.
@@ -23,8 +25,15 @@ pub(crate) fn load_daemon_settings(model: Signal<Model>) {
                 return;
             }
             if let Ok(v) = r
-                && let Ok(parsed) = serde_json::from_value::<DaemonSettings>(v)
+                && let Ok(mut parsed) = serde_json::from_value::<DaemonSettings>(v)
             {
+                let dirty_draft = m.daemon_settings.session_caps_draft
+                    != SessionCapsDraft::from_caps(m.daemon_settings.session_caps);
+                parsed.session_caps_draft = if dirty_draft {
+                    m.daemon_settings.session_caps_draft.clone()
+                } else {
+                    SessionCapsDraft::from_caps(parsed.session_caps)
+                };
                 m.daemon_settings = parsed;
                 m.daemon_settings.loaded_epoch = Some(epoch);
                 m.daemon_settings.busy = false;
@@ -247,4 +256,203 @@ pub(super) fn agent_trust_surface(model: Signal<Model>) -> impl IntoElement {
                 .child(personal_meta)
                 .child(project_block),
         )
+}
+
+pub(crate) fn save_session_caps(model: Signal<Model>) {
+    let m = model.get_untracked();
+    if !m.live || m.daemon_settings.busy {
+        return;
+    }
+    let Some(caps) = m.daemon_settings.session_caps_draft.parse() else {
+        return;
+    };
+    model.update(|m| m.daemon_settings.busy = true);
+    crate::features::profile::call(
+        model,
+        "settings.session_caps",
+        serde_json::to_value(caps).unwrap_or_default(),
+        move |model, m, r| {
+            m.daemon_settings.busy = false;
+            match r {
+                Ok(_) => {
+                    m.daemon_settings.session_caps = caps;
+                    m.daemon_settings.session_caps_draft = SessionCapsDraft::from_caps(caps);
+                    m.daemon_settings.loaded_epoch = None;
+                    ui::notify(ui::Tone::Success, m.word(Msg::ToastSessionCapsSaved));
+                }
+                Err(code) => ui::notify(ui::Tone::Error, code),
+            }
+            spawn(async move { load_daemon_settings(model) });
+        },
+    );
+}
+
+pub(crate) fn reset_session_caps(model: Signal<Model>) {
+    let m = model.get_untracked();
+    if !m.live || m.daemon_settings.busy {
+        return;
+    }
+    model.update(|m| m.daemon_settings.busy = true);
+    crate::features::profile::call(
+        model,
+        "settings.session_caps",
+        serde_json::json!({ "reset": true }),
+        move |model, m, r| {
+            m.daemon_settings.busy = false;
+            match r {
+                Ok(_) => {
+                    let defaults = SessionCaps::default();
+                    m.daemon_settings.session_caps = defaults;
+                    m.daemon_settings.session_caps_draft = SessionCapsDraft::from_caps(defaults);
+                    m.daemon_settings.loaded_epoch = None;
+                    ui::notify(ui::Tone::Success, m.word(Msg::ToastSessionCapsReset));
+                }
+                Err(code) => ui::notify(ui::Tone::Error, code),
+            }
+            spawn(async move { load_daemon_settings(model) });
+        },
+    );
+}
+
+fn cap_row(
+    model: Signal<Model>,
+    label: Msg,
+    id: &'static str,
+    divided: bool,
+    read: impl Fn(&SessionCapsDraft) -> &str + Copy + 'static,
+    write: impl Fn(&mut SessionCapsDraft, String) + Copy + 'static,
+) -> impl IntoElement {
+    setting_row(
+        model,
+        word(model, label),
+        view().w(px(96.0)).child(
+            ui::input(model, "")
+                .test_id(id)
+                .label_fn(word(model, label))
+                .value(move || read(&model.get().daemon_settings.session_caps_draft).to_owned())
+                .disabled(move || {
+                    let m = model.get();
+                    !m.live || m.daemon_settings.busy
+                })
+                .on_change(move |v: &str| {
+                    model.update(|m| write(&mut m.daemon_settings.session_caps_draft, v.into()))
+                }),
+        ),
+    )
+    .divided(divided)
+}
+
+/// Configurable daemon work-session limits.
+pub(super) fn session_caps_surface(model: Signal<Model>) -> impl IntoElement {
+    let rows = view()
+        .gap_0()
+        .child(cap_row(
+            model,
+            Msg::SessionCapsSessions,
+            "settings.session-caps.sessions",
+            false,
+            |d| &d.max_sessions,
+            |d, v| d.max_sessions = v,
+        ))
+        .child(cap_row(
+            model,
+            Msg::SessionCapsItems,
+            "settings.session-caps.items",
+            true,
+            |d| &d.max_items,
+            |d, v| d.max_items = v,
+        ))
+        .child(cap_row(
+            model,
+            Msg::SessionCapsClaims,
+            "settings.session-caps.claims",
+            true,
+            |d| &d.max_claims,
+            |d, v| d.max_claims = v,
+        ))
+        .child(cap_row(
+            model,
+            Msg::SessionCapsConstraints,
+            "settings.session-caps.constraints",
+            true,
+            |d| &d.max_constraints,
+            |d, v| d.max_constraints = v,
+        ))
+        .child(cap_row(
+            model,
+            Msg::SessionCapsTakeovers,
+            "settings.session-caps.takeovers",
+            true,
+            |d| &d.max_takeovers,
+            |d, v| d.max_takeovers = v,
+        ))
+        .child(cap_row(
+            model,
+            Msg::SessionCapsDecisions,
+            "settings.session-caps.decisions",
+            true,
+            |d| &d.max_decisions,
+            |d, v| d.max_decisions = v,
+        ))
+        .child(cap_row(
+            model,
+            Msg::SessionCapsInactiveDecisions,
+            "settings.session-caps.inactive-decisions",
+            true,
+            |d| &d.max_inactive_decisions,
+            |d, v| d.max_inactive_decisions = v,
+        ));
+
+    let invalid = dynamic(move || {
+        let m = model.get();
+        if m.daemon_settings.session_caps_draft.parse().is_some() {
+            return crate::ui::nothing();
+        }
+        text(m.word(Msg::SessionCapsInvalid))
+            .text_size(scale::text::sized(scale::text::CAPTION))
+            .text_color(move || palette(model).error)
+            .into_element()
+    });
+
+    let actions = view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_2()
+        .child(
+            button(model, "")
+                .test_id("settings.session-caps.save")
+                .label_fn(word(model, Msg::SessionCapsSave))
+                .variant(ui::ButtonVariant::Primary)
+                .disabled(move || {
+                    let m = model.get();
+                    !m.live
+                        || m.daemon_settings.busy
+                        || m.daemon_settings
+                            .session_caps_draft
+                            .parse()
+                            .is_none_or(|parsed| parsed == m.daemon_settings.session_caps)
+                })
+                .on_press(move || save_session_caps(model)),
+        )
+        .child(
+            button(model, "")
+                .test_id("settings.session-caps.reset")
+                .label_fn(word(model, Msg::SessionCapsReset))
+                .disabled(move || {
+                    let m = model.get();
+                    !m.live
+                        || m.daemon_settings.busy
+                        || (m.daemon_settings.session_caps.is_default()
+                            && m.daemon_settings.session_caps_draft == SessionCapsDraft::default())
+                })
+                .on_press(move || reset_session_caps(model)),
+        );
+
+    surface(model)
+        .title_fn(word(model, Msg::SessionCapsHeading))
+        .child(note(model, Msg::SessionCapsHelp))
+        .child(rows)
+        .child(invalid)
+        .child(actions)
 }

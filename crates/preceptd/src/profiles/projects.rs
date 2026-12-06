@@ -413,6 +413,7 @@ impl Profiles {
         crate::decode::<crate::Empty>(params)?;
         let s = self.state.lock().unwrap();
         let personal = s.switches.agent_maintain_personal;
+        let session_caps = s.switches.session_caps;
         let (personal_count, project_counts) = s
             .selected
             .as_ref()
@@ -423,6 +424,7 @@ impl Profiles {
             "agent_maintain_personal": personal,
             "agent_maintained_personal_count": personal_count,
             "agent_maintained_project_counts": project_counts,
+            "session_caps": session_caps,
         }))
     }
     /// The operator turns on or off direct confirmation of new advisory personal
@@ -446,6 +448,82 @@ impl Profiles {
             s.switches = switches;
         }
         Ok(json!({"agent_maintain_personal": p.enabled}))
+    }
+    /// Operator-configurable work-session caps: patch individual fields, supply
+    /// all fields, or set `"reset": true` to restore defaults.
+    pub(super) fn set_session_caps(&self, params: Value) -> Result<Value> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct SessionCapsPatch {
+            #[serde(default)]
+            reset: Option<bool>,
+            #[serde(default)]
+            max_sessions: Option<usize>,
+            #[serde(default)]
+            max_items: Option<usize>,
+            #[serde(default)]
+            max_claims: Option<usize>,
+            #[serde(default)]
+            max_constraints: Option<usize>,
+            #[serde(default)]
+            max_takeovers: Option<usize>,
+            #[serde(default)]
+            max_decisions: Option<usize>,
+            #[serde(default)]
+            max_inactive_decisions: Option<usize>,
+        }
+        let p: SessionCapsPatch = crate::decode(params)?;
+        if p.reset != Some(true)
+            && p.max_sessions.is_none()
+            && p.max_items.is_none()
+            && p.max_claims.is_none()
+            && p.max_constraints.is_none()
+            && p.max_takeovers.is_none()
+            && p.max_decisions.is_none()
+            && p.max_inactive_decisions.is_none()
+        {
+            return Err(Error::InvalidRequest);
+        }
+        let mut s = self.state.lock().unwrap();
+        let mut next = if p.reset == Some(true) {
+            precept_core::operator::SessionCaps::default()
+        } else {
+            s.switches.session_caps
+        };
+        if let Some(v) = p.max_sessions {
+            next.max_sessions = v;
+        }
+        if let Some(v) = p.max_items {
+            next.max_items = v;
+        }
+        if let Some(v) = p.max_claims {
+            next.max_claims = v;
+        }
+        if let Some(v) = p.max_constraints {
+            next.max_constraints = v;
+        }
+        if let Some(v) = p.max_takeovers {
+            next.max_takeovers = v;
+        }
+        if let Some(v) = p.max_decisions {
+            next.max_decisions = v;
+        }
+        if let Some(v) = p.max_inactive_decisions {
+            next.max_inactive_decisions = v;
+        }
+        if !next.is_valid() {
+            return Err(Error::InvalidRequest);
+        }
+        if s.switches.session_caps != next {
+            let mut switches = s.switches.clone();
+            switches.session_caps = next;
+            let mut file = s.projects.clone();
+            file.extend(s.unavailable.clone());
+            self.state_dir
+                .save_projects(&file, &s.identities, &switches)?;
+            s.switches = switches;
+        }
+        Ok(json!({ "session_caps": next }))
     }
     /// The operator lets the pre-tool gate answer for a project's hard rules,
     /// or stops it (then every call is allowed). No Profile write.

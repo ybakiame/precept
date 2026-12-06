@@ -26,6 +26,7 @@ pub const CONTROL_METHODS: &[&str] = &[
     "project.mcp",
     "settings.get",
     "settings.agent_maintain_personal",
+    "settings.session_caps",
     "activity.list",
     "assess.get",
     "context.resolve",

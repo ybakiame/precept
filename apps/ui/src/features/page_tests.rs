@@ -2317,3 +2317,47 @@ fn settings_and_agents_show_agent_maintain_warnings_and_counts() {
     agents.wait_for("id:agents.access.maintain").unwrap();
     agents.wait_for("Not recommended").unwrap();
 }
+
+#[test]
+fn settings_session_caps_controls_validate_and_enable_save() {
+    let mut app =
+        nsh_testing::Headless::start(desktop_config(Root::of::<AgentTrustSettingsWorkbench>()))
+            .unwrap();
+    app.wait_for("Work-session limits").unwrap();
+    for id in [
+        "id:settings.session-caps.sessions",
+        "id:settings.session-caps.items",
+        "id:settings.session-caps.claims",
+        "id:settings.session-caps.constraints",
+        "id:settings.session-caps.takeovers",
+        "id:settings.session-caps.decisions",
+        "id:settings.session-caps.inactive-decisions",
+        "id:settings.session-caps.save",
+        "id:settings.session-caps.reset",
+    ] {
+        app.wait_for(id).unwrap();
+    }
+
+    // Out-of-range value surfaces inline validation message.
+    app.clear("id:settings.session-caps.claims").unwrap();
+    app.type_text("id:settings.session-caps.claims", "0")
+        .unwrap();
+    app.wait_for("Enter whole numbers within each limit's valid range.")
+        .unwrap();
+
+    app.clear("id:settings.session-caps.claims").unwrap();
+    app.type_text("id:settings.session-caps.claims", "999")
+        .unwrap();
+    app.wait_for("Enter whole numbers within each limit's valid range.")
+        .unwrap();
+
+    // Valid edited value clears the validation message.
+    app.clear("id:settings.session-caps.claims").unwrap();
+    app.type_text("id:settings.session-caps.claims", "36")
+        .unwrap();
+    app.wait_for_gone(
+        "Enter whole numbers within each limit's valid range.",
+        std::time::Duration::from_secs(5),
+    )
+    .unwrap();
+}

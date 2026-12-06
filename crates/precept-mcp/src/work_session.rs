@@ -1,5 +1,8 @@
+use precept_core::operator::SessionCaps;
 use precept_ipc::Error;
 use serde_json::{Map, Value, json};
+
+const MAX_OPERATIONS: usize = SessionCaps::MAX_ITEMS;
 
 fn item_schema() -> Value {
     json!({"type":"object","properties":{
@@ -7,7 +10,7 @@ fn item_schema() -> Value {
         "text":{"type":"string","minLength":1,"maxLength":200},
         "kind":{"type":"string","enum":["milestone","task"],"default":"task"},
         "state":{"type":"string","enum":["todo","doing","blocked","deferred","done"],"default":"todo"},
-        "depends_on":{"type":"array","maxItems":36,"items":{"type":"string","maxLength":24},"description":"Ids of items in the same session that must finish first"},
+        "depends_on":{"type":"array","maxItems":SessionCaps::MAX_ITEMS,"items":{"type":"string","maxLength":24},"description":"Ids of items in the same session that must finish first"},
         "owner":{"type":"string","maxLength":64},
         "blocked_reason":{"type":"string","maxLength":200},
         "continues":{"type":"string","maxLength":64,"description":"<session id>/<item id> of another session's item this carries on (instead of copying it); that item then shows where it continued"}
@@ -15,7 +18,7 @@ fn item_schema() -> Value {
 }
 
 fn item_list_schema() -> Value {
-    json!({"type":"array","maxItems":36,"items":item_schema()})
+    json!({"type":"array","maxItems":SessionCaps::MAX_ITEMS,"items":item_schema()})
 }
 
 fn claim_schema() -> Value {
@@ -49,7 +52,7 @@ fn operation_schema() -> Value {
         {"type":"object","properties":{
             "op":{"const":"update"},"id":id,"text":{"type":"string","maxLength":200},
             "kind":{"type":"string","enum":["milestone","task"]},
-            "depends_on":{"type":"array","maxItems":36,"items":{"type":"string","maxLength":24}},
+            "depends_on":{"type":"array","maxItems":SessionCaps::MAX_ITEMS,"items":{"type":"string","maxLength":24}},
             "owner":{"type":"string","maxLength":64},"blocked_reason":{"type":"string","maxLength":200}
         },"required":["op","id"],"additionalProperties":false},
         {"type":"object","properties":{"op":{"const":"start"},"id":id},"required":["op","id"],"additionalProperties":false},
@@ -67,7 +70,7 @@ fn operation_schema() -> Value {
 }
 
 fn operation_list_schema() -> Value {
-    json!({"type":"array","maxItems":36,"items":operation_schema()})
+    json!({"type":"array","maxItems":MAX_OPERATIONS,"items":operation_schema()})
 }
 
 pub(super) fn tools() -> [Value; 4] {
@@ -81,7 +84,7 @@ pub(super) fn tools() -> [Value; 4] {
             "continues_session":{"type":"string","maxLength":32,"description":"Id of an open or handed-over session to continue into a new session (requires expected_rev)"},
             "expected_rev":{"type":"integer","minimum":0,"description":"Required when resume_session_id or continues_session is supplied"},
             "items":item_list_schema(),
-            "constraints":{"type":"array","maxItems":8,"items":{"type":"string","minLength":1,"maxLength":200},"description":"What the work must not do or must keep, e.g. do not push; no schema change. Descriptive only."}
+            "constraints":{"type":"array","maxItems":SessionCaps::MAX_CONSTRAINTS,"items":{"type":"string","minLength":1,"maxLength":200},"description":"What the work must not do or must keep, e.g. do not push; no schema change. Descriptive only."}
         },"additionalProperties":false}}),
         json!({"name":"update_work_state","description":"Update a session with a batch of item changes, claims, constraints or decisions. Record each new user constraint with constrain when stated. Repeated claims update the result and run count. Use decide for developer decisions and land once their contract files are updated. The reply reports revision, changes and warnings. On Conflict, read get_work_session and retry with its revision.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
             "session_id":{"type":"string","maxLength":32},
@@ -94,7 +97,7 @@ pub(super) fn tools() -> [Value; 4] {
             "outcome":{"type":"string","enum":["done","handover"],"default":"done"},
             "summary":{"type":"string","maxLength":1000},
             "carry_open_items":{"type":"boolean","description":"Handover only: explicitly carry open items unchanged since start or takeover."},
-            "claims":{"type":"array","maxItems":24,"items":claim_schema()},
+            "claims":{"type":"array","maxItems":SessionCaps::MAX_CLAIMS,"items":claim_schema()},
             "expected_rev":{"type":"integer","minimum":0}
         },"required":["session_id","expected_rev"],"additionalProperties":false}}),
         json!({"name":"get_work_session","description":"Read full session state, including items, constraints, decisions, check currency and close evidence. Use before resuming or after Conflict.","annotations":read_annotations,"inputSchema":{"type":"object","properties":{
@@ -163,7 +166,7 @@ fn item(value: &Value, field: &str) -> Result<(), String> {
         let Some(deps) = deps.as_array() else {
             return Err(format!("{field}.depends_on must be an array"));
         };
-        if deps.len() > 36 {
+        if deps.len() > SessionCaps::MAX_ITEMS {
             return Err(format!("{field}.depends_on has too many entries"));
         }
         for (index, dep) in deps.iter().enumerate() {
@@ -264,8 +267,11 @@ fn items(value: &Value, field: &str) -> Result<(), String> {
     let Some(values) = value.as_array() else {
         return Err(format!("{field} must be an array"));
     };
-    if values.len() > 36 {
-        return Err(format!("{field} has more than 36 items"));
+    if values.len() > SessionCaps::MAX_ITEMS {
+        return Err(format!(
+            "{field} has more than {} items",
+            SessionCaps::MAX_ITEMS
+        ));
     }
     for (index, value) in values.iter().enumerate() {
         item(value, &format!("{field}[{index}]"))?;
@@ -362,7 +368,7 @@ fn operation(value: &Value, field: &str) -> Result<(), String> {
             let Some(deps) = deps.as_array() else {
                 return Err(format!("{field}.depends_on must be an array"));
             };
-            if deps.len() > 36 {
+            if deps.len() > SessionCaps::MAX_ITEMS {
                 return Err(format!("{field}.depends_on has too many entries"));
             }
             for (index, dep) in deps.iter().enumerate() {
@@ -383,8 +389,8 @@ fn operations(value: &Value, field: &str) -> Result<(), String> {
     let Some(values) = value.as_array() else {
         return Err(format!("{field} must be an array"));
     };
-    if values.len() > 36 {
-        return Err(format!("{field} has more than 36 operations"));
+    if values.len() > MAX_OPERATIONS {
+        return Err(format!("{field} has more than {MAX_OPERATIONS} operations"));
     }
     for (index, value) in values.iter().enumerate() {
         operation(value, &format!("{field}[{index}]"))?;
@@ -445,16 +451,28 @@ pub(super) fn request(
         operations(value, "operations")?;
     }
     if let Some(value) = args.get("constraints") {
-        let Some(values) = value.as_array().filter(|v| v.len() <= 8) else {
-            return Err("constraints must be an array of at most 8 strings".into());
+        let Some(values) = value
+            .as_array()
+            .filter(|v| v.len() <= SessionCaps::MAX_CONSTRAINTS)
+        else {
+            return Err(format!(
+                "constraints must be an array of at most {} strings",
+                SessionCaps::MAX_CONSTRAINTS
+            ));
         };
         for (index, value) in values.iter().enumerate() {
             string(value, 200, &format!("constraints[{index}]"))?;
         }
     }
     if let Some(value) = args.get("claims") {
-        let Some(values) = value.as_array().filter(|v| v.len() <= 24) else {
-            return Err("claims must be an array of at most 24 claims".into());
+        let Some(values) = value
+            .as_array()
+            .filter(|v| v.len() <= SessionCaps::MAX_CLAIMS)
+        else {
+            return Err(format!(
+                "claims must be an array of at most {} claims",
+                SessionCaps::MAX_CLAIMS
+            ));
         };
         for (index, value) in values.iter().enumerate() {
             claim(value, &format!("claims[{index}]"))?;

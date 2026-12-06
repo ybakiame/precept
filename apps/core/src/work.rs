@@ -218,15 +218,10 @@ fn valid_id(id: &str) -> bool {
 }
 
 /// Parses and bounds a daemon reply; every text is sanitized for display.
-/// The most decisions a session reply carries: the daemon keeps up to 24
-/// active and 24 superseded or landed ones (`sessions/model.rs`).
-pub const MAX_DECISIONS: usize = 48;
-
+/// Limits are owned by the daemon's configurable `SessionCaps`, so Desktop reads
+/// whatever list and per-session counts the daemon serves without mirrored caps.
 pub fn parse(v: serde_json::Value) -> Result<Vec<WorkSession>, &'static str> {
     let raw = serde_json::from_value::<Reply>(v).map_err(|_| "Unavailable")?;
-    if raw.sessions.len() > 50 {
-        return Err("Unavailable");
-    }
     let mut list = raw.sessions;
     for session in &mut list {
         session.id = sanitize(&session.id, 32);
@@ -243,15 +238,12 @@ pub fn parse(v: serde_json::Value) -> Result<Vec<WorkSession>, &'static str> {
         if session.status == "handover" && session.continued_by.is_some() {
             session.status = CONTINUED.to_owned();
         }
-        if session.items.len() > 36 {
-            return Err("Unavailable");
-        }
         for item in &mut session.items {
             if !valid_id(&item.id) {
                 return Err("Unavailable");
             }
             item.text = sanitize(&item.text, 200);
-            if item.depends_on.len() > 36 || item.depends_on.iter().any(|id| !valid_id(id)) {
+            if item.depends_on.iter().any(|id| !valid_id(id)) {
                 return Err("Unavailable");
             }
             item.owner = item.owner.as_deref().map(|owner| sanitize(owner, 64));
@@ -260,21 +252,12 @@ pub fn parse(v: serde_json::Value) -> Result<Vec<WorkSession>, &'static str> {
                 .as_deref()
                 .map(|reason| sanitize(reason, 200));
             item.continues = item.continues.as_deref().map(|t| sanitize(t, 64));
-            if item.continued_in.len() > 64 {
-                return Err("Unavailable");
-            }
             for c in &mut item.continued_in {
                 c.session = sanitize(&c.session, 32);
                 c.item = sanitize(&c.item, 24);
             }
         }
         session.summary = session.summary.as_deref().map(|t| sanitize(t, 1000));
-        if session.constraints.len() > 8
-            || session.claims.len() > 24
-            || session.takeovers.len() > 16
-        {
-            return Err("Unavailable");
-        }
         for c in &mut session.constraints {
             *c = sanitize(c, 200);
         }
@@ -294,18 +277,12 @@ pub fn parse(v: serde_json::Value) -> Result<Vec<WorkSession>, &'static str> {
             claim.reverifies = claim.reverifies.as_deref().map(|r| sanitize(r, 64));
             claim.ran_on = claim.ran_on.as_deref().map(|r| sanitize(r, 64));
         }
-        if session.decisions.len() > MAX_DECISIONS {
-            return Err("Unavailable");
-        }
         for d in &mut session.decisions {
             d.id = sanitize(&d.id, 24);
             d.text = sanitize(&d.text, 200);
             d.reason = d.reason.as_deref().map(|r| sanitize(r, 200));
             d.item = d.item.as_deref().map(|r| sanitize(r, 24));
             d.by = d.by.as_deref().map(|r| sanitize(r, 64));
-            if d.files.len() > 8 {
-                return Err("Unavailable");
-            }
             for f in &mut d.files {
                 *f = sanitize(f, 200);
             }
@@ -491,23 +468,48 @@ mod tests {
     }
 
     #[test]
-    fn a_session_with_every_active_and_inactive_decision_parses() {
-        let reply = |count: usize| {
-            let decisions: Vec<_> = (0..count)
-                .map(|i| {
-                    json!({"id":format!("d{i}"),"text":"Keep it","at_ms":1,
-                    "on":{"release":"0.7.0"},"level":"reported",
-                    "status":if i < 24 { "active" } else { "superseded" }})
+    fn parses_sessions_with_configured_higher_caps_without_drift() {
+        let items: Vec<_> = (0..50)
+            .map(
+                |i| json!({"id": format!("t{i}"), "text": "Task", "kind": "task", "state": "todo"}),
+            )
+            .collect();
+        let claims: Vec<_> = (0..40)
+            .map(|i| json!({"id": format!("c{i}"), "check": format!("check-{i}"), "status": "PASS", "at_ms": 1, "on": {"release": "0.7.0"}, "level": "reported"}))
+            .collect();
+        let constraints: Vec<_> = (0..16).map(|i| format!("Constraint {i}")).collect();
+        let decisions: Vec<_> = (0..60)
+            .map(|i| {
+                json!({"id":format!("d{i}"),"text":"Keep it","at_ms":1,
+                "on":{"release":"0.7.0"},"level":"reported",
+                "status":if i < 30 { "active" } else { "superseded" }})
+            })
+            .collect();
+        let sessions: Vec<_> = (0..55)
+            .map(|i| {
+                json!({
+                    "id": format!("s{i:02x}"),
+                    "agent": null,
+                    "conversation": null,
+                    "status": "open",
+                    "started_ms": 0,
+                    "updated_ms": 0,
+                    "closed_ms": null,
+                    "goal": "Ship",
+                    "items": if i == 0 { items.clone() } else { vec![] },
+                    "summary": null,
+                    "constraints": if i == 0 { constraints.clone() } else { vec![] },
+                    "claims": if i == 0 { claims.clone() } else { vec![] },
+                    "decisions": if i == 0 { decisions.clone() } else { vec![] },
                 })
-                .collect();
-            json!({"sessions":[{"id":"ab","status":"open","goal":"Ship","started_ms":0,
-                "updated_ms":0,"items":[],"decisions":decisions}]})
-        };
-        // 24 active + 24 superseded or landed is the daemon's bound; the
-        // Sessions page once refused any session past 12 and showed the whole
-        // list as unreachable.
-        assert_eq!(parse(reply(MAX_DECISIONS)).unwrap()[0].decisions.len(), 48);
-        assert!(parse(reply(MAX_DECISIONS + 1)).is_err());
+            })
+            .collect();
+        let parsed = parse(json!({ "sessions": sessions })).unwrap();
+        assert_eq!(parsed.len(), 55);
+        assert_eq!(parsed[0].items.len(), 50);
+        assert_eq!(parsed[0].constraints.len(), 16);
+        assert_eq!(parsed[0].claims.len(), 40);
+        assert_eq!(parsed[0].decisions.len(), 60);
     }
 
     #[test]

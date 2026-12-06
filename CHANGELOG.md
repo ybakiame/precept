@@ -48,6 +48,14 @@ rules return confirmed in one step while pending suggestions remain in Review.
   one-action **Revoke** and active counts in Review and Settings. Turning a
   switch off stops future auto-confirmation while leaving existing rules active
   until revoked.
+- **Work-session limits are configurable in Settings.** Operators can inspect
+  and adjust the daemon-held session caps (`sessions`, `items`, `claims`,
+  `constraints`, `takeovers`, `decisions`, `inactive-decisions`) or restore
+  defaults through **Settings → Work-session limits**, `settings.session_caps`,
+  or `precept settings session-caps`. Lowering a cap keeps existing sessions
+  readable while refusing new additions past the lower cap, and the Desktop
+  session parser reads daemon-served counts directly instead of mirroring
+  hardcoded caps.
 - **Work sessions prompt agents to capture new constraints as they arise.**
   Supported prompt hooks also remind agents when they detect constraint phrasing.
   Handover lists untouched open items so the agent can reconcile them or
@@ -89,8 +97,9 @@ rules return confirmed in one step while pending suggestions remain in Review.
 - **A rule you write is saved confirmed.** In the rule editor, **Save** (and
   `precept preference-add`) creates the rule and confirms it in one step, with
   the confirm decision in its history; agents receive it from their next read.
-  Rules from agents and imports still wait in Review, and choosing "Agent" as
-  the source records an idea as a suggestion as before.
+  Agent suggestions still wait in Review unless an agent-maintain switch is
+  enabled, imported rules confirm on accept, and choosing "Agent" as the source
+  records an idea as a suggestion as before.
 - **No separate write switch.** Once a Profile is selected, the daemon writes to
   it for as long as it runs: the Profile page's Writes switch, "Enable writes
   and add", `precept profile write enable|disable` and the second credential
@@ -106,8 +115,8 @@ rules return confirmed in one step while pending suggestions remain in Review.
   that recorded an old Handoff read shows as broken at that line.
 - **Decisions can land.** Once a decision is written into its contract files,
   `update_work_state` with `land` marks it landed: it stays readable, frees its
-  place and is not carried into a continuation. A session now holds up to 24
-  active decisions.
+  place and is not carried into a continuation. A session holds up to 24 active
+  decisions by default (configurable in Settings).
 - **No hand-copied agent configuration.** The Agents page's Advanced: manual
   setup is removed; Precept writes each harness's entries itself, and other
   agents connect with the `precept-connect` skill.

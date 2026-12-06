@@ -228,13 +228,33 @@ pub async fn profile(location: &Location, command: Profile) -> Result<Value> {
 }
 #[derive(Subcommand)]
 pub enum Settings {
-    /// Show daemon-held trust settings and active agent-maintained rule counts.
+    /// Show daemon-held trust settings, active counts and work-session caps.
     Show,
     /// Let agents confirm new advisory personal preferences directly (off by
     /// default; not recommended).
     AgentMaintainPersonal {
         #[arg(value_parser = ["on", "off"])]
         state: String,
+    },
+    /// Read or configure daemon work-session caps (omitted fields keep current
+    /// values; pass `--reset` to restore defaults).
+    SessionCaps {
+        #[arg(long)]
+        sessions: Option<usize>,
+        #[arg(long)]
+        items: Option<usize>,
+        #[arg(long)]
+        claims: Option<usize>,
+        #[arg(long)]
+        constraints: Option<usize>,
+        #[arg(long)]
+        takeovers: Option<usize>,
+        #[arg(long)]
+        decisions: Option<usize>,
+        #[arg(long)]
+        inactive_decisions: Option<usize>,
+        #[arg(long)]
+        reset: bool,
     },
 }
 
@@ -248,6 +268,39 @@ pub async fn settings(location: &Location, command: Settings) -> Result<Value> {
                 json!({"enabled": state == "on"}),
             )
             .await
+        }
+        Settings::SessionCaps {
+            sessions,
+            items,
+            claims,
+            constraints,
+            takeovers,
+            decisions,
+            inactive_decisions,
+            reset,
+        } => {
+            let mut body = serde_json::Map::new();
+            if reset {
+                body.insert("reset".into(), Value::Bool(true));
+            }
+            for (k, v) in [
+                ("max_sessions", sessions),
+                ("max_items", items),
+                ("max_claims", claims),
+                ("max_constraints", constraints),
+                ("max_takeovers", takeovers),
+                ("max_decisions", decisions),
+                ("max_inactive_decisions", inactive_decisions),
+            ] {
+                if let Some(n) = v {
+                    body.insert(k.into(), json!(n));
+                }
+            }
+            if body.is_empty() {
+                let res = control(location, "settings.get", json!({})).await?;
+                return Ok(json!({ "session_caps": res["session_caps"] }));
+            }
+            control(location, "settings.session_caps", Value::Object(body)).await
         }
     }
 }

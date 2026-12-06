@@ -1,6 +1,7 @@
-use super::model::{MAX_CLAIMS, MAX_CONSTRAINTS, MAX_DECISIONS, MAX_ITEMS, Session, present};
+use super::model::{Session, present};
 use crate::{Error, Value, decode, json};
 use precept_core::git_head::LinkedWorktree;
+use precept_core::operator::SessionCaps;
 use precept_ipc::Access;
 use serde::Deserialize;
 
@@ -27,6 +28,7 @@ pub fn handle(
         return Err(Error::Unauthorized);
     }
     let state = service.profiles.state_dir();
+    let caps = service.profiles.session_caps();
     use crate::stamp::Stamp;
     match method {
         "session.get" => {
@@ -44,7 +46,7 @@ pub fn handle(
             });
             let session = service
                 .sessions
-                .start_with_attached(state, &project, update, stamp, attached)?;
+                .start_with_caps(state, &project, update, stamp, attached, caps)?;
             let mut out = view_in(service, &project, &session, checkout);
             let mut work = session.goal.clone();
             for item in &session.items {
@@ -106,11 +108,12 @@ pub fn handle(
             };
             let (session, changes) = service
                 .sessions
-                .update_detailed(state, &project, update, close, stamp, attached)?;
+                .update_detailed_with_caps(state, &project, update, close, stamp, attached, caps)?;
             if close {
                 Ok(view_in(service, &project, &session, checkout))
             } else {
-                let warnings = update_warnings(service, &project, &session, checkout, &changes);
+                let warnings =
+                    update_warnings(service, &project, &session, checkout, &changes, caps);
                 let one_line = |line: String| line.split_whitespace().collect::<Vec<_>>().join(" ");
                 Ok(json!({
                     "id": session.id,
@@ -350,23 +353,30 @@ fn update_warnings(
     session: &Session,
     checkout: Option<&LinkedWorktree>,
     changes: &[String],
+    caps: SessionCaps,
 ) -> Vec<String> {
     let mut warnings = Vec::new();
     if !session.claims.is_empty() {
         let now = crate::stamp::Stamp::with_worktree_in(&service.profiles, project, checkout);
         warnings.extend(claim_warnings(session, &now, changes));
     }
-    warnings.extend(cap_warnings(session));
+    warnings.extend(cap_warnings_with_caps(session, caps));
     warnings
 }
 
 /// Warnings for session caps that are close; decisions carried from a
 /// continued session do not count.
+#[cfg(test)]
 pub(super) fn cap_warnings(session: &Session) -> Vec<String> {
+    cap_warnings_with_caps(session, SessionCaps::default())
+}
+
+pub(super) fn cap_warnings_with_caps(session: &Session, caps: SessionCaps) -> Vec<String> {
     let mut warnings = Vec::new();
-    if session.items.len() >= MAX_ITEMS.saturating_sub(4) {
+    let max_items = caps.max_items;
+    if session.items.len() >= max_items.saturating_sub(4).max(1) {
         warnings.push(format!(
-            "items at {}/{MAX_ITEMS} (near cap; continue into a new session with start_session continues_session)",
+            "items at {}/{max_items} (near cap; continue into a new session with start_session continues_session)",
             session.items.len()
         ));
     }
@@ -375,20 +385,23 @@ pub(super) fn cap_warnings(session: &Session) -> Vec<String> {
         .iter()
         .filter(|d| d.counts_toward_cap())
         .count();
-    if active_decisions >= MAX_DECISIONS.saturating_sub(2) {
+    let max_decisions = caps.max_decisions;
+    if active_decisions >= max_decisions.saturating_sub(2).max(1) {
         warnings.push(format!(
-            "active decisions at {active_decisions}/{MAX_DECISIONS} (near cap; land decisions that now live in their files, supersede one, or continue with start_session continues_session)"
+            "active decisions at {active_decisions}/{max_decisions} (near cap; land decisions that now live in their files, supersede one, or continue with start_session continues_session)"
         ));
     }
-    if session.claims.len() >= MAX_CLAIMS.saturating_sub(4) {
+    let max_claims = caps.max_claims;
+    if session.claims.len() >= max_claims.saturating_sub(4).max(1) {
         warnings.push(format!(
-            "claims at {}/{MAX_CLAIMS} (near cap; re-recording the same check replaces it, or continue with start_session continues_session)",
+            "claims at {}/{max_claims} (near cap; re-recording the same check replaces it, or continue with start_session continues_session)",
             session.claims.len()
         ));
     }
-    if session.constraints.len() >= MAX_CONSTRAINTS.saturating_sub(1) {
+    let max_constraints = caps.max_constraints;
+    if session.constraints.len() >= max_constraints.saturating_sub(1).max(1) {
         warnings.push(format!(
-            "constraints at {}/{MAX_CONSTRAINTS} (near cap; remove with unconstrain or continue with start_session continues_session)",
+            "constraints at {}/{max_constraints} (near cap; remove with unconstrain or continue with start_session continues_session)",
             session.constraints.len()
         ));
     }

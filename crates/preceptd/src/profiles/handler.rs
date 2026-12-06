@@ -201,6 +201,9 @@ impl Profiles {
         if method == "settings.agent_maintain_personal" {
             return self.set_agent_maintain_personal(params);
         }
+        if method == "settings.session_caps" {
+            return self.set_session_caps(params);
+        }
         if method == "project.label" {
             return self.set_label(params);
         }

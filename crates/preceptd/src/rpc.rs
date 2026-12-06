@@ -87,6 +87,7 @@ impl Service {
                     | "builtins.defaults"
                     | "settings.get"
                     | "settings.agent_maintain_personal"
+                    | "settings.session_caps"
             )
         {
             return self

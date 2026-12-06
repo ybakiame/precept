@@ -355,6 +355,10 @@ impl Profiles {
         let s = self.state.lock().unwrap();
         s.switches.proposers.contains(project) && s.roots.contains_key(project)
     }
+    /// Operator-configured work-session caps (defaults when unchanged).
+    pub fn session_caps(&self) -> precept_core::operator::SessionCaps {
+        self.state.lock().unwrap().switches.session_caps
+    }
     /// Whether `project` is in the daemon's set (served or not).
     pub fn listed(&self, project: &str) -> bool {
         let s = self.state.lock().unwrap();

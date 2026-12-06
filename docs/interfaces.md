@@ -128,8 +128,14 @@ that agents added while an agent-maintain switch was enabled (`agent_confirmatio
 carrying `agent`, optional `session`, `confirmed_at` and `switch`), sorted newest
 first; the CLI/IPC also exposes Operator-only `project.agent_maintain {name,
 enabled}` (`precept project agent-maintain NAME on|off`), `settings.get`
-(`precept settings show`), and `settings.agent_maintain_personal {enabled}`
-(`precept settings agent-maintain-personal on|off`). `Channel::Agent` (`agent`) is
+(`precept settings show`, returning `agent_maintain_personal`, active
+agent-confirmed counts and `session_caps`), `settings.agent_maintain_personal
+{enabled}` (`precept settings agent-maintain-personal on|off`), and
+`settings.session_caps {reset?, max_sessions?, max_items?, max_claims?,
+max_constraints?, max_takeovers?, max_decisions?, max_inactive_decisions?}`
+(`precept settings session-caps [--sessions N] [--items N] [--claims N]
+[--constraints N] [--takeovers N] [--decisions N] [--inactive-decisions N]
+[--reset]`, or without flags to read current caps). `Channel::Agent` (`agent`) is
 accepted only inside the daemon's `Command::AgentConfirmPreference` writer path
 and is refused on Operator mutation requests. `profile.review.inspect
 {scope, id, revision}` adds bounded review evidence: `related` and `related_total`
@@ -699,7 +705,7 @@ session's goal) atomically closes the old open or handed-over session as
 `handover`, starts a new open session carrying its open items (as `continues`
 links, with completed dependencies filtered out and unfinished dependencies
 retained), its constraints
-and its most recent active decisions (at most 24, marked `carried: true`; older,
+and its most recent active decisions (at most `max_decisions`, default 24, marked `carried: true`; older,
 superseded and landed ones stay readable in the old session), and sets mutual `continues_session` /
 `continued_by` pointers on the two sessions. Carried decisions stay active and
 can be superseded but do not count toward the new session's active cap. A stale `expected_rev` returns `Conflict`.
@@ -716,7 +722,7 @@ leaves the goal open, and call `close_session` when the goal is finished (`done`
 another agent or conversation should continue (`handover`). Record new user
 constraints with `constrain` as the user states them. Optional fields may be omitted, not
 explicitly `null`. The session's `goal` is the large objective; work is a flat
-list of at most 36 items, not a parent/child tree.
+list of at most `max_items` (default 36) items, not a parent/child tree.
 
 A work item is `{id, text, kind, state, depends_on?, owner?, blocked_reason?,
 continues?}`. `continues` (`<session id>/<item id>`) names an item of another
@@ -759,8 +765,18 @@ Updates, closes and explicit resumes require `expected_rev`; a mismatch is
 the item and its current state, plus allowed destination states or the unfinished
 dependencies to complete. The MCP tool reports this guidance in its error text.
 Bounds:
-goal 500 characters, 36 items per session, summary 1000, 20 sessions per project
-(closed ones are dropped first, otherwise the oldest other open session). A
+goal 500 characters, summary 1000, and operator-configurable `session_caps`
+(kept in daemon-private state via `settings.session_caps`, with defaults and
+inclusive ranges): `max_sessions` 1–200 (default 20; closed or continued ones are
+dropped first, otherwise the oldest other open session), `max_items` 1–200
+(default 36 items per session), `max_claims` 1–200 (default 24 distinct checks
+per session), `max_constraints` 1–64 (default 8 per session), `max_takeovers`
+1–64 (default 16 per session), `max_decisions` 1–200 (default 24 active
+decisions per session), and `max_inactive_decisions` 0–200 (default 24
+superseded or landed decisions retained). Lowering a cap keeps existing
+persisted sessions above that cap readable while refusing new additions past
+the lower cap; updates to existing items, replacing an existing check's claim,
+and superseding or landing an active decision remain allowed. A
 closed or handed-over session takes no updates (`InvalidTransition`). The
 MCP error explains how to resume a handed-over session or start a new one.
 An unknown id is
@@ -780,19 +796,19 @@ finished like a closed one. `close_session`
 takes `outcome` `done` (default; final) or `handover`; a handed-over session
 takes no updates until an explicit resume (`resume_session_id` with
 `expected_rev`), which reopens it and appends a takeover `{by, at_ms, on, from,
-conversation?}` (at most 16). A resume with a conversation id rebinds the session
+conversation?}` (at most `max_takeovers`, default 16). A resume with a conversation id rebinds the session
 to that conversation, so the one that handed it over no longer finds it as its
 own; it is refused while that conversation has another open session. A resume
 without one keeps the binding. A start without a resume target replies with `candidates`: up to
 five sessions waiting for pickup or open in other conversations, newest first;
-the agent chooses, nothing is merged. `constraints` (at most 8, 200 characters
+the agent chooses, nothing is merged. `constraints` (at most `max_constraints`, default 8, 200 characters
 each; set at start, changed by `constrain {text}` / `unconstrain {text}`) say
 what the work must not do or must keep; they are descriptive and never
 enforced or granted. `claim {claim}` records a check as it happens, and
 `close_session` takes final `claims`: `{id?, check (120), status (PASS, FAIL,
 SKIPPED, NOT_RUN), reason? (200; required for SKIPPED and NOT_RUN), item?,
 scope? (120), reverifies? (<session id>/<claim id>), ran_on? (lowercase commit
-hash, 7 to 64 characters)}`, at most 24 distinct checks per session. Recording a
+hash, 7 to 64 characters)}`, at most `max_claims` (default 24) distinct checks per session. Recording a
 claim whose `check` text equals an existing claim's replaces that claim in place
 and increments `runs`. Its id stays stable for `reverifies` references.
 A claim is always level `reported`; there is no argument that sets a level. The
@@ -802,17 +818,17 @@ of the commit the check ran on, for a check recorded after HEAD moved; it is not
 checked against Git. `decide {decision}` records a decision the developer made
 during the work: `{id?, text (200), reason? (200), files? (at most 8
 repository-relative paths, no `..`), item?, supersedes? (<decision id>)}`, at
-most 24 active decisions per session, stamped with the release and HEAD.
+most `max_decisions` (default 24) active decisions per session, stamped with the release and HEAD.
 Passing `supersedes` marks an earlier active decision in the same session as
 superseded (`status: superseded`, `superseded_by`) and no longer counts toward
-the 24-active cap. `land {id, files?}` reports that an active decision now lives
+the active cap. `land {id, files?}` reports that an active decision now lives
 in its contract files (`status: landed`, `landed {at_ms, on}`): `files` adds to
 the ones it named, at least one in total, at most 8; a landed decision leaves the
 active set, frees its place and is not carried into a continuation, and it can
-be neither landed again nor superseded. Up to 24 superseded or landed decisions
+be neither landed again nor superseded. Up to `max_inactive_decisions` (default 24) superseded or landed decisions
 stay readable; the oldest drop beyond that. Superseding or landing a carried
 decision does not free a place under the cap. Errors at any session cap (items, constraints, claims,
-decisions) state the cap and name `start_session` `continues_session`.
+decisions) state the configured cap and name `start_session` `continues_session`.
 `session.update` (`update_work_state`) returns a compact reply containing only
 the new revision, one line per change (`changes`), and warnings (`warnings`):
 one summary for earlier claims that are no longer current, individual stale

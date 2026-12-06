@@ -416,4 +416,9 @@ msg_keys! {
     ToastAgentMaintainProjectOn, ToastAgentMaintainProjectOff,
     ToastAgentRuleRevoked, AgentConfirmedMetaTitle, AgentConfirmedMetaBody,
     AgentConfirmedSessionLabel,
+    // Work-session caps
+    SessionCapsHeading, SessionCapsHelp, SessionCapsSessions, SessionCapsItems,
+    SessionCapsClaims, SessionCapsConstraints, SessionCapsTakeovers, SessionCapsDecisions,
+    SessionCapsInactiveDecisions, SessionCapsSave, SessionCapsReset, SessionCapsInvalid,
+    ToastSessionCapsSaved, ToastSessionCapsReset,
 }
