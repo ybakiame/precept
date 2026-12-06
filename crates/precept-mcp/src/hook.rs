@@ -84,7 +84,7 @@ enum Call {
 /// The tool call in a PreToolUse input (`tool_name` / `tool_input`, or
 /// Antigravity's `toolCall.name` / `toolCall.args`). Tools the gate does not
 /// judge are `None`.
-fn tool_call(stdin: &[u8]) -> Option<Call> {
+fn tool_call(vendor: &Agent, stdin: &[u8]) -> Option<Call> {
     let v: Value = serde_json::from_slice(stdin).ok()?;
     let s = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
     if let Some(call) = v.get("toolCall") {
@@ -102,6 +102,7 @@ fn tool_call(stdin: &[u8]) -> Option<Call> {
     }
     let input = v.get("tool_input")?;
     match v.get("tool_name")?.as_str()? {
+        "Write" | "Edit" if vendor.name == "kimi" => s(input, "path").map(|p| Call::Write(vec![p])),
         "Bash" | "shell" | "exec_command" => s(input, "command").map(Call::Shell),
         "Write" | "Edit" | "MultiEdit" => s(input, "file_path").map(|p| Call::Write(vec![p])),
         "NotebookEdit" => s(input, "notebook_path").map(|p| Call::Write(vec![p])),
@@ -385,7 +386,7 @@ async fn gate(
     stdin: &[u8],
     checkout: &mut HookCheckout,
 ) -> precept_ipc::Result<Option<String>> {
-    let Some(call) = tool_call(stdin) else {
+    let Some(call) = tool_call(args.vendor, stdin) else {
         return Ok(None);
     };
     let mut params = match call {
@@ -574,7 +575,7 @@ async fn main() {
         return;
     }
     // Skip daemon calls entirely for tool calls this hook does not judge.
-    if args.event == Event::PreTool && tool_call(&stdin).is_none() {
+    if args.event == Event::PreTool && tool_call(args.vendor, &stdin).is_none() {
         return;
     }
     if args.event == Event::PostRead && read_path(&stdin).is_none() {

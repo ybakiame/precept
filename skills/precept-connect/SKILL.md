@@ -24,8 +24,8 @@ Precept.
   directories.
 - Change only entries named `precept` (MCP) or commands that run `precept-hook`
   (hooks). Leave every other entry as it is.
-- If this harness's hook format is not described below, do not adapt one by
-  guessing: connect MCP only (step 1) and stop there.
+- Start with MCP. Add hooks only after checking the harness's documented input,
+  matcher and output contract for each event you plan to use.
 
 ## Step 1: the MCP server (every harness that speaks MCP)
 
@@ -52,21 +52,31 @@ Restart the session after adding the server, then call `get_effective_context`.
 Its answer names the project; an error saying the folder is not a registered
 project means the developer has to register it in Precept first.
 
+Step 1 is the complete setup for an MCP-only harness. Call
+`get_effective_context` before planning or editing and again after compaction.
+Read the current work session when resuming work, and keep it current when the
+developer grants agent writes. This setup has no automatic start briefing,
+cooperative tool gate, stale-document warning, compaction reminder or
+correction reminder.
+
 ## Step 2: hooks (only for harnesses that read Claude Code's hook format)
 
 Some harnesses document hooks in exactly Claude Code's format (check that
 harness's own documentation): a `hooks` object in a settings file, events such as
 `SessionStart`, `PreToolUse`, `PostToolUse` and `PreCompact`, the hook input as
 JSON on stdin with `cwd`, `tool_name` and `tool_input`, and JSON on stdout with
-`hookSpecificOutput`. Only if this harness's documentation says so, add the
-commands from **This installation** for the project:
+`hookSpecificOutput`. Use the
+commands from **This installation** for the project only where the harness
+accepts the event's fields and consumes its output. Start with SessionStart.
+Add PreToolUse when the developer opts into the gate for the project, and add
+the other supported events individually when requested:
 
 | Event | Matcher | What the agent gets |
 | --- | --- | --- |
-| `SessionStart` | none | A briefing of the rules, open work, recently blocked rules and project memory at every start and after compaction |
+| `SessionStart` | none | A briefing of the rules, open work, recently blocked rules and project memory at start and on resume or compaction when the harness fires the event |
 | `PreToolUse` | `Bash\|Write\|Edit\|MultiEdit\|NotebookEdit` (this harness's names for shell and file-writing tools) | The developer's opt-in gate: a call that breaks a committed hard rule is denied with the rule's reason |
 | `PostToolUse` | `Read` (its file-read tool) | A note when committed rules' claims about the file just read no longer hold |
-| `PreCompact` | none | A reminder to record the work session before compaction |
+| `PreCompact` | none | Work-session guidance where the harness surfaces the hook output |
 
 Each command is written in a shape like this:
 

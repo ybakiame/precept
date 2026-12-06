@@ -21,6 +21,8 @@ rules come back as suggestions to confirm again.
   answer. It ends with the briefing an agent receives and its size. `--plan`
   previews, `--yes` applies without asking, and `--gate` adds the cooperative
   pre-tool gate and its hooks to the plan.
+- **The Kimi Code tool gate recognizes file writes and edits.** It checks the
+  path sent by Kimi Code’s `Write` and `Edit` tools when the gate is enabled.
 - **`precept` finds the daemon by itself.** `--runtime-dir` and `--endpoint`
   default to this user's runtime (`~/.local/state/precept/runtime`, or
   `%LOCALAPPDATA%\precept\state\runtime` on Windows) for every Precept

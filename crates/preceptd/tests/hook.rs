@@ -438,7 +438,7 @@ fn pre_compact_reminds_the_agent_to_keep_its_work_session_current() {
         .unwrap();
     assert!(text.contains(id) && text.contains("expected_rev"), "{text}");
     assert!(text.contains("get_effective_context"));
-    // Codex has no compaction hook; Kimi ignores this event's return values.
+    // Precept does not install a compaction reminder for Codex or Kimi.
     for vendor in ["codex", "kimi"] {
         let (ok, out, _) = hook_event(&f, vendor, &cap, stdin, Some("pre-compact"));
         assert!(ok);

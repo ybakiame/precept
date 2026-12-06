@@ -551,6 +551,11 @@ fn the_gate_denies_calls_that_break_a_committed_hard_rule_only_while_switched_on
         serde_json::from_str::<Value>(&run_with(&antigravity, &ag_ide)).unwrap()["decision"],
         "deny"
     );
+    for tool in ["Write", "Edit"] {
+        let input = json!({"cwd":root,"tool_name":tool,"tool_input":{"path":"Cargo.lock"}});
+        let denied: Value = serde_json::from_str(&run_with(&kimi, &input)).unwrap();
+        assert_eq!(denied["hookSpecificOutput"]["permissionDecision"], "deny");
+    }
     // Outside the project the hook stays silent.
     let elsewhere = json!({"cwd":f.temp.path(),"tool_name":"Bash",
         "tool_input":{"command":"git push --force"}});
@@ -584,7 +589,7 @@ fn the_gate_denies_calls_that_break_a_committed_hard_rule_only_while_switched_on
     let context = f.daemon.call(&agent, "context.get", json!({})).unwrap();
     let denials = context["gate_denials"].as_array().unwrap();
     assert_eq!(denials[0]["rule"], "release");
-    assert_eq!(denials[0]["count"], 9, "{denials:?}");
+    assert_eq!(denials[0]["count"], 11, "{denials:?}");
     assert_eq!(denials.len(), 1);
     // The edited rule file is not committed: explain says so.
     let why = f
@@ -626,7 +631,7 @@ fn reading_a_document_whose_committed_claims_fail_warns_the_agent() {
     let raw = fs::read_to_string(f.temp.path().join(".claude/settings.json")).unwrap();
     let v: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(v["hooks"]["PostToolUse"][0]["matcher"], "Read");
-    // Codex and Kimi do not accept this additional-context read hook.
+    // Precept does not install its post-read adapter for Codex or Kimi.
     for vendor in ["codex", "kimi"] {
         assert_eq!(
             f.daemon

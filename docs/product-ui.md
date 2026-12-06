@@ -233,7 +233,10 @@ Each harness cell shows its status dot, name, and live connection level (`Hooks 
 `Hooks only`, `MCP only`, `Not connected`, `Not checked`, or `Entries outdated` /
 `Entries broken`). Supported integration cells render only the switch (its
 accessible name and state carry on/off, while file paths and outdated/broken
-explanations live in tooltips); unsupported cells show `—` (`Not supported`). Unconnected harnesses stay folded
+explanations live in tooltips); unsupported cells show `—` (`Not supported`).
+A switch reports a Precept configuration entry. Hook delivery also depends on
+the running harness accepting the entry, routing the event and consuming its
+output. Unconnected harnesses stay folded
 in the matrix footer's **Not set up** chip strip (`+`) and join the matrix when added:
 
 - **Claude Code** (`~/.claude.json`, `~/.claude/settings.json`), **Qoder**

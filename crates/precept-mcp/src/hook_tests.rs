@@ -3,7 +3,7 @@ use std::path::Path;
 
 #[test]
 fn tool_calls_are_read_from_the_hook_input() {
-    let call = |v: Value| tool_call(v.to_string().as_bytes());
+    let call = |v: Value| tool_call(agents::named("claude"), v.to_string().as_bytes());
     assert_eq!(
         call(json!({"tool_name":"Bash","tool_input":{"command":"git push --force"}})),
         Some(Call::Shell("git push --force".into()))
@@ -40,7 +40,19 @@ fn tool_calls_are_read_from_the_hook_input() {
         ),
         Some(Call::Write(vec!["/r/Cargo.lock".into()]))
     );
-    assert_eq!(tool_call(b"not json"), None);
+    assert_eq!(tool_call(agents::named("claude"), b"not json"), None);
+}
+
+#[test]
+fn kimi_write_and_edit_use_path_without_changing_claude_input() {
+    for tool in ["Write", "Edit"] {
+        let input = json!({"tool_name":tool,"tool_input":{"path":"/r/Cargo.lock"}}).to_string();
+        assert_eq!(
+            tool_call(agents::named("kimi"), input.as_bytes()),
+            Some(Call::Write(vec!["/r/Cargo.lock".into()]))
+        );
+        assert_eq!(tool_call(agents::named("claude"), input.as_bytes()), None);
+    }
 }
 
 #[test]

@@ -267,6 +267,10 @@ before the harness compacts the conversation: `--event pre-compact` under
 Claude-shaped harnesses) adds the memory correction reminder under
 `UserPromptSubmit` with `--event prompt` and no matcher, listed under
 `prompt_hooks`. Each event can be added, removed or refreshed independently.
+These lists describe the adapters Precept exposes. A host can recognize an
+event and still have different matchers, input fields or output handling.
+An installed entry shows configuration state; delivery depends on the host
+running the hook and consuming its output.
 Gate entry status is under `gate_hooks`, with `gate` for the project's switch.
 Operator-only `project.gate {name, enabled}` turns the gate on or off (off by default;
 persisted in daemon state; a project rejoins with it off).
@@ -949,7 +953,8 @@ stderr (fail-open).
 
 `precept-hook --event pre-tool` reads the PreToolUse input (`tool_name` /
 `tool_input` with `Bash` `command`, `Write`/`Edit`/`MultiEdit` `file_path`,
-`NotebookEdit` `notebook_path`, Codex `apply_patch` file headers, or
+`NotebookEdit` `notebook_path`, Kimi Code `Write`/`Edit` `path`,
+Codex `apply_patch` file headers, or
 Antigravity `toolCall.name` / `args`), makes written paths relative to the
 verified checkout root (dropping paths outside it) and asks `gate.check`. A denial prints
 `hookSpecificOutput.permissionDecision: "deny"` (or Antigravity
@@ -967,11 +972,14 @@ nothing.
 
 `precept-hook --event pre-compact` (the Claude-shaped harnesses) calls agent
 `context.get` and prints `hookSpecificOutput.additionalContext` (event
-`PreCompact`): the conversation is about to be compacted, so read the open
+`PreCompact`), asking the agent to read the open
 session with `get_work_session`, then bring it current with single-item
 `update_work_state` operations and its `expected_rev`, or record one with
 `start_session` (`goal`, structured `items`). Call `get_effective_context` again
-after compaction. It writes nothing itself. On any error it prints nothing (fail-open); other vendors print nothing.
+after compaction. The harness determines whether this output reaches the model,
+the user interface or the compaction summary. The hook does not write session
+state or guarantee a turn before compaction. On any error it prints nothing
+(fail-open); unsupported vendors print nothing.
 
 `precept-hook --event prompt` reads the `prompt` field of `UserPromptSubmit`
 only for a supported harness in a served checkout.

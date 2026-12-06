@@ -96,9 +96,12 @@ after acceptance. The Desktop updates itself only to a release whose manifest
 verifies with its built-in key; the WSL installer installs only the daemon of the
 Desktop's own version.
 
-Recommended setup: the session-start hook and MCP together. The pre-tool gate, the
-AGENTS.md pointer and rules in Git are add-ons for specific needs; see
-[Connecting agents](docs/product.md#connecting-agents).
+Start with MCP and the session-start briefing. `precept init` offers both for
+detected harnesses. Add `--gate` to include the cooperative pre-tool gate.
+Read warnings, compaction reminders and correction reminders are separate
+opt-ins where Precept offers them. An MCP-only harness can still read project
+context and, where allowed, keep work sessions and project memory.
+See [Connecting agents](docs/product.md#connecting-agents).
 
 ## Build from source
 
