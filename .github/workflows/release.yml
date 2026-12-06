@@ -1,7 +1,9 @@
 # Builds every release on hosted runners. Pushing the tag v<version> (made by
 # tools/release.sh on a commit already on main) runs the gates, builds the
-# musl Linux archive and the Windows ZIP, signs one update manifest for both
-# and creates a draft GitHub Release. An Intel macOS preview archive is built
+# musl Linux archive, the Linux Desktop (.tar.gz and .deb) and the Windows
+# portable ZIP and .exe installer, signs one update manifest for the
+# self-updatable archives (Windows ZIP, Linux Desktop .tar.gz, Linux musl) and
+# creates a draft GitHub Release. An Intel macOS preview archive is built
 # beside them as a workflow artifact only. The maintainer accepts the draft and
 # publishes it by hand; drafts are invisible to Desktop updates and the WSL
 # installer until then. Run by hand, it is a dry run: the same build, uploaded
@@ -77,6 +79,39 @@ jobs:
           path: ${{ runner.temp }}/dist/*
           if-no-files-found: error
 
+  linux-desktop:
+    needs: [version, gates]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Linux native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang libclang-dev cmake ninja-build pkg-config libgtk-4-dev libasound2-dev libssl-dev libxkbcommon-dev libwayland-dev
+          rustup toolchain install 1.99.1 --profile minimal --target x86_64-unknown-linux-gnu
+          rustup default 1.99.1
+      - name: Fetch dependencies (the packager builds offline)
+        run: |
+          cargo fetch --locked
+          cargo fetch --locked --manifest-path apps/Cargo.toml
+      - name: Linux Desktop (.tar.gz and .deb)
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/linux-desktop" "$RUNNER_TEMP/dist"
+          node tools/portable/linux-package.mjs "$PWD" "$RUNNER_TEMP/linux-desktop" gnu "$(command -v cargo)" x86_64-unknown-linux-gnu
+          node tools/portable/linux-deb.mjs "$RUNNER_TEMP/linux-desktop/gnu" "$RUNNER_TEMP/dist"
+          cp "$RUNNER_TEMP/linux-desktop/gnu/precept-$VERSION-linux-x86_64.tar.gz" "$RUNNER_TEMP/dist/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-desktop
+          path: ${{ runner.temp }}/dist/*
+          if-no-files-found: error
+
   windows:
     needs: [version, gates]
     runs-on: windows-latest
@@ -93,15 +128,18 @@ jobs:
         run: |
           cargo fetch --locked
           cargo fetch --locked --manifest-path apps/Cargo.toml
-      - name: Windows ZIP
+      - name: Windows ZIP and installer
         shell: pwsh
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           ./tools/portable/windows-package.ps1 -OutputParent $env:RUNNER_TEMP -Name release -Release $env:VERSION
           if ($LASTEXITCODE -ne 0) { throw 'Windows package failed' }
+          ./tools/portable/windows-installer.ps1 -AttemptDir (Join-Path $env:RUNNER_TEMP 'release') -Release $env:VERSION
+          if ($LASTEXITCODE -ne 0) { throw 'Windows installer failed' }
           New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'dist') | Out-Null
           Copy-Item (Join-Path $env:RUNNER_TEMP "release/precept-$env:VERSION-windows-x86_64.zip") (Join-Path $env:RUNNER_TEMP 'dist')
+          Copy-Item (Join-Path $env:RUNNER_TEMP "release/precept-$env:VERSION-windows-x86_64-setup.exe") (Join-Path $env:RUNNER_TEMP 'dist')
       - uses: actions/upload-artifact@v4
         with:
           name: windows
@@ -136,7 +174,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [version, linux, windows]
+    needs: [version, linux, linux-desktop, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -147,6 +185,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: linux
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-desktop
           path: dist
       - uses: actions/download-artifact@v4
         with:
@@ -164,9 +206,12 @@ jobs:
           PRECEPT_UPDATE_KEY: ${{ secrets.PRECEPT_UPDATE_KEY }}
         run: |
           zip="dist/precept-$VERSION-windows-x86_64.zip"
+          setup="dist/precept-$VERSION-windows-x86_64-setup.exe"
           musl="dist/precept-$VERSION-linux-x86_64-musl.tar.gz"
-          test -f "$zip" && test -f "$musl"
-          (cd dist && sha256sum precept-* >SHA256SUMS)
+          linux_desktop="dist/precept-$VERSION-linux-x86_64.tar.gz"
+          deb="dist/precept_${VERSION}_amd64.deb"
+          test -f "$zip" && test -f "$setup" && test -f "$musl" && test -f "$linux_desktop" && test -f "$deb"
+          (cd dist && sha256sum precept* >SHA256SUMS)
           awk -v v="## $VERSION" '$0==v{on=1;next} on&&/^## /{exit} on' CHANGELOG.md >"$RUNNER_TEMP/notes.md"
           if [[ -z $PRECEPT_UPDATE_KEY ]]; then
             [[ $GITHUB_REF_TYPE != tag ]] || { echo "::error::the PRECEPT_UPDATE_KEY secret is required to release"; exit 1; }
@@ -175,9 +220,12 @@ jobs:
           fi
           key="$RUNNER_TEMP/precept-update.secret"
           (umask 077 && printf '%s\n' "$PRECEPT_UPDATE_KEY" >"$key")
-          # One manifest covers the Desktop ZIP and the WSL daemon archive;
-          # nsh refuses a key that is not the app's updater.publicKey.
-          nsh update-manifest "$zip" "$musl" --entry apps/ui --key "$key" --notes "$RUNNER_TEMP/notes.md" --out dist
+          # One manifest covers the Windows Desktop ZIP, the Linux Desktop archive
+          # and the WSL musl daemon archive; nsh refuses a key that is not the
+          # app's updater.publicKey.
+          nsh update-manifest "$zip" "$musl" "$linux_desktop" --entry apps/ui --key "$key" \
+            --notes "$RUNNER_TEMP/notes.md" \
+            --base-url "https://github.com/ybakiame/precept/releases/download/v$VERSION" --out dist
           rm -f "$key"
           test -f dist/latest.json && test -f dist/latest.json.sig
       - uses: actions/upload-artifact@v4
@@ -192,5 +240,5 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           gh release create "v$VERSION" --draft --verify-tag --title "Precept $VERSION" \
-            --notes-file "$RUNNER_TEMP/notes.md" dist/precept-* dist/SHA256SUMS dist/latest.json dist/latest.json.sig
+            --notes-file "$RUNNER_TEMP/notes.md" dist/precept-* dist/precept_* dist/SHA256SUMS dist/latest.json dist/latest.json.sig
           echo "Draft: $(gh release view "v$VERSION" --json url --jq .url)"

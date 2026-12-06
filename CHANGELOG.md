@@ -10,6 +10,17 @@ This release starts a new Profile schema (v3). Before upgrading, export your
 Profile with `precept profile export`, then import it into the new one; imported
 rules come back as suggestions to confirm again.
 
+- **Per-user Windows `.exe` installer.** Each release now builds
+  `precept-<version>-windows-x86_64-setup.exe` alongside the portable ZIP,
+  installing into `%LOCALAPPDATA%\Programs\Precept` without elevation, adding a
+  Start menu shortcut and optional user `PATH` entry for `bin\`, keeping your
+  Profile and state untouched on uninstall, and working cleanly with
+  **Settings → Software updates**.
+- **CI-built Linux Desktop packages.** Each release now also builds a Debian
+  package (`precept_<version>_amd64.deb`) and a portable Linux Desktop archive
+  (`precept-<version>-linux-x86_64.tar.gz`) with the GTK 4 Desktop, daemon,
+  CLI, MCP server, hooks, WSL bridge, `.desktop` entry and icon; the portable
+  archive supports **Settings → Software updates**.
 - **"Workspace" is now "project" everywhere in the Desktop**, matching the
   CLI and the docs: the Projects page, **Add project…**, the project switcher
   and the launch guide (项目 in Chinese).

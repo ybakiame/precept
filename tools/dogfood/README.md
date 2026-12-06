@@ -130,9 +130,10 @@ tools/release.sh 0.4.9            # fast-forward main and push the tag v0.4.9
 tools/release.sh 0.4.9 --publish  # after accepting the draft, publish it
 ```
 
-The tag runs the gates, builds the musl Linux archive and the Windows ZIP, signs one
-update manifest for both with the `PRECEPT_UPDATE_KEY` repository secret and creates
-a draft Release with `SHA256SUMS`, `latest.json` and `latest.json.sig`. Drafts are
+The tag runs the gates, builds the musl Linux archive, the Linux Desktop (`.tar.gz` and `.deb`),
+the Windows ZIP and `.exe` installer, signs one update manifest for the self-updatable archives
+with the `PRECEPT_UPDATE_KEY` repository secret and creates a draft Release with `SHA256SUMS`,
+`latest.json` and `latest.json.sig`. Drafts are
 not offered to Desktop updates or the WSL installer; accept the draft's assets before
 `--publish`, for example in Windows Sandbox from the Windows clone:
 

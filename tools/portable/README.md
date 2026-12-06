@@ -45,10 +45,17 @@ checkout, home, Cargo-home or build-output bytes (ASCII or UTF-16) in a binary
 
 ```powershell
 ./tools/portable/windows-package.ps1 -OutputParent .tmp/artifacts/local-p1-m5 -Name zip-attempt-01
+./tools/portable/windows-installer.ps1 -AttemptDir .tmp/artifacts/local-p1-m5/zip-attempt-01
 ./tools/portable/windows-smoke.ps1 -PackageDir .tmp/artifacts/local-p1-m5/zip-attempt-01/extracted -ReportDir .tmp/artifacts/local-p1-m5/zip-attempt-01/smoke-01
 ./tools/portable/windows-retention.ps1 -AttemptDir .tmp/artifacts/local-p1-m5/zip-attempt-01 -SmokeName smoke-01
 ./tools/portable/windows-sandbox.ps1 -AttemptDir .tmp/artifacts/local-p1-m5/zip-attempt-01 -Name sandbox-01
 ```
+
+`windows-installer.mjs` / `windows-installer.ps1` generates a per-user Inno Setup 6
+script (`{autopf}\Precept`, `PrivilegesRequired=lowest`, Start menu shortcut with
+`AppUserModelID`, optional user `PATH` entry for `bin\`, VC++ x64 check, and
+known-file-only uninstall that preserves `%LOCALAPPDATA%\precept`). Requires
+Inno Setup 6 (`ISCC.exe`) already installed on the build host.
 
 `windows-sandbox.ps1` is the disposable clean-target acceptance. It needs Windows
 Sandbox already enabled (it never enables, installs or uninstalls anything on the host)
@@ -119,14 +126,21 @@ no media playback, so NSH 0.8.0 does not require GStreamer development packages:
 ```sh
 node tools/portable/linux-package.mjs "$PWD" "$PWD/.tmp/artifacts/local-p1-m5" musl-attempt-01 "$HOME/.cargo/bin/cargo"
 node tools/portable/linux-package.mjs "$PWD" "$PWD/.tmp/artifacts/local-p1-m5" gnu-attempt-01 "$HOME/.cargo/bin/cargo" x86_64-unknown-linux-gnu
+node tools/portable/linux-deb.mjs "$PWD/.tmp/artifacts/local-p1-m5/gnu-attempt-01" "$PWD/.tmp/artifacts/local-p1-m5/gnu-attempt-01"
 ```
 
-The generated `.tar.gz`, inventory and checksum sidecars stay under the ignored local
+The generated `.tar.gz`, `.deb`, inventory and checksum sidecars stay under the ignored local
 artifact directory. Do not commit them; upload only through an explicitly approved
 release stage. Signing remains a separate release control.
 
-The same `Precept/{bin,runtime,notices}` layout ships five musl executables or six GNU
-executables (including `precept-bridge` and, for GNU, `precept-desktop`). `elf.mjs`
+The musl build (`precept-<version>-linux-x86_64-musl.tar.gz`) uses `Precept/{bin,lib,runtime,notices}`
+and ships five static executables plus `lib/systemd/user/preceptd.service`. The GNU
+Desktop build (`precept-<version>-linux-x86_64.tar.gz`) uses `Precept/{bin,lib,share,runtime,notices}`
+and ships six executables (including `precept-bridge` and `precept-desktop`) plus
+the `.desktop` entry, 256×256 PNG icon and AppStream metainfo under `share/`. `linux-deb.mjs`
+repackages that GNU build into `precept_<version>_amd64.deb` using `/usr/bin`,
+`/usr/lib/systemd/user/preceptd.service`, `/usr/share/{applications,icons,metainfo,doc/precept}`
+and zero maintainer scripts. `elf.mjs`
 records the interpreter, DT_NEEDED, RPATH/RUNPATH (refused) and symbol-version needs.
 Direct DT_NEEDED owners become declared runtime packages through `pacman -Qo` on Arch
 or `dpkg -S` on Debian/Ubuntu; the README receives the corresponding install command.

@@ -8,8 +8,9 @@
 # ancestor; the version must be Cargo.toml's and have a CHANGELOG section; the
 # Gates workflow must have passed for HEAD. `main` is then fast-forwarded to
 # HEAD and the annotated tag v<version> is pushed, which runs the Release
-# workflow: gates, the musl Linux archive and the Windows ZIP, one signed
-# update manifest for both, and a draft GitHub Release. Nothing is built or
+# workflow: gates, the musl Linux archive, the Linux Desktop (.tar.gz and .deb),
+# the Windows ZIP and .exe installer, one signed update manifest for the
+# self-updatable archives, and a draft GitHub Release. Nothing is built or
 # signed on this machine, and no key is read here.
 #
 # Publishing: after accepting the draft's assets (for example in Windows

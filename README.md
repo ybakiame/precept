@@ -86,15 +86,41 @@ saves a personal or project suggestion or a reviewed `.precept/rules/` file:
 
 | Platform | Released | Contents |
 | --- | --- | --- |
-| Windows x86_64 | Portable ZIP | Desktop, daemon, CLI, MCP server, hooks |
-| Linux x86_64 | Static musl archive | Daemon, CLI, MCP server, hooks, WSL bridge (no Desktop) |
-| Linux Desktop | Build from source | GTK Desktop |
+| Windows x86_64 | Per-user `.exe` installer and portable ZIP | Desktop, daemon, CLI, MCP server, hooks (both support self-update via Settings) |
+| Linux Desktop x86_64 | `.deb` package (Ubuntu/Debian) and portable `.tar.gz` | GTK 4 Desktop, daemon, CLI, MCP server, hooks, WSL bridge, desktop entry & icon (portable `.tar.gz` supports self-update; `.deb` updates via `apt`) |
+| Linux x86_64 (headless / WSL) | Static musl `.tar.gz` | Daemon, CLI, MCP server, hooks, WSL bridge (no Desktop) |
 | macOS x86_64 | Preview artifact | An ad hoc signed `Precept.app` (daemon and tools inside) each Release run builds as a workflow artifact, not attached to the Release; no update, notarization or support claim |
 
 Releases are built by the `Release` workflow from a version tag and published
 after acceptance. The Desktop updates itself only to a release whose manifest
 verifies with its built-in key; the WSL installer installs only the daemon of the
 Desktop's own version.
+
+### Install and uninstall
+
+- **Windows installer (`precept-<version>-windows-x86_64-setup.exe`):** installs
+  per-user without elevation into `%LOCALAPPDATA%\Programs\Precept`, adds a
+  Start menu shortcut, optionally adds `bin\` to your user `PATH`, and registers
+  an entry in **Installed apps**. Requires the Microsoft Visual C++ v14
+  Redistributable (x64); current binaries are unsigned, so SmartScreen may warn.
+  In-app **Software updates** replaces the managed files while keeping the
+  uninstaller intact and updating the installed version. Uninstalling removes
+  only Precept-owned files, the Start menu shortcut, notification/startup keys
+  and the user `PATH` entry; `%LOCALAPPDATA%\precept` (your Profile, config and
+  state) is never removed.
+- **Windows portable ZIP (`precept-<version>-windows-x86_64.zip`):** unpack into
+  a new private folder; supports **Settings → Software updates** without
+  touching registry or `PATH`.
+- **Linux Desktop `.deb` (`precept_<version>_amd64.deb`):** install with
+  `sudo apt install ./precept_<version>_amd64.deb` (installs binaries to
+  `/usr/bin`, the systemd user unit to `/usr/lib/systemd/user/preceptd.service`,
+  and the desktop entry and icon under `/usr/share`). Update or remove with
+  `apt`; removing the package never deletes `~/.config/precept` or
+  `~/.local/state/precept`.
+- **Linux Desktop portable `.tar.gz` (`precept-<version>-linux-x86_64.tar.gz`):**
+  unpack into a user-writable directory such as `~/.local/opt/Precept` (requires
+  distribution GTK 4 libraries listed in `README.txt`); supports **Settings →
+  Software updates**. Remove only the files listed in `runtime/manifest.json`.
 
 Start with MCP and the session-start briefing. `precept init` offers both for
 detected harnesses. Add `--gate` to include the cooperative pre-tool gate.
