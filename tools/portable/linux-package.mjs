@@ -2,6 +2,8 @@
 //
 // Archive: one top-level Precept/ directory inside a .tar.gz
 //   Precept/bin/                    target-specific product executables (0755)
+//   Precept/lib/systemd/user/       preceptd.service user unit (0644)
+//   Precept/share/                  desktop entry, icon and AppStream metainfo (GNU Desktop only)
 //   Precept/runtime/manifest.json   provenance, ELF facts, declared runtime packages, file hashes
 //   Precept/notices/                NOTICE.txt, dependency ledger, license texts
 //   Precept/README.txt, Precept/LICENSE.txt (Apache-2.0)
@@ -28,7 +30,103 @@ export function packageManagerFor(osRelease) {
   if (ids.includes('debian') || ids.includes('ubuntu')) return 'dpkg';
   throw new PolicyError('Unsupported GNU package ownership database');
 }
-export const removable = /^Precept\/(bin\/(preceptd|precept|precept-(mcp|hook|bridge|desktop))|lib\/systemd\/user\/preceptd\.service|runtime\/manifest\.json|notices\/(NOTICE\.txt|dependency-notices\.json|[a-f0-9]{64}\.txt)|README\.txt|LICENSE\.txt)$/;
+export const removable = /^Precept\/(bin\/(preceptd|precept|precept-(mcp|hook|bridge|desktop))|lib\/systemd\/user\/preceptd\.service|share\/(applications\/org\.precept\.operator\.desktop|icons\/hicolor\/256x256\/apps\/org\.precept\.operator\.png|metainfo\/org\.precept\.operator\.metainfo\.xml)|runtime\/manifest\.json|notices\/(NOTICE\.txt|dependency-notices\.json|[a-f0-9]{64}\.txt)|README\.txt|LICENSE\.txt)$/;
+export const linuxDirectories = [
+  'Precept/bin',
+  'Precept/lib/systemd/user',
+  'Precept/lib/systemd',
+  'Precept/lib',
+  'Precept/share/applications',
+  'Precept/share/icons/hicolor/256x256/apps',
+  'Precept/share/icons/hicolor/256x256',
+  'Precept/share/icons/hicolor',
+  'Precept/share/icons',
+  'Precept/share/metainfo',
+  'Precept/share',
+  'Precept/runtime',
+  'Precept/notices',
+  'Precept',
+];
+
+export function extractIcoPng256(icoBytes) {
+  need(Buffer.isBuffer(icoBytes) && icoBytes.length >= 22, 'Invalid ICO header');
+  need(icoBytes.readUInt16LE(0) === 0 && icoBytes.readUInt16LE(2) === 1, 'Expected ICO image');
+  const count = icoBytes.readUInt16LE(4);
+  need(count > 0 && 6 + count * 16 <= icoBytes.length, 'Truncated ICO directory');
+  for (let i = 0; i < count; i++) {
+    const at = 6 + i * 16;
+    const width = icoBytes[at];
+    const height = icoBytes[at + 1];
+    if (width !== 0 || height !== 0) continue;
+    const size = icoBytes.readUInt32LE(at + 8);
+    const offset = icoBytes.readUInt32LE(at + 12);
+    need(size >= 24 && offset + size <= icoBytes.length, 'Truncated 256x256 ICO entry');
+    const png = icoBytes.subarray(offset, offset + size);
+    const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    need(png.subarray(0, 8).equals(sig) && png.subarray(12, 16).toString('ascii') === 'IHDR', 'Expected PNG entry in ICO');
+    need(png.readUInt32BE(16) === 256 && png.readUInt32BE(20) === 256, 'Expected 256x256 PNG');
+    return Buffer.from(png);
+  }
+  throw new PolicyError('Missing 256x256 PNG entry in ICO');
+}
+
+export function desktopEntry({ exec = 'precept-desktop' } = {}) {
+  need(typeof exec === 'string' && exec.length > 0 && !/[\r\n\0]/.test(exec), 'Invalid Exec');
+  return [
+    '[Desktop Entry]',
+    'Type=Application',
+    'Name=Precept',
+    'Comment=Local-first context and policy layer for coding agents',
+    `Exec=${exec}`,
+    'Icon=org.precept.operator',
+    'Terminal=false',
+    'Categories=Development;Utility;',
+    'StartupWMClass=org.precept.operator',
+    '',
+  ].join('\n');
+}
+
+function escapeXml(value) {
+  return String(value)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+export function metainfoXml({ version, date }) {
+  need(/^\d+\.\d+\.\d+$/.test(version ?? ''), 'Invalid metainfo version');
+  need(/^\d{4}-\d{2}-\d{2}$/.test(date ?? ''), 'Invalid metainfo date');
+  const v = escapeXml(version);
+  const d = escapeXml(date);
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<component type="desktop-application">',
+    '  <id>org.precept.operator</id>',
+    '  <metadata_license>CC0-1.0</metadata_license>',
+    '  <project_license>Apache-2.0</project_license>',
+    '  <name>Precept</name>',
+    '  <summary>Local-first context and policy layer for coding agents</summary>',
+    '  <developer id="org.precept">',
+    '    <name>Precept</name>',
+    '  </developer>',
+    '  <description>',
+    '    <p>Precept combines current repository rules, confirmed personal preferences and agents&apos; work sessions while keeping facts, claims and verification distinct.</p>',
+    '  </description>',
+    '  <launchable type="desktop-id">org.precept.operator.desktop</launchable>',
+    '  <url type="homepage">https://github.com/ybakiame/precept</url>',
+    '  <categories>',
+    '    <category>Development</category>',
+    '    <category>Utility</category>',
+    '  </categories>',
+    '  <content_rating type="oars-1.1"/>',
+    '  <releases>',
+    `    <release version="${v}" date="${d}"/>`,
+    '  </releases>',
+    '</component>',
+    '',
+  ].join('\n');
+}
 
 /// Static musl binaries are self-contained. Dynamic builds still use the system
 /// loader and declare their libraries, but never an RPATH/RUNPATH.
@@ -83,7 +181,11 @@ function packagesFor(file, needed, manager) {
     const where = resolved[lib];
     need(where, `${lib} not resolvable on the builder`);
     const real = fs.realpathSync(where);
-    const owner = [real, where].map(p => {
+    const candidates = [real, where];
+    if (manager === 'dpkg' && where.startsWith('/usr/lib/')) {
+      candidates.push(where.slice(4));
+    }
+    const owner = candidates.map(p => {
       if (manager === 'pacman') {
         const result = spawnSync('pacman', ['-Qo', p], { encoding: 'utf8' });
         return result.status === 0 ? / is owned by (\S+) \S+$/.exec(result.stdout.trim())?.[1] : null;
@@ -101,13 +203,14 @@ function packageVersion(manager, name) {
 }
 
 export function build(repo, parent, name, cargoProgram, targetPlatform = target) {
-  need([targetPlatform, gnuTarget].includes(targetPlatform), 'Unsupported Linux target');
-  const target = targetPlatform;
-  const shippingBinaries = binariesForTarget(target);
+  need([target, gnuTarget].includes(targetPlatform), 'Unsupported Linux target');
+  const resolvedTarget = targetPlatform;
+  const shippingBinaries = binariesForTarget(resolvedTarget);
   need(process.platform === 'linux' && process.arch === 'x64', 'Native Linux x86_64 builder required');
   need(!run('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: repo }), 'Clean committed source required');
   const sha = run('git', ['rev-parse', 'HEAD'], { cwd: repo }), tree = run('git', ['rev-parse', 'HEAD^{tree}'], { cwd: repo });
   const commitTime = run('git', ['show', '-s', '--format=%ct', 'HEAD'], { cwd: repo });
+  const commitDate = run('git', ['show', '-s', '--format=%cs', 'HEAD'], { cwd: repo });
   const license = fs.readFileSync(path.join(repo, 'LICENSE'));
   need(digest(license) === apacheLicenseSha256, 'LICENSE is not the verbatim Apache-2.0 text');
   const notice = fs.readFileSync(path.join(repo, 'NOTICE'));
@@ -123,12 +226,13 @@ export function build(repo, parent, name, cargoProgram, targetPlatform = target)
   const env = cargoEnvironment(process.env, remaps.map(([from, to]) => `--remap-path-prefix=${from}=${to}`));
   const osRelease = Object.fromEntries(fs.readFileSync('/etc/os-release', 'utf8').split('\n')
     .map(l => l.split('=')).filter(p => p.length === 2).map(([k, v]) => [k, v.replace(/^"|"$/g, '')]));
-  const packageManager = target === gnuTarget ? packageManagerFor(osRelease) : null;
+  const packageManager = resolvedTarget === gnuTarget ? packageManagerFor(osRelease) : null;
   const version = fs.readFileSync(path.join(repo, 'Cargo.toml'), 'utf8')
     .match(/\[workspace\.package\][\s\S]*?version = "([^"]+)"/)?.[1];
   need(version, 'Product version missing');
-  const manifest = { format: 1, platform: 'linux', layout: 'Precept/{bin,lib,runtime,notices}', version, prototype: false, public_distribution: true,
-    source_sha: sha, source_tree: tree, target, profile: 'release', nsh_revision: pin, license: 'Apache-2.0',
+  const layout = resolvedTarget === gnuTarget ? 'Precept/{bin,lib,share,runtime,notices}' : 'Precept/{bin,lib,runtime,notices}';
+  const manifest = { format: 1, platform: 'linux', layout, version, prototype: false, public_distribution: true,
+    source_sha: sha, source_tree: tree, target: resolvedTarget, profile: 'release', nsh_revision: pin, license: 'Apache-2.0',
     builder: { distribution: `${osRelease.NAME} ${osRelease.VERSION}`, kernel: os.release(), node: process.version,
       glibc: run('ldd', ['--version']).split('\n')[0], cargo: run(cargoProgram, ['--version'], { env }),
       rustc: run('rustc', ['-Vv'], { env }) },
@@ -141,10 +245,10 @@ export function build(repo, parent, name, cargoProgram, targetPlatform = target)
   const workspaces = [
     ['core', 'Cargo.toml', ['preceptd', 'precept', 'precept-mcp'], []],
     ['operator', 'apps/Cargo.toml',
-      target === gnuTarget ? ['precept-ui', 'precept-ui-client'] : ['precept-ui-client'],
-      target === gnuTarget ? ['--features', 'precept-ui/native'] : []]];
+      resolvedTarget === gnuTarget ? ['precept-ui', 'precept-ui-client'] : ['precept-ui-client'],
+      resolvedTarget === gnuTarget ? ['--features', 'precept-ui/native'] : []]];
   for (const [label, manifestFile, packages, features] of workspaces) {
-    const args = ['build', '--manifest-path', manifestFile, '--release', '--locked', '--target', target,
+    const args = ['build', '--manifest-path', manifestFile, '--release', '--locked', '--target', resolvedTarget,
       '--target-dir', targetDir, '--message-format=json', ...packages.flatMap(p => ['-p', p]), '--bins', ...features];
     manifest.build_commands.push({ workspace: label, args: args.map(a => a === targetDir ? '<owned-build-target>' : a) });
     const r = spawnSync(cargoProgram, args, { cwd: repo, env, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
@@ -179,7 +283,7 @@ export function build(repo, parent, name, cargoProgram, targetPlatform = target)
   // Notices: reviewed ledger for the shipped packages' normal-dependency closure.
   const noticeEntries = [];
   for (const [label, manifestFile, packages, features] of workspaces) {
-    const metadata = JSON.parse(run(cargoProgram, ['metadata', '--format-version', '1', '--locked', '--filter-platform', target,
+    const metadata = JSON.parse(run(cargoProgram, ['metadata', '--format-version', '1', '--locked', '--filter-platform', resolvedTarget,
       '--manifest-path', manifestFile, ...features], { cwd: repo, env }));
     const closure = normalClosure(metadata, packages);
     for (const [linkage, list] of [['linked', closure.linked], ['compile-time-proc-macro', closure.compileTime]])
@@ -189,13 +293,27 @@ export function build(repo, parent, name, cargoProgram, targetPlatform = target)
   fs.writeFileSync(path.join(notices, 'dependency-notices.json'), JSON.stringify(ledger, null, 2) + '\n', { flag: 'wx', mode: 0o644 });
   fs.writeFileSync(path.join(notices, 'NOTICE.txt'), notice, { flag: 'wx', mode: 0o644 });
   const packageLine = manifest.runtime.packages.map(p => p.name).join(' ');
-  const policy = target === gnuTarget ? 'daemon, CLI and GTK4 Desktop' : 'static musl daemon, CLI and MCP tools';
-  const guiLayout = target === gnuTarget ? '  bin/precept-desktop native Desktop (GTK4)\n' : '';
+  const policy = resolvedTarget === gnuTarget ? 'daemon, CLI and GTK4 Desktop' : 'static musl daemon, CLI and MCP tools';
+  const guiLayout = resolvedTarget === gnuTarget
+    ? '  bin/precept-desktop native Desktop (GTK4)\n  share/              desktop entry, 256x256 icon and AppStream metainfo\n'
+    : '';
   const installCommand = packageManager === 'pacman' ? 'sudo pacman -S' : 'sudo apt-get install';
-  const requirements = target === gnuTarget
+  const requirements = resolvedTarget === gnuTarget
     ? `Runtime dependencies (not included): glibc plus these ${osRelease.NAME} packages:\n  ${installCommand} ${packageLine}`
     : 'Runtime dependencies: an x86_64 Linux kernel. No additional distribution packages are required.';
-  const guiDetails = target === gnuTarget ? '  ./bin/precept-desktop --runtime-dir <state>/runtime --endpoint <state>/runtime/control.sock --operator\n' : '';
+  const guiDetails = resolvedTarget === gnuTarget
+    ? [
+        '  ./bin/precept-desktop --runtime-dir <state>/runtime --endpoint <state>/runtime/control.sock --operator',
+        '',
+        'Launcher integration (for portable Desktop installation in ~/.local/opt/Precept):',
+        '  mkdir -p ~/.local/bin ~/.local/share/applications ~/.local/share/icons/hicolor/256x256/apps',
+        '  ln -sf ~/.local/opt/Precept/bin/precept-desktop ~/.local/bin/precept-desktop',
+        '  ln -sf ~/.local/opt/Precept/bin/precept ~/.local/bin/precept',
+        '  cp share/applications/org.precept.operator.desktop ~/.local/share/applications/',
+        '  cp share/icons/hicolor/256x256/apps/org.precept.operator.png ~/.local/share/icons/hicolor/256x256/apps/',
+        '',
+      ].join('\n')
+    : '';
   const readme = fs.readFileSync(path.join(repo, 'tools/portable/README-linux.txt'), 'utf8')
     .replace('{{PACKAGE_POLICY}}', policy)
     .replace('{{GUI_LAYOUT}}', guiLayout)
@@ -207,18 +325,50 @@ export function build(repo, parent, name, cargoProgram, targetPlatform = target)
   fs.mkdirSync(unitDir, { recursive: true, mode: 0o755 });
   fs.copyFileSync(path.join(repo, 'tools/dogfood/preceptd.service'), path.join(unitDir, 'preceptd.service'));
   fs.chmodSync(path.join(unitDir, 'preceptd.service'), 0o644);
+  if (resolvedTarget === gnuTarget) {
+    const appsDir = path.join(precept, 'share', 'applications');
+    const iconsDir = path.join(precept, 'share', 'icons', 'hicolor', '256x256', 'apps');
+    const metaDir = path.join(precept, 'share', 'metainfo');
+    for (const dir of [appsDir, iconsDir, metaDir]) {
+      fs.mkdirSync(dir, { recursive: true, mode: 0o755 });
+    }
+    fs.writeFileSync(path.join(appsDir, 'org.precept.operator.desktop'), desktopEntry({ exec: 'precept-desktop' }), { flag: 'wx', mode: 0o644 });
+    const iconPng = extractIcoPng256(fs.readFileSync(path.join(repo, 'apps/ui/assets/precept.ico')));
+    fs.writeFileSync(path.join(iconsDir, 'org.precept.operator.png'), iconPng, { flag: 'wx', mode: 0o644 });
+    fs.writeFileSync(path.join(metaDir, 'org.precept.operator.metainfo.xml'), metainfoXml({ version, date: commitDate }), { flag: 'wx', mode: 0o644 });
+  }
   manifest.notices = { linked_packages: ledger.packages.filter(p => p.linkage === 'linked').length,
     compile_time_packages: ledger.packages.filter(p => p.linkage !== 'linked').length, ...ledger.summary };
   manifest.files = inventory(precept);
   fs.writeFileSync(path.join(runtime, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx', mode: 0o644 });
-  for (const file of ['runtime/manifest.json', 'notices/dependency-notices.json', 'notices/NOTICE.txt', 'README.txt', 'LICENSE.txt']) {
+  const textArtifacts = ['runtime/manifest.json', 'notices/dependency-notices.json', 'notices/NOTICE.txt', 'README.txt', 'LICENSE.txt'];
+  if (resolvedTarget === gnuTarget) {
+    textArtifacts.push('share/applications/org.precept.operator.desktop', 'share/metainfo/org.precept.operator.metainfo.xml');
+  }
+  for (const file of textArtifacts) {
     const scan = builderPathScan(fs.readFileSync(path.join(precept, file)), { checkout: repo, user_home: os.homedir(), report });
     need(!Object.values(scan).some(Boolean), 'Private build path in archive metadata');
   }
-  for (const dir of [precept, bin, runtime, notices]) fs.chmodSync(dir, 0o755);
+  const chmodDirs = ['bin', 'lib', 'lib/systemd', 'lib/systemd/user', 'runtime', 'notices'];
+  if (resolvedTarget === gnuTarget) {
+    chmodDirs.push(
+      'share',
+      'share/applications',
+      'share/icons',
+      'share/icons/hicolor',
+      'share/icons/hicolor/256x256',
+      'share/icons/hicolor/256x256/apps',
+      'share/metainfo',
+    );
+  }
+  fs.chmodSync(precept, 0o755);
+  for (const rel of chmodDirs) fs.chmodSync(path.join(precept, rel), 0o755);
   need(run('git', ['rev-parse', 'HEAD'], { cwd: repo }) === sha && !run('git', ['status', '--porcelain'], { cwd: repo }), 'Source changed during build');
   // tar.gz: sorted names, numeric root owner, commit time, no links (verified below).
-  const archive = path.join(report, `precept-${version}-linux-x86_64-${target === gnuTarget ? 'gnu' : 'musl'}.tar.gz`);
+  const archive = path.join(
+    report,
+    resolvedTarget === gnuTarget ? `precept-${version}-linux-x86_64.tar.gz` : `precept-${version}-linux-x86_64-musl.tar.gz`,
+  );
   run('tar', ['--sort=name', '--owner=0', '--group=0', '--numeric-owner', `--mtime=@${commitTime}`,
     '-C', packageRoot, '-czf', archive, 'Precept']);
   const entries = checkTarListing(run('tar', ['-tvzf', archive, '--numeric-owner']).split('\n'));
@@ -242,7 +392,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       need(process.argv.length === 5, 'Inventory command arguments required');
       const files = JSON.parse(fs.readFileSync(process.argv[4], 'utf8'));
       if (process.argv[2] === '--verify') { verifyInventory(process.argv[3], files); console.log('PASS: extracted inventory matches'); }
-      else console.log(JSON.stringify({ result: 'PASS', ...removeOwnedProduct(process.argv[3], files, removable, binaries) }));
+      else console.log(JSON.stringify({ result: 'PASS', ...removeOwnedProduct(process.argv[3], files, removable, binaries, linuxDirectories) }));
       process.exit(0);
     }
     need([6, 7].includes(process.argv.length), 'Usage: node linux-package.mjs REPO EXISTING_PARENT NEW_NAME CARGO [TARGET]');

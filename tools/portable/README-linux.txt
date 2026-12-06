@@ -16,10 +16,10 @@ No installer, PATH or profile change, auto-update or network bootstrap is perfor
 
 Before first use
 Extract into a NEW private directory as your normal user; never over an existing tree:
-  mkdir -m 700 ~/precept-portable && tar --keep-old-files -xzf precept-*-linux-x86_64-*.tar.gz -C ~/precept-portable
+  mkdir -m 700 ~/precept-portable && tar --keep-old-files -xzf precept-*-linux-x86_64*.tar.gz -C ~/precept-portable
 (--keep-old-files makes tar fail instead of overwriting an existing file.)
-Verify the externally recorded archive SHA-256, then every file (from ~/precept-portable/Precept):
-  python3 -c 'import json,hashlib;m=json.load(open("runtime/manifest.json"));[exit("mismatch "+f["file"]) for f in m["files"] if hashlib.sha256(open(f["file"],"rb").read()).hexdigest()!=f["sha256"]]'
+Verify the externally recorded archive SHA-256, then every file (from the extracted Precept directory):
+  sha256sum -c <(jq -r '.files[] | "\(.sha256)  \(.file)"' runtime/manifest.json)
 Keep the product directory writable only by you.
 
 State lives OUTSIDE this directory, in a private directory (mode 0700):
@@ -40,5 +40,5 @@ In the daemon's terminal use Ctrl+C and wait for it to exit.
 
 Remove
 After all Precept processes exit, remove ONLY the files listed in runtime/manifest.json,
-then runtime/manifest.json, then the empty bin, lib, runtime, notices and Precept directories.
+then runtime/manifest.json, then the empty bin, lib, share, runtime, notices and Precept directories.
 Never recursively delete a Profile, runtime or unknown directory.

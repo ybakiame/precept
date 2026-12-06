@@ -187,7 +187,13 @@ export function verifyInventory(root, expected) {
 const removable = /^Precept\/(bin\/(preceptd|precept|precept-(mcp|hook|desktop))\.exe|runtime\/manifest\.json|notices\/(NOTICE\.txt|dependency-notices\.json|[a-f0-9]{64}\.txt)|README\.txt|LICENSE\.txt)$/;
 const productDirectories = ['Precept/bin', 'Precept/runtime', 'Precept/notices', 'Precept'];
 /// `allowed`/`required` default to the Windows layout; the Linux recipe passes its own.
-export function removeOwnedProduct(root, files, allowed = removable, required = binaries) {
+export function removeOwnedProduct(
+  root,
+  files,
+  allowed = removable,
+  required = binaries,
+  directories = productDirectories,
+) {
   requireValue(Array.isArray(files) && files.length >= required.length + 4 && files.length <= 10000, 'Invalid removal inventory');
   requireValue(required.every(name => files.some(f => f.file === `Precept/bin/${name}`)), 'Incomplete removal inventory');
   realDirectoryChain(root);
@@ -204,7 +210,7 @@ export function removeOwnedProduct(root, files, allowed = removable, required = 
   for (const f of files) fs.unlinkSync(path.join(root, f.file));
   // Known product directories are removed only when already empty (rmdir is non-recursive).
   const retained = [];
-  for (const directory of productDirectories) {
+  for (const directory of directories) {
     try { fs.rmdirSync(path.join(root, directory)); } catch (error) {
       if (error.code !== 'ENOTEMPTY' && error.code !== 'EEXIST' && error.code !== 'ENOENT') throw error;
       if (error.code !== 'ENOENT') retained.push(directory);
