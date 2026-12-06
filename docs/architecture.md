@@ -57,7 +57,7 @@ lockfiles. NSH dependencies do not enter the daemon's dependency closure.
 (grouped or named JSON hooks, Kimi TOML hooks; Claude Code JSON, Codex TOML, plain
 `mcpServers` JSON or Qoder's project-local entry), the events its hooks accept, its
 gate matcher and its hook output shape. The daemon's integration requests, the
-entry refresh, `precept-hook`, `precept doctor` and `setup`, and the Desktop's
+entry refresh, `precept-hook`, `precept doctor` and `init`, and the Desktop's
 Agents page and Diagnostics all iterate this list. A new harness is one entry;
 only a configuration format no entry uses yet needs a new edit module in
 `preceptd/src/integration` or `mcp_config`, plus its translated how-to note.

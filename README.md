@@ -121,10 +121,17 @@ cargo build --manifest-path apps/Cargo.toml --workspace \
 
 With the daemon running (the Desktop starts it, or the packaged user service),
 `precept` reaches it at this user's default runtime; `--runtime-dir` and
-`--endpoint` address another one. `precept setup --plan` previews first activation without changing anything, and
-`precept setup` asks before each Profile, project, access or integration change.
-Use `precept setup --help` for
-the available choices.
+`--endpoint` address another one.
+
+In a Git checkout, `precept init` sets it up from one previewed plan: it
+registers the checkout as a project, then lists everything else it would do
+(let agents suggest rules and keep work sessions, file the repository's
+instruction files as suggestions to review, turn on the recommended built-in
+rules, add the MCP entry and session-start hook of each harness found on this
+computer) and applies that list on one answer. It ends with the briefing an
+agent receives and its size. `--plan` prints the plan without changing
+anything, `--gate` adds the cooperative pre-tool gate, and `precept init --help`
+lists the choices.
 
 `precept doctor --json` reports redacted, read-only installation diagnostics. Add
 `--project NAME` to check a bound project. Exit codes are 0 (ok), 1 (attention), 2

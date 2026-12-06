@@ -121,38 +121,19 @@ impl Fixture {
             .env("USERPROFILE", &self.home);
         command
     }
-    fn setup(&self, plan: bool, input: &str) -> std::process::Output {
-        self.setup_mode(plan, input, false, false)
-    }
-    fn setup_mode(
-        &self,
-        plan: bool,
-        input: &str,
-        integrate: bool,
-        gate: bool,
-    ) -> std::process::Output {
-        let mut command = self.precept();
-        command.arg("setup");
-        if plan {
-            command.arg("--plan");
-        }
-        command
-            .arg("--project")
-            .arg(&self.checkout)
-            .arg("--name")
-            .arg("alpha")
-            .arg("--share")
-            .arg("true")
-            .arg("--propose")
-            .arg("false")
-            .arg("--integrate")
-            .arg(integrate.to_string())
-            .arg("--gate")
-            .arg(gate.to_string())
+    /// `precept init` in the fixture checkout with `arguments`, answering
+    /// with `input`.
+    fn init(&self, arguments: &[&str], input: &str) -> std::process::Output {
+        let mut child = self
+            .precept()
+            .arg("init")
+            .args(arguments)
+            .current_dir(&self.checkout)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        let mut child = command.spawn().unwrap();
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
         child
             .stdin
             .take()
@@ -160,6 +141,18 @@ impl Fixture {
             .write_all(input.as_bytes())
             .unwrap();
         child.wait_with_output().unwrap()
+    }
+    fn git(&self, arguments: &[&str]) {
+        assert!(
+            Command::new("git")
+                .args(arguments)
+                .current_dir(&self.checkout)
+                .env("HOME", &self.home)
+                .env("USERPROFILE", &self.home)
+                .status()
+                .unwrap()
+                .success()
+        );
     }
     fn json(&self, arguments: &[&str]) -> Value {
         let output = self.precept().args(arguments).output().unwrap();
@@ -274,140 +267,117 @@ fn doctor_json_reports_real_daemon_layers_without_echoing_private_paths() {
     assert_eq!(output.status.code(), Some(2));
 }
 
-#[test]
-fn guided_setup_applies_previewed_integrations_and_mcp_returns_context() {
-    let fixture = Fixture::new();
+fn applied(output: std::process::Output) -> Value {
     assert!(
-        Command::new("git")
-            .args(["init", "--quiet"])
-            .current_dir(&fixture.checkout)
-            .env("HOME", &fixture.home)
-            .env("USERPROFILE", &fixture.home)
-            .status()
-            .unwrap()
-            .success()
-    );
-    let applied = fixture.setup_mode(false, &"yes\n".repeat(40), true, true);
-    assert!(
-        applied.status.success(),
+        output.status.success(),
         "stdout: {}\nstderr: {}",
-        String::from_utf8_lossy(&applied.stdout),
-        String::from_utf8_lossy(&applied.stderr)
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
     );
-    let applied = stdout(&applied);
-    assert_eq!(applied["status"], "ready");
-    assert_eq!(applied["cooperative_gate"], true);
-    assert_eq!(applied["enforcement_claimed"], false);
-    assert_eq!(applied["changes"].as_array().unwrap().len(), 28);
-    for file in [
-        ".claude.json",
-        ".claude/settings.json",
-        ".codex/config.toml",
-        ".codex/hooks.json",
-        ".kimi-code/mcp.json",
-        ".kimi-code/config.toml",
-        ".gemini/config/mcp_config.json",
-        ".gemini/config/hooks.json",
-        ".qoder/settings.json",
-        ".qoder-cn/settings.json",
-        ".workbuddy/settings.json",
-        ".workbuddy/mcp.json",
-        ".workbuddy-ai/settings.json",
-        ".workbuddy-ai/mcp.json",
-        ".codebuddy/settings.json",
-        ".codebuddy/mcp.json",
+    stdout(&output)
+}
+
+#[test]
+fn init_applies_one_previewed_plan_for_the_harnesses_found_here() {
+    let fixture = Fixture::new();
+    fixture.git(&["init", "--quiet"]);
+    fs::write(
+        fixture.checkout.join("AGENTS.md"),
+        "# Agents\n\n## Style\n\nKeep functions short.\n",
+    )
+    .unwrap();
+    // Claude Code and Codex are installed here; no other harness is.
+    fs::create_dir_all(fixture.home.join(".claude")).unwrap();
+    fs::write(fixture.home.join(".claude/settings.json"), "{}").unwrap();
+    fs::create_dir_all(fixture.home.join(".codex")).unwrap();
+    fs::write(fixture.home.join(".codex/config.toml"), "").unwrap();
+
+    // Step one (the project) and step two (the rest) each ask once.
+    let output = fixture.init(&[], "yes\nyes\n");
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    let result = applied(output);
+    assert_eq!(result["status"], "ready");
+    assert_eq!(result["project"], "checkout");
+    assert_eq!(result["enforcement_claimed"], false);
+    for change in [
+        "agent_propose",
+        "imported_suggestions",
+        "recommended_builtins",
+        "mcp_entry",
+        "hook_entry",
     ] {
-        assert!(fixture.home.join(file).is_file(), "missing {file}");
+        assert!(
+            result["changes"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(change)),
+            "{change}: {result}"
+        );
     }
-    assert!(
-        fs::read_to_string(fixture.home.join(".claude/settings.json"))
-            .unwrap()
-            .contains("PreToolUse")
-    );
-    assert!(
-        fs::read_to_string(fixture.home.join(".codex/hooks.json"))
-            .unwrap()
-            .contains("PreToolUse")
-    );
-    assert!(
-        fs::read_to_string(fixture.home.join(".gemini/config/hooks.json"))
-            .unwrap()
-            .contains("PreToolUse")
-    );
-    let kimi_hooks = fs::read_to_string(fixture.home.join(".kimi-code/config.toml")).unwrap();
-    assert_eq!(kimi_hooks.matches("[[hooks]]").count(), 2);
-    assert!(kimi_hooks.contains("event = \"SessionStart\""));
-    assert!(kimi_hooks.contains("event = \"PreToolUse\""));
-    let kimi_mcp = fs::read_to_string(fixture.home.join(".kimi-code/mcp.json")).unwrap();
-    let kimi_mcp: Value = serde_json::from_str(&kimi_mcp).unwrap();
-    assert!(kimi_mcp["mcpServers"]["precept"]["command"].is_string());
-    for file in [".qoder/settings.json", ".qoder-cn/settings.json"] {
+    // The plan was shown before it applied, and the briefing after.
+    assert!(stderr.contains("Plan for project 'checkout'"));
+    assert!(stderr.contains("Style"));
+    assert!(stderr.contains("What an agent receives at session start"));
+    let bytes = result["briefing_bytes"].as_u64().unwrap();
+    assert!(bytes > 0 && bytes <= result["briefing_budget_bytes"].as_u64().unwrap());
+
+    // Only the harnesses found here were connected.
+    for file in [".claude.json", ".claude/settings.json", ".codex/hooks.json"] {
         let text = fs::read_to_string(fixture.home.join(file)).unwrap();
-        assert!(text.contains("PreToolUse"), "{file}");
-        assert!(!text.contains("mcpServers"), "{file}");
+        assert!(text.contains("precept"), "{file}");
     }
-    let qoder_mcp = fixture.checkout.join(".qoder/settings.local.json");
-    let qoder_mcp: Value = serde_json::from_str(&fs::read_to_string(&qoder_mcp).unwrap()).unwrap();
+    assert!(
+        fs::read_to_string(fixture.home.join(".codex/config.toml"))
+            .unwrap()
+            .contains("mcp_servers")
+    );
+    for absent in [
+        ".kimi-code",
+        ".gemini",
+        ".qoder",
+        ".workbuddy",
+        ".codebuddy",
+    ] {
+        assert!(!fixture.home.join(absent).exists(), "{absent}");
+    }
+    assert!(!fixture.checkout.join(".qoder").exists());
+
+    // The imported section waits in Review; nothing was confirmed.
+    let queue = fixture.json(&[
+        "review-queue",
+        "--scope",
+        "project",
+        "--project",
+        "checkout",
+    ]);
+    let queued = queue["records"].as_array().unwrap();
+    assert_eq!(queued.len(), 1, "{queue}");
+    assert_eq!(queued[0]["status"], "suggested");
+    let projects = fixture.json(&["projects"]);
+    assert_eq!(projects[0]["agents"], true);
+    assert_eq!(projects[0]["propose"], true);
+    assert!(!projects[0]["defaults"].as_array().unwrap().is_empty());
+
+    // Running it again has nothing left to do.
+    let again = applied(fixture.init(&[], ""));
+    assert_eq!(again["changes"], json!([]));
+
+    // The gate is opt-in; its hooks share the settings files written above.
+    let gated = applied(fixture.init(&["--gate", "--yes"], ""));
     assert_eq!(
-        qoder_mcp["mcpServers"]["precept"]["cwd"],
-        fs::canonicalize(&fixture.checkout)
-            .unwrap()
-            .to_string_lossy()
-            .as_ref()
+        gated["changes"],
+        json!(["cooperative_gate", "hook_entry", "hook_entry"])
     );
-    assert!(qoder_mcp["mcpServers"]["precept"]["command"].is_string());
-    // WorkBuddy, WorkBuddy AI and CodeBuddy keep hooks and MCP in separate
-    // files inside their own data roots.
-    for file in [
-        ".workbuddy/settings.json",
-        ".workbuddy-ai/settings.json",
-        ".codebuddy/settings.json",
-    ] {
+    for file in [".claude/settings.json", ".codex/hooks.json"] {
         let text = fs::read_to_string(fixture.home.join(file)).unwrap();
-        assert!(text.contains("PreToolUse"), "{file}");
-        assert!(!text.contains("mcpServers"), "{file}");
-    }
-    for file in [
-        ".workbuddy/mcp.json",
-        ".workbuddy-ai/mcp.json",
-        ".codebuddy/mcp.json",
-    ] {
-        let text = fs::read_to_string(fixture.home.join(file)).unwrap();
-        assert!(text.contains("mcpServers"), "{file}");
+        assert!(
+            text.contains("SessionStart") && text.contains("PreToolUse"),
+            "{file}"
+        );
     }
 
-    let doctor = fixture
-        .precept()
-        .args(["doctor", "--json", "--project", "alpha"])
-        .output()
-        .unwrap();
-    let doctor_text = String::from_utf8(doctor.stdout).unwrap();
-    let doctor: Value = serde_json::from_str(&doctor_text).unwrap();
-    let check = |id: &str| {
-        doctor["checks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|check| check["id"] == id)
-            .unwrap()
-            .clone()
-    };
-    assert_eq!(check("daemon.health")["status"], "ok");
-    assert_eq!(check("profile.selected")["status"], "ok");
-    assert_eq!(check("project.state")["status"], "ok");
-    assert_eq!(check("integration.gate.claude")["status"], "ok");
-    assert_eq!(check("integration.gate.codex")["status"], "ok");
-    assert_eq!(check("integration.gate.kimi")["status"], "ok");
-    assert_eq!(check("integration.gate.antigravity")["status"], "ok");
-    assert_eq!(check("integration.gate.qoder")["status"], "ok");
-    assert_eq!(check("integration.gate.qoder_cn")["status"], "ok");
-    assert_eq!(check("integration.gate.workbuddy")["status"], "ok");
-    assert_eq!(check("integration.gate.workbuddy_ai")["status"], "ok");
-    assert_eq!(check("integration.gate.codebuddy")["status"], "ok");
-    assert!(!doctor_text.contains("enforced"));
-    assert!(!doctor_text.contains(&fixture.home.to_string_lossy().to_string()));
-
-    let launch = fixture.json(&["project", "mcp", "alpha"]);
+    // The MCP entry it wrote serves this project's context.
+    let launch = fixture.json(&["project", "mcp", "checkout"]);
     let mut command = Command::new(launch["executable"].as_str().unwrap());
     for argument in launch["args"].as_array().unwrap() {
         command.arg(argument.as_str().unwrap());
@@ -458,31 +428,59 @@ fn guided_setup_applies_previewed_integrations_and_mcp_returns_context() {
     assert_eq!(context["result"]["isError"], false);
     let context: Value =
         serde_json::from_str(context["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
-    assert_eq!(context["project"], "alpha");
+    assert_eq!(context["project"], "checkout");
 }
 
 #[test]
-fn cancelling_the_project_step_leaves_the_project_set_unchanged() {
+fn init_previews_and_declining_either_step_changes_nothing_more() {
     let fixture = Fixture::new();
-    assert!(
-        Command::new("git")
-            .args(["init", "--quiet"])
-            .current_dir(&fixture.checkout)
-            .env("HOME", &fixture.home)
-            .env("USERPROFILE", &fixture.home)
-            .status()
-            .unwrap()
-            .success()
-    );
-    let cancelled = fixture.setup(false, "no\n");
-    assert_eq!(cancelled.status.code(), Some(3));
-    assert_eq!(stdout(&cancelled)["error"], "InvalidRequest");
-    assert!(fixture.profile.exists());
+    fixture.git(&["init", "--quiet"]);
+    fs::create_dir_all(fixture.home.join(".claude")).unwrap();
+    fs::write(fixture.home.join(".claude/settings.json"), "{}").unwrap();
+
+    let plan = applied(fixture.init(&["--plan", "--name", "alpha"], ""));
+    assert_eq!(plan["status"], "planned");
+    assert_eq!(plan["project"]["action"], "add");
     assert_eq!(fixture.json(&["projects"]), json!([]));
+
+    // End of input is no.
+    let declined = applied(fixture.init(&["--name", "alpha"], ""));
+    assert_eq!(declined["status"], "declined");
+    assert_eq!(fixture.json(&["projects"]), json!([]));
+
+    // Registered, then the rest declined: only the project changed.
+    let declined = applied(fixture.init(&["--name", "alpha"], "yes\nno\n"));
+    assert_eq!(declined["status"], "declined");
+    let projects = fixture.json(&["projects"]);
+    assert_eq!(projects[0]["name"], "alpha");
+    assert_eq!(projects[0]["propose"], false);
+    assert_eq!(
+        fs::read_to_string(fixture.home.join(".claude/settings.json")).unwrap(),
+        "{}"
+    );
+
+    // Now the plan is the rest, in full.
+    let plan = applied(fixture.init(&["--plan", "--name", "alpha"], ""));
+    assert_eq!(plan["project"]["action"], "keep");
+    assert_eq!(plan["plan"]["agent_propose"], true);
+    let entries = plan["plan"]["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 2, "{plan}");
+    assert!(entries.iter().all(|e| e["agent"] == "claude"));
+
+    // With the gate, both hooks go into the one settings file in one run.
+    let gated = applied(fixture.init(&["--gate", "--yes", "--name", "alpha"], ""));
+    let changes = gated["changes"].as_array().unwrap();
+    assert_eq!(
+        changes.iter().filter(|c| *c == "hook_entry").count(),
+        2,
+        "{gated}"
+    );
+    let settings = fs::read_to_string(fixture.home.join(".claude/settings.json")).unwrap();
+    assert!(settings.contains("SessionStart") && settings.contains("PreToolUse"));
 }
 
 #[test]
-fn first_activation_previews_cancels_and_reaches_context() {
+fn init_without_agents_registers_and_reaches_repository_context() {
     let fixture = Fixture::new();
     fs::create_dir_all(fixture.checkout.join(".precept/rules")).unwrap();
     fs::write(
@@ -490,76 +488,33 @@ fn first_activation_previews_cancels_and_reaches_context() {
         "+++\nkey = \"setup.benchmark\"\ntitle = \"Setup benchmark\"\n+++\nUse the reviewed setup context.\n",
     )
     .unwrap();
-    assert!(
-        Command::new("git")
-            .args(["init", "--quiet"])
-            .current_dir(&fixture.checkout)
-            .env("HOME", &fixture.home)
-            .env("USERPROFILE", &fixture.home)
-            .status()
-            .unwrap()
-            .success()
-    );
-    assert!(
-        Command::new("git")
-            .args(["add", ".precept/rules/setup.md"])
-            .current_dir(&fixture.checkout)
-            .status()
-            .unwrap()
-            .success()
-    );
-    assert!(
-        Command::new("git")
-            .args([
-                "-c",
-                "user.name=Precept Test",
-                "-c",
-                "user.email=precept-test@example.invalid",
-                "commit",
-                "--quiet",
-                "-m",
-                "Add synthetic setup contract",
-            ])
-            .current_dir(&fixture.checkout)
-            .status()
-            .unwrap()
-            .success()
-    );
-
-    let plan = fixture.setup(true, "");
-    assert!(plan.status.success());
-    let plan = stdout(&plan);
-    assert_eq!(plan["status"], "planned");
-    assert_eq!(plan["project"]["action"], "add");
-    assert_eq!(fixture.json(&["projects"]), json!([]));
-
-    let cancelled = fixture.setup(false, "no\n");
-    assert_eq!(cancelled.status.code(), Some(3));
-    assert_eq!(stdout(&cancelled)["error"], "InvalidRequest");
-    assert_eq!(fixture.json(&["projects"]), json!([]));
-
+    fixture.git(&["init", "--quiet"]);
+    fixture.git(&["add", ".precept/rules/setup.md"]);
+    fixture.git(&[
+        "-c",
+        "user.name=Precept Test",
+        "-c",
+        "user.email=precept-test@example.invalid",
+        "commit",
+        "--quiet",
+        "-m",
+        "Add synthetic setup contract",
+    ]);
     let started = Instant::now();
-    let applied = fixture.setup(false, "yes\nyes\nyes\nyes\n");
-    let elapsed = started.elapsed();
+    let result = applied(fixture.init(&["--yes", "--name", "alpha", "--no-agents"], ""));
+    assert!(started.elapsed() < Duration::from_secs(600));
+    assert_eq!(result["status"], "ready");
     assert!(
-        applied.status.success(),
-        "{}",
-        String::from_utf8_lossy(&applied.stderr)
+        !result["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c == "agent_propose" || c == "mcp_entry" || c == "hook_entry")
     );
-    let applied = stdout(&applied);
-    assert_eq!(applied["status"], "ready");
-    assert_eq!(applied["project"], "alpha");
-    assert_eq!(applied["agent_read"], true);
-    assert_eq!(applied["agent_propose"], false);
-    assert_eq!(applied["cooperative_gate"], false);
-    assert!(elapsed < Duration::from_secs(600));
     assert!(fixture.profile.exists());
     let projects = fixture.json(&["projects"]);
-    assert_eq!(projects[0]["name"], "alpha");
     assert_eq!(projects[0]["state"], "ready");
-    assert_eq!(projects[0]["agents"], true);
+    assert_eq!(projects[0]["propose"], false);
     let context = fixture.json(&["context", "alpha"]);
-    assert_eq!(context["project"], "alpha");
     assert_eq!(context["repository_rules"][0]["key"], "setup.benchmark");
-    assert!(context["contract_resolution"]["status"].is_string());
 }

@@ -24,15 +24,26 @@ earlier run is `Unauthorized`. Only the daemon invokes the private writer. No
 SQL/JSON patch, Profile switching, generic bridge forwarding or direct database
 fallback.
 
-`precept setup` is a guided first-activation flow over those same methods. It
-checks one explicitly chosen checkout, then previews project add/register, agent read/propose choices and
-optional MCP/hook/gate changes before each confirmed action. `--plan` performs
-only reads and prints the plan. Missing interactive choices are never assumed:
-project registration and configuration changes default to refusal. Setup
-never starts a daemon, scans for projects or claims that
-a cooperative gate achieved enforcement. Its final `context.get` is the first
-useful-context check; the result distinguishes configured gate state from any
-enforcement claim.
+`precept init [--root DIR] [--name NAME] [--plan] [--yes] [--no-import]
+[--no-builtins] [--no-agents] [--no-propose] [--gate]` sets up one checkout (the current
+directory by default) over those same methods. A checkout not yet in the
+project set goes through `project.check` and is added (or registered again)
+after its own confirmation, because the rest reads the registered project.
+Then one preview lists everything else: `project.propose` on, the
+`import.scan` candidates the Profile does not hold (at most one
+`suggest_batch`, filed as suggestions with operator origin), the recommended
+built-in rules missing from the personal defaults (`builtins.defaults`), and
+for each harness found on this computer (its user-level hook or MCP file
+exists) the MCP entry and session-start hook that are not already current,
+with their exact command; `--gate` adds `project.gate` on and the pre-tool
+hook entries. A hook going into a file this run already wrote is applied only
+if its entry still reads as previewed, against the file's new digest. One
+answer applies that list exactly; end of input
+is no, and `--yes` answers yes. `--plan` performs only reads and prints the
+plan as JSON. Init never starts a daemon, scans for projects, confirms a rule or
+claims enforcement. It ends with operator
+`context.get` rendered as the session-start briefing (without an agent or path
+selector) and reports its size against the 12 KiB budget.
 
 `precept doctor [--project NAME] [--json]` checks an installation without changing it. It never starts the daemon, creates or
 selects a Profile, enables writes, registers a project, repairs an integration or

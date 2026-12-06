@@ -1,6 +1,6 @@
 mod doctor;
+mod init;
 mod operator;
-mod setup;
 mod skill;
 mod sync;
 mod transfer;
@@ -78,8 +78,10 @@ enum Query {
         #[arg(long)]
         project: Option<String>,
     },
-    /// Previewed first activation: Profile, project, agent access and hooks.
-    Setup(setup::Options),
+    /// Set up this checkout from one previewed plan: register it, share it
+    /// with agents, file its instruction files as suggestions, turn on the
+    /// recommended built-in rules and connect the harnesses found here.
+    Init(init::Options),
     /// Precept's entries in the agents' configuration that name an older
     /// installation: previewed, or with --update rewritten exactly as
     /// previewed (one write per file, with a backup).
@@ -121,7 +123,7 @@ enum Query {
 }
 async fn run(args: Args) -> precept_ipc::Result<serde_json::Value> {
     match args.command {
-        Query::Setup(options) => return setup::run(&args.location, &options).await,
+        Query::Init(options) => return init::run(&args.location, &options).await,
         Query::Profile { command } => return operator::profile(&args.location, command).await,
         Query::Sync { command } => return sync::run(&args.location, command).await,
         Query::Project { command } => return operator::project(&args.location, command).await,
