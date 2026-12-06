@@ -826,14 +826,23 @@ rule, the latest verified checks and the sessions involved; plus `unknown`:
 done items no claim supports, NOT_RUN and SKIPPED claims with their reasons,
 and claims made on another commit that no later claim re-verified.
 
-Agent and operator `context.get` add `work_sessions` (at most five: open first,
-then recently closed, newest first), which the session-start briefing groups by
-state with item ids, kind, dependencies, owners and blocked reasons.
-`get_work_session` returns the full current record, including `rev`, for conflict
+Agent and operator `context.get` add up to five `work_sessions` summaries.
+The caller's open session comes first when identified, then sessions waiting
+for pickup, other open sessions and recent history, newest first within each
+group. Summaries carry the session ID, revision, goal, status and any handover
+summary. Open and waiting sessions also carry constraints and unfinished
+items with their IDs, kind, dependencies, owners and blocked reasons. The
+session-start briefing groups those items by state. Completed items, claim
+and decision details, takeovers and attached evidence are available through
+`get_work_session`, which returns the full current record for conflict
 recovery and cross-conversation resume. Operator `sessions.list {project}`
 returns every session and `sessions.delete {project, id}` removes one.
 Agent session calls
 are in the activity log as `session`.
+
+Context and briefings carry a bounded memory index with counts, note IDs,
+titles, kinds and flags. Use `recall {id}` for a note body or `recall` with
+search arguments for more notes.
 
 Project memory: `remember {kind, title, body, resolves?, replaces?}`, `recall
 {query?, kind?, limit?, index?, mine?, since_ms?, upkeep?}` (or `recall {id}`
@@ -1009,7 +1018,7 @@ persists them.
 
 | Tool | Inputs | Outputs | Side effects |
 | --- | --- | --- | --- |
-| `get_effective_context` | optional boolean `include_documents`; optional `selector` object | compatible confirmed preferences, effective repository contracts, explicit resolution status, bounded metadata and opt-in allowlisted documents | Read-only |
+| `get_effective_context` | optional boolean `include_documents`; optional `selector` object | compatible confirmed preferences, effective repository contracts, explicit resolution status, work-session summaries, memory index and opt-in allowlisted documents | Read-only |
 | `explain_rule` | string `key`; optional `selector` | every rule of the key with outcome and reason | Read-only |
 | `suggest_rule` | `scope`, `key`, `value`, optional `tags`, `applies_to`, `enforcement`, `replaces` | the suggestion's id; never active until confirmed | A `suggested` record, where allowed and writes are on |
 | `start_session`, `update_work_state`, `close_session`, `get_work_session` | goal (optional with `continues_session`), structured `items` (with `continues`) and `constraints`; `resume_session_id` or `continues_session` with `expected_rev`; ordered single-item `operations` including `claim` (latest per check with `runs`), `decide` (with optional `supersedes`), `constrain` and `unconstrain`; required `expected_rev` for update/close/resume/continue; close `outcome` (`done`/`handover`), `summary`, final `claims` and handover-only `carry_open_items`; session id | `start_session`, `close_session` and `get_work_session` return full session state including `rev`, claims with `level`, `runs` and `currency`, active/superseded decisions, `continues_session`/`continued_by`, `attached`, takeovers; `update_work_state` replies compactly with only `rev`, one line per change and warnings | Daemon-private session record, where allowed; a stale `expected_rev` is `Conflict` |

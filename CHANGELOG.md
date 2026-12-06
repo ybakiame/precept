@@ -25,6 +25,10 @@ rules come back as suggestions to confirm again.
   Supported prompt hooks also remind agents when they detect constraint phrasing.
   Handover lists untouched open items so the agent can reconcile them or
   explicitly carry them forward.
+- **The first context read is smaller.** It includes applicable rules, open
+  session constraints and unfinished items, and a project memory index. Full
+  work records and note bodies are available through `get_work_session` and
+  `recall`.
 - **The Kimi Code tool gate recognizes file writes and edits.** It checks the
   path sent by Kimi Code’s `Write` and `Edit` tools when the gate is enabled.
 - **Four built-in rules are recommended.** The set covers retry memory, session

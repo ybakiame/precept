@@ -739,7 +739,8 @@ impl Memory {
     }
     /// What a context carries: counts by kind, every environment entry (up
     /// to [`BRIEF_ENVIRONMENT`]), then the heaviest others (up to
-    /// [`BRIEF_RELEVANT`]), within [`BRIEF_BYTES`] of text.
+    /// [`BRIEF_RELEVANT`]), selected within [`BRIEF_BYTES`] of note text. Only
+    /// titles and recall metadata are sent.
     pub fn for_context(&self, state: &StateDir, project: &str) -> serde_json::Value {
         let all = self.list(state, project).unwrap_or_default();
         let now = now_ms();
@@ -761,8 +762,8 @@ impl Memory {
             }
             budget -= size;
             Some(serde_json::json!({
-                "id": e.id, "kind": e.kind, "title": e.title, "body": e.body,
-                "pinned": e.pinned, "confirmations": e.confirmations,
+                "id": e.id, "kind": e.kind, "title": e.title,
+                "pinned": e.pinned,
                 "unstable": e.unstable(now),
             }))
         };

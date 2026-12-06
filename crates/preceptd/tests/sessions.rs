@@ -116,14 +116,24 @@ fn work_moves_between_agents_through_their_sessions() {
         ),
         Err(Error::Conflict)
     );
-    let context = call("context.get", json!({})).unwrap();
+    let context = call("context.get", json!({"conversation":"conv-1"})).unwrap();
+    let summary = &context["work_sessions"][0];
+    assert_eq!(summary["id"], id);
+    assert_eq!(summary["rev"], 3);
+    let items = summary["items"].as_array().unwrap();
     assert!(
-        context["work_sessions"][0]["items"]
-            .as_array()
-            .unwrap()
+        items
             .iter()
             .any(|item| item["id"] == "implement" && item["state"] == "doing")
     );
+    assert!(
+        items
+            .iter()
+            .all(|item| item["state"] != "done" && item.get("changed_on").is_none())
+    );
+    assert!(summary.get("started_on").is_none());
+    assert!(summary.get("conversation").is_none());
+    assert_eq!(current["items"][0]["state"], "done");
     let out: Value = serde_json::from_str(&briefing(
         &f,
         "codex",

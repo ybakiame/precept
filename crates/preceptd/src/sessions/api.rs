@@ -175,11 +175,38 @@ fn attach(
     }
 }
 
-/// A session for the context and briefing: as stored, plus `levels`, a
-/// summary by achieved level whose claims are `historical` when they were
-/// made on another commit than `head` (cheap: no worktree read).
-pub(crate) fn with_levels(session: &Session, head: Option<&str>) -> Value {
-    let mut out = public_session(session);
+/// A session summary for context and briefings. The full record is read by ID.
+pub(crate) fn context_summary(session: &Session, head: Option<&str>) -> Value {
+    use super::model::ItemState;
+
+    let mut out = json!({
+        "id": session.id, "rev": session.rev, "status": session.status,
+        "goal": session.goal, "agent": session.agent, "updated_ms": session.updated_ms,
+    });
+    if let Some(next) = &session.continued_by {
+        out["continued_by"] = json!(next);
+    }
+    if let Some(summary) = &session.summary {
+        out["summary"] = json!(summary);
+    }
+    if session.status == "open" || (session.status == "handover" && session.continued_by.is_none())
+    {
+        out["constraints"] = json!(session.constraints);
+        out["items"] = json!(session.items.iter().filter(|item| item.state != ItemState::Done)
+            .map(|item| {
+                let mut value = json!({"id": item.id, "text": item.text, "kind": item.kind, "state": item.state});
+                if !item.depends_on.is_empty() {
+                    value["depends_on"] = json!(item.depends_on);
+                }
+                if let Some(owner) = &item.owner {
+                    value["owner"] = json!(owner);
+                }
+                if let Some(reason) = &item.blocked_reason {
+                    value["blocked_reason"] = json!(reason);
+                }
+                value
+            }).collect::<Vec<_>>());
+    }
     if session.claims.is_empty() && session.attached.is_none() {
         return out;
     }

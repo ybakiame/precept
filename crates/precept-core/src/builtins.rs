@@ -49,13 +49,9 @@ pub struct BuiltinRule {
 const RETRY_MEMORY_BODY: &str = "\
 # Repeated failure memory discipline
 
-After two materially identical failed attempts in one work session, stop retrying variations. Record one concise `attempt` note with a stable title, the symptom, attempted actions, observed outcomes, and the next hypothesis. Do not create a new note for every retry.
+After two materially identical failures in one session, stop varying the retry. Keep one `attempt` note with a stable title, symptom, actions, outcomes and next hypothesis. On verified recovery, update it or record the working fix and evidence as a `lesson`.
 
-After a verified fix, update the same note or record a `lesson` that states the working approach and the evidence that verified it. Keep the note bounded and useful to a future agent.
-
-When the developer corrects a belief in a note, replace it with `remember` and `replaces`, or `dispute` it right away if the correction is unsettled.
-
-Never include secrets, credentials, raw conversations, private paths or preference values. Use project memory only where the operator allows Agent writes. If memory writes are unavailable, record the blocker in the work session and tell the operator instead of retrying the write.";
+Replace a corrected note with `remember` (`replaces`), or `dispute` it if unsettled. Omit secrets, credentials, raw conversations, private paths and preference values. If the operator has not allowed memory writes, record the blocker in the session, tell the operator and move on.";
 
 const VERIFICATION_HONESTY_BODY: &str = "\
 # Honest verification reporting
@@ -69,14 +65,9 @@ Never claim a check, build, or test passed unless you actually executed it on th
 const SESSION_HANDOFF_BODY: &str = "\
 # Structured session and handoff tracking
 
-For multi-step work, open or resume a Precept work session with structured milestone and task items before editing.
+Before editing in multi-step work, open or resume a session with milestone or task items. Update them atomically, claim each check with its commit, record new constraints with `constrain` when stated, and record developer decisions with their rationale and contract files.
 
-- Update items atomically as work progresses and claim each check with the commit it ran on.
-- Record each new user constraint with `constrain` when the developer states it.
-- Record each decision the developer makes during the work (what, why, and the contract files it changed) as a session decision.
-- At the end of a turn that leaves the goal open, update the work state and keep the session open for later turns of the same conversation.
-- Close as `done` only when the goal is finished and no open or blocked items remain.
-- If another agent or conversation should continue the work, reconcile open items and close as `handover` with concrete blockers and next steps.";
+Update unfinished work at each turn boundary and keep the session open for the same conversation. Close as `done` once the goal is finished and open items are settled. To pass work to another conversation or agent, reconcile open items and close as `handover` with concrete blockers and next steps.";
 
 const SCOPED_HYGIENE_BODY: &str = "\
 # Scoped changes and clean diffs
@@ -135,23 +126,14 @@ Act outside this machine only when the developer explicitly asked for that actio
 const MEMORY_UPKEEP_BODY: &str = "\
 # Keep project memory current
 
-Use Precept's project memory as a shared notebook for this project, not a log.
+Recall before repeating an attempt or relying on a machine fact. Keep one updated note per durable environment fact, caution or lesson. Use `recall` (`upkeep: true`) to check this session's notes, duplicates, unused or fading notes, unresolved attempts and disputes. Merge, replace, reaffirm or forget as appropriate.
 
-- Recall before trying something that may have been tried, and before relying on a fact about this machine.
-- Remember durable facts about the environment, cautions and lessons that will help the next agent; one note per subject, updated rather than duplicated.
-- Use `recall` with `upkeep: true` to review the upkeep index (notes written this session, possible duplicates, unused notes, fading notes, unresolved attempts and disputed notes) and tidy them by merging, replacing, reaffirming or forgetting obsolete notes.
-- Reaffirm a note that held when you relied on it. When the developer corrects a belief, replace the note with `remember` and `replaces`, or `dispute` it right away if the correction is unsettled.
-- Forgetting an obsolete note with `forget` is recoverable by the developer for 14 days, so you can clean up stale agent notes safely; never forget a note the developer pinned or edited, or one you cannot verify (use `dispute` instead).
-- Memory is unreviewed: repository rules, confirmed preferences and current code win over it.";
+Reaffirm a note you relied on that held. Replace a corrected note with `remember` (`replaces`), or `dispute` it if unsettled. `forget` is recoverable for 14 days. Preserve operator-pinned or edited notes and dispute unverifiable ones. Memory is unreviewed and yields to repository rules, confirmed preferences and current code.";
 
 const PREFERENCE_CAPTURE_BODY: &str = "\
 # Suggest lasting preferences instead of keeping them
 
-When the developer states a lasting preference or you learn a durable project convention, file it with `suggest_rule` so they can review it.
-
-- Suggest one rule per preference, in the developer's own terms, with tags and where it applies.
-- Never edit `.precept/rules` or other rule files to make a preference take effect; a suggestion takes effect only after the developer confirms it.
-- Keep following the preference for the rest of the session while it waits for review.";
+Use `suggest_rule` for a lasting developer preference or durable project convention. File one suggestion per preference in the developer's terms, with tags and applicability. Keep following it this session. It applies through Precept only after confirmation. Leave `.precept/rules` and other rule files alone.";
 
 const SENSITIVE_FILES_BODY: &str = "\
 # Protect local secret and Git metadata files

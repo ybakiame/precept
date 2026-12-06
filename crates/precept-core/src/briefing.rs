@@ -162,16 +162,16 @@ fn work(context: &Value) -> String {
         );
         let updated = s.get("updated_ms").and_then(Value::as_u64).unwrap_or(0);
         out.push_str(&format!(
-            "\n- **{goal}** ({status}, {agent}, {}; session `{}`)\n",
+            "\n- **{goal}** ({status}, {agent}, {}; session `{}`, rev {})\n",
             when(updated),
-            s.get("id").and_then(Value::as_str).unwrap_or("?")
+            s.get("id").and_then(Value::as_str).unwrap_or("?"),
+            s.get("rev").and_then(Value::as_u64).unwrap_or(0)
         ));
         for (state, label) in [
             ("doing", "Doing"),
             ("blocked", "Blocked"),
             ("todo", "Next"),
             ("deferred", "Deferred"),
-            ("done", "Done"),
         ] {
             let items = list(s, state);
             if !items.is_empty() {
@@ -327,8 +327,7 @@ fn blocked(context: &Value) -> String {
     out
 }
 
-/// The project's memory (agents' notes, unreviewed): counts by kind, every
-/// environment note, then the heaviest others, within [`MEMORY_BYTES`].
+/// The project's memory index, within [`MEMORY_BYTES`].
 fn memory(context: &Value) -> String {
     let Some(m) = context.get("memory") else {
         return String::new();
@@ -352,7 +351,7 @@ fn memory(context: &Value) -> String {
         .map(|(k, label)| format!("{label} {}", count(k)))
         .collect();
     let mut out = format!(
-        "\n## Project memory\n\nAgents' notes on this project, unreviewed: repository rules, confirmed preferences and the current code win. {}. Call `recall` for the rest, `reaffirm` a note that held, and `remember` what you learn. When the developer corrects a belief, replace its note with `remember` (`replaces`) or `dispute` it right away.\n",
+        "\n## Project memory\n\nAgents' notes on this project, unreviewed: repository rules, confirmed preferences and the current code win. {}. Call `recall` with a note ID for its text, `reaffirm` a note that held, and `remember` what you learn. When the developer corrects a belief, replace its note with `remember` (`replaces`) or `dispute` it right away.\n",
         counts.join(" · ")
     );
     let line = |e: &Value| {
@@ -370,10 +369,9 @@ fn memory(context: &Value) -> String {
             format!(" _{}_", flags.join(", "))
         };
         format!(
-            "- **{}**{flags} (`{}`): {}\n",
+            "- **{}**{flags} (`{}`)\n",
             cut(one("title"), 120).0,
-            one("id"),
-            cut(one("body"), 600).0.replace('\n', " ")
+            one("id")
         )
     };
     for (field, heading) in [
@@ -686,12 +684,12 @@ mod memory_tests {
     fn memory_lists_environment_then_relevant_within_its_budget() {
         let ctx = json!({"memory":{
             "counts":{"environment":1,"caution":1,"lesson":0,"attempt":3},
-            "environment":[{"id":"a1","title":"Node","body":"Node 22 via mise","pinned":true}],
-            "relevant":[{"id":"b2","kind":"caution","title":"WSL paths","body":"/mnt/c is slow","unstable":true}]
+            "environment":[{"id":"a1","title":"Node","pinned":true}],
+            "relevant":[{"id":"b2","kind":"caution","title":"WSL paths","unstable":true}]
         }});
         let text = memory(&ctx);
         assert!(text.contains("Environment 1 · Cautions 1 · Lessons 0 · Attempts 3"));
-        assert!(text.contains("- **Node** _pinned_ (`a1`): Node 22 via mise"));
+        assert!(text.contains("- **Node** _pinned_ (`a1`)"));
         assert!(text.contains("- [caution] **WSL paths** _changed often lately_ (`b2`)"));
         assert!(text.find("### Environment") < text.find("### Most relevant"));
         assert!(memory(&json!({"memory":{"counts":{}}})).is_empty());
@@ -704,7 +702,7 @@ mod memory_tests {
         assert!(b.contains("- `env-file`: 1 time, last"));
         assert!(blocked(&json!({"gate_denials":[]})).is_empty());
         let many: Vec<Value> = (0..40)
-            .map(|i| json!({"id":format!("{i}"),"title":format!("t{i}"),"body":"x".repeat(500)}))
+            .map(|i| json!({"id":format!("{i}"),"title":format!("t{i} {}", "x".repeat(100))}))
             .collect();
         let big = memory(&json!({"memory":{"counts":{"environment":40},"environment":many}}));
         assert!(big.len() <= MEMORY_BYTES);
@@ -855,7 +853,7 @@ mod tests {
         let b = render("alpha", &with_work, Moment::Compact);
         assert!(b.contains("## Work in progress"));
         assert!(b.contains(
-            "- **Add import** (open, claude-code 2.1, 2025-11-20 12:00 UTC; session `ab12`)"
+            "- **Add import** (open, claude-code 2.1, 2025-11-20 12:00 UTC; session `ab12`, rev 2)"
         ));
         assert!(b.contains("  - Next: d1 docs; milestone d2 ship (depends on d1)"));
         assert!(b.contains("  - Summary: Renamed."));

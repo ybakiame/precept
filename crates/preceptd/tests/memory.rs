@@ -269,6 +269,8 @@ fn agents_keep_project_memory_and_the_operator_governs_it() {
     assert_eq!(context["memory"]["counts"]["environment"], 1);
     assert_eq!(context["memory"]["environment"][0]["title"], "Node");
     assert_eq!(context["memory"]["relevant"][0]["kind"], "caution");
+    assert!(context["memory"]["relevant"][0].get("body").is_none());
+    assert!(context["memory"]["environment"][0].get("body").is_none());
     let hits = call("memory.recall", json!({"query":"很慢"})).unwrap();
     assert_eq!(hits["entries"].as_array().unwrap().len(), 1);
     assert_eq!(hits["entries"][0]["recalls"], 1);

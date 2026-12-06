@@ -212,14 +212,6 @@ impl Sessions {
             .ok_or(Error::NotFound)
     }
 
-    pub fn for_context(&self, state: &StateDir, project: &str) -> Vec<Session> {
-        let mut sessions = self.list(state, project).unwrap_or_default();
-        // Waiting for pickup first, then open ones, then the latest closed.
-        sessions.sort_by_key(|s| (rank(s), std::cmp::Reverse(s.updated_ms)));
-        sessions.truncate(IN_CONTEXT);
-        sessions
-    }
-
     /// Sessions a new start might continue instead: those waiting for
     /// pickup, and open ones of other conversations, newest first.
     pub fn candidates(&self, state: &StateDir, project: &str, except: &str) -> Vec<Session> {
@@ -947,6 +939,20 @@ impl Sessions {
         }
         Self::save(state, project, sessions, None)
     }
+}
+
+/// This conversation's session first, then waiting, open and recent records.
+pub fn for_context<'a>(sessions: &'a [Session], own_id: Option<&str>) -> Vec<&'a Session> {
+    let mut sessions: Vec<_> = sessions.iter().collect();
+    sessions.sort_by_key(|s| {
+        (
+            Some(s.id.as_str()) != own_id,
+            rank(s),
+            std::cmp::Reverse(s.updated_ms),
+        )
+    });
+    sessions.truncate(IN_CONTEXT);
+    sessions
 }
 
 /// Waiting for pickup first, then open, then closed.

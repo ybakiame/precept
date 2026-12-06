@@ -105,9 +105,9 @@ Two channels carry rules to an agent; use both where the harness allows it.
 | | Hooks only | MCP only | Hooks + MCP (recommended) |
 | --- | --- | --- | --- |
 | How rules arrive | A briefing at session start and after compaction, without the agent asking | When the agent calls `get_effective_context`; an agent that does not call gets nothing | The briefing always; details on demand |
-| What the agent reads | Confirmed preferences, a bounded index entry for every applicable repository rule (key, title, enforcement, check state and full-text pointer), open work sessions (at most 12 KiB, then cut), and project memory in its own 3 KiB | Everything, narrowed by path, language or task; documents on request; work sessions | Both |
+| What the agent reads | Confirmed preferences, a bounded index entry for every applicable repository rule (key, title, enforcement, check state and full-text pointer), work-session summaries, and a bounded project memory index | Applicable rules narrowed by path, language or task; optional documents; session summaries and a memory index with full records on demand | Both |
 | Can the agent give back | No (read-only) | Yes: rule suggestions and updates, its work session, project memory | Yes |
-| Continuity across agents and compaction | Sees work others left, cannot record its own | Records its work, may not read others' | The full loop |
+| Continuity across agents and compaction | Sees work others left, cannot record its own | Reads sessions and records its work when granted | The full loop |
 | Harnesses | Claude Code, Codex, Kimi Code, Antigravity, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI and CodeBuddy, set up by Precept; others with Claude Code's hook format connect themselves through the `precept-connect` skill | Any MCP client | Claude Code, Codex, Kimi Code, Antigravity, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI and CodeBuddy |
 
 The MCP channel binds only when the harness delivers the session folder (MCP roots,

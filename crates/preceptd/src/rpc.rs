@@ -1210,20 +1210,18 @@ impl Service {
                 result["worktree"] = json!({"folder": wt.folder, "branch": branch});
             }
             let state = self.profiles.state_dir();
-            let work = self.sessions.for_context(state, &project);
-            let head = crate::stamp::Stamp::now_in(&self.profiles, &project, checkout).head;
-            result["work_sessions"] = Value::Array(
-                work.iter()
-                    .map(|s| sessions::api::with_levels(s, head.as_deref()))
-                    .collect(),
-            );
-            // Whether this conversation records its work, and what waits for
-            // pickup: the briefing turns it into one concrete instruction.
             let open = self.sessions.list(state, &project).unwrap_or_default();
             let mine = conversation.as_ref().and_then(|c| {
                 open.iter()
                     .find(|s| s.status == "open" && s.conversation.as_ref() == Some(c))
             });
+            let work = sessions::for_context(&open, mine.map(|s| s.id.as_str()));
+            let head = result.pointer("/repository/head").and_then(Value::as_str);
+            result["work_sessions"] = Value::Array(
+                work.iter()
+                    .map(|s| sessions::api::context_summary(s, head))
+                    .collect(),
+            );
             result["work_hint"] = json!({
                 "may_record": self.profiles.can_propose(&project),
                 "conversation_session": mine.map(|s| json!({"id":s.id,"rev":s.rev})),

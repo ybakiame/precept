@@ -7,4 +7,4 @@ mod store;
 #[cfg(test)]
 mod tests;
 
-pub use store::Sessions;
+pub use store::{Sessions, for_context};

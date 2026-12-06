@@ -902,7 +902,7 @@ fn a_read_that_failed_at_close_is_unknown_not_empty() {
             Some(attached),
         )
         .unwrap();
-    let levels = super::api::with_levels(&closed, None)["levels"].clone();
+    let levels = super::api::context_summary(&closed, None)["levels"].clone();
     assert_eq!(levels["unread"], json!(["evidence", "rule_checks"]));
 }
 
@@ -1112,7 +1112,7 @@ fn a_claim_recorded_after_head_moved_keeps_the_commit_it_ran_on() {
     assert_eq!(view["claims"][0]["currency"], "moved");
     assert_eq!(view["claims"][1]["currency"], "current");
     let head = stamp().head.unwrap();
-    let levels = super::api::with_levels(&recorded, Some(&head));
+    let levels = super::api::context_summary(&recorded, Some(&head));
     assert_eq!(levels["levels"]["historical"], true);
     // Back on that commit, its worktree then is unknown.
     let back = crate::stamp::Stamp {
