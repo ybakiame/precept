@@ -10,6 +10,18 @@ This release starts a new Profile schema (v3). Before upgrading, export your
 Profile with `precept profile export`, then import it into the new one; imported
 rules come back as suggestions to confirm again.
 
+- **`precept init` replaces `precept setup`.** Run it in a Git checkout: it
+  registers the checkout, then shows one plan (let agents suggest rules and keep
+  work sessions, file the repository's AGENTS.md, CLAUDE.md, Cursor and Copilot
+  instructions as suggestions to review, turn on the recommended built-in
+  rules, connect the harnesses it finds on this computer) and applies it on one
+  answer. It ends with the briefing an agent receives and its size. `--plan`
+  previews, `--yes` applies without asking, and `--gate` adds the cooperative
+  pre-tool gate and its hooks to the plan.
+- **`precept` finds the daemon by itself.** `--runtime-dir` and `--endpoint`
+  default to this user's runtime (`~/.local/state/precept/runtime`, or
+  `%LOCALAPPDATA%\precept\state\runtime` on Windows) for every Precept
+  program; give both to reach another daemon.
 - **The Desktop starts the daemon on this computer.** "This computer" is the
   first and default connection: when it is the connection in use, the Desktop
   starts its daemon at launch unless it already runs, then connects, and the
