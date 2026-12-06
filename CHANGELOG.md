@@ -21,6 +21,10 @@ rules come back as suggestions to confirm again.
   answer. It ends with the briefing an agent receives and its size. `--plan`
   previews, `--yes` applies without asking, and `--gate` adds the cooperative
   pre-tool gate and its hooks to the plan.
+- **Work sessions prompt agents to capture new constraints as they arise.**
+  Supported prompt hooks also remind agents when they detect constraint phrasing.
+  Handover lists untouched open items so the agent can reconcile them or
+  explicitly carry them forward.
 - **The Kimi Code tool gate recognizes file writes and edits.** It checks the
   path sent by Kimi Code’s `Write` and `Edit` tools when the gate is enabled.
 - **Four built-in rules are recommended.** The set covers retry memory, session

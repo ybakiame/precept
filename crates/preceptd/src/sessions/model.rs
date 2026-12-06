@@ -272,6 +272,9 @@ pub struct Item {
     /// creation). Absent on items recorded before stamps existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changed_on: Option<crate::stamp::Stamp>,
+    /// Whether this item was added or updated during the current ownership period.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reconciled: bool,
     /// `<session id>/<item id>` of another session's item this one carries on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub continues: Option<String>,
@@ -312,6 +315,7 @@ impl NewItem {
                 .or(default_owner),
             blocked_reason: self.blocked_reason.map(|reason| reason.trim().to_owned()),
             changed_on: None,
+            reconciled: false,
             continues: self.continues,
         }
     }
@@ -455,6 +459,9 @@ pub struct Update {
     /// Close only: `done` (default) or `handover`.
     #[serde(default, deserialize_with = "present")]
     pub outcome: Option<String>,
+    /// Handover only: explicitly carry any untouched open items at expected_rev.
+    #[serde(default, deserialize_with = "present")]
+    pub carry_open_items: Option<bool>,
     /// Start only: continue an open or handed-over session (requires `expected_rev`).
     #[serde(default, deserialize_with = "present")]
     pub continues_session: Option<String>,
@@ -557,6 +564,7 @@ fn convert_legacy(
             owner: None,
             blocked_reason: None,
             changed_on: None,
+            reconciled: false,
             continues: None,
         });
     }

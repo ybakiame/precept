@@ -72,10 +72,11 @@ const SESSION_HANDOFF_BODY: &str = "\
 For multi-step work, open or resume a Precept work session with structured milestone and task items before editing.
 
 - Update items atomically as work progresses and claim each check with the commit it ran on.
+- Record each new user constraint with `constrain` when the developer states it.
 - Record each decision the developer makes during the work (what, why, and the contract files it changed) as a session decision.
 - At the end of a turn that leaves the goal open, update the work state and keep the session open for later turns of the same conversation.
 - Close as `done` only when the goal is finished and no open or blocked items remain.
-- If another agent or conversation should continue the work, close as `handover` with concrete blockers and next steps.";
+- If another agent or conversation should continue the work, reconcile open items and close as `handover` with concrete blockers and next steps.";
 
 const SCOPED_HYGIENE_BODY: &str = "\
 # Scoped changes and clean diffs

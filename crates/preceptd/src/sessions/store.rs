@@ -364,6 +364,7 @@ impl Sessions {
                     owner: item.owner.clone(),
                     blocked_reason: item.blocked_reason.clone(),
                     changed_on: Some(stamp.clone()),
+                    reconciled: false,
                     continues: Some(format!("{old_id}/{}", item.id)),
                 })
                 .collect();
@@ -547,6 +548,9 @@ impl Sessions {
                 session.takeovers.remove(0);
             }
             session.status = "open".into();
+            for item in &mut session.items {
+                item.reconciled = false;
+            }
             session.goal = goal;
             for text in constraints {
                 if !session.constraints.contains(&text) {
@@ -721,6 +725,12 @@ impl Sessions {
             Some("handover") => true,
             Some(_) => return Err(invalid("outcome", "use done or handover")),
         };
+        if update.carry_open_items.is_some() && !(close && handover) {
+            return Err(invalid(
+                "carry_open_items",
+                "only allowed when handing over",
+            ));
+        }
         if close {
             if update.goal.is_some() {
                 return Err(invalid("goal", "not allowed when closing a session"));
@@ -750,6 +760,29 @@ impl Sessions {
         }
         if expected != session.rev {
             return Err(Error::Conflict);
+        }
+        if close && handover && update.carry_open_items != Some(true) {
+            let untouched: Vec<_> = session
+                .items
+                .iter()
+                .filter(|item| {
+                    !item.reconciled
+                        && matches!(
+                            item.state,
+                            ItemState::Todo | ItemState::Doing | ItemState::Blocked
+                        )
+                })
+                .map(|item| format!("`{}` ({})", item.id, item.state.as_str()))
+                .collect();
+            if !untouched.is_empty() {
+                return Err(invalid(
+                    "items",
+                    format!(
+                        "open items unchanged since start or takeover: {}. Reconcile them with update_work_state, or retry handover with carry_open_items: true to explicitly carry the remaining items",
+                        untouched.join(", ")
+                    ),
+                ));
+            }
         }
         let mut changes = Vec::new();
         if let Some(goal) = &update.goal {
@@ -1432,7 +1465,8 @@ fn apply_operation(
                 }
                 None => unique_id(items)?,
             };
-            let built = item.clone().into_item(id, default_owner.map(str::to_owned));
+            let mut built = item.clone().into_item(id, default_owner.map(str::to_owned));
+            built.reconciled = true;
             let line = format!(
                 "added {} `{}`: {}",
                 built.kind.as_str(),
@@ -1473,6 +1507,7 @@ fn apply_operation(
                     &format!("{field}.blocked_reason"),
                 )?);
             }
+            item.reconciled = true;
             format!("updated `{id}`")
         }
         Operation::Start { id } => {
@@ -1488,6 +1523,7 @@ fn apply_operation(
             if item.owner.is_none() {
                 item.owner = default_owner.map(str::to_owned);
             }
+            item.reconciled = true;
             format!("started `{id}`")
         }
         Operation::Complete { id } => {
@@ -1500,6 +1536,7 @@ fn apply_operation(
             let item = &mut items[index];
             item.state = ItemState::Done;
             item.blocked_reason = None;
+            item.reconciled = true;
             format!("completed `{id}`")
         }
         Operation::Defer { id } => {
@@ -1510,6 +1547,7 @@ fn apply_operation(
             require_transition(item, ItemState::Deferred, &field)?;
             item.state = ItemState::Deferred;
             item.blocked_reason = None;
+            item.reconciled = true;
             format!("deferred `{id}`")
         }
         Operation::Block { id, reason } => {
@@ -1521,6 +1559,7 @@ fn apply_operation(
             require_transition(item, ItemState::Blocked, &field)?;
             item.state = ItemState::Blocked;
             item.blocked_reason = Some(reason.clone());
+            item.reconciled = true;
             format!("blocked `{id}`: {reason}")
         }
         Operation::Reopen { id } => {
@@ -1531,6 +1570,7 @@ fn apply_operation(
             require_transition(item, ItemState::Todo, &field)?;
             item.state = ItemState::Todo;
             item.blocked_reason = None;
+            item.reconciled = true;
             format!("reopened `{id}`")
         }
         Operation::Remove { id } => {

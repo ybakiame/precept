@@ -179,7 +179,7 @@ fn attach(
 /// summary by achieved level whose claims are `historical` when they were
 /// made on another commit than `head` (cheap: no worktree read).
 pub(crate) fn with_levels(session: &Session, head: Option<&str>) -> Value {
-    let mut out = serde_json::to_value(session).unwrap_or(Value::Null);
+    let mut out = public_session(session);
     if session.claims.is_empty() && session.attached.is_none() {
         return out;
     }
@@ -271,7 +271,7 @@ pub(super) fn view_at(
     now: Option<&crate::stamp::Stamp>,
     all: &[Session],
 ) -> Value {
-    let mut out = serde_json::to_value(session).unwrap_or(Value::Null);
+    let mut out = public_session(session);
     if let Some(items) = out.get_mut("items").and_then(Value::as_array_mut) {
         for (item, value) in session.items.iter().zip(items.iter_mut()) {
             let target = format!("{}/{}", session.id, item.id);
@@ -442,4 +442,14 @@ pub fn handle_operator(
         }
         _ => Err(Error::InvalidRequest),
     }
+}
+
+fn public_session(session: &Session) -> Value {
+    let mut out = serde_json::to_value(session).unwrap_or(Value::Null);
+    if let Some(items) = out.get_mut("items").and_then(Value::as_array_mut) {
+        for item in items.iter_mut().filter_map(Value::as_object_mut) {
+            item.remove("reconciled");
+        }
+    }
+    out
 }

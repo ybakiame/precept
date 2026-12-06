@@ -569,7 +569,7 @@ async fn main() {
     let mut stdin = Vec::new();
     let _ = std::io::stdin().take(1024 * 1024).read_to_end(&mut stdin);
     if args.event == Event::Prompt {
-        if let Some(output) = hook_prompt::correction(&args, &stdin).await {
+        if let Some(output) = hook_prompt::reminder(&args, &stdin).await {
             println!("{output}");
         }
         return;

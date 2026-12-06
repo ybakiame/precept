@@ -24,37 +24,52 @@ const CHINESE: &[&str] = &[
     "并不是",
 ];
 
+const CONSTRAINT_ENGLISH: &[&str] = &["never", "must not", "must", "always", "do not"];
+const CONSTRAINT_CHINESE: &[&str] = &["不要", "必须", "不能", "永远"];
+
+const CONSTRAINT_REMINDER: &str = "If the developer just stated a new work constraint, record it now with `update_work_state` (`constrain`), or include it when opening the work session.";
+
 const REMINDER: &str = "The developer may be correcting an earlier belief. If a project memory note holds it, replace it with `remember` (`replaces`) or `dispute` it. Record a durable correction as a lesson or caution, and record the decision in your work session.";
 
-fn looks_like_correction(prompt: &str) -> bool {
-    let normalized = prompt.to_ascii_lowercase().replace('’', "'");
+fn matches_phrase(normalized: &str, english: &[&str], chinese: &[&str]) -> bool {
     let word_char = |c: char| c.is_ascii_alphanumeric() || c == '_';
-    ENGLISH.iter().any(|phrase| {
+    english.iter().any(|phrase| {
         normalized.match_indices(phrase).any(|(start, matched)| {
             let before = normalized[..start].chars().next_back();
             let after = normalized[start + matched.len()..].chars().next();
             !before.is_some_and(word_char)
                 && (matched.ends_with(',') || !after.is_some_and(word_char))
         })
-    }) || CHINESE.iter().any(|phrase| prompt.contains(phrase))
+    }) || chinese.iter().any(|phrase| normalized.contains(phrase))
 }
 
-pub(super) async fn correction(args: &Args, stdin: &[u8]) -> Option<Value> {
+pub(super) async fn reminder(args: &Args, stdin: &[u8]) -> Option<Value> {
     if !args.vendor.full_events {
         return None;
     }
     let root = args.root.as_ref()?;
     let input: Value = serde_json::from_slice(stdin).ok()?;
     let prompt = input.get("prompt")?.as_str()?;
-    if !looks_like_correction(prompt) {
+    let normalized = prompt.to_ascii_lowercase().replace('’', "'");
+    let correction = matches_phrase(&normalized, ENGLISH, CHINESE);
+    let constraint = matches_phrase(&normalized, CONSTRAINT_ENGLISH, CONSTRAINT_CHINESE);
+    if !(correction || constraint) {
         return None;
     }
-    let query = note_match::terms(prompt);
-    let mut context = REMINDER.to_owned();
+    let mut context = Vec::new();
+    if constraint {
+        context.push(CONSTRAINT_REMINDER.to_owned());
+    }
+    if correction {
+        context.push(REMINDER.to_owned());
+    }
     let index = tokio::time::timeout(std::time::Duration::from_secs(4), async {
         let Some(mut checkout) = resolve_checkout(args, stdin).await? else {
             return Ok(None);
         };
+        if !correction {
+            return Ok(Some(Value::Null));
+        }
         let mut params = json!({"client": args.label()});
         if let Some(wt) = checkout.worktree {
             params["worktree"] = json!(wt);
@@ -76,6 +91,7 @@ pub(super) async fn correction(args: &Args, stdin: &[u8]) -> Option<Value> {
     if let Some(index) = index
         && let Some(notes) = index["entries"].as_array()
     {
+        let query = note_match::terms(prompt);
         let mut matches: Vec<_> = notes
             .iter()
             .filter_map(|note| {
@@ -90,22 +106,60 @@ pub(super) async fn correction(args: &Args, stdin: &[u8]) -> Option<Value> {
             .collect();
         matches.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(b.1)));
         if !matches.is_empty() {
-            context.push_str("\nCandidate notes (unreviewed, recall by id before relying on one):");
+            context.push(
+                "Candidate notes (unreviewed, recall by id before relying on one):".to_owned(),
+            );
             for (_, id, kind, title) in matches.into_iter().take(3) {
-                use std::fmt::Write;
                 let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
-                let _ = write!(context, "\n- [{kind}] {title} ({id})");
+                context.push(format!("- [{kind}] {title} ({id})"));
             }
         }
     }
     Some(json!({"hookSpecificOutput": {
-        "hookEventName": "UserPromptSubmit", "additionalContext": context
+        "hookEventName": "UserPromptSubmit", "additionalContext": context.join("\n")
     }}))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::looks_like_correction;
+    use super::*;
+
+    fn looks_like_correction(prompt: &str) -> bool {
+        matches_phrase(
+            &prompt.to_ascii_lowercase().replace('’', "'"),
+            ENGLISH,
+            CHINESE,
+        )
+    }
+
+    #[test]
+    fn finds_constraints_without_matching_english_substrings() {
+        for prompt in [
+            "Never push.",
+            "You MUST NOT merge.",
+            "Always use Rust.",
+            "Do not delete.",
+            "不要推送",
+            "必须测试",
+            "不能提交",
+            "永远保留",
+        ] {
+            assert!(
+                matches_phrase(
+                    &prompt.to_ascii_lowercase(),
+                    CONSTRAINT_ENGLISH,
+                    CONSTRAINT_CHINESE
+                ),
+                "{prompt}"
+            );
+        }
+        for prompt in ["mustard", "I nevermind this", "请继续测试"] {
+            assert!(
+                !matches_phrase(prompt, CONSTRAINT_ENGLISH, CONSTRAINT_CHINESE),
+                "{prompt}"
+            );
+        }
+    }
 
     #[test]
     fn finds_corrections_with_word_boundaries() {

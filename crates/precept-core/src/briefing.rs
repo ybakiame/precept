@@ -276,13 +276,13 @@ fn work_hint(context: &Value) -> String {
     }
     if let Some(mine) = hint.get("conversation_session").filter(|v| !v.is_null()) {
         return format!(
-            "\n## Your work session\n\nThis conversation records its work in session `{}` (rev {}). Keep it current with `update_work_state` and claim each check you run as it happens. It stays open across the turns of this conversation: at the end of a turn that leaves the goal open, update it; call `close_session` when the goal is done, or with handover so another agent can continue.\n",
+            "\n## Your work session\n\nThis conversation records its work in session `{}` (rev {}). Record new user constraints as stated with `update_work_state` (`constrain`) and claim each check you run as it happens. It stays open across the turns of this conversation: at the end of a turn that leaves the goal open, update it; call `close_session` when the goal is done, or with handover so another agent can continue.\n",
             one_line(mine.get("id").and_then(Value::as_str).unwrap_or("?"), 32),
             mine.get("rev").and_then(Value::as_u64).unwrap_or(0)
         );
     }
     let mut out = String::from(
-        "\n## Record your work\n\nFor multi-step work in this project, call `start_session` (goal, items, constraints and your conversation id) before you begin, claim each check you run with `update_work_state`, keep it open across the turns of this conversation, and call `close_session` when the goal is done, or with handover so another agent can continue.\n",
+        "\n## Record your work\n\nFor multi-step work in this project, call `start_session` (goal, items, constraints and your conversation id) before you begin, record new user constraints as stated with `update_work_state` (`constrain`) and claim each check, keep it open across the turns of this conversation, and call `close_session` when the goal is done, or with handover so another agent can continue.\n",
     );
     for w in hint
         .get("waiting")

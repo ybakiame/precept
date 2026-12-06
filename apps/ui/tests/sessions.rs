@@ -248,7 +248,7 @@ fn an_agents_work_session_is_shown_and_deleted() {
         client
             .request(
                 "session.close",
-                json!({"id":s["id"],"expected_rev":1,"outcome":"handover","claims":[
+                json!({"id":s["id"],"expected_rev":1,"outcome":"handover","carry_open_items":true,"claims":[
                     {"check":"cargo test","status":"PASS","item":"tests"},
                     {"check":"windows acceptance","status":"NOT_RUN","reason":"no Windows host"}
                 ]}),

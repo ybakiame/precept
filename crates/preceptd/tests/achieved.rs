@@ -104,7 +104,7 @@ fn claims_handover_takeover_and_assess_keep_levels_apart() {
     // Hand over: the daemon attaches the rule check it ran itself.
     let h = call(
         "session.close",
-        json!({"id":id,"expected_rev":2,"outcome":"handover","claims":[
+        json!({"id":id,"expected_rev":2,"outcome":"handover","carry_open_items":true,"claims":[
             {"check":"windows acceptance","status":"NOT_RUN","reason":"no Windows host"}
         ]}),
     )

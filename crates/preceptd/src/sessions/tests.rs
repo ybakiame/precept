@@ -482,6 +482,7 @@ fn persisted_blank_owners_normalize_to_none() {
             owner: Some("   ".into()),
             blocked_reason: None,
             changed_on: None,
+            reconciled: false,
             continues: None,
         }],
         summary: None,
@@ -748,6 +749,7 @@ fn a_handover_waits_for_pickup_and_a_takeover_is_recorded() {
     };
     let mut close = update(&s.id, s.rev);
     close.outcome = Some("handover".into());
+    close.carry_open_items = Some(true);
     let mut last = claim("cargo test", ClaimStatus::Fail);
     last.reason = Some("one flaky test".into());
     close.claims = Some(vec![last]);
@@ -914,6 +916,7 @@ fn refused(result: Result<Session, Error>) -> (String, String) {
 fn handed_over(sessions: &Sessions, state: &crate::state::StateDir, s: &Session) -> Session {
     let mut close = update(&s.id, s.rev);
     close.outcome = Some("handover".into());
+    close.carry_open_items = Some(true);
     sessions
         .update(state, "alpha", close, true, stamp(), None)
         .unwrap()
@@ -1767,4 +1770,72 @@ fn carried_decisions_leave_room_and_stay_bounded() {
     assert_eq!(third.decisions.len(), MAX_DECISIONS);
     assert!(third.decisions.iter().all(|d| !d.id.starts_with('a')));
     assert!(third.decisions.iter().any(|d| d.id == "b1-v2"));
+}
+
+#[test]
+fn handover_requires_reconciling_or_carrying_untouched_open_items_after_each_takeover() {
+    let (_dir, state) = state();
+    let sessions = Sessions::new();
+    let s = sessions
+        .start(
+            &state,
+            "alpha",
+            Update {
+                goal: Some("Ship claims".into()),
+                conversation: Some("c1".into()),
+                items: Some(vec![
+                    item("tests", "Run tests", ItemState::Todo, &[]),
+                    item("docs", "Update docs", ItemState::Todo, &[]),
+                ]),
+                ..Default::default()
+            },
+            stamp(),
+        )
+        .unwrap();
+    let close = |s: &Session, carry| {
+        let mut change = update(&s.id, s.rev);
+        change.outcome = Some("handover".into());
+        change.carry_open_items = carry;
+        sessions.update(&state, "alpha", change, true, stamp(), None)
+    };
+    let (field, reason) = refused(close(&s, None));
+    assert_eq!(field, "items");
+    assert!(reason.contains("`tests`") && reason.contains("carry_open_items"));
+    assert_eq!(sessions.get(&state, "alpha", &s.id).unwrap(), s);
+
+    let mut change = update(&s.id, s.rev);
+    change.operations = Some(vec![Operation::Update {
+        id: "tests".into(),
+        text: Some("Run the remaining tests".into()),
+        kind: None,
+        depends_on: None,
+        owner: None,
+        blocked_reason: None,
+    }]);
+    let s = sessions
+        .update(&state, "alpha", change, false, stamp(), None)
+        .unwrap();
+    let (_, reason) = refused(close(&s, None));
+    assert!(!reason.contains("`tests`"), "{reason}");
+    let waiting = close(&s, Some(true)).unwrap();
+    assert_eq!(waiting.status, "handover");
+    assert_eq!(waiting.items, s.items);
+
+    let taken = sessions
+        .start(
+            &state,
+            "alpha",
+            Update {
+                id: Some(waiting.id.clone()),
+                conversation: Some("c2".into()),
+                goal: Some(waiting.goal.clone()),
+                expected_rev: Some(waiting.rev),
+                ..Default::default()
+            },
+            stamp(),
+        )
+        .unwrap();
+    let (_, reason) = refused(close(&taken, None));
+    assert!(reason.contains("`tests`"), "{reason}");
+    assert_eq!(close(&taken, Some(true)).unwrap().status, "handover");
 }

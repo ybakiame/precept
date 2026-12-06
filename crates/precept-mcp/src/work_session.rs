@@ -74,7 +74,7 @@ pub(super) fn tools() -> [Value; 4] {
     let write_annotations = crate::protocol::annotations(false, true, false);
     let read_annotations = crate::protocol::annotations(true, false, true);
     [
-        json!({"name":"start_session","description":"Open or resume a session before multi-step work. Reuse an open session for this conversation_id. To pick up a handover, use resume_session_id and expected_rev. At the cap or after compaction, use continues_session and expected_rev to carry open items, constraints and active decisions to a new session. Reply includes full state. Recall relevant_notes before relying on them.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
+        json!({"name":"start_session","description":"Open or resume a session before multi-step work. Reuse an open session for this conversation_id. To pick up a handover, use resume_session_id and expected_rev. At the cap or after compaction, use continues_session and expected_rev to carry open items, constraints and active decisions to a new session. Include existing constraints at start and record new ones immediately with update_work_state. Reply includes full state. Recall relevant_notes before relying on them.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
             "goal":{"type":"string","minLength":1,"maxLength":500,"description":"Required unless continues_session is supplied (defaults to the continued session's goal)"},
             "conversation_id":{"type":"string","maxLength":128},
             "resume_session_id":{"type":"string","maxLength":32},
@@ -83,16 +83,17 @@ pub(super) fn tools() -> [Value; 4] {
             "items":item_list_schema(),
             "constraints":{"type":"array","maxItems":8,"items":{"type":"string","minLength":1,"maxLength":200},"description":"What the work must not do or must keep, e.g. do not push; no schema change. Descriptive only."}
         },"additionalProperties":false}}),
-        json!({"name":"update_work_state","description":"Update a session with a batch of item changes, claims, constraints or decisions. Record new user constraints with constrain. Repeated claims update the result and run count. Use decide for developer decisions and land once their contract files are updated. The reply reports revision, changes and warnings. On Conflict, read get_work_session and retry with its revision.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
+        json!({"name":"update_work_state","description":"Update a session with a batch of item changes, claims, constraints or decisions. Record each new user constraint with constrain when stated. Repeated claims update the result and run count. Use decide for developer decisions and land once their contract files are updated. The reply reports revision, changes and warnings. On Conflict, read get_work_session and retry with its revision.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
             "session_id":{"type":"string","maxLength":32},
             "goal":{"type":"string","minLength":1,"maxLength":500},
             "expected_rev":{"type":"integer","minimum":0},
             "operations":operation_list_schema()
         },"required":["session_id","expected_rev"],"additionalProperties":false}}),
-        json!({"name":"close_session","description":"Use done only after all items are done, deferred or removed. Use handover when another agent or conversation should continue. Update items and constraints before handing over; doing items return to todo. Keep the session open between turns of the same conversation. Pass the latest expected_rev and use claims for any remaining checks. The reply includes attached observations, denials and rule checks.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
+        json!({"name":"close_session","description":"Use done only after all items are done, deferred or removed. Use handover when another agent or conversation should continue. Reconcile open items before handover. If refused for untouched items, update them or retry with carry_open_items true at the latest revision. Keep the session open between turns of the same conversation. Pass the latest expected_rev and use claims for any remaining checks. The reply includes attached observations, denials and rule checks.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
             "session_id":{"type":"string","maxLength":32},
             "outcome":{"type":"string","enum":["done","handover"],"default":"done"},
             "summary":{"type":"string","maxLength":1000},
+            "carry_open_items":{"type":"boolean","description":"Handover only: explicitly carry open items unchanged since start or takeover."},
             "claims":{"type":"array","maxItems":24,"items":claim_schema()},
             "expected_rev":{"type":"integer","minimum":0}
         },"required":["session_id","expected_rev"],"additionalProperties":false}}),
@@ -406,7 +407,14 @@ pub(super) fn request(
             "constraints",
         ],
         "update_work_state" => &["session_id", "goal", "expected_rev", "operations"],
-        "close_session" => &["session_id", "summary", "expected_rev", "outcome", "claims"],
+        "close_session" => &[
+            "session_id",
+            "summary",
+            "expected_rev",
+            "outcome",
+            "claims",
+            "carry_open_items",
+        ],
         "get_work_session" => &["session_id"],
         _ => return Err("unknown work-session tool".into()),
     };
@@ -456,6 +464,11 @@ pub(super) fn request(
         && !matches!(value.as_str(), Some("done" | "handover"))
     {
         return Err("outcome must be done or handover".into());
+    }
+    if let Some(carry) = args.get("carry_open_items")
+        && (!carry.is_boolean() || args.get("outcome").and_then(Value::as_str) != Some("handover"))
+    {
+        return Err("carry_open_items must be boolean and is only allowed for handover".into());
     }
     match tool {
         "start_session" => {
