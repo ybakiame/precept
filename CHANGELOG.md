@@ -10,6 +10,9 @@ This release starts a new Profile schema (v3). Before upgrading, export your
 Profile with `precept profile export`, then import it into the new one; imported
 rules come back as suggestions to confirm again.
 
+- **"Workspace" is now "project" everywhere in the Desktop**, matching the
+  CLI and the docs: the Projects page, **Add project…**, the project switcher
+  and the launch guide (项目 in Chinese).
 - **`precept init` replaces `precept setup`.** Run it in a Git checkout: it
   registers the checkout, then shows one plan (let agents suggest rules and keep
   work sessions, file the repository's AGENTS.md, CLAUDE.md, Cursor and Copilot
