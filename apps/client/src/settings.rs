@@ -190,6 +190,7 @@ mod tests {
             ]
             .into(),
             onboarding_seen: true,
+            upgrade_summary_dismissed: Some("1700000000000".into()),
         };
         save_settings_to(&dir, &settings).unwrap();
         let text = std::fs::read_to_string(dir.join(SETTINGS_FILE)).unwrap();

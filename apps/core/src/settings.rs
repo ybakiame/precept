@@ -28,6 +28,9 @@ pub struct Settings {
     /// The operator completed or skipped the first-launch guide.
     #[serde(default)]
     pub onboarding_seen: bool,
+    /// `completed_at` of a 0.6 upgrade summary that the operator dismissed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upgrade_summary_dismissed: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,6 +108,7 @@ impl Settings {
             shortcuts: m.keymap.overrides().clone(),
             tag_colors: m.tag_colors.clone(),
             onboarding_seen: m.onboarding_seen,
+            upgrade_summary_dismissed: m.upgrade_summary_dismissed.clone(),
         }
     }
 
@@ -151,6 +155,7 @@ impl Settings {
         m.keymap = Keymap::from_overrides(self.shortcuts.clone());
         m.tag_colors = crate::tag_colors::sanitize(self.tag_colors.clone());
         m.onboarding_seen = self.onboarding_seen;
+        m.upgrade_summary_dismissed = self.upgrade_summary_dismissed.clone();
     }
 }
 
@@ -168,6 +173,7 @@ mod tests {
         m.keymap.set("reconnect", "mod+e");
         m.set_tag_color("git", "oklch(60% 0.2 30)");
         m.onboarding_seen = true;
+        m.upgrade_summary_dismissed = Some("1700000000000".into());
         m.custom_theme = CustomTheme {
             accent: 0xd0457a,
             background: 0x10141c,
@@ -187,6 +193,10 @@ mod tests {
         assert_eq!(fresh.keymap.primary("reconnect").as_deref(), Some("mod+e"));
         assert_eq!(fresh.tag_color("git"), "oklch(60% 0.2 30)");
         assert!(fresh.onboarding_seen);
+        assert_eq!(
+            fresh.upgrade_summary_dismissed.as_deref(),
+            Some("1700000000000")
+        );
         assert_eq!(fresh.custom_theme, m.custom_theme);
         assert_eq!(fresh.material, Material::MicaAlt);
         assert_eq!(fresh.opacity, 64);

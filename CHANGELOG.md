@@ -6,9 +6,16 @@ data between schemas with the versioned Profile export and import.
 
 ## 0.7.0
 
-This release starts a new Profile schema (v3). Before upgrading, export your
-Profile with `precept profile export`, then import it into the new one; confirmed
-rules return confirmed in one step while pending suggestions remain in Review.
+This release introduces Profile schema v3 and automatically upgrades 0.6 Profiles
+at daemon startup. On startup, `preceptd` detects a 0.6 Profile (in place at
+`profile.sqlite3` / `--profile`, or at a custom path remembered in 0.6's
+`state/startup.json`), copies confirmed/disabled/suggested rules, scopes and
+per-project settings atomically into v3, registers every project whose Git
+checkout still exists under its home scope, and keeps the original 0.6 file
+unchanged beside it (`.0.6.bak`, never overwriting) while showing progress in
+the Desktop and CLI. For moving between machines or across non-adjacent schemas,
+`precept profile import` now also automatically registers existing checkouts
+named in the export.
 
 - **Per-user Windows `.exe` installer.** Each release now builds
   `precept-<version>-windows-x86_64-setup.exe` alongside the portable ZIP,
@@ -84,14 +91,22 @@ rules return confirmed in one step while pending suggestions remain in Review.
   The manual runtime, endpoint, WSL owner and helper fields are gone: every
   coordinate comes from the checks. A Windows Desktop that saved a WSL
   connection keeps it.
-- **The daemon keeps its own Profile.** It creates `profile.sqlite3` in its
-  state directory on first start (or uses the file `--profile` names) and
-  selects it at every start. Creating, selecting and "Select at start" are gone
-  from the Desktop and `precept`; the Profile tab shows where the file is. A
-  Profile from another release is left untouched and reported: export it with
-  that release, move it aside, restart the daemon and import. A Profile that
-  0.6 remembered at another path is not picked up; start the daemon with
-  `--profile` pointing at it, or move it through export and import.
+- **The daemon keeps and upgrades its Profile automatically.** It creates
+  `profile.sqlite3` in its state directory on first start (or uses the file
+  `--profile` names) and selects it at every start. When starting on a 0.6
+  Profile (in place, or remembered in 0.6's `startup.json` when no 0.7 Profile
+  exists yet), the daemon upgrades it atomically into schema v3 at startup,
+  registers existing project checkouts automatically, and leaves the original
+  0.6 file unchanged as a backup (`profile.sqlite3.0.6.bak`, never overwriting).
+  During an upgrade, the Desktop shows a step-by-step loading screen, followed by
+  a one-time dismissible summary (reopenable from Runtime checks → Profile), or a
+  failure screen with **Retry** and **Open Diagnostics** while leaving the
+  original file untouched; `precept` prints `"Upgrading Precept data from 0.6…"`.
+  Creating, selecting and "Select at start" are gone from the Desktop and
+  `precept`; the Profile tab shows where the file is. Files of any other
+  non-adjacent schema remain untouched and reported, moving through
+  `precept profile export` and `precept profile import` (which now registers
+  existing projects automatically).
 - **Review no longer gets stuck loading** after you leave it while a read is
   still in flight.
 - **A rule you write is saved confirmed.** In the rule editor, **Save** (and

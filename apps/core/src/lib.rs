@@ -53,6 +53,8 @@ pub struct Health {
     pub service: String,
     pub ready: bool,
     pub schema: String,
+    #[serde(default)]
+    pub upgrade: Option<operator::UpgradeStatus>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Preference {
@@ -451,6 +453,16 @@ pub struct Model {
     /// `operator.info`, which fences the review workspace's own requests: a
     /// write there would make an in-flight workspace reply stale (stuck wait).
     pub profile_info: profile::Observed,
+    /// Current startup upgrade progress, completion summary or failure.
+    pub upgrade_status: Option<operator::UpgradeStatus>,
+    /// Whether the one-time upgrade summary dialog is currently open.
+    pub upgrade_summary_open: bool,
+    /// `completed_at` of the upgrade summary dismissed by the operator (saved in `settings.toml`).
+    pub upgrade_summary_dismissed: Option<String>,
+    /// Whether the operator left the blocking failure view (e.g. Open Diagnostics).
+    pub upgrade_failure_dismissed: bool,
+    /// Whether a `profile.upgrade.retry` call is currently running.
+    pub upgrade_retrying: bool,
     /// Suggestions waiting in the personal scope plus the selected project's,
     /// as last counted by the daemon. `None`: not counted (or the daemon could
     /// not say), which is never shown as zero.

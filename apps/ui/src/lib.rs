@@ -317,6 +317,11 @@ fn console(model: Signal<Model>) -> impl IntoElement {
             return;
         }
         on_key_with("Escape", global, move |_| {
+            if model.with(|m| {
+                features::upgrade::blocking_loading(m) || features::upgrade::blocking_failure(m)
+            }) {
+                return;
+            }
             if model.get_untracked().onboarding_open {
                 shell::close_onboarding(model);
                 return;

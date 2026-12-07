@@ -500,6 +500,7 @@ work is called done. "RM" is what reduced motion does.
 | Connection check starts / settles | Existing spinner and result reveal (`BASE`); the guide does not replay the page entrance | Spinner rests; result appears |
 | Profile or project write runs | Existing button loading state; the step remains mounted and the input keeps its value | Spinner rests |
 | Agent sharing changes | Existing switch thumb and track transition, `FAST`; the completion copy updates in place | Instant |
+| Startup 0.6 upgrade running / settles | Full-window loading surface with determinate progress bar and 4-step checklist replaces workspace chrome; settles into one-time summary dialog (or failure surface preserving untouched source path) | Immediate |
 | Guide completes | The completion check pops once, `BASE`; Open Dashboard uses the shared button feedback | Check appears |
 | Dashboard attention list updates | Observed rows replace in place with the page rebuild; no entrance replay on routine refreshes; each row's action button uses shared button feedback (`FAST` on `SETTLE`, press scale 0.97) and navigates with the shared page transition | Instant, no scale |
 | Dashboard fact strip hover / press | Each clickable fact uses shared feedback (`FAST` on `SETTLE`), hover/press wash and `focus-visible` ring without layout shift; narrow viewports wrap to 2 columns without animation | Instant |

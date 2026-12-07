@@ -21,6 +21,7 @@ pub(crate) mod settings;
 pub(crate) mod setup;
 pub(crate) mod tags;
 pub(crate) mod updates;
+pub(crate) mod upgrade;
 
 use crate::*;
 use overview::{attention_section, daemon, dashboard};

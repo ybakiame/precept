@@ -128,8 +128,17 @@ Organize navigation around two main groups plus utilities:
   tabs with live completion indicators and a one-line status sentence first
   (for example `Connected to archlinux · Profile selected`). The Profile tab
   shows the daemon's Profile file with **Copy path**, or, when the daemon serves
-  none, why (another release's file, an unsafe place) and what to do; it never
-  creates, selects or replaces a Profile.
+  none, why (another non-adjacent schema, an unsafe place, or a failed startup
+  upgrade with **Retry** and the untouched original's path) and what to do; it
+  never manually creates, selects or replaces a Profile. While the daemon is
+  upgrading a 0.6 Profile at startup, the Desktop shows a full-window loading
+  screen (**"Upgrading your Precept data from 0.6…"** with progress and a 4-step
+  checklist, never a bare spinner), then presents a one-time dismissible
+  summary (rules carried by state, registered projects, missing/refused roots,
+  skipped items, and the preserved `.0.6.bak` backup location) that stays
+  reachable later from the Profile tab. On upgrade failure, a full-window
+  failure screen names the reason in words, shows the untouched original's
+  location, and offers **Retry** and **Open Diagnostics**.
   Connection presents its target choices (**This computer** first and by
   default, then **WSL** on Windows, then **Demo data**) and checks as hairline
   lists with check icons and words for OK states (and status dots for warnings

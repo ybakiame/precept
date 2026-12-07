@@ -207,11 +207,15 @@ passwords are never embedded in prepared templates.
 ## Operator model
 
 The daemon keeps your Profile in its state directory (`profile.sqlite3`),
-creating it on first start, and writes to it until it stops. Each release reads
-exactly its own Profile schema, with no automatic discovery, migration, repair
-or direct-write fallback. To move to a release with a new schema, run `precept
-profile export` with the old release, set the old file aside, start the new
-daemon (it creates a fresh Profile) and run `precept profile import`.
+creating it on first start, and writes to it until it stops. At startup, the
+daemon automatically upgrades a Profile written by the immediately previous
+release line (`0.6`) into the current schema atomically, registers existing
+checkouts, and keeps the original file untouched as a backup beside it (or leaves
+a remembered `startup.json` path untouched read-only). Files of any other
+non-adjacent schema are left untouched without fallback; to move across
+non-adjacent schemas or between machines, run `precept profile export` and
+`precept profile import` (which also registers existing projects named in the
+export).
 
 Add a project by choosing one checkout. The daemon validates that path and owns the
 registered project set; the UI and agents do not scan for repositories. Sharing a

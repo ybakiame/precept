@@ -40,6 +40,11 @@ impl Model {
             project_remove: None,
             project_edit: None,
             profile_info: Default::default(),
+            upgrade_status: None,
+            upgrade_summary_open: false,
+            upgrade_summary_dismissed: None,
+            upgrade_failure_dismissed: false,
+            upgrade_retrying: false,
             review_count: None,
             review_count_personal: None,
             review_count_project: None,
@@ -246,6 +251,10 @@ impl Model {
         self.assess.loaded_key = None;
         self.resolution.loaded_key = None;
         self.profile_info = Default::default();
+        self.upgrade_status = None;
+        self.upgrade_summary_open = false;
+        self.upgrade_failure_dismissed = false;
+        self.upgrade_retrying = false;
         self.builtin_busy = false;
         self.builtin_error = None;
         self.builtin_recommend_preview.clear();
@@ -415,8 +424,12 @@ impl Model {
                 } else {
                     Phase::Ready
                 };
+                let upgrade = s.health.upgrade.clone();
                 self.data = Some(Arc::new(s));
                 self.page = 0;
+                if upgrade.is_some() {
+                    self.sync_upgrade_status(upgrade);
+                }
             }
             _ => {
                 self.data = None;
@@ -425,6 +438,74 @@ impl Model {
             }
         }
     }
+    /// Whether a 0.6 -> 0.7 Profile upgrade is currently running on the daemon.
+    pub fn upgrade_in_progress(&self) -> bool {
+        matches!(
+            self.upgrade_status,
+            Some(operator::UpgradeStatus::Upgrading { .. })
+        )
+    }
+
+    /// Whether the daemon reported a failed 0.6 upgrade that still blocks normal navigation.
+    pub fn upgrade_failed_blocking(&self) -> bool {
+        !self.upgrade_failure_dismissed
+            && matches!(
+                self.upgrade_status,
+                Some(operator::UpgradeStatus::Failed { .. })
+            )
+    }
+
+    /// The completed 0.6 upgrade summary, if the daemon has one for this Profile.
+    pub fn upgrade_summary(&self) -> Option<&operator::UpgradeSummary> {
+        match self.upgrade_status.as_ref()? {
+            operator::UpgradeStatus::Completed { summary } => Some(summary),
+            _ => None,
+        }
+    }
+
+    /// Dismisses the one-time upgrade summary and records its stamp so it does not auto-open again.
+    pub fn dismiss_upgrade_summary(&mut self) {
+        self.upgrade_summary_open = false;
+        if let Some(summary) = self.upgrade_summary() {
+            self.upgrade_summary_dismissed = Some(summary.completed_at.clone());
+        }
+    }
+
+    /// Reconciles daemon-reported 0.6 startup upgrade status into Desktop UI state.
+    pub fn sync_upgrade_status(&mut self, status: Option<operator::UpgradeStatus>) {
+        match &status {
+            Some(operator::UpgradeStatus::Upgrading { .. }) => {
+                self.upgrade_failure_dismissed = false;
+                self.upgrade_summary_open = false;
+            }
+            Some(operator::UpgradeStatus::Completed { summary }) => {
+                self.upgrade_retrying = false;
+                self.upgrade_failure_dismissed = false;
+                if self.upgrade_summary_dismissed.as_deref() != Some(summary.completed_at.as_str())
+                {
+                    self.upgrade_summary_open = true;
+                }
+            }
+            Some(operator::UpgradeStatus::Failed { .. }) => {
+                let was_failed = matches!(
+                    self.upgrade_status,
+                    Some(operator::UpgradeStatus::Failed { .. })
+                );
+                if !was_failed || self.upgrade_retrying {
+                    self.upgrade_failure_dismissed = false;
+                }
+                self.upgrade_retrying = false;
+                self.upgrade_summary_open = false;
+            }
+            None => {
+                self.upgrade_retrying = false;
+                self.upgrade_summary_open = false;
+                self.upgrade_failure_dismissed = false;
+            }
+        }
+        self.upgrade_status = status;
+    }
+
     /// A failure as the operator reads it: a known request or connection
     /// code in words; anything else (already worded) as it is.
     pub fn failure_words(&self, code: &str) -> String {

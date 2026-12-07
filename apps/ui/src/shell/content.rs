@@ -29,24 +29,43 @@ fn activity_tabs(model: Signal<Model>) -> impl IntoElement {
 }
 
 pub(crate) fn shell(model: Signal<Model>, filter_ref: ElementRef) -> impl IntoElement {
+    let blocked = move || {
+        let m = model.get();
+        features::upgrade::blocking_loading(&m) || features::upgrade::blocking_failure(&m)
+    };
     view()
         .flex_1()
         .child(
             view()
                 .flex_1()
-                .style_when(move || model.get().onboarding_open, |s| s.hidden())
-                .accessibility_elements_hidden(move || model.get().onboarding_open)
+                .style_when(
+                    move || blocked() || model.get().onboarding_open,
+                    |s| s.hidden(),
+                )
+                .accessibility_elements_hidden(move || blocked() || model.get().onboarding_open)
                 .child(workspace_shell(model, filter_ref)),
         )
         .child(when(
-            move || model.get().onboarding_open,
+            move || !blocked() && model.get().onboarding_open,
             move || features::onboarding::page(model),
+        ))
+        .child(when(
+            move || features::upgrade::blocking_loading(&model.get()),
+            move || features::upgrade::loading_page(model),
+        ))
+        .child(when(
+            move || {
+                let m = model.get();
+                !features::upgrade::blocking_loading(&m) && features::upgrade::blocking_failure(&m)
+            },
+            move || features::upgrade::failure_page(model),
         ))
 }
 
 fn workspace_shell(model: Signal<Model>, filter_ref: ElementRef) -> impl IntoElement {
     profile::watch(model);
     profile::watch_count(model);
+    features::upgrade::watch(model);
     agents::watch(model);
     settings::watch(model);
     sessions::watch(model);
@@ -170,6 +189,7 @@ fn workspace_shell(model: Signal<Model>, filter_ref: ElementRef) -> impl IntoEle
                                 .child(features::palette::dialog(model))
                                 .child(agents::pointer_dialog(model))
                                 .child(agents::exclude_dialog(model))
+                                .child(features::upgrade::summary_dialog(model))
                                 .child(
                                     scroll()
                                         .flex_1()

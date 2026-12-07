@@ -90,7 +90,9 @@ pub(crate) fn read(model: Signal<Model>) {
                     .expect("Profile epoch exhausted");
             }
             m.project_add.profile_selected = Some(info.selected);
+            let upgrade = info.upgrade.clone();
             *m.profile_info = Some(info);
+            m.sync_upgrade_status(upgrade);
         },
     );
 }
@@ -206,6 +208,7 @@ fn failure(m: &Model) -> Msg {
     match m.profile_info.as_ref().and_then(|i| i.failure.as_deref()) {
         Some("profile_incompatible") => Msg::ProfileIncompatible,
         Some("profile_unsafe") => Msg::ProfileUnsafe,
+        Some("profile_upgrade_failed") => Msg::ProfileUpgradeFailed,
         _ => Msg::ProfileUnopened,
     }
 }
@@ -291,6 +294,22 @@ pub(crate) fn section(model: Signal<Model>, show_next: bool) -> impl IntoElement
             view()
                 .items_start()
                 .style_when(
+                    move || model.get().upgrade_summary().is_none(),
+                    |s| s.hidden(),
+                )
+                .accessibility_elements_hidden(move || model.get().upgrade_summary().is_none())
+                .child(
+                    button(model, "")
+                        .test_id("profile.upgrade-summary")
+                        .label_fn(word(model, Msg::UpgradeSummaryViewButton))
+                        .size(ButtonSize::Small)
+                        .on_press(move || model.update(|m| m.upgrade_summary_open = true)),
+                ),
+        )
+        .child(
+            view()
+                .items_start()
+                .style_when(
                     move || {
                         let m = model.get();
                         !show_next
@@ -318,9 +337,38 @@ pub(crate) fn section(model: Signal<Model>, show_next: bool) -> impl IntoElement
         .child(caption(model, |m| {
             Some(match failure(m) {
                 Msg::ProfileIncompatible => Msg::ProfileIncompatibleHelp,
+                Msg::ProfileUpgradeFailed => Msg::ProfileUpgradeFailedHelp,
                 _ => Msg::ProfileUnopenedHelp,
             })
-        }));
+        }))
+        .child(
+            view()
+                .items_start()
+                .style_when(
+                    move || failure(&model.get()) != Msg::ProfileUpgradeFailed,
+                    |s| s.hidden(),
+                )
+                .accessibility_elements_hidden(move || {
+                    failure(&model.get()) != Msg::ProfileUpgradeFailed
+                })
+                .child(
+                    button(model, "")
+                        .test_id("profile.upgrade-retry")
+                        .label_fn(move || {
+                            let m = model.get();
+                            m.word(if m.upgrade_retrying {
+                                Msg::UpgradeFailureRetrying
+                            } else {
+                                Msg::UpgradeFailureRetry
+                            })
+                            .into()
+                        })
+                        .size(ButtonSize::Small)
+                        .variant(ButtonVariant::Primary)
+                        .disabled(move || model.get().upgrade_retrying)
+                        .on_press(move || super::upgrade::retry_upgrade(model)),
+                ),
+        );
     let offline = dynamic(move || {
         let m = model.get();
         ui::empty(model, m.word(Msg::ProfileOfflineTitle))
