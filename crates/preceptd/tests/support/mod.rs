@@ -87,6 +87,7 @@ fn replace_private(path: &Path, value: Value) {
 }
 pub struct Daemon {
     pub child: Child,
+    pub stderr_path: std::path::PathBuf,
     pub location: Location,
     pub runtime: tokio::runtime::Runtime,
 }
@@ -142,13 +143,16 @@ impl Daemon {
         if home {
             command.env("HOME", base);
         }
+        // stderr goes to a file so a refused start can say why.
+        let stderr_path = base.join(format!("{id}.stderr"));
         let child = command
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(std::fs::File::create(&stderr_path).unwrap())
             .spawn()
             .unwrap();
         Self {
             child,
+            stderr_path,
             location,
             runtime: tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -168,7 +172,8 @@ impl Daemon {
             }
             assert!(
                 self.child.try_wait().unwrap().is_none(),
-                "synthetic daemon refused startup"
+                "synthetic daemon refused startup: {}",
+                std::fs::read_to_string(&self.stderr_path).unwrap_or_default()
             );
             assert!(
                 Instant::now() < deadline,

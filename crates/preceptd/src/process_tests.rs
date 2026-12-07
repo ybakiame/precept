@@ -118,6 +118,8 @@ fn s3_independent_daemon_admission_checkpoint() {
         // This guard always terminates/reaps the exact owned child, including
         // assertion failures, before the private temporary directory is dropped.
         let mut daemon = support::Daemon {
+            // stderr is not captured here.
+            stderr_path: std::path::PathBuf::new(),
             child,
             location: location(&base),
             runtime: tokio::runtime::Builder::new_current_thread()
@@ -236,6 +238,8 @@ fn n_independent_daemon_contract_source_changes_refuse_publication() {
             .unwrap();
         assert_ne!(child.id(), std::process::id());
         let mut daemon = support::Daemon {
+            // stderr is not captured here.
+            stderr_path: std::path::PathBuf::new(),
             child,
             location: location(&base),
             runtime: tokio::runtime::Builder::new_current_thread()
@@ -468,6 +472,8 @@ fn cli_prints_upgrading_data_while_startup_upgrade_runs() {
         .spawn()
         .unwrap();
     let mut daemon = support::Daemon {
+        // stderr is not captured here.
+        stderr_path: std::path::PathBuf::new(),
         child,
         location: location(&base),
         runtime: tokio::runtime::Builder::new_current_thread()

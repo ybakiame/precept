@@ -833,7 +833,7 @@ fn export_then_import_registers_projects_whose_roots_exist_and_lists_missing_one
         .env("HOME", home_root)
         .env("USERPROFILE", home_root)
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
+        .stderr(std::fs::File::create(home_root.join("dst.stderr")).unwrap())
         .spawn()
         .unwrap();
     let dst_loc = precept_ipc::Location {
@@ -842,6 +842,7 @@ fn export_then_import_registers_projects_whose_roots_exist_and_lists_missing_one
     };
     let mut dst_daemon = Daemon {
         child: dst_child,
+        stderr_path: home_root.join("dst.stderr"),
         location: dst_loc,
         runtime: tokio::runtime::Builder::new_current_thread()
             .enable_all()
