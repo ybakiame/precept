@@ -231,6 +231,28 @@ async fn run(args: Args) -> precept_ipc::Result<serde_json::Value> {
     };
     client.request(method, params).await
 }
+async fn upgrading_message(location: &Location) -> Option<String> {
+    let cap_path = location.credential_path(None).ok()?;
+    let cap = load_credential(location, &cap_path).ok()?;
+    if cap.access != Access::Operator {
+        return None;
+    }
+    let mut client = Client::connect(location, &cap).await.ok()?;
+    let health = client.request("daemon.health", json!({})).await.ok()?;
+    if health
+        .pointer("/upgrade/state")
+        .and_then(serde_json::Value::as_str)
+        == Some("upgrading")
+    {
+        let from = health
+            .pointer("/upgrade/from_release")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("0.6");
+        return Some(format!("Upgrading Precept data from {from}…"));
+    }
+    None
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let args = Args::parse();
@@ -289,6 +311,17 @@ async fn main() {
                 .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
     })
     .cloned();
+    if !matches!(
+        &args.command,
+        Query::Health
+            | Query::Profile {
+                command: operator::Profile::Info
+            }
+    ) && let Some(message) = upgrading_message(&args.location).await
+    {
+        println!("{message}");
+        return;
+    }
     match run(args).await {
         Ok(value) => println!("{}", value),
         Err(error) => {

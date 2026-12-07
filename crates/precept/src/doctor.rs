@@ -90,6 +90,7 @@ enum Reason {
     ProductIncompatible,
     ProductUnknown,
     ProfileSelected,
+    ProfileUpgrading,
     ProfileIncompatible,
     ProfileUnavailable,
     ProfileStateMismatch,

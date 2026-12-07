@@ -1,10 +1,17 @@
-use super::preflight::{Observation, memory_plan, preference_plan, project_name_valid};
+use super::preflight::{
+    Observation, ProjectAction, ProjectPlan, memory_plan, preference_plan, project_name_valid,
+};
 use crate::transfer::format::Export;
 use precept_ipc::operator::Scope;
 use serde_json::{Value, json};
 
-pub(super) fn build_report(export: &Export, observation: &Observation) -> Value {
-    let preferences = preference_plan(export, &observation.projects, &observation.existing);
+pub(super) fn build_report(
+    export: &Export,
+    observation: &Observation,
+    project_plans: &[ProjectPlan],
+    effective_projects: &[String],
+) -> Value {
+    let preferences = preference_plan(export, effective_projects, &observation.existing);
     let omitted_environment: Vec<_> = preferences
         .iter()
         .filter(|plan| plan["skip_reason"] == json!("environment"))
@@ -19,11 +26,27 @@ pub(super) fn build_report(export: &Export, observation: &Observation) -> Value 
     for p in &export.preferences {
         if let Scope::Project { name } = &p.scope
             && project_name_valid(name)
-            && !observation.projects.contains(name)
+            && !effective_projects.contains(name)
         {
             unserved.insert(name.as_str());
         }
     }
+    let projects: Vec<_> = project_plans
+        .iter()
+        .map(|plan| {
+            let action = match plan.action {
+                ProjectAction::Ready => "ready",
+                ProjectAction::Register => "register",
+                ProjectAction::Add { .. } => "add",
+                ProjectAction::Skip => "skip",
+            };
+            json!({
+                "name": plan.name,
+                "action": action,
+                "skip_reason": plan.skip_reason,
+            })
+        })
+        .collect();
     json!({
         "source":{"format":export.format,"version":export.version},
         "destination":{
@@ -41,12 +64,13 @@ pub(super) fn build_report(export: &Export, observation: &Observation) -> Value 
             "preflight_rechecked_before_apply":false,
             "limitation":"Preflight is not a transaction; each reviewed write rechecks the binding and exact absence. Operation-id receipts are not readable by preflight. Apply-time authorization, capacity and storage refusals remain authoritative and are reported per file_index."
         },
+        "projects":projects,
         "preferences":preferences,
         "conflicts":conflicts,
         "unserved_projects":unserved,
         "omitted":{
             "environment_scope":{"file_indexes":omitted_environment}
         },
-        "memory":memory_plan(export, observation)
+        "memory":memory_plan(export, observation, effective_projects)
     })
 }

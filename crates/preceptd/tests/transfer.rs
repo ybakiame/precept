@@ -6,6 +6,7 @@ mod support;
 use precept_core::operator::{Channel, Origin};
 use precept_write::{Binding, Command, Expected, Scope};
 use serde_json::{Value, json};
+use std::fs;
 use support::*;
 
 fn cli(f: &Fixture, args: &[&str]) -> (bool, Value) {
@@ -147,8 +148,28 @@ fn export_then_import_confirms_confirmed_rules_keeps_suggestions_and_replays() {
     assert!(!ok);
     assert_eq!(out["error"], "Conflict");
 
-    // Destination without alpha: the project record is skipped, writes needed.
-    let bare = Fixture::created();
+    // Destination without alpha in projects.json (and src/alpha is not a Git
+    // checkout, so automatic project registration skips it): the project record
+    // is skipped with `not_served`.
+    let bare_temp = precept_test_support::Builder::new()
+        .prefix("precept-s2-bare-")
+        .tempdir()
+        .unwrap();
+    let bare_state = bare_temp.path().join("daemon-state");
+    precept_ipc::transport::private_dir(&bare_state, true).unwrap();
+    private_bytes(
+        &bare_state.join("projects.json"),
+        br#"{"format":1,"projects":[]}"#,
+    );
+    let bare_db = bare_temp.path().join("state/profile.sqlite3");
+    precept_ipc::transport::private_dir(&bare_temp.path().join("state"), true).unwrap();
+    let mut bare_daemon = Daemon::relaunch(bare_temp.path(), "run-bare", Some(&bare_db));
+    bare_daemon.ready();
+    let bare = Fixture {
+        daemon: bare_daemon,
+        db: bare_db,
+        temp: bare_temp,
+    };
     let (ok, report) = cli(
         &bare,
         &["profile", "import", file.to_str().unwrap(), "--preflight"],
@@ -157,6 +178,9 @@ fn export_then_import_confirms_confirmed_rules_keeps_suggestions_and_replays() {
     assert_eq!(report["preferences"][0]["action"], "confirm");
     assert_eq!(report["preferences"][1]["skip_reason"], "status");
     assert_eq!(report["preferences"][2]["skip_reason"], "not_served");
+    assert_eq!(report["projects"][0]["name"], "alpha");
+    assert_eq!(report["projects"][0]["action"], "skip");
+    assert_eq!(report["projects"][0]["skip_reason"], "outside_home");
     assert!(records(&bare, Scope::Global).is_empty());
     let (ok, out) = cli(
         &bare,
@@ -172,6 +196,8 @@ fn export_then_import_confirms_confirmed_rules_keeps_suggestions_and_replays() {
     assert_eq!(out["confirmed"], 1);
     assert_eq!(out["suggested"], 0);
     assert_eq!(out["skipped"].as_array().unwrap().len(), 2);
+    assert_eq!(out["projects_skipped"][0]["name"], "alpha");
+    assert_eq!(out["projects_skipped"][0]["reason"], "outside_home");
 
     // Destination with alpha: confirmed arrives confirmed, pending stays suggested; a repeat replays.
     let dst = Fixture::created();
@@ -708,4 +734,144 @@ fn preflight_reports_every_omission_and_conflict_without_confirming() {
             .iter()
             .any(|record| record["key"] == "pending-key" && record["status"] == "confirmed")
     );
+}
+
+#[test]
+fn export_then_import_registers_projects_whose_roots_exist_and_lists_missing_ones() {
+    let src = Fixture::created();
+    let git_repo = src.temp.path().join("repo-one");
+    fs::create_dir_all(&git_repo).unwrap();
+    let status = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&git_repo)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let git_repo = git_repo.canonicalize().unwrap();
+    let check = src
+        .daemon
+        .control("project.check", json!({"root": git_repo}))
+        .unwrap();
+    assert_eq!(check["ok"], true);
+    src.daemon
+        .control(
+            "project.add",
+            json!({"name": "repo-one", "root": check["root"]}),
+        )
+        .unwrap();
+    let b = src.daemon.binding();
+    let repo_scope = Scope::Project {
+        name: "repo-one".into(),
+    };
+    let (id, digest) = suggest(&src, &b, "r1", repo_scope.clone(), "repo-rule");
+    src.daemon
+        .mutate(
+            &b,
+            "r1-confirm",
+            Command::ConfirmPreference {
+                id,
+                scope: repo_scope.clone(),
+                proposal_digest: digest,
+                channel: Channel::Desktop,
+                expected: Expected::Revision(1),
+                note: None,
+            },
+        )
+        .unwrap();
+
+    let file = src.temp.path().join("with-projects.json");
+    let (ok, out) = cli(
+        &src,
+        &["profile", "export", "--out", file.to_str().unwrap()],
+    );
+    assert!(ok, "{out}");
+
+    // Also include a missing project in the exported JSON to verify skipped listing.
+    let mut raw: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    raw["projects"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"name": "missing-two", "root": src.temp.path().join("missing-two")}));
+    let with_missing = src.temp.path().join("with-projects-missing.json");
+    fs::write(&with_missing, serde_json::to_vec_pretty(&raw).unwrap()).unwrap();
+
+    // Destination with empty projects.json: import registers `repo-one` automatically
+    // and lists `missing-two` as skipped, without a second registration click.
+    let dst_temp = precept_test_support::Builder::new()
+        .prefix("precept-s2-import-proj-")
+        .tempdir()
+        .unwrap();
+    let dst_state = dst_temp.path().join("daemon-state");
+    precept_ipc::transport::private_dir(&dst_state, true).unwrap();
+    private_bytes(
+        &dst_state.join("projects.json"),
+        br#"{"format":1,"projects":[]}"#,
+    );
+    // Allow dst daemon's scope check to accept src's repo-one by sharing temp root as HOME:
+    let dst_runtime = dst_temp.path().join("run-dst");
+    let dst_endpoint = if cfg!(windows) {
+        "import-proj-dst".to_string()
+    } else {
+        dst_runtime
+            .join("control.sock")
+            .to_string_lossy()
+            .into_owned()
+    };
+    let dst_db = dst_state.join("profile.sqlite3");
+    let home_root = src.temp.path().parent().unwrap();
+    let dst_child = std::process::Command::new(exe("preceptd"))
+        .args([
+            "--runtime-dir",
+            dst_runtime.to_str().unwrap(),
+            "--endpoint",
+            &dst_endpoint,
+            "--state-dir",
+            dst_state.to_str().unwrap(),
+            "--profile",
+            dst_db.to_str().unwrap(),
+        ])
+        .env("HOME", home_root)
+        .env("USERPROFILE", home_root)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let dst_loc = precept_ipc::Location {
+        runtime_dir: dst_runtime,
+        endpoint: dst_endpoint,
+    };
+    let mut dst_daemon = Daemon {
+        child: dst_child,
+        location: dst_loc,
+        runtime: tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap(),
+    };
+    dst_daemon.ready();
+    let dst = Fixture {
+        daemon: dst_daemon,
+        db: dst_db,
+        temp: dst_temp,
+    };
+
+    let (ok, out) = cli(
+        &dst,
+        &[
+            "profile",
+            "import",
+            with_missing.to_str().unwrap(),
+            "--operation-prefix",
+            "auto",
+        ],
+    );
+    assert!(ok, "{out}");
+    assert_eq!(out["projects_registered"], json!(["repo-one"]));
+    assert_eq!(out["projects_skipped"][0]["name"], "missing-two");
+    assert_eq!(out["projects_skipped"][0]["reason"], "not_found");
+    assert_eq!(out["confirmed"], 1);
+    let imported_rules = records(&dst, repo_scope);
+    assert_eq!(imported_rules.len(), 1);
+    assert_eq!(imported_rules[0]["key"], "repo-rule");
+    assert_eq!(imported_rules[0]["status"], "confirmed");
 }

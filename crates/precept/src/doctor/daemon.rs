@@ -173,6 +173,20 @@ pub(super) fn profile_schema_check(health: &Option<Result<Value>>, blocker: Bloc
         }
     };
     match value.get("profile_selected").and_then(Value::as_bool) {
+        Some(false)
+            if value.pointer("/upgrade/state").and_then(Value::as_str) == Some("upgrading") =>
+        {
+            Check::new(
+                "profile.schema",
+                Status::Attention,
+                Reason::ProfileUpgrading,
+                Remediation::None,
+            )
+            .with_facts(Facts {
+                selected: Some(false),
+                ..Facts::default()
+            })
+        }
         Some(false) => Check::new(
             "profile.schema",
             Status::Off,
@@ -268,6 +282,20 @@ pub(super) fn profile_checks(
             ..Facts::default()
         }),
         (Some(false), false) => {
+            if value.pointer("/upgrade/state").and_then(Value::as_str) == Some("upgrading") {
+                return vec![
+                    Check::new(
+                        "profile.selected",
+                        Status::Attention,
+                        Reason::ProfileUpgrading,
+                        Remediation::None,
+                    )
+                    .with_facts(Facts {
+                        selected: Some(false),
+                        ..Facts::default()
+                    }),
+                ];
+            }
             // The daemon serves no Profile: its file is another release's, or
             // failed a safety check. The fixed code is mapped, never echoed.
             let incompatible =

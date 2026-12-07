@@ -1,24 +1,73 @@
-use super::preflight::{observe, preflight_inner, same_destination};
+use super::preflight::{ProjectAction, observe, preflight_inner, same_destination};
 use crate::transfer::format::{Export, file_indexes, valid_prefix};
 use precept_ipc::{Error, Location, Result, operator::*};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
 /// Imports every confirmed or pending preference of `export` into the
 /// selected Profile, one write each (`<prefix>-<file_index>`, so an uncertain
-/// write can be retried exactly). Confirmed entries arrive confirmed in one
-/// step (preserving their enabled state); pending entries arrive as
-/// suggestions. Apply reruns preflight and rechecks its destination snapshot
-/// before the first write.
+/// write can be retried exactly). Projects named by the export whose roots pass
+/// `project.check` (or that are already listed as unregistered) are registered
+/// first so imports never need a second registration step. Confirmed entries
+/// arrive confirmed in one step (preserving their enabled state); pending
+/// entries arrive as suggestions. Apply reruns preflight and rechecks its
+/// destination snapshot before the first write.
 pub async fn import(location: &Location, export: &Export, prefix: &str) -> Result<Value> {
     if !valid_prefix(prefix) {
         return Err(Error::InvalidRequest);
     }
-    let (mut report, before) = preflight_inner(location, export).await?;
+    let (mut report, before, project_plans) = preflight_inner(location, export).await?;
     let after = observe(location).await?;
     if !same_destination(&before, &after) {
         return Err(Error::Conflict);
     }
     report["consistency"]["preflight_rechecked_before_apply"] = json!(true);
+
+    let mut projects_registered = Vec::new();
+    let mut projects_skipped = Vec::new();
+    let mut served_projects: BTreeSet<String> = before.projects.iter().cloned().collect();
+
+    for plan in &project_plans {
+        match &plan.action {
+            ProjectAction::Ready => {}
+            ProjectAction::Register => {
+                match project_write(location, "project.register", json!({"name": plan.name})).await
+                {
+                    Ok(_) => {
+                        served_projects.insert(plan.name.clone());
+                        projects_registered.push(plan.name.clone());
+                    }
+                    Err(e) => {
+                        projects_skipped.push(json!({"name": plan.name, "reason": e}));
+                    }
+                }
+            }
+            ProjectAction::Add { root } => {
+                match project_write(
+                    location,
+                    "project.add",
+                    json!({"name": plan.name, "root": root}),
+                )
+                .await
+                {
+                    Ok(_) => {
+                        served_projects.insert(plan.name.clone());
+                        projects_registered.push(plan.name.clone());
+                    }
+                    Err(e) => {
+                        projects_skipped.push(json!({"name": plan.name, "reason": e}));
+                    }
+                }
+            }
+            ProjectAction::Skip => {
+                projects_skipped.push(json!({
+                    "name": plan.name,
+                    "reason": plan.skip_reason,
+                }));
+            }
+        }
+    }
+
     let indexes = file_indexes(export);
     let plans = report["preferences"]
         .as_array()
@@ -39,6 +88,12 @@ pub async fn import(location: &Location, export: &Export, prefix: &str) -> Resul
             .position(|candidate| *candidate == file_index)
             .ok_or(Error::Unavailable)?;
         let p = &export.preferences[index];
+        if let Scope::Project { name } = &p.scope
+            && !served_projects.contains(name)
+        {
+            skipped.push(json!({"file_index":file_index,"reason":"not_served"}));
+            continue;
+        }
         let tags = canonical_tags(&p.tags).ok_or(Error::InvalidRequest)?;
         let command = if action == "confirm" {
             Command::ImportBatch {
@@ -104,7 +159,7 @@ pub async fn import(location: &Location, export: &Export, prefix: &str) -> Resul
         }
     }
     for (project, entries) in by_project {
-        let outcome = if !before.projects.iter().any(|p| p == project) {
+        let outcome = if !served_projects.contains(project) {
             json!("not_served")
         } else {
             match control(
@@ -125,6 +180,8 @@ pub async fn import(location: &Location, export: &Export, prefix: &str) -> Resul
         "suggested":suggested,
         "skipped":skipped,
         "total":export.preferences.len() + export.dropped.len(),
+        "projects_registered":projects_registered,
+        "projects_skipped":projects_skipped,
         "memory":memory,
         "preflight":report
     }))

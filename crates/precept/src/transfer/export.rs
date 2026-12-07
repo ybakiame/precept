@@ -1,4 +1,6 @@
-use super::format::{Export, Exported, ExportedNote, FORMAT, MAX_RECORDS, MemoryChoice, VERSION};
+use super::format::{
+    Export, Exported, ExportedNote, ExportedProject, FORMAT, MAX_RECORDS, MemoryChoice, VERSION,
+};
 use precept_ipc::{Error, Location, Result, operator::*};
 use serde_json::{Value, json};
 
@@ -16,22 +18,28 @@ pub(super) async fn page(
     serde_json::from_value(v).map_err(|_| Error::InvalidRequest)
 }
 
-/// The projects the daemon serves.
-pub(super) async fn served(location: &Location) -> Result<Vec<String>> {
+/// The projects the daemon serves (`name`, `root`).
+pub(super) async fn served_projects(location: &Location) -> Result<Vec<ExportedProject>> {
     let projects = control(location, "project.list", json!({})).await?;
     Ok(projects
         .as_array()
         .ok_or(Error::Unavailable)?
         .iter()
         .filter(|p| p.get("state").and_then(Value::as_str) == Some("ready"))
-        .filter_map(|p| p.get("name").and_then(Value::as_str).map(str::to_owned))
+        .filter_map(|p| {
+            Some(ExportedProject {
+                name: p.get("name").and_then(Value::as_str)?.to_owned(),
+                root: p.get("root").and_then(Value::as_str)?.to_owned(),
+            })
+        })
         .collect())
 }
 
 /// Every preference of the selected Profile (personal scope and each project
 /// the daemon serves) and, when chosen, those projects' memory.
 pub async fn collect(location: &Location, memory: MemoryChoice) -> Result<Export> {
-    let projects = served(location).await?;
+    let exported_projects = served_projects(location).await?;
+    let projects: Vec<String> = exported_projects.iter().map(|p| p.name.clone()).collect();
     let mut scopes = vec![Scope::Global];
     scopes.extend(
         projects
@@ -89,6 +97,7 @@ pub async fn collect(location: &Location, memory: MemoryChoice) -> Result<Export
     Ok(Export {
         format: FORMAT.into(),
         version: VERSION,
+        projects: exported_projects,
         preferences,
         memory: notes,
         dropped: vec![],

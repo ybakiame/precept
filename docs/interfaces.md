@@ -462,7 +462,8 @@ same-host only; a Windows client connected to a WSL daemon cannot use a Linux
 ### Profile export and import
 
 `precept profile export --out FILE` writes every preference of the selected Profile
-(personal scope and each served project) to a new owner-only file (never
+(personal scope and each served project) and the served projects (`name`, `root`)
+to a new owner-only file (never
 overwritten): versioned JSON `precept-profile-export` v3 with scope, key, value,
 rule options, enabled state,
 tags, origin and source status per record. With `--with-memory` it also carries
@@ -471,14 +472,19 @@ lessons and attempts only; `--with-environment` adds this machine's environment
 notes. Export omits replaced and disputed notes. Work sessions are not carried.
 `precept profile import FILE --preflight` is a
 read-only, redacted plan. It reports source format/version,
-destination Profile binding/schema and commit watermark, every record's original
+destination Profile binding/schema and commit watermark, planned project
+registrations (existing `unregistered` projects or `export.projects` roots that
+pass `project.check`, omitting paths), every record's original
 `file_index` and planned action, duplicates/other skips, unserved projects,
 retired `environment`-scope omissions, environment-memory omission and
 per-note memory changes. It exposes no preference values, memory bodies, paths, credentials or raw errors. The plan is not a transaction: operation
 receipts are not readable by preflight, and apply-time authority/capacity/storage
 refusals remain authoritative.
 
-`precept profile import FILE --operation-prefix P` imports each entry through
+`precept profile import FILE --operation-prefix P` first registers any projects
+named by the export whose roots pass `project.check` (or that are already listed
+as `unregistered`) and lists missing or refused roots in `projects_skipped`, then
+imports each entry through
 one write per record (`<P>-<file_index>` operation ids, so an uncertain write
 can be retried exactly): exported `confirmed` rules are created confirmed in one
 transaction via `import_batch` (preserving `enabled: false` as an immediate
@@ -492,8 +498,9 @@ Records of the retired `environment` scope are skipped (`file_index`, reason
 `memories.import` (reported per project; a project it does not serve is
 `not_served`), never through review. Version 1 files (before rule options) still
 import, with the defaults.
-This explicit versioned export/import is how preferences move between Profile
-schemas: there is no in-place migration, downgrade or fallback.
+This explicit versioned export/import moves preferences across non-adjacent
+Profile schemas or machines; the daemon automatically upgrades the immediately
+previous release line's Profile at startup.
 
 ### Personal preference sync
 

@@ -35,11 +35,17 @@ fn checkpoint(base: &Path, marker: &str) {
 
 pub(super) fn install_checkpoint(profiles: &profiles::Profiles) {
     if let Some(base) = CHECKPOINT.get() {
-        let base = base.clone();
+        let b1 = base.clone();
         *profiles.before_begin.lock().unwrap() = Some(Arc::new(move || {
             // Arming happens only after the fixture setup has committed. The
             // existing hook runs between initial and final admission checks.
-            checkpoint(&base, "armed");
+            checkpoint(&b1, "armed");
+        }));
+        let b2 = base.clone();
+        *profiles.upgrade_hook.lock().unwrap() = Some(Arc::new(move |step| {
+            if step == precept_core::operator::UpgradeStep::CopyingRules {
+                checkpoint(&b2, "upgrade-armed");
+            }
         }));
     }
 }
@@ -348,4 +354,185 @@ fn n_independent_daemon_contract_source_changes_refuse_publication() {
             fs::rename(base.join("displaced"), &root).unwrap();
         }
     }
+}
+
+#[test]
+fn cli_prints_upgrading_data_while_startup_upgrade_runs() {
+    let temp = precept_test_support::Builder::new()
+        .prefix("precept-cli-upgrading-")
+        .tempdir()
+        .unwrap();
+    let base = temp.path().canonicalize().unwrap();
+    let root = base.join("alpha");
+    fs::create_dir(&root).unwrap();
+    precept_ipc::transport::private_dir(&base.join("state"), true).unwrap();
+    let db_path = base.join("state/profile.sqlite3");
+    {
+        let f = precept_ipc::transport::new_private(&db_path).unwrap();
+        drop(f);
+        let db = rusqlite::Connection::open(&db_path).unwrap();
+        db.execute_batch(
+            r#"
+            CREATE TABLE acp_profile (
+                singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                profile_id TEXT NOT NULL CHECK (length(profile_id) = 32 AND profile_id NOT GLOB '*[^0-9a-f]*'),
+                generation TEXT NOT NULL CHECK (length(generation) = 32 AND generation NOT GLOB '*[^0-9a-f]*'),
+                owner_epoch INTEGER NOT NULL CHECK (owner_epoch >= 0),
+                next_preference_id INTEGER NOT NULL CHECK (next_preference_id > 0),
+                commit_sequence INTEGER NOT NULL CHECK (commit_sequence >= 0),
+                next_review_id INTEGER NOT NULL CHECK (next_review_id > 0)
+            );
+            CREATE TABLE projects (
+                name TEXT NOT NULL PRIMARY KEY CHECK (length(name) BETWEEN 1 AND 64),
+                root TEXT NOT NULL UNIQUE,
+                revision INTEGER NOT NULL CHECK (revision > 0),
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE preferences (
+                id INTEGER PRIMARY KEY CHECK (id > 0),
+                scope TEXT NOT NULL CHECK (scope IN ('global', 'project')),
+                project TEXT REFERENCES projects(name) ON DELETE RESTRICT,
+                pref_key TEXT NOT NULL CHECK (length(pref_key) BETWEEN 1 AND 120),
+                value TEXT NOT NULL CHECK (length(value) BETWEEN 1 AND 4096),
+                status TEXT NOT NULL DEFAULT 'suggested' CHECK (status IN ('suggested', 'confirmed', 'rejected', 'deprecated')),
+                tags TEXT NOT NULL CHECK (length(tags) BETWEEN 4 AND 1024),
+                revision INTEGER NOT NULL CHECK (revision > 0),
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                origin TEXT NOT NULL CHECK (origin IN ('operator', 'agent')),
+                proposal_digest BLOB NOT NULL CHECK (length(proposal_digest) = 32),
+                applies_to TEXT NOT NULL CHECK (length(applies_to) BETWEEN 2 AND 16384),
+                priority INTEGER NOT NULL CHECK (priority BETWEEN -100 AND 100),
+                enforcement TEXT NOT NULL CHECK (enforcement IN ('advisory', 'verify', 'hard')),
+                enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+                CHECK ((scope = 'global' AND project IS NULL) OR (scope = 'project' AND project IS NOT NULL))
+            );
+            CREATE INDEX prefs_lookup ON preferences(scope, project, status, pref_key);
+            CREATE TABLE handoffs (
+                project TEXT NOT NULL REFERENCES projects(name) ON DELETE RESTRICT,
+                task_id TEXT NOT NULL CHECK (length(task_id) BETWEEN 1 AND 120),
+                objective TEXT NOT NULL CHECK (length(objective) BETWEEN 1 AND 4000),
+                base_sha TEXT NOT NULL,
+                branch TEXT NOT NULL,
+                worktree_state TEXT NOT NULL,
+                worktree_fingerprint TEXT,
+                completed TEXT NOT NULL CHECK (length(completed) <= 8000),
+                next_action TEXT NOT NULL CHECK (length(next_action) BETWEEN 1 AND 4000),
+                validation_json TEXT NOT NULL CHECK (length(validation_json) <= 16000),
+                revision INTEGER NOT NULL CHECK (revision > 0),
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (project, task_id)
+            );
+            CREATE TABLE acp_receipts (
+                operation_id TEXT NOT NULL PRIMARY KEY CHECK (length(operation_id) BETWEEN 1 AND 64),
+                generation TEXT NOT NULL CHECK (length(generation) = 32 AND generation NOT GLOB '*[^0-9a-f]*'),
+                request_digest BLOB NOT NULL CHECK (length(request_digest) = 32),
+                commit_sequence INTEGER NOT NULL UNIQUE CHECK (commit_sequence > 0),
+                result_json TEXT NOT NULL CHECK (length(result_json) BETWEEN 1 AND 65536)
+            );
+            CREATE TABLE acp_review_decisions (
+                id INTEGER PRIMARY KEY CHECK (id > 0),
+                scope TEXT NOT NULL CHECK (scope IN ('global', 'project')),
+                project TEXT REFERENCES projects(name) ON DELETE RESTRICT,
+                preference_id INTEGER NOT NULL CHECK (preference_id > 0),
+                action TEXT NOT NULL CHECK (action IN ('confirm', 'reject', 'deprecate', 'demote', 'delete', 'enable', 'disable', 'replace')),
+                from_revision INTEGER NOT NULL CHECK (from_revision > 0),
+                to_revision INTEGER NOT NULL CHECK (to_revision > 0),
+                proposal_digest BLOB NOT NULL CHECK (length(proposal_digest) = 32),
+                receipt_commit_sequence INTEGER NOT NULL CHECK (receipt_commit_sequence > 0),
+                channel TEXT NOT NULL CHECK (channel IN ('cli', 'desktop')),
+                decided_at TEXT NOT NULL,
+                note TEXT CHECK (note IS NULL OR length(note) BETWEEN 1 AND 500),
+                replaced_by INTEGER CHECK (replaced_by IS NULL OR replaced_by > preference_id),
+                CHECK ((action = 'replace') = (replaced_by IS NOT NULL)),
+                CHECK (note IS NULL OR action IN ('confirm', 'reject', 'deprecate', 'replace')),
+                CHECK ((scope = 'global' AND project IS NULL) OR (scope = 'project' AND project IS NOT NULL))
+            );
+            CREATE INDEX review_lookup ON acp_review_decisions(scope, project, preference_id, id);
+            PRAGMA user_version = 1;
+            INSERT INTO acp_profile VALUES(1,'0123456789abcdef0123456789abcdef','fedcba9876543210fedcba9876543210',1,1,0,1);
+            "#,
+        )
+        .unwrap();
+    }
+    fs::write(base.join("upgrade-armed"), []).unwrap();
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--ignored",
+            "--exact",
+            "process_tests::checkpoint_daemon_child",
+        ])
+        .env("PRECEPT_TEST_CHECKPOINT_ROOT", &base)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut daemon = support::Daemon {
+        child,
+        location: location(&base),
+        runtime: tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap(),
+    };
+    daemon.ready();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !base.join("reached").exists() {
+        assert!(Instant::now() < deadline, "upgrade checkpoint deadline");
+        thread::sleep(Duration::from_millis(10));
+    }
+
+    // While upgrading: `precept projects` and `precept context alpha` print the
+    // short upgrading-data line and exit cleanly instead of failing.
+    for args in [&["projects"][..], &["context", "alpha"][..]] {
+        let out = std::process::Command::new(exe("precept"))
+            .arg("--runtime-dir")
+            .arg(&daemon.location.runtime_dir)
+            .arg("--endpoint")
+            .arg(&daemon.location.endpoint)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout).trim(),
+            "Upgrading Precept data from 0.6…"
+        );
+    }
+    // `precept health` still serves the live upgrading status.
+    let health = std::process::Command::new(exe("precept"))
+        .arg("--runtime-dir")
+        .arg(&daemon.location.runtime_dir)
+        .arg("--endpoint")
+        .arg(&daemon.location.endpoint)
+        .arg("health")
+        .output()
+        .unwrap();
+    assert!(health.status.success());
+    let health_json: Value = serde_json::from_slice(&health.stdout).unwrap();
+    assert_eq!(health_json["upgrade"]["state"], "upgrading");
+    assert_eq!(health_json["upgrade"]["step"], "copying_rules");
+
+    // Release the upgrade and verify normal CLI commands resume.
+    fs::write(base.join("release"), []).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let info = daemon.control("profile.info", json!({})).unwrap();
+        if info["upgrade"]["state"] == "completed" {
+            break;
+        }
+        assert!(Instant::now() < deadline, "upgrade completion deadline");
+        thread::sleep(Duration::from_millis(10));
+    }
+    let after = std::process::Command::new(exe("precept"))
+        .arg("--runtime-dir")
+        .arg(&daemon.location.runtime_dir)
+        .arg("--endpoint")
+        .arg(&daemon.location.endpoint)
+        .arg("projects")
+        .output()
+        .unwrap();
+    assert!(after.status.success());
+    let projects: Value = serde_json::from_slice(&after.stdout).unwrap();
+    assert_eq!(projects[0]["name"], "alpha");
 }

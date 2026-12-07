@@ -46,6 +46,14 @@ pub struct ExportedNote {
     pub pinned: bool,
 }
 
+/// One project named by an export file (v3).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExportedProject {
+    pub name: String,
+    pub root: String,
+}
+
 /// Which project memory an export carries.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum MemoryChoice {
@@ -61,6 +69,8 @@ pub enum MemoryChoice {
 pub struct Export {
     pub format: String,
     pub version: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub projects: Vec<ExportedProject>,
     pub preferences: Vec<Exported>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub memory: Vec<ExportedNote>,
@@ -97,6 +107,8 @@ pub fn read(path: &Path) -> Result<Export> {
     struct File {
         format: String,
         version: u32,
+        #[serde(default)]
+        projects: Vec<ExportedProject>,
         preferences: Vec<Value>,
         #[serde(default)]
         memory: Vec<ExportedNote>,
@@ -104,6 +116,7 @@ pub fn read(path: &Path) -> Result<Export> {
     let file: File = serde_json::from_slice(&raw).map_err(|_| Error::InvalidRequest)?;
     if file.format != FORMAT
         || !(1..=VERSION).contains(&file.version)
+        || file.projects.len() > 256
         || file.preferences.len() > MAX_RECORDS
         || file.memory.len() > MAX_RECORDS
     {
@@ -121,6 +134,7 @@ pub fn read(path: &Path) -> Result<Export> {
     Ok(Export {
         format: file.format,
         version: file.version,
+        projects: file.projects,
         preferences,
         memory: file.memory,
         dropped,
@@ -147,7 +161,10 @@ pub(super) fn validate_export(export: &Export) -> Result<()> {
     if export.format != FORMAT || !(1..=VERSION).contains(&export.version) {
         return Err(Error::Version);
     }
-    if export.preferences.len() > MAX_RECORDS || export.memory.len() > MAX_RECORDS {
+    if export.projects.len() > 256
+        || export.preferences.len() > MAX_RECORDS
+        || export.memory.len() > MAX_RECORDS
+    {
         return Err(Error::TooLarge);
     }
     Ok(())

@@ -14,6 +14,10 @@ fn files_are_new_private_versioned_and_bounded() {
     let export = Export {
         format: FORMAT.into(),
         version: VERSION,
+        projects: vec![ExportedProject {
+            name: "alpha".into(),
+            root: "/home/u/alpha".into(),
+        }],
         preferences: vec![Exported {
             scope: Scope::Global,
             key: "k".into(),
@@ -93,6 +97,7 @@ fn preference_plans_keep_original_indexes_and_name_every_refusal() {
     let export = Export {
         format: FORMAT.into(),
         version: VERSION,
+        projects: vec![],
         preferences: vec![
             duplicate.clone(),
             preference("suggested", "new", Scope::Global),
@@ -163,6 +168,7 @@ fn memory_plans_are_selective_sequential_and_redacted() {
     let export = Export {
         format: FORMAT.into(),
         version: VERSION,
+        projects: vec![],
         preferences: vec![],
         memory: vec![
             ExportedNote {
@@ -203,6 +209,8 @@ fn memory_plans_are_selective_sequential_and_redacted() {
             owner_epoch: 1,
         },
         projects: vec!["alpha".into()],
+        unregistered_projects: vec![],
+        unavailable_projects: vec![],
         existing: vec![],
         commit_sequence: 0,
         schema: "Version3",
@@ -217,7 +225,7 @@ fn memory_plans_are_selective_sequential_and_redacted() {
         )]
         .into(),
     };
-    let plan = memory_plan(&export, &observation);
+    let plan = memory_plan(&export, &observation, &observation.projects);
     assert_eq!(plan["notes"][0]["action"], "correct");
     assert_eq!(plan["notes"][0]["pin_change"], true);
     assert_eq!(plan["notes"][1]["action"], "reaffirm");
@@ -240,8 +248,9 @@ fn memory_plans_are_selective_sequential_and_redacted() {
         &without_environment,
         &Observation {
             notes: Default::default(),
-            ..observation
+            ..observation.clone()
         },
+        &observation.projects,
     );
     assert_eq!(plan["environment"]["omitted"], true);
     assert_eq!(plan["notes"][0]["action"], "add");
@@ -252,6 +261,7 @@ fn preflight_validation_refuses_other_schemas_without_fallback() {
     let export = Export {
         format: FORMAT.into(),
         version: VERSION + 1,
+        projects: vec![],
         preferences: vec![],
         memory: vec![],
         dropped: vec![],

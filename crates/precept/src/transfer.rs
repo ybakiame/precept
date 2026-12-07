@@ -15,8 +15,8 @@ pub use export::collect;
 // name every exported format type or bound directly.
 #[allow(unused_imports)]
 pub use format::{
-    Export, Exported, ExportedNote, FORMAT, MAX_BYTES, MAX_RECORDS, MemoryChoice, VERSION, read,
-    valid_prefix, write_new,
+    Export, Exported, ExportedNote, ExportedProject, FORMAT, MAX_BYTES, MAX_RECORDS, MemoryChoice,
+    VERSION, read, valid_prefix, write_new,
 };
 pub use import::{import, preflight};
 

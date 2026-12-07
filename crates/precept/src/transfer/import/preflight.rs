@@ -1,8 +1,9 @@
 use super::report::build_report;
-use crate::transfer::export::{page, served};
+use crate::transfer::export::page;
 use crate::transfer::format::{Export, Exported, file_indexes, validate_export};
 use precept_ipc::{Error, Location, Result, operator::*};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
 pub(in crate::transfer) type PreferenceIdentity = (Scope, String, String, Vec<String>);
 
@@ -15,9 +16,26 @@ pub(in crate::transfer) struct ExistingNote {
 }
 
 #[derive(Clone, PartialEq, Eq)]
+pub(in crate::transfer) enum ProjectAction {
+    Ready,
+    Register,
+    Add { root: String },
+    Skip,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(in crate::transfer) struct ProjectPlan {
+    pub(in crate::transfer) name: String,
+    pub(in crate::transfer) action: ProjectAction,
+    pub(in crate::transfer) skip_reason: Option<String>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
 pub(in crate::transfer) struct Observation {
     pub(in crate::transfer) binding: Binding,
     pub(in crate::transfer) projects: Vec<String>,
+    pub(in crate::transfer) unregistered_projects: Vec<String>,
+    pub(in crate::transfer) unavailable_projects: Vec<String>,
     pub(in crate::transfer) existing: Vec<PreferenceIdentity>,
     pub(in crate::transfer) commit_sequence: i64,
     pub(in crate::transfer) schema: &'static str,
@@ -31,7 +49,21 @@ pub(super) async fn observe(location: &Location) -> Result<Observation> {
     }
     let binding: Binding =
         serde_json::from_value(info["binding"].clone()).map_err(|_| Error::Unavailable)?;
-    let projects = served(location).await?;
+    let listed = control(location, "project.list", json!({})).await?;
+    let mut projects = Vec::new();
+    let mut unregistered_projects = Vec::new();
+    let mut unavailable_projects = Vec::new();
+    for entry in listed.as_array().ok_or(Error::Unavailable)? {
+        let Some(name) = entry.get("name").and_then(Value::as_str) else {
+            continue;
+        };
+        match entry.get("state").and_then(Value::as_str) {
+            Some("ready") => projects.push(name.to_owned()),
+            Some("unregistered") => unregistered_projects.push(name.to_owned()),
+            Some(_) => unavailable_projects.push(name.to_owned()),
+            None => {}
+        }
+    }
     let mut existing = Vec::new();
     let mut scopes = vec![Scope::Global];
     scopes.extend(
@@ -91,11 +123,148 @@ pub(super) async fn observe(location: &Location) -> Result<Observation> {
     Ok(Observation {
         binding,
         projects,
+        unregistered_projects,
+        unavailable_projects,
         existing,
         commit_sequence: count.commit_sequence,
         schema,
         notes,
     })
+}
+
+async fn plan_projects(
+    location: &Location,
+    export: &Export,
+    observation: &Observation,
+) -> Result<Vec<ProjectPlan>> {
+    let mut plans = Vec::new();
+    let mut seen_names: BTreeSet<String> = observation
+        .projects
+        .iter()
+        .chain(observation.unregistered_projects.iter())
+        .chain(observation.unavailable_projects.iter())
+        .map(|n| n.to_ascii_lowercase())
+        .collect();
+    let mut planned_roots: Vec<std::path::PathBuf> = Vec::new();
+    let mut listed_names = BTreeSet::new();
+
+    for p in &export.projects {
+        listed_names.insert(p.name.clone());
+        if observation.projects.contains(&p.name) {
+            plans.push(ProjectPlan {
+                name: p.name.clone(),
+                action: ProjectAction::Ready,
+                skip_reason: None,
+            });
+            continue;
+        }
+        if observation.unregistered_projects.contains(&p.name) {
+            plans.push(ProjectPlan {
+                name: p.name.clone(),
+                action: ProjectAction::Register,
+                skip_reason: None,
+            });
+            continue;
+        }
+        if observation.unavailable_projects.contains(&p.name) {
+            plans.push(ProjectPlan {
+                name: p.name.clone(),
+                action: ProjectAction::Skip,
+                skip_reason: Some("unavailable".into()),
+            });
+            continue;
+        }
+        if !project_name_valid(&p.name) {
+            plans.push(ProjectPlan {
+                name: p.name.clone(),
+                action: ProjectAction::Skip,
+                skip_reason: Some("invalid_project".into()),
+            });
+            continue;
+        }
+        if !seen_names.insert(p.name.to_ascii_lowercase()) {
+            plans.push(ProjectPlan {
+                name: p.name.clone(),
+                action: ProjectAction::Skip,
+                skip_reason: Some("conflict".into()),
+            });
+            continue;
+        }
+        let check = control(location, "project.check", json!({"root": p.root})).await?;
+        if check["ok"] == json!(true)
+            && let Some(root) = check["root"].as_str()
+        {
+            let path = std::path::PathBuf::from(root);
+            if planned_roots
+                .iter()
+                .any(|other| other.starts_with(&path) || path.starts_with(other))
+            {
+                plans.push(ProjectPlan {
+                    name: p.name.clone(),
+                    action: ProjectAction::Skip,
+                    skip_reason: Some("overlaps_project".into()),
+                });
+            } else {
+                planned_roots.push(path);
+                plans.push(ProjectPlan {
+                    name: p.name.clone(),
+                    action: ProjectAction::Add {
+                        root: root.to_owned(),
+                    },
+                    skip_reason: None,
+                });
+            }
+        } else {
+            let reason = check["reason"].as_str().unwrap_or("not_found").to_owned();
+            plans.push(ProjectPlan {
+                name: p.name.clone(),
+                action: ProjectAction::Skip,
+                skip_reason: Some(reason),
+            });
+        }
+    }
+
+    // Older exports without `projects` may still target a project already
+    // present in daemon state as `unregistered`.
+    for name in export
+        .preferences
+        .iter()
+        .filter_map(|p| match &p.scope {
+            Scope::Project { name } => Some(name),
+            Scope::Global => None,
+        })
+        .chain(export.memory.iter().map(|n| &n.project))
+    {
+        if !listed_names.contains(name)
+            && observation.unregistered_projects.contains(name)
+            && listed_names.insert(name.clone())
+        {
+            plans.push(ProjectPlan {
+                name: name.clone(),
+                action: ProjectAction::Register,
+                skip_reason: None,
+            });
+        }
+    }
+
+    Ok(plans)
+}
+
+pub(in crate::transfer) fn effective_projects(
+    observation: &Observation,
+    project_plans: &[ProjectPlan],
+) -> Vec<String> {
+    let mut projects = observation.projects.clone();
+    for plan in project_plans {
+        if matches!(
+            plan.action,
+            ProjectAction::Register | ProjectAction::Add { .. }
+        ) && !projects.contains(&plan.name)
+        {
+            projects.push(plan.name.clone());
+        }
+    }
+    projects
 }
 
 pub(super) fn project_name_valid(name: &str) -> bool {
@@ -209,7 +378,11 @@ fn normalized_title(title: &str) -> String {
         .to_lowercase()
 }
 
-pub(in crate::transfer) fn memory_plan(export: &Export, observation: &Observation) -> Value {
+pub(in crate::transfer) fn memory_plan(
+    export: &Export,
+    observation: &Observation,
+    served_projects: &[String],
+) -> Value {
     let mut simulated = observation.notes.clone();
     let mut plans = Vec::with_capacity(export.memory.len());
     let mut counts: std::collections::BTreeMap<&str, serde_json::Map<String, Value>> =
@@ -217,7 +390,7 @@ pub(in crate::transfer) fn memory_plan(export: &Export, observation: &Observatio
     let mut unserved = std::collections::BTreeSet::new();
     for (index, note) in export.memory.iter().enumerate() {
         let project_ok = project_name_valid(&note.project);
-        let served = project_ok && observation.projects.iter().any(|p| p == &note.project);
+        let served = project_ok && served_projects.iter().any(|p| p == &note.project);
         if project_ok && !served {
             unserved.insert(note.project.as_str());
         }
@@ -319,11 +492,13 @@ pub(in crate::transfer) fn memory_plan(export: &Export, observation: &Observatio
 pub(super) async fn preflight_inner(
     location: &Location,
     export: &Export,
-) -> Result<(Value, Observation)> {
+) -> Result<(Value, Observation, Vec<ProjectPlan>)> {
     validate_export(export)?;
     let observation = observe(location).await?;
-    let report = build_report(export, &observation);
-    Ok((report, observation))
+    let project_plans = plan_projects(location, export, &observation).await?;
+    let effective = effective_projects(&observation, &project_plans);
+    let report = build_report(export, &observation, &project_plans, &effective);
+    Ok((report, observation, project_plans))
 }
 
 /// Read-only, redacted import plan. It never returns preference or memory
@@ -331,12 +506,14 @@ pub(super) async fn preflight_inner(
 pub async fn preflight(location: &Location, export: &Export) -> Result<Value> {
     preflight_inner(location, export)
         .await
-        .map(|(report, _)| report)
+        .map(|(report, _, _)| report)
 }
 
 pub(super) fn same_destination(a: &Observation, b: &Observation) -> bool {
     a.binding == b.binding
         && a.projects == b.projects
+        && a.unregistered_projects == b.unregistered_projects
+        && a.unavailable_projects == b.unavailable_projects
         && a.existing == b.existing
         && a.commit_sequence == b.commit_sequence
         && a.schema == b.schema
