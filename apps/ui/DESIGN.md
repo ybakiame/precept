@@ -64,9 +64,11 @@ Tasks, by how often they happen:
 
 ### First-launch guide
 
-The first launch without a saved connection opens a focused guide instead of the
-app shell. It has one job: get the operator to a usable project without
-making them learn the navigation first.
+While not finished and not permanently dismissed with **Don't show again**, the
+focused launch guide opens automatically once the first live project list loads
+and the connected Profile has no projects (never flashing open beforehand). It
+has one job: get the operator to a usable project without making them learn the
+navigation first.
 
 | Step | Required | Primary result | Reused workflow |
 | --- | --- | --- | --- |
@@ -81,10 +83,11 @@ making them learn the navigation first.
   three required steps are done; the page explains the step once, in a sentence.
   One selection fill slides to the current step; completed steps show a check.
   A future step is disabled until the required steps before it are complete.
-- The page keeps the app's own title bar and window buttons. **Skip setup** is a
-  quiet, always-available action; it closes the guide and records only a
-  presentation preference. It never creates a Profile, grants writes or changes
-  a repository.
+- The page keeps the app's own title bar and window buttons. **Skip setup**
+  (and Escape) closes the guide for this session without stopping automatic
+  opening on future empty launches; **Don't show again** and finishing the
+  guide persist dismissal in `settings.toml` so it stops opening on its own.
+  Neither creates a Profile, grants writes or changes a repository.
 - The footer keeps **Back** and one primary continuation together. Continuation
   is disabled until the current required step is observed complete. The Agent
   step says it is optional and may be finished without sharing.

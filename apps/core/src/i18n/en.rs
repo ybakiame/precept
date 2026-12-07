@@ -1270,4 +1270,10 @@ text_catalog! {
     UpgradeReasonConflict => "An existing Profile or project configuration conflicted with the upgrade.",
     UpgradeReasonNotFound => "The remembered 0.6 Profile file could not be found.",
     UpgradeReasonIoFailure => "Reading or writing the upgraded Profile failed unexpectedly.",
+    // Launch guide & Dashboard first-project card
+    LaunchGuideDontShowAgain => "Don't show again",
+    DashboardFirstProjectTitle => "Add your first project",
+    DashboardFirstProjectBody => "Connect a Git checkout so Precept can share your confirmed rules, built-in guards and work sessions with agents.",
+    DashboardAddFirstProject => "Add your first project",
+    DashboardOpenLaunchGuide => "Open launch guide",
 }

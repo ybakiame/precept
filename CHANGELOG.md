@@ -31,6 +31,14 @@ named in the export.
 - **"Workspace" is now "project" everywhere in the Desktop**, matching the
   CLI and the docs: the Projects page, **Add project…**, the project switcher
   and the launch guide (项目 in Chinese).
+- **Project-aware launch guide and Dashboard first-project card.** While not
+  finished and not dismissed with **Don't show again**, the launch guide now
+  opens automatically only after the first live project list loads with zero
+  projects (so Profiles with projects never flash it open); **Skip setup** /
+  Escape closes without disabling future opens, while finishing or **Don't show
+  again** stops automatic opening. When connected to a Profile with no
+  projects, the Dashboard shows a prominent card with **Add your first
+  project** and **Open launch guide**.
 - **`precept init` replaces `precept setup`.** Run it in a Git checkout: it
   registers the checkout, then shows one plan (let agents suggest rules and keep
   work sessions, import the repository's AGENTS.md, CLAUDE.md, Cursor and Copilot

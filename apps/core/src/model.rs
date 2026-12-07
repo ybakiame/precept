@@ -18,7 +18,9 @@ impl Model {
             setup_tab: SetupTab::Connection,
             onboarding_open: false,
             onboarding_step: OnboardingStep::Connection,
-            onboarding_seen: false,
+            launch_guide_dismissed: false,
+            launch_guide_eligible: false,
+            launch_guide_auto_decided: false,
             sync_open: false,
             sync: Default::default(),
             agents_page: false,
@@ -406,6 +408,7 @@ impl Model {
             if self.live {
                 self.last_read_ms = Some(now_ms);
             }
+            self.decide_launch_guide();
         }
         true
     }
@@ -469,6 +472,43 @@ impl Model {
         if let Some(summary) = self.upgrade_summary() {
             self.upgrade_summary_dismissed = Some(summary.completed_at.clone());
         }
+        self.decide_launch_guide();
+    }
+
+    /// Decides once whether to automatically open the launch guide after the
+    /// first live project list loads (never flashing open before data arrives).
+    pub fn decide_launch_guide(&mut self) {
+        if !self.live
+            || !self.launch_guide_eligible
+            || self.launch_guide_auto_decided
+            || !matches!(self.phase, Phase::Ready | Phase::Empty)
+            || self.upgrade_in_progress()
+            || self.upgrade_failed_blocking()
+            || self.upgrade_summary_open
+        {
+            return;
+        }
+        self.launch_guide_auto_decided = true;
+        let no_projects = self
+            .data
+            .as_ref()
+            .is_some_and(|d| d.projects.is_empty() && d.directory.is_empty());
+        if no_projects && !self.launch_guide_dismissed {
+            self.onboarding_open = true;
+            self.onboarding_step = OnboardingStep::Connection;
+            self.setup_tab = SetupTab::Connection;
+        }
+    }
+
+    /// Whether the Dashboard should show the prominent first-project card.
+    pub fn shows_first_project_card(&self) -> bool {
+        self.live
+            && self.phase == Phase::Empty
+            && self.profile_info.as_ref().is_some_and(|i| i.selected)
+            && self
+                .data
+                .as_ref()
+                .is_some_and(|d| d.projects.is_empty() && d.directory.is_empty())
     }
 
     /// Reconciles daemon-reported 0.6 startup upgrade status into Desktop UI state.
@@ -813,5 +853,83 @@ impl Model {
     /// Compatibility entry point for the pinned optional desktop benchmark.
     pub fn detail_lines(&self) -> Vec<String> {
         self.visible_lines()
+    }
+}
+
+#[cfg(test)]
+mod launch_guide_tests {
+    use super::*;
+
+    fn live_snapshot(with_project: bool) -> Snapshot {
+        let mut s = Model::fixture().data.unwrap().as_ref().clone();
+        if !with_project {
+            s.projects.clear();
+            s.directory.clear();
+        }
+        s
+    }
+
+    #[test]
+    fn guide_auto_opens_only_after_empty_project_list_loads() {
+        let mut m = Model::loading();
+        m.live = true;
+        m.launch_guide_eligible = true;
+        assert!(!m.onboarding_open);
+
+        let req = m.begin_read().unwrap();
+        assert!(!m.onboarding_open);
+        assert!(m.complete_read(&req, Ok(live_snapshot(false)), 100));
+        assert!(m.onboarding_open);
+        assert_eq!(m.onboarding_step, OnboardingStep::Connection);
+        assert!(m.launch_guide_auto_decided);
+
+        // Plain close leaves launch_guide_dismissed false so next launch opens again.
+        m.onboarding_open = false;
+        let mut next_launch = Model::loading();
+        next_launch.live = true;
+        next_launch.launch_guide_eligible = true;
+        next_launch.launch_guide_dismissed = m.launch_guide_dismissed;
+        let req2 = next_launch.begin_read().unwrap();
+        assert!(next_launch.complete_read(&req2, Ok(live_snapshot(false)), 200));
+        assert!(next_launch.onboarding_open);
+    }
+
+    #[test]
+    fn guide_does_not_open_when_projects_exist_or_dismissed() {
+        let mut with_projects = Model::loading();
+        with_projects.live = true;
+        with_projects.launch_guide_eligible = true;
+        let req = with_projects.begin_read().unwrap();
+        assert!(with_projects.complete_read(&req, Ok(live_snapshot(true)), 100));
+        assert!(!with_projects.onboarding_open);
+        assert!(with_projects.launch_guide_auto_decided);
+
+        let mut dismissed = Model::loading();
+        dismissed.live = true;
+        dismissed.launch_guide_eligible = true;
+        dismissed.launch_guide_dismissed = true;
+        let req2 = dismissed.begin_read().unwrap();
+        assert!(dismissed.complete_read(&req2, Ok(live_snapshot(false)), 100));
+        assert!(!dismissed.onboarding_open);
+        assert!(dismissed.launch_guide_auto_decided);
+    }
+
+    #[test]
+    fn first_project_card_requires_live_selected_profile_and_no_projects() {
+        let mut m = Model::loading();
+        m.live = true;
+        let req = m.begin_read().unwrap();
+        assert!(m.complete_read(&req, Ok(live_snapshot(false)), 100));
+        assert!(!m.shows_first_project_card());
+
+        *m.profile_info = Some(operator::ProfileInfo {
+            selected: true,
+            ..Default::default()
+        });
+        assert!(m.shows_first_project_card());
+
+        let req2 = m.begin_read().unwrap();
+        assert!(m.complete_read(&req2, Ok(live_snapshot(true)), 200));
+        assert!(!m.shows_first_project_card());
     }
 }

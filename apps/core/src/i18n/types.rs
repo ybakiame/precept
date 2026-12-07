@@ -438,4 +438,7 @@ msg_keys! {
     UpgradeReasonSourceInvalid, UpgradeReasonUnsafePath, UpgradeReasonStorageFull,
     UpgradeReasonVerificationFailed, UpgradeReasonBusy, UpgradeReasonConflict,
     UpgradeReasonNotFound, UpgradeReasonIoFailure,
+    // Launch guide & Dashboard first-project card
+    LaunchGuideDontShowAgain, DashboardFirstProjectTitle, DashboardFirstProjectBody,
+    DashboardAddFirstProject, DashboardOpenLaunchGuide,
 }

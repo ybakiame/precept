@@ -189,7 +189,7 @@ mod tests {
                 ("测试".to_owned(), "#336699".to_owned()),
             ]
             .into(),
-            onboarding_seen: true,
+            launch_guide_dismissed: true,
             upgrade_summary_dismissed: Some("1700000000000".into()),
         };
         save_settings_to(&dir, &settings).unwrap();

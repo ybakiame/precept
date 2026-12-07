@@ -83,14 +83,16 @@ and restore focus, and pointer-only approval is forbidden.
 
 ## Navigation and scope
 
-The first launch without a saved connection opens an independent **launch guide**
-instead of the app shell. It presents four ordered steps: Connection,
-Profile, one Project and optional Agent access. The first three must be observed
-complete before Finish; Agent sharing may be deferred. The guide reuses the normal
-setup actions, creates nothing on its own and may
-be skipped at any time. Completing or skipping records presentation state only.
-Runtime checks offers **Reopen launch guide…** at the first incomplete required
-step.
+While it has not been finished and not dismissed with **Don't show again**, the
+independent **launch guide** opens automatically once the first live project
+list loads and the connected Profile has no projects (so a Profile that already
+has projects never flashes the guide open). It presents four ordered steps:
+Connection, Profile, one Project and optional Agent access. The first three must
+be observed complete before Finish; Agent sharing may be deferred. The guide
+reuses the normal setup actions, creates nothing on its own and may be closed at
+any time. Finishing the guide or choosing **Don't show again** stops automatic
+opening; plain closing (**Skip setup** or Escape) does not. Runtime checks
+offers **Reopen launch guide…** at the first incomplete required step.
 
 Organize navigation around two main groups plus utilities:
 
@@ -542,14 +544,17 @@ repository…** opens the read-only source document before previewing a confirme
 convention or built-in rule. Review sheets and Rules details share the read-only
 document layout.
 
-The Dashboard leads with **"N things need you"** (20/600) and one muted
-sentence above a hairline list of attention rows built strictly from observed
-state in priority order: incomplete setup steps, suggestions waiting in Review,
-outdated or broken agent entries, disputed memory notes, unresolved attempt
-notes that failed twice, and a project not shared with agents. Each row has
-one action opening its page, and only the first row's action is Primary. When
-nothing is waiting, the heading reads **"Nothing needs you"** with one muted
-sentence and no empty card. Below it, **"What agents receive in \<project\>"**
+The Dashboard leads with a prominent **"Add your first project"** card whenever
+the connected Profile has no registered projects (offering **Add your first
+project** to open the Add project dialog and **Open launch guide**), followed by
+**"N things need you"** (20/600) and one muted sentence above a hairline list of
+attention rows built strictly from observed state in priority order: incomplete
+setup steps, suggestions waiting in Review, outdated or broken agent entries,
+disputed memory notes, unresolved attempt notes that failed twice, and a project
+not shared with agents. Each row has one action opening its page, and only the
+first row's action is Primary. When nothing is waiting, the heading reads
+**"Nothing needs you"** with one muted sentence and no empty card. Below it,
+**"What agents receive in \<project\>"**
 presents a 4-fact strip (**Rules in effect**, **Repository rules**, **Pre-tool
 gate**, **Worktree** — each opening its page, never showing unobserved counts
 as zero), followed by a `3fr / 2fr` split when wide: **Work in progress** (open

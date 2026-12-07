@@ -678,3 +678,166 @@ pub(crate) fn dashboard(model: Signal<Model>) -> impl IntoElement {
         .child(context_strip_section(model, p))
         .child(columns)
 }
+
+/// Prominent Dashboard card shown when the connected Profile has no registered projects.
+pub(crate) fn first_project_card(model: Signal<Model>) -> impl IntoElement {
+    let m = model.get();
+    if !m.shows_first_project_card() {
+        return ui::nothing();
+    }
+    surface(model)
+        .child(
+            view()
+                .test_id("dashboard.first-project-card")
+                .p_5()
+                .gap_4()
+                .child(
+                    view()
+                        .flex_row()
+                        .items_start()
+                        .gap_4()
+                        .child(
+                            view()
+                                .size(px(scale::disc::LG))
+                                .flex_shrink_0()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(scale::radius::PILL))
+                                .bg(move || palette(model).primary.opacity(ui::tokens::tint::REST))
+                                .text_color(move || palette(model).primary)
+                                .child(ui::icon::glyph(ui::icons::FOLDER, scale::icon::XL)),
+                        )
+                        .child(
+                            view()
+                                .flex_1()
+                                .gap_1()
+                                .child(
+                                    text(m.word(Msg::DashboardFirstProjectTitle))
+                                        .role(AccessibilityRole::Header)
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_size(scale::text::sized(scale::text::SUBTITLE)),
+                                )
+                                .child(
+                                    text(m.word(Msg::DashboardFirstProjectBody))
+                                        .text_size(scale::text::sized(scale::text::BODY))
+                                        .text_color(move || palette(model).muted),
+                                ),
+                        ),
+                )
+                .child(
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap_3()
+                        .child(
+                            ui::button(model, "")
+                                .test_id("dashboard.add-first-project")
+                                .label_fn(move || {
+                                    model.get().word(Msg::DashboardAddFirstProject).into()
+                                })
+                                .variant(ui::ButtonVariant::Primary)
+                                .on_press(move || model.update(|m| m.project_add.open = true)),
+                        )
+                        .child(
+                            ui::button(model, "")
+                                .test_id("dashboard.open-launch-guide")
+                                .label_fn(move || {
+                                    model.get().word(Msg::DashboardOpenLaunchGuide).into()
+                                })
+                                .on_press(move || shell::reopen_onboarding(model)),
+                        ),
+                ),
+        )
+        .into_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nsh_engine::{EngineConfig, Root};
+    use precept_ui_core::{i18n::Locale, operator::ProfileInfo};
+
+    fn empty_connected_model() -> Model {
+        let mut model = Model::fixture();
+        model.live = true;
+        *model.profile_info = Some(ProfileInfo {
+            selected: true,
+            path: Some("/tmp/state/profile.sqlite3".into()),
+            ..Default::default()
+        });
+        let snapshot = std::sync::Arc::make_mut(model.data.as_mut().unwrap());
+        snapshot.projects.clear();
+        snapshot.directory.clear();
+        model.project_names.clear();
+        model.phase = Phase::Empty;
+        model
+    }
+
+    #[component]
+    fn EmptyDashboardApp() -> impl IntoElement {
+        console(signal(empty_connected_model()))
+    }
+
+    #[component]
+    fn EmptyThenReadyDashboardApp() -> impl IntoElement {
+        let model = signal(empty_connected_model());
+        set_timeout(std::time::Duration::from_millis(50), move || {
+            model.update(|m| {
+                let mut full = Model::fixture();
+                full.live = true;
+                *full.profile_info = m.profile_info.as_ref().cloned();
+                *m = full;
+            });
+        });
+        console(model)
+    }
+
+    #[component]
+    fn ChineseEmptyDashboardApp() -> impl IntoElement {
+        let mut m = empty_connected_model();
+        m.locale = Locale::ZhCn;
+        console(signal(m))
+    }
+
+    #[test]
+    fn first_project_card_opens_add_project_or_launch_guide_and_hides_with_projects() {
+        let mut cfg = EngineConfig::new(Root::of::<EmptyDashboardApp>());
+        cfg.viewport = Size::new(px(1180.0), px(780.0));
+        let mut app = nsh_testing::Headless::start(cfg).unwrap();
+
+        app.wait_for("id:dashboard.first-project-card").unwrap();
+        assert!(app.screen().shows("Add your first project"));
+        assert!(app.screen().shows("Open launch guide"));
+
+        app.press("id:dashboard.add-first-project").unwrap();
+        app.wait_for("id:workspace.add.confirm").unwrap();
+        app.press("id:workspace.add.cancel").unwrap();
+
+        app.press("id:dashboard.open-launch-guide").unwrap();
+        app.wait_for("id:guide.skip").unwrap();
+        app.press("id:guide.skip").unwrap();
+        app.wait_for("id:dashboard.first-project-card").unwrap();
+
+        // When projects exist, the first-project card disappears.
+        let mut cfg = EngineConfig::new(Root::of::<EmptyThenReadyDashboardApp>());
+        cfg.viewport = Size::new(px(1180.0), px(780.0));
+        let mut app = nsh_testing::Headless::start(cfg).unwrap();
+        app.wait_for("What agents receive in alpha").unwrap();
+        assert_eq!(
+            app.screen()
+                .count("id:dashboard.first-project-card")
+                .unwrap(),
+            0
+        );
+    }
+
+    #[test]
+    fn chinese_first_project_card_renders_localized_copy() {
+        let mut cfg = EngineConfig::new(Root::of::<ChineseEmptyDashboardApp>());
+        cfg.viewport = Size::new(px(1180.0), px(780.0));
+        let mut app = nsh_testing::Headless::start(cfg).unwrap();
+        app.wait_for("添加你的第一个项目").unwrap();
+        assert!(app.screen().shows("添加第一个项目"));
+        assert!(app.screen().shows("打开引导设置"));
+    }
+}

@@ -1116,4 +1116,10 @@ text_catalog! {
     UpgradeReasonConflict => "目标位置已存在冲突的配置文件或项目配置。",
     UpgradeReasonNotFound => "未能找到记忆的 0.6 配置文件。",
     UpgradeReasonIoFailure => "读写升级后的配置文件时发生意外错误。",
+    // Launch guide & Dashboard first-project card
+    LaunchGuideDontShowAgain => "不再自动显示",
+    DashboardFirstProjectTitle => "添加你的第一个项目",
+    DashboardFirstProjectBody => "连接一个 Git 仓库，让 Precept 将已确认的规则、内置防护和工作会话提供给 Agent。",
+    DashboardAddFirstProject => "添加第一个项目",
+    DashboardOpenLaunchGuide => "打开引导设置",
 }

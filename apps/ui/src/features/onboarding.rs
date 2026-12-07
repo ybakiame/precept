@@ -257,6 +257,9 @@ fn top_bar(model: Signal<Model>) -> impl IntoElement {
         .child(view().flex_1().min_w_0().h_full().window_drag(true))
         .child(
             view()
+                .flex_row()
+                .items_center()
+                .gap_2()
                 .style_when(
                     move || model.get().onboarding_step == OnboardingStep::Complete,
                     |s| s.hidden(),
@@ -264,6 +267,14 @@ fn top_bar(model: Signal<Model>) -> impl IntoElement {
                 .accessibility_elements_hidden(move || {
                     model.get().onboarding_step == OnboardingStep::Complete
                 })
+                .child(
+                    ui::button(model, "")
+                        .test_id("guide.dont-show-again")
+                        .label_fn(move || model.get().word(Msg::LaunchGuideDontShowAgain).into())
+                        .variant(ButtonVariant::Ghost)
+                        .size(ButtonSize::Small)
+                        .on_press(move || shell::dismiss_onboarding(model)),
+                )
                 .child(
                     ui::button(model, "")
                         .test_id("guide.skip")
@@ -455,9 +466,10 @@ fn footer(model: Signal<Model>) -> impl IntoElement {
                             shell::go_onboarding(model, OnboardingStep::Agents)
                         }
                         OnboardingStep::Agents => {
-                            shell::go_onboarding(model, OnboardingStep::Complete)
+                            model.update(|m| m.launch_guide_dismissed = true);
+                            shell::go_onboarding(model, OnboardingStep::Complete);
                         }
-                        OnboardingStep::Complete => shell::close_onboarding(model),
+                        OnboardingStep::Complete => shell::dismiss_onboarding(model),
                     }
                 }),
         )
@@ -777,6 +789,145 @@ mod tests {
         app.wait_for("What agents receive in alpha").unwrap();
     }
 
+    fn empty_live_snapshot() -> precept_ui_core::Snapshot {
+        let mut s = Model::fixture().data.unwrap().as_ref().clone();
+        s.projects.clear();
+        s.directory.clear();
+        s
+    }
+
+    #[component]
+    fn AutoOpenEmptyApp() -> impl IntoElement {
+        let mut initial = Model::loading();
+        initial.live = true;
+        initial.launch_guide_eligible = true;
+        *initial.profile_info = Some(precept_ui_core::operator::ProfileInfo {
+            selected: true,
+            ..Default::default()
+        });
+        let model = signal(initial);
+        set_timeout(std::time::Duration::from_millis(40), move || {
+            model.update(|m| {
+                let req = m.begin_read().unwrap();
+                m.complete_read(&req, Ok(empty_live_snapshot()), 10);
+            });
+        });
+        view().flex_1().child(console(model)).child(
+            text(move || {
+                if model.get().launch_guide_dismissed {
+                    "launch_guide_dismissed=true"
+                } else {
+                    "launch_guide_dismissed=false"
+                }
+            })
+            .opacity(0.0),
+        )
+    }
+
+    #[component]
+    fn AutoOpenWithProjectsApp() -> impl IntoElement {
+        let mut initial = Model::loading();
+        initial.live = true;
+        initial.launch_guide_eligible = true;
+        let model = signal(initial);
+        set_timeout(std::time::Duration::from_millis(40), move || {
+            model.update(|m| {
+                let snap = Model::fixture().data.unwrap().as_ref().clone();
+                let req = m.begin_read().unwrap();
+                m.complete_read(&req, Ok(snap), 10);
+            });
+        });
+        console(model)
+    }
+
+    #[component]
+    fn AutoOpenDismissedApp() -> impl IntoElement {
+        let mut initial = Model::loading();
+        initial.live = true;
+        initial.launch_guide_eligible = true;
+        initial.launch_guide_dismissed = true;
+        *initial.profile_info = Some(precept_ui_core::operator::ProfileInfo {
+            selected: true,
+            ..Default::default()
+        });
+        let model = signal(initial);
+        set_timeout(std::time::Duration::from_millis(40), move || {
+            model.update(|m| {
+                let req = m.begin_read().unwrap();
+                m.complete_read(&req, Ok(empty_live_snapshot()), 10);
+            });
+        });
+        console(model)
+    }
+
+    #[component]
+    fn FinishGuideDismissalApp() -> impl IntoElement {
+        let mut model = ready_model();
+        model.onboarding_step = OnboardingStep::Agents;
+        let model = signal(model);
+        view().flex_1().child(console(model)).child(
+            text(move || {
+                if model.get().launch_guide_dismissed {
+                    "launch_guide_dismissed=true"
+                } else {
+                    "launch_guide_dismissed=false"
+                }
+            })
+            .opacity(0.0),
+        )
+    }
+
+    #[test]
+    fn auto_open_respects_project_list_finish_dont_show_again_and_plain_close() {
+        // 1. Auto-opens after empty project list loads (never before), and Skip setup is a plain close.
+        let mut cfg = EngineConfig::new(Root::of::<AutoOpenEmptyApp>());
+        cfg.viewport = Size::new(px(1180.0), px(780.0));
+        let mut app = nsh_testing::Headless::start(cfg).unwrap();
+        assert!(!app.screen().shows("Connect to your daemon"));
+        app.wait_for("Connect to your daemon").unwrap();
+        assert!(app.screen().shows("launch_guide_dismissed=false"));
+
+        app.press("id:guide.skip").unwrap();
+        app.wait_for("id:dashboard.first-project-card").unwrap();
+        assert!(app.screen().shows("launch_guide_dismissed=false"));
+
+        // Escape is also a plain close (`launch_guide_dismissed` stays false).
+        app.press("id:dashboard.open-launch-guide").unwrap();
+        app.wait_for("Set up Precept").unwrap();
+        app.press_key("Escape").unwrap();
+        app.wait_for("id:dashboard.first-project-card").unwrap();
+        assert!(app.screen().shows("launch_guide_dismissed=false"));
+
+        // Reopening via Dashboard card and pressing "Don't show again" persists dismissal.
+        app.press("id:dashboard.open-launch-guide").unwrap();
+        app.wait_for("id:guide.dont-show-again").unwrap();
+        app.press("id:guide.dont-show-again").unwrap();
+        app.wait_for("launch_guide_dismissed=true").unwrap();
+
+        // 2. Does not auto-open when projects already exist.
+        let mut cfg = EngineConfig::new(Root::of::<AutoOpenWithProjectsApp>());
+        cfg.viewport = Size::new(px(1180.0), px(780.0));
+        let mut app = nsh_testing::Headless::start(cfg).unwrap();
+        app.wait_for("What agents receive in alpha").unwrap();
+        assert!(!app.screen().shows("Connect to your daemon"));
+
+        // 3. Does not auto-open when launch_guide_dismissed is true.
+        let mut cfg = EngineConfig::new(Root::of::<AutoOpenDismissedApp>());
+        cfg.viewport = Size::new(px(1180.0), px(780.0));
+        let mut app = nsh_testing::Headless::start(cfg).unwrap();
+        app.wait_for("id:dashboard.first-project-card").unwrap();
+        assert!(!app.screen().shows("Connect to your daemon"));
+
+        // 4. Finishing on the Agents step sets launch_guide_dismissed = true.
+        let mut cfg = EngineConfig::new(Root::of::<FinishGuideDismissalApp>());
+        cfg.viewport = Size::new(px(1180.0), px(780.0));
+        let mut app = nsh_testing::Headless::start(cfg).unwrap();
+        app.wait_for("Finish setup").unwrap();
+        app.press("id:guide.primary").unwrap();
+        app.wait_for("Your project is ready").unwrap();
+        assert!(app.screen().shows("launch_guide_dismissed=true"));
+    }
+
     #[test]
     fn guide_steps_have_stable_ids_and_chinese_text_fits_desktop() {
         let mut cfg = EngineConfig::new(Root::of::<ReadyGuide>());
@@ -801,6 +952,7 @@ mod tests {
         cfg.viewport = Size::new(px(1180.0), px(780.0));
         let mut app = nsh_testing::Headless::start(cfg).unwrap();
         app.wait_for("设置 Precept").unwrap();
+        assert!(app.screen().shows("不再自动显示"));
         app.press("id:guide.step.profile").unwrap();
         app.wait_for("你的私有 Profile").unwrap();
         for id in ["id:guide.step.profile", "id:guide.back", "id:guide.primary"] {

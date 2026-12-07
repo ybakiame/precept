@@ -165,11 +165,19 @@ pub(crate) fn go_onboarding(model: Signal<Model>, step: OnboardingStep) {
     }
 }
 
-/// Completes or skips the guide. This records presentation state only.
+/// Closes the launch guide without disabling automatic opening on future launches.
 pub(crate) fn close_onboarding(model: Signal<Model>) {
     model.update(|m| {
         leave_workspaces(m);
-        m.onboarding_seen = true;
+        m.section = Section::Dashboard;
+    });
+}
+
+/// Completes or permanently dismisses the launch guide so it stops auto-opening.
+pub(crate) fn dismiss_onboarding(model: Signal<Model>) {
+    model.update(|m| {
+        leave_workspaces(m);
+        m.launch_guide_dismissed = true;
         m.section = Section::Dashboard;
     });
 }

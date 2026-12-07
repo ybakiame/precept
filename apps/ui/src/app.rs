@@ -16,8 +16,6 @@ pub fn App() -> impl IntoElement {
     }
     #[cfg(feature = "ipc")]
     let inputs = INPUTS.get().cloned().unwrap_or_default();
-    #[cfg(all(feature = "ipc", not(test)))]
-    let mut saved_onboarding_seen = false;
     let mut initial = Model::loading();
     // This computer's daemon is started at launch (see below); never in
     // unit tests or for explicit launch arguments.
@@ -31,7 +29,6 @@ pub fn App() -> impl IntoElement {
         if persist_settings()
             && let Some(saved) = precept_ui_client::settings::load_settings()
         {
-            saved_onboarding_seen = saved.onboarding_seen;
             saved.apply(
                 &mut initial,
                 precept_ui_core::settings::Explicit {
@@ -88,28 +85,29 @@ pub fn App() -> impl IntoElement {
         #[cfg(not(test))]
         if !inputs.is_live() && inputs.synthetic_rows.is_none() {
             use precept_ui_core::connection::Target;
-            match precept_ui_client::settings::load() {
+            let no_saved_connection = match precept_ui_client::settings::load() {
                 Some(saved) => {
                     initial.live = saved.target != Target::Synthetic;
                     initial.connection = saved.clone();
                     initial.connection_draft = saved;
+                    false
                 }
                 None => {
                     initial.connection.target = Target::Local;
                     initial.connection_draft.target = Target::Local;
                     initial.live = true;
-                    let guided_launch = !inputs.connection_settings
-                        && !inputs.settings
-                        && !inputs.operator
-                        && inputs.section == "dashboard";
-                    if guided_launch && !saved_onboarding_seen {
-                        initial.onboarding_open = true;
-                        initial.onboarding_step = precept_ui_core::OnboardingStep::Connection;
-                    } else if !guided_launch {
-                        initial.setup_open = true;
-                        initial.setup_tab = precept_ui_core::SetupTab::Connection;
-                    }
+                    true
                 }
+            };
+            let guided_launch = initial.live
+                && !inputs.connection_settings
+                && !inputs.settings
+                && !inputs.operator
+                && inputs.section == "dashboard";
+            initial.launch_guide_eligible = guided_launch;
+            if no_saved_connection && !guided_launch {
+                initial.setup_open = true;
+                initial.setup_tab = precept_ui_core::SetupTab::Connection;
             }
             start_local = initial.connection.target == Target::Local;
         }

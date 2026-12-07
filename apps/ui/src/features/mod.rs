@@ -24,7 +24,7 @@ pub(crate) mod updates;
 pub(crate) mod upgrade;
 
 use crate::*;
-use overview::{attention_section, daemon, dashboard};
+use overview::{attention_section, daemon, dashboard, first_project_card};
 use precept_ui_core::Section;
 use precept_ui_core::i18n::Msg;
 use preferences::preferences;
@@ -235,7 +235,10 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
         if current.section == Section::Dashboard
             && matches!(current.phase, Phase::Empty | Phase::Unavailable)
         {
-            return body.child(attention_section(model)).child(daemon(model));
+            return body
+                .child(first_project_card(model))
+                .child(attention_section(model))
+                .child(daemon(model));
         }
         return body.child(daemon(model)).child(card(
             model,

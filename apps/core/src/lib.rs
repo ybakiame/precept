@@ -416,9 +416,12 @@ pub struct Model {
     /// The independent first-launch guide; presentation state only.
     pub onboarding_open: bool,
     pub onboarding_step: OnboardingStep,
-    /// Whether the operator completed or skipped the launch guide. Saved with
-    /// presentation settings so a skipped guide does not return next launch.
-    pub onboarding_seen: bool,
+    /// Whether the operator finished or clicked "Don't show again" on the launch guide.
+    pub launch_guide_dismissed: bool,
+    /// Whether this launch may automatically open the guide once its project list loads.
+    pub launch_guide_eligible: bool,
+    /// Whether automatic launch-guide opening has already been decided for this session.
+    pub launch_guide_auto_decided: bool,
     /// Profile-scoped manual personal sync.
     pub sync_open: bool,
     pub sync: personal_sync::State,
