@@ -455,20 +455,34 @@ async fn stop() {
         tokio::select! {_=tokio::signal::ctrl_c()=>(),_=interrupt.recv()=>()}
     }
 }
+/// Names the startup step that failed (never a path or a value), so a refused
+/// start says where it stopped.
+fn at<T>(step: &str, result: precept_ipc::Result<T>) -> precept_ipc::Result<T> {
+    if let Err(error) = &result {
+        eprintln!("preceptd: {step} failed: {error}");
+    }
+    result
+}
+
 async fn run(args: Args) -> precept_ipc::Result<()> {
-    let state_dir = state::StateDir::open(&args.state_dir)?;
+    let state_dir = at("state directory", state::StateDir::open(&args.state_dir))?;
     let grants = precept_ipc::peer::Peers;
-    let profiles = Arc::new(profiles::Profiles::new(
-        args.location.clone(),
-        state_dir,
-        args.profile.clone(),
+    let profiles = Arc::new(at(
+        "daemon state",
+        profiles::Profiles::new(args.location.clone(), state_dir, args.profile.clone()),
     )?);
     #[cfg(test)]
     process_tests::install_checkpoint(&profiles);
-    let mut lease = RuntimeLease::acquire(&args.location)?;
-    let mut listener = precept_ipc::transport::Listener::bind(&args.location).await?;
+    let mut lease = at("runtime lease", RuntimeLease::acquire(&args.location))?;
+    let mut listener = at(
+        "listener",
+        precept_ipc::transport::Listener::bind(&args.location).await,
+    )?;
     // Agent credentials only for projects shared with external agents.
-    let credentials = Arc::new(RwLock::new(lease.credentials(&profiles.shared_names())?));
+    let credentials = Arc::new(RwLock::new(at(
+        "agent credentials",
+        lease.credentials(&profiles.shared_names()),
+    )?));
     let service = Service {
         profiles,
         lease: Arc::new(Mutex::new(lease)),
