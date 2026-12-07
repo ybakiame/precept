@@ -113,7 +113,22 @@ impl Daemon {
     fn start(base: &Path, id: &str, profile: Option<&Path>, home: bool) -> Self {
         let runtime_dir = base.join(id);
         let endpoint = if cfg!(windows) {
-            format!("s2-{}-{id}", base.file_name().unwrap().to_string_lossy())
+            // A pipe name takes only ASCII letters, digits, '-' and '_'; a
+            // default temp directory name starts with '.'.
+            let tag: String = base
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() || c == '_' {
+                        c
+                    } else {
+                        '-'
+                    }
+                })
+                .collect();
+            format!("s2-{tag}-{id}")
         } else {
             runtime_dir
                 .join("control.sock")
