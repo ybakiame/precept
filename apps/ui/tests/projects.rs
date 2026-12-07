@@ -471,6 +471,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
         )
         .unwrap();
     };
+    usable(&mut app, "role:switch[Claude Code session-start hook]");
     app.presses("Claude Code session-start hook").unwrap();
     switch_checked(
         &mut app,
@@ -549,6 +550,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     std::fs::write(&claude_json, "{\n  \"numStartups\": 7\n}\n").unwrap();
     app.presses("Claude Code MCP server").unwrap();
     contains(&mut app, "The file changed since it was read");
+    usable(&mut app, "role:switch[Claude Code MCP server]");
     app.presses("Claude Code MCP server").unwrap();
     switch_checked(&mut app, "role:switch[Claude Code MCP server]", true);
     let v: Value = serde_json::from_str(&std::fs::read_to_string(&claude_json).unwrap()).unwrap();
@@ -723,4 +725,15 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
         assert!(start.elapsed() < patience::PATIENCE);
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// Waits until a switch can be pressed again: after a stale-file refusal it
+/// stays busy until the page has re-read the file.
+fn usable(app: &mut nsh_testing::Headless, selector: &str) {
+    app.wait_until(&format!("{selector} usable"), patience::PATIENCE, |s| {
+        s.accessibility_state(selector)
+            .ok()
+            .is_some_and(|st| !st.disabled && !st.busy)
+    })
+    .unwrap();
 }

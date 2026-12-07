@@ -27,6 +27,7 @@ pub(super) fn load_hooks(model: Signal<Model>, name: String) {
         "integration.hooks",
         serde_json::json!({ "project": name }),
         move |_, m, r| {
+            m.agents.hook_busy = None;
             if m.epoch != epoch || m.agents.project.as_deref() != Some(name.as_str()) {
                 return;
             }
@@ -75,7 +76,11 @@ pub(super) fn apply_hook(
         "integration.hooks.apply",
         serde_json::json!({ "project": name, "vendor": vendor, "event": event, "enabled": enabled, "expected_sha256": expected }),
         move |model, m, r| {
-            m.agents.hook_busy = None;
+            // After a stale-file refusal the switch stays busy until the
+            // re-read below lands, so a second press uses the new digest.
+            if !matches!(&r, Err(code) if *code == "Conflict") {
+                m.agents.hook_busy = None;
+            }
             if let Err(code) = r {
                 m.agents.hooks_error = Some(if code == "Conflict" {
                     m.word(Msg::HookChanged).into()
@@ -101,6 +106,7 @@ pub(super) fn load_mcp(model: Signal<Model>, name: String) {
         "integration.mcp",
         serde_json::json!({ "project": name }),
         move |_, m, r| {
+            m.agents.mcp_busy = None;
             if m.agents.project.as_deref() != Some(name.as_str()) {
                 return;
             }
@@ -169,7 +175,10 @@ pub(super) fn apply_mcp(model: Signal<Model>, client: &'static str, enabled: boo
             "legacy_expected_sha256": legacy,
         }),
         move |model, m, r| {
-            m.agents.mcp_busy = None;
+            // As for hooks: busy until the re-read lands after a refusal.
+            if !matches!(&r, Err(code) if *code == "Conflict") {
+                m.agents.mcp_busy = None;
+            }
             if let Err(code) = r {
                 m.agents.hooks_error = Some(if code == "Conflict" {
                     m.word(Msg::HookChanged).into()
