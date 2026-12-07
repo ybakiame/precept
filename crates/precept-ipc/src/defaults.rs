@@ -67,6 +67,8 @@ pub fn endpoint() -> String {
 mod tests {
     use super::*;
 
+    // Unix paths are absolute only on Unix.
+    #[cfg(unix)]
     #[test]
     fn unix_state_prefers_xdg_and_falls_back_to_home() {
         let home = Some(PathBuf::from("/home/u"));
