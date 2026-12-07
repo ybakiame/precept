@@ -5,6 +5,8 @@ mod files;
 #[cfg(feature = "daemon-owner")]
 pub mod owner;
 mod profile;
+#[cfg(feature = "daemon-owner")]
+pub mod upgrade_v06;
 mod writer;
 pub use command::{Binding, Command, Expected, Receipt, RecordVersion, Request, Scope};
 pub use profile::Profile;

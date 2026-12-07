@@ -98,6 +98,12 @@ impl Profiles {
     }
     pub fn read(&self) -> Result<(SqliteStore, Roots)> {
         let s = self.state.lock().unwrap();
+        if matches!(
+            s.upgrade,
+            Some(precept_core::operator::UpgradeStatus::Upgrading { .. })
+        ) {
+            return Err(Error::Busy);
+        }
         let selected = s.selected.as_ref().ok_or(Error::Unavailable)?;
         Ok((selected.reader().map_err(storage_error)?, s.roots.clone()))
     }
@@ -105,20 +111,26 @@ impl Profiles {
         self.state.lock().unwrap().selected.is_some()
     }
     pub(super) fn info(&self, s: &State) -> Result<Value> {
-        let Some(selected) = &s.selected else {
-            return Ok(json!({
+        let mut reply = match &s.selected {
+            None => json!({
                 "selected":false,
                 "path":self.profile_path,
                 "failure":s.profile_failure,
-            }));
+            }),
+            Some(selected) => {
+                let binding = selected
+                    .reader()
+                    .map_err(storage_error)?
+                    .metadata()
+                    .map_err(|_| Error::Unavailable)?
+                    .binding;
+                json!({"selected":true,"path":selected.path(),"binding":binding})
+            }
         };
-        let binding = selected
-            .reader()
-            .map_err(storage_error)?
-            .metadata()
-            .map_err(|_| Error::Unavailable)?
-            .binding;
-        Ok(json!({"selected":true,"path":selected.path(),"binding":binding}))
+        if let Some(upgrade) = &s.upgrade {
+            reply["upgrade"] = serde_json::to_value(upgrade).map_err(|_| Error::Unavailable)?;
+        }
+        Ok(reply)
     }
     /// The daemon stops (a service stop, an update): wait for admitted writes,
     /// then release the write owner.

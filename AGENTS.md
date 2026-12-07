@@ -42,10 +42,17 @@ contracts. Code/contract disagreements require explicit human resolution.
 
 - Rust is the only supported product runtime. Do not restore the retired Python
   runtime, validation dependency, compatibility shim or release path.
-- Each release line has exactly one fresh Rust-native Profile schema. Do not add
-  legacy readers, in-place migration, downgrade or fallback; moving data between
-  schemas goes only through the operator's versioned Profile export and import.
-  Legacy Python v1 and synthetic v2 remain unsupported historical formats.
+- Each release line has one current Rust-native Profile schema. The daemon
+  upgrades a Profile written by the immediately previous release line (and only
+  that one) into the current schema at startup; the original file is kept
+  unchanged as a backup beside the new one (never deleted or modified); the
+  upgrade is atomic (write and verify a new file, then switch); on any failure
+  the original stays in place untouched, the daemon runs without a Profile and
+  says why; the reader for the old schema lives in one module that the next
+  release line replaces with its own predecessor. Files of any other schema
+  (including legacy Python v1 and synthetic v2) are left untouched. Moving data
+  across non-adjacent schemas or machines still uses the operator's versioned
+  Profile export and import.
 - The native daemon is the only production write owner and the only caller of the
   private `precept-write` implementation. `precept-store` remains read-only.
 - UI, `precept`, MCP and agents never receive writable SQLite connections or raw
@@ -68,9 +75,15 @@ contracts. Code/contract disagreements require explicit human resolution.
   integration.
 - Each daemon serves one Profile: `profile.sqlite3` in its private state
   directory, or the path its `--profile` argument names. It creates that file
-  only when it is absent and selects it at every start. It never discovers,
-  adopts, migrates, resets, deletes or overwrites a Profile: a file it cannot
-  open as its own schema is left untouched and the daemon runs without a
+  only when it is absent and selects it at every start. When the file holds a
+  Profile written by the immediately previous release line, the daemon upgrades
+  it atomically at startup while keeping the original file unchanged as a
+  backup beside the new one; for a custom path remembered from the previous
+  release (`state/startup.json` in 0.6, or an operator-only `profile.upgrade_from`
+  request bound like other operator writes), the daemon reads the source
+  strictly read-only and creates its own Profile, leaving the source file
+  untouched where it was; no directory scanning anywhere. Files of any other
+  schema or unsafe files are left untouched and the daemon runs without a
   Profile, saying why. The daemon owns writes to its Profile for as long as it
   runs; no write token is persisted.
 - Projects live in daemon-private state and change only through operator

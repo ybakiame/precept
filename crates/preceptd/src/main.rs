@@ -480,12 +480,17 @@ async fn run(args: Args) -> precept_ipc::Result<()> {
         memory: Arc::new(memory::Memory::new()),
         evidence: Arc::new(evidence::Evidence::new()),
     };
-    // The daemon's Profile, created when absent.
-    {
+    // The daemon's Profile, upgraded from the immediately previous release line
+    // or created when absent.
+    let upgrade_plan = service.profiles.detect_startup_upgrade();
+    if upgrade_plan.is_none() {
         let service = service.clone();
         tokio::task::spawn_blocking(move || service.profiles.select_default())
             .await
             .map_err(|_| Error::Unavailable)?;
+    } else if let Some(plan) = upgrade_plan {
+        let service = service.clone();
+        tokio::task::spawn_blocking(move || service.profiles.run_startup_upgrade(plan, &service));
     }
     let slots = Arc::new(Semaphore::new(MAX_PEERS));
     let mut tasks = tokio::task::JoinSet::new();

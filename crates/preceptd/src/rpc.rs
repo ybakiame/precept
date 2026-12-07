@@ -155,6 +155,11 @@ impl Service {
             if !selected && access != Access::Operator {
                 return Err(Error::Unauthorized);
             }
+            let upgrade = if access == Access::Operator {
+                self.profiles.upgrade_status()
+            } else {
+                None
+            };
             let schema = if selected {
                 format!(
                     "{:?}",
@@ -164,12 +169,27 @@ impl Service {
                         .schema()
                         .map_err(|_| Error::Unavailable)?
                 )
+            } else if matches!(
+                upgrade,
+                Some(precept_core::operator::UpgradeStatus::Upgrading { .. })
+            ) {
+                "Upgrading".into()
             } else {
                 "Unselected".into()
             };
-            return Ok(
-                json!({"api_version":precept_ipc::API_VERSION,"service":"preceptd","version":env!("CARGO_PKG_VERSION"),"schema":schema,"ready":true,"profile_selected":selected,"worktree_fingerprint":"on-demand-acp-worktree-v1"}),
-            );
+            let mut reply = json!({
+                "api_version":precept_ipc::API_VERSION,
+                "service":"preceptd",
+                "version":env!("CARGO_PKG_VERSION"),
+                "schema":schema,
+                "ready":true,
+                "profile_selected":selected,
+                "worktree_fingerprint":"on-demand-acp-worktree-v1"
+            });
+            if let Some(status) = upgrade {
+                reply["upgrade"] = serde_json::to_value(status).map_err(|_| Error::Unavailable)?;
+            }
+            return Ok(reply);
         }
         // The agent activity log is the daemon's own memory: no Profile needed.
         if request.method == "activity.list" {

@@ -13,10 +13,24 @@ its `--endpoint` too. It supports Profile info, exact scoped Preference previews
 mutations. Use its command help for current syntax. The daemon serves one Profile,
 `profile.sqlite3` in its `--state-dir` unless `--profile PATH` names another: it
 creates the file when absent and selects it at start, holding its write owner for
-the rest of the run. A file it cannot open as its own schema is left untouched;
-the daemon then serves no Profile and `profile.info` reports `{selected:false,
-path, failure}` with `failure` one of `profile_incompatible`, `profile_unsafe`
-or `profile_refused`. Otherwise it reports `{selected:true, path, binding}`. The
+the rest of the run. When the file holds a Profile written by the immediately
+previous release line (0.6), the daemon upgrades it atomically at startup while
+keeping the original file unchanged as a backup (`<file>.0.6.bak`, never
+overwritten); when the default Profile is absent and `state/startup.json`
+remembers a 0.6 Profile path, the daemon reads that source strictly read-only,
+creates its own Profile and retires `startup.json`. Operator-only
+`profile.upgrade_from {path, binding?}` upgrades a remembered 0.6 path strictly
+read-only into the daemon's Profile (leaving the source untouched; replacing an
+empty freshly created Profile only when `binding` matches), and
+`profile.upgrade.retry` retries a failed startup upgrade. While a startup upgrade
+runs, Operator `daemon.health` and `profile.info` report `upgrade: {state:
+"upgrading", ...}`, then `{state: "completed", summary}` or `{state: "failed",
+reason, original_path}`, and CLI `precept` commands print an "upgrading data"
+line instead of failing. A file of any other schema (or one that fails safety
+checks) is left untouched; the daemon then serves no Profile and `profile.info`
+reports `{selected:false, path, failure}` with `failure` one of
+`profile_incompatible`, `profile_unsafe`, `profile_upgrade_failed` or
+`profile_refused`. Otherwise it reports `{selected:true, path, binding}`. The
 Operator credential sends both reads and writes. Every mutation names the
 binding `profile.info` reports (profile_id, generation, owner_epoch); the epoch
 advances on every daemon start, so a request prepared for another Profile or an

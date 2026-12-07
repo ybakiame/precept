@@ -27,16 +27,28 @@ separate design with its own threat model.
 
 ## Current controls
 
-- One Profile per daemon at a fixed private path, created only when absent and
-  never overwritten, discovered or repaired; strict complete v3
-  Schema/data validation and private owner/mode/DACL/path/file-identity checks.
+- One Profile per daemon at a fixed private path, created only when absent;
+  the daemon upgrades a Profile written by the immediately previous release line
+  into the current schema at startup, keeping the original file unchanged as a
+  backup beside the new one (never deleted or modified) and switching atomically
+  after writing and verifying the new file; on any failure the original stays in
+  place untouched, the daemon runs without a Profile and says why; the old-schema
+  reader lives in one module that the next release line replaces with its own
+  predecessor. Files of any other schema are left untouched, with strict complete
+  v3 schema/data validation and private owner/mode/DACL/path/file-identity checks.
+  For a custom path remembered from the previous release (`state/startup.json` in
+  0.6, or operator-only `profile.upgrade_from` / `profile.upgrade.retry` bound
+  like other operator writes), the daemon reads the source strictly read-only and
+  creates its own Profile, leaving the source file untouched; agents cannot
+  trigger upgrades and no directory scanning occurs.
 - Only the daemon writes through typed transactions, OS lease and epoch fencing.
   The write owner is held from Profile selection until the daemon stops, and a
   daemon stop drains admitted writes. Each start advances the owner epoch, and
   a mutation bound to an earlier epoch or another Profile is refused. Same-epoch receipts/CAS prevent silently changing or duplicating a request.
 - CLI/UI never receive writable SQLite or fall back to a retired runtime. A file
-  at the Profile path that is not this release's schema is left untouched and the
-  daemon runs without a Profile, reporting why. No write token exists or is persisted: the
+  at the Profile path that is neither this release's schema nor the immediately
+  previous release's schema is left untouched and the daemon runs without a
+  Profile, reporting why. No write token exists or is persisted: the
   local Operator credential, owner-only in the daemon's runtime directory, sends
   reads and writes alike. A same-user process that can read it could already
   read that directory, so a separate write credential protected nothing.
@@ -268,8 +280,8 @@ separate design with its own threat model.
   OS sandbox: identity is not cryptographic and can be reused after deletion,
   same-user processes can still race Git subprocesses and non-repository files,
   and a process with daemon-state access can rewrite identity.
-- No production activation, in-place migration/repair, automatic Profile-at-rest
-  encryption, full review/provenance, retention/recovery or release guarantee follows from this validation stage.
+- No production activation, automatic Profile-at-rest
+  encryption, full review/provenance, retention/recovery or release guarantee follows from this validation stage. Only the immediately previous release's Profile schema is upgraded automatically at startup; older schemas remain unsupported.
 
 Never persist secrets, raw transcripts or private identifiers in tracked fixtures.
 Source retirement does not delete real databases, local auth or runtime directories.

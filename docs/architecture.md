@@ -42,7 +42,7 @@ resolution.
 | `crates/precept-store` | Explicit-path, strict read-only access to fresh Rust-native Profile v3 | Writes, schema migration or legacy compatibility |
 | `crates/precept-ipc`, `preceptd` | Local transport, peer/capability checks, scoped reads, project state, leases and daemon-owned writes | TCP listener or caller-selected wider scope |
 | `crates/precept-mcp` | Project-bound stdio bridge for context reads and permitted rule proposals, work sessions and memory | Direct Profile writes, operator decisions or caller-selected scope |
-| `crates/precept-write` | Private Profile v3 creation and typed transactions with lease/epoch fencing, CAS and receipts | Direct UI/CLI access, arbitrary existing-path writers or generic SQL |
+| `crates/precept-write` | Private Profile v3 creation, single-module predecessor startup upgrade and typed transactions with lease/epoch fencing, CAS and receipts | Direct UI/CLI access, arbitrary existing-path writers or generic SQL |
 | `crates/precept` | Native operator reads and typed writes through authenticated daemon IPC | Direct database access or a second writer |
 | `crates/precept-test-support` | Test-only temporary directories (root from `PRECEPT_TEST_TMPDIR`, refusing any `.git` ancestor) for both workspaces' tests | Anything a product binary links |
 | `apps/core`, `apps/client`, `apps/ui` | Pure operator state/presentation; native IPC and Windows→WSL2 bridge; NSH desktop surface | Direct database access, duplicate resolution logic or independent authority |
@@ -145,18 +145,30 @@ pre-tool gate remains an independent per-project switch.
 
 ## Profile and write ownership
 
-Only fresh Rust-native Profile v3 (`PRAGMA user_version=3`) is accepted. It is not
-compatible with the retired Python prototype's v1 or the historical synthetic v2.
-There are no legacy readers, in-place migrations, downgrades, repair paths or
-runtime fallbacks. Moving data between schemas uses only the operator's explicit,
-versioned Profile export and import; accepting the import confirms its
-previously confirmed rules in one transaction.
+Only fresh Rust-native Profile v3 (`PRAGMA user_version=3`) is served. The daemon
+upgrades a Profile written by the immediately previous release line (0.6,
+`user_version=1`) into the current schema at startup; the original file is kept
+unchanged as a backup beside the new one (never deleted or modified); the upgrade
+is atomic (write and verify a new file, then switch); on any failure the original
+stays in place untouched, the daemon runs without a Profile and says why; the
+reader for the old schema lives in one module (`crates/precept-write/src/upgrade_v06.rs`)
+that the next release line replaces with its own predecessor. Files of any other
+schema (including legacy Python v1 and synthetic v2) are left untouched. Moving
+data across non-adjacent schemas or machines still uses the operator's versioned
+Profile export and import; accepting the import confirms its previously confirmed
+rules in one transaction and registers projects whose roots still exist.
 
 The daemon creates its Profile only when the file is absent, never overwrites an
-existing one, and selects it at every start. A file that is not this release's
-schema, or fails a safety check, is left untouched; the daemon then serves no
-Profile and `profile.info` names the reason. Selecting the Profile takes its write owner for the rest of the run and advances the owner epoch;
-mutations bind the Profile id, generation and that epoch.
+existing current-schema file, and selects it at every start. When its default
+Profile path is absent and a previous-release custom path was remembered
+(`state/startup.json` in 0.6, or an operator-only `profile.upgrade_from` request
+bound like other operator writes), the daemon reads that source strictly read-only
+and creates its own Profile, leaving the source file untouched where it was; no
+directory scanning anywhere. A file that is neither this release's schema nor the
+immediately previous release's schema, or that fails a safety check, is left
+untouched; the daemon then serves no Profile and `profile.info` names the reason.
+Selecting the Profile takes its write owner for the rest of the run and advances
+the owner epoch; mutations bind the Profile id, generation and that epoch.
 
 Only the daemon links and invokes `precept-write`. The Operator capability sends
 reads and writes; agent capabilities never carry operator writes. Transactions use exact typed commands, expected

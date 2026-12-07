@@ -80,6 +80,58 @@ pub struct PreferencePreview {
     pub binding: Binding,
     pub record: PreferenceRecord,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpgradeStep {
+    Inspecting,
+    CopyingRules,
+    Verifying,
+    RegisteringProjects,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UnregisteredProject {
+    pub name: String,
+    pub reason: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpgradeSummary {
+    pub from_release: String,
+    pub completed_at: String,
+    pub confirmed_rules: u64,
+    pub disabled_rules: u64,
+    pub suggested_rules: u64,
+    pub deprecated_skipped: u64,
+    pub rejected_skipped: u64,
+    pub handoffs_skipped: u64,
+    pub projects_registered: Vec<String>,
+    pub projects_unregistered: Vec<UnregisteredProject>,
+    pub backup_path: String,
+    pub in_place: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
+pub enum UpgradeStatus {
+    Upgrading {
+        from_release: String,
+        step: UpgradeStep,
+        completed_steps: u8,
+        total_steps: u8,
+    },
+    Completed {
+        summary: UpgradeSummary,
+    },
+    Failed {
+        from_release: String,
+        reason: String,
+        original_path: String,
+    },
+}
+
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProfileInfo {
@@ -92,4 +144,7 @@ pub struct ProfileInfo {
     /// Why the daemon serves no Profile, as a fixed code.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<String>,
+    /// Previous-release startup upgrade progress, summary or failure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upgrade: Option<UpgradeStatus>,
 }

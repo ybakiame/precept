@@ -22,6 +22,8 @@ pub const MAX_PROJECTS: usize = 256;
 pub const MAX_BUILTINS: usize = 128;
 const MAX_FILE: u64 = 256 * 1024;
 pub const PROJECTS: &str = "projects.json";
+pub const UPGRADE_SUMMARY: &str = "upgrade-0.6.json";
+pub const LEGACY_STARTUP: &str = "startup.json";
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -115,6 +117,27 @@ pub fn valid_label(label: &str) -> bool {
 fn shared() -> bool {
     true
 }
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LegacyStartupFile {
+    format: u32,
+    profile: PathBuf,
+    #[serde(default)]
+    #[allow(dead_code)]
+    write_enabled: bool,
+    #[serde(default)]
+    profile_id: Option<String>,
+    #[serde(default)]
+    generation: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpgradeSummaryFile {
+    format: u32,
+    summary: precept_core::operator::UpgradeSummary,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ProjectsFile {
@@ -323,6 +346,70 @@ impl StateDir {
             PROJECTS,
             &serde_json::to_vec_pretty(&file).map_err(|_| Error::Unavailable)?,
         )
+    }
+
+    pub fn load_upgrade_summary(&self) -> Result<Option<precept_core::operator::UpgradeSummary>> {
+        let Some(text) = self.read(UPGRADE_SUMMARY)? else {
+            return Ok(None);
+        };
+        let file: UpgradeSummaryFile =
+            serde_json::from_str(&text).map_err(|_| Error::InvalidRequest)?;
+        if file.format != 1 {
+            return Err(Error::InvalidRequest);
+        }
+        Ok(Some(file.summary))
+    }
+
+    pub fn save_upgrade_summary(
+        &self,
+        summary: &precept_core::operator::UpgradeSummary,
+    ) -> Result<()> {
+        let file = UpgradeSummaryFile {
+            format: 1,
+            summary: summary.clone(),
+        };
+        self.write(
+            UPGRADE_SUMMARY,
+            &serde_json::to_vec_pretty(&file).map_err(|_| Error::Unavailable)?,
+        )
+    }
+
+    /// Reads 0.6's `startup.json` strictly read-only to learn a remembered
+    /// custom Profile path without altering or repairing the file.
+    pub fn load_legacy_startup(&self) -> Result<Option<PathBuf>> {
+        let Some(text) = self.read(LEGACY_STARTUP)? else {
+            return Ok(None);
+        };
+        let file: LegacyStartupFile =
+            serde_json::from_str(&text).map_err(|_| Error::InvalidRequest)?;
+        if file.format != 1 || !file.profile.is_absolute() {
+            return Err(Error::InvalidRequest);
+        }
+        let identity_valid = match (&file.profile_id, &file.generation) {
+            (Some(profile_id), Some(generation)) => [profile_id, generation].iter().all(|value| {
+                value.len() == 32
+                    && value
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            }),
+            (None, None) => true,
+            _ => false,
+        };
+        if !identity_valid {
+            return Err(Error::InvalidRequest);
+        }
+        Ok(Some(file.profile))
+    }
+
+    /// Retires 0.6's `startup.json` after its Profile has been upgraded into
+    /// the daemon's own Profile.
+    pub fn retire_legacy_startup(&self) -> Result<()> {
+        let path = self.dir.join(LEGACY_STARTUP);
+        match std::fs::remove_file(path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(_) => Err(Error::Unavailable),
+        }
     }
 }
 

@@ -14,7 +14,7 @@ pub use command::{
 };
 pub use record::{
     AgentConfirmation, AgentMaintainSwitch, PreferencePage, PreferencePreview, PreferenceRecord,
-    ProfileInfo,
+    ProfileInfo, UnregisteredProject, UpgradeStatus, UpgradeStep, UpgradeSummary,
 };
 pub use review::{
     Channel, DecisionAction, MAX_NOTE, PeerDemotion, ReviewCount, ReviewDecisionRecord,

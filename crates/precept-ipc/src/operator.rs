@@ -68,6 +68,8 @@ pub const PROJECT_WRITES: &[&str] = &[
     "project.remove",
     "project.builtins",
     "builtins.defaults",
+    "profile.upgrade_from",
+    "profile.upgrade.retry",
     "memories.forgotten.restore",
     "memories.forgotten.delete",
     "profile.sync.init",

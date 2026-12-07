@@ -73,7 +73,7 @@ pub(crate) fn check_file(path: &Path) -> Result<Identity> {
     no_links(path)?;
     check(path, false, true)
 }
-#[cfg(feature = "daemon-owner")]
+#[cfg_attr(not(feature = "daemon-owner"), allow(dead_code))]
 pub(crate) fn open_guard(path: &Path, write: bool) -> Result<File> {
     let expected = check_file(path)?;
     let mut options = fs::OpenOptions::new();
@@ -111,6 +111,7 @@ pub(crate) fn validate_name(path: &Path) -> Result<()> {
     let reserved_name = name_str;
     if ["daemon.lock", "daemon.sock", "operator.cap"].contains(&reserved_name)
         || reserved_name.starts_with(".precept-create-")
+        || reserved_name.starts_with(".precept-upgrade-")
         || reserved_name.ends_with("-wal")
         || reserved_name.ends_with("-shm")
         || reserved_name.ends_with("-journal")

@@ -5,6 +5,7 @@ mod handler;
 mod projects;
 mod selection;
 mod sync;
+mod upgrade;
 
 use crate::state::StateDir;
 use precept_core::repo_fs::{Repository, RootIdentity};
@@ -42,6 +43,10 @@ struct State {
     unavailable: Roots,
     /// Why the daemon's Profile was not selected at start, if it was not.
     profile_failure: Option<&'static str>,
+    /// Previous-release startup upgrade progress, summary or failure.
+    upgrade: Option<precept_core::operator::UpgradeStatus>,
+    /// Source plan retained when a startup upgrade fails so retry can resume it.
+    upgrade_source: Option<upgrade::UpgradePlan>,
     /// The operator's per-project switches (agents, suggestions, gate).
     switches: crate::state::Switches,
 }
@@ -60,11 +65,16 @@ pub trait Hooks {
     /// A project left the set: revoke its agent credential.
     fn removed(&self, name: &str);
 }
+#[cfg(test)]
+pub(crate) type UpgradeHook = Arc<dyn Fn(precept_core::operator::UpgradeStep) + Send + Sync>;
+
 pub struct Profiles {
     #[cfg(test)]
     pub(crate) before_begin: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     #[cfg(test)]
     pub(crate) before_add_admission: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    #[cfg(test)]
+    pub(crate) upgrade_hook: Mutex<Option<UpgradeHook>>,
     state: Mutex<State>,
     pub location: Location,
     runtime: PathBuf,
@@ -72,6 +82,7 @@ pub struct Profiles {
     state_dir: StateDir,
     /// The one Profile this daemon serves.
     profile_path: PathBuf,
+    profile_explicit: bool,
     sync_lock: Mutex<()>,
 }
 #[derive(Deserialize)]
@@ -155,6 +166,7 @@ impl Profiles {
     /// longer resolves to the same directory are kept as unavailable; a set
     /// that overlaps the runtime or itself refuses the start.
     pub fn new(location: Location, state_dir: StateDir, profile: Option<PathBuf>) -> Result<Self> {
+        let profile_explicit = profile.is_some();
         let profile_path = profile.unwrap_or_else(|| state_dir.path().join(DEFAULT_PROFILE));
         let runtime = if location.runtime_dir.exists() {
             location.runtime_dir.canonicalize()
@@ -171,6 +183,11 @@ impl Profiles {
         let mut projects = Roots::new();
         let mut unavailable = Roots::new();
         let (listed, identities, switches) = state_dir.load_projects()?;
+        let persisted_upgrade = state_dir
+            .load_upgrade_summary()
+            .ok()
+            .flatten()
+            .map(|summary| precept_core::operator::UpgradeStatus::Completed { summary });
         for (name, root) in listed {
             match identities.get(&name) {
                 Some(identity) => match Repository::open_expected(&root, identity) {
@@ -200,6 +217,8 @@ impl Profiles {
             before_begin: Mutex::new(None),
             #[cfg(test)]
             before_add_admission: Mutex::new(None),
+            #[cfg(test)]
+            upgrade_hook: Mutex::new(None),
             state: Mutex::new(State {
                 selected: None,
                 roots: Roots::new(),
@@ -209,6 +228,8 @@ impl Profiles {
                 identities,
                 unavailable,
                 profile_failure: None,
+                upgrade: persisted_upgrade,
+                upgrade_source: None,
                 switches,
             }),
             location,
@@ -216,6 +237,7 @@ impl Profiles {
             home,
             state_dir,
             profile_path,
+            profile_explicit,
             sync_lock: Mutex::new(()),
         };
         {

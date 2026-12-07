@@ -14,6 +14,22 @@ impl Profiles {
         evidence: &crate::evidence::Evidence,
     ) -> Result<Value> {
         let access = authority.access();
+        if self.is_upgrading() && method != "profile.info" {
+            if access != Access::Operator {
+                return Err(Error::Unauthorized);
+            }
+            return Err(Error::Busy);
+        }
+        if method == "profile.upgrade_from" {
+            return self.upgrade_from(authority, params, hooks);
+        }
+        if method == "profile.upgrade.retry" {
+            if access != Access::Operator {
+                return Err(Error::Unauthorized);
+            }
+            crate::decode::<crate::Empty>(params)?;
+            return self.retry_upgrade(authority, hooks);
+        }
         if method == "profile.mutate" {
             if access != Access::Operator {
                 return Err(Error::Unauthorized);
