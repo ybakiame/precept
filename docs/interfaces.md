@@ -502,6 +502,22 @@ This explicit versioned export/import moves preferences across non-adjacent
 Profile schemas or machines; the daemon automatically upgrades the immediately
 previous release line's Profile at startup.
 
+Before an in-app Desktop update replaces binaries, the Desktop requests
+operator-only `profile.export {}` from the running daemon. The daemon writes an
+owner-only `precept-profile-export` v3 JSON file (personal and served-project
+preferences and served projects) into its private state directory named
+`profile-export-<from_version>-<YYYYMMDDTHHMMSSZ>.json` (with `-<n>` if needed,
+never overwriting) and returns `{file, from_version, created_at, rules,
+projects}` without exposing absolute paths. On startup, operator-only
+`profile.export.pending {}` checks whether the selected Profile was upgraded or
+is empty and an older-version export with unimported rules exists in the state
+directory, returning `{export}` (or `{export: null}`). Operator-only
+`profile.export.import {file, binding, operation_id, selected_indexes}` verifies
+the Profile binding, registers eligible projects, confirms selected exported
+`confirmed` rules via `import_batch` (preserving `enabled: false`), suggests
+exported `suggested` rules, leaves the export file on disk, and returns
+`{file, confirmed, suggested, skipped, projects_registered, projects_skipped}`.
+
 ### Personal preference sync
 
 Personal sync moves only confirmed `global` preferences, including disabled

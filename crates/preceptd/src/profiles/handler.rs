@@ -30,6 +30,15 @@ impl Profiles {
             crate::decode::<crate::Empty>(params)?;
             return self.retry_upgrade(authority, hooks);
         }
+        if method == "profile.export" {
+            return self.export_profile(authority, params);
+        }
+        if method == "profile.export.pending" {
+            return self.pending_export(authority, params);
+        }
+        if method == "profile.export.import" {
+            return self.import_export(authority, params, hooks);
+        }
         if method == "profile.mutate" {
             if access != Access::Operator {
                 return Err(Error::Unauthorized);

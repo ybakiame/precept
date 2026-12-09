@@ -1,6 +1,7 @@
 //! Single-assignment selection and serialized daemon-owned write admission.
 
 mod agent;
+mod export;
 mod handler;
 mod projects;
 mod selection;

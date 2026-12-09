@@ -94,6 +94,16 @@ fn scoped<'a>(store: &SqliteStore, scope: &'a Scope) -> Result<(&'static str, Op
     }
 }
 impl SqliteStore {
+    /// Total number of stored preference rows across all scopes and statuses.
+    pub fn preference_count(&self) -> Result<u64> {
+        self.snapshot(|_| {
+            let count: i64 = self
+                .db
+                .query_row("SELECT COUNT(*) FROM preferences", [], |row| row.get(0))
+                .map_err(|_| Error::ReadFailed)?;
+            u64::try_from(count).map_err(|_| Error::InvalidRecord)
+        })
+    }
     pub fn operator_preferences(&self, scope: &Scope, after_id: i64) -> Result<PreferencePage> {
         if after_id < 0 {
             return Err(Error::InvalidRecord);

@@ -1,5 +1,6 @@
 //! Data-only Profile operator DTOs. No authorization, storage or writer implementation.
 mod command;
+pub mod export;
 mod record;
 mod review;
 mod rule;

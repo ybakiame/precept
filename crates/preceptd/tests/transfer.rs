@@ -876,3 +876,319 @@ fn export_then_import_registers_projects_whose_roots_exist_and_lists_missing_one
     assert_eq!(imported_rules[0]["key"], "repo-rule");
     assert_eq!(imported_rules[0]["status"], "confirmed");
 }
+
+#[test]
+fn profile_export_writes_private_versioned_file_never_overwrites_and_cli_imports_it() {
+    let f = Fixture::created();
+    let b = f.daemon.binding();
+    f.register(&b, "alpha");
+
+    let (gid, gdigest) = suggest(&f, &b, "g1", Scope::Global, "global-preupdate");
+    f.daemon
+        .mutate(
+            &b,
+            "g1-confirm",
+            Command::ConfirmPreference {
+                id: gid,
+                scope: Scope::Global,
+                proposal_digest: gdigest,
+                channel: Channel::Desktop,
+                expected: Expected::Revision(1),
+                note: None,
+            },
+        )
+        .unwrap();
+    let alpha_scope = Scope::Project {
+        name: "alpha".into(),
+    };
+    let (pid, pdigest) = suggest(&f, &b, "p1", alpha_scope.clone(), "alpha-preupdate");
+    f.daemon
+        .mutate(
+            &b,
+            "p1-confirm",
+            Command::ConfirmPreference {
+                id: pid,
+                scope: alpha_scope,
+                proposal_digest: pdigest,
+                channel: Channel::Desktop,
+                expected: Expected::Revision(1),
+                note: None,
+            },
+        )
+        .unwrap();
+
+    // Agent capability must never export or import Profile exports.
+    let agent_cap = f.daemon.credential("agent-alpha.cap");
+    for (method, params) in [
+        ("profile.export", json!({})),
+        ("profile.export.pending", json!({})),
+        (
+            "profile.export.import",
+            json!({
+                "file": "profile-export-0.6.0-20261209T120000Z.json",
+                "binding": b,
+                "operation_id": "agent-nope",
+                "selected_indexes": [0],
+            }),
+        ),
+    ] {
+        assert_eq!(
+            f.daemon.call(&agent_cap, method, params).unwrap_err(),
+            precept_ipc::Error::Unauthorized
+        );
+    }
+
+    let first = f.daemon.control("profile.export", json!({})).unwrap();
+    let second = f.daemon.control("profile.export", json!({})).unwrap();
+    let file1 = first["file"].as_str().unwrap();
+    let file2 = second["file"].as_str().unwrap();
+    assert_ne!(file1, file2, "second export must never overwrite the first");
+    assert_eq!(first["from_version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(first["rules"], 2);
+    assert_eq!(first["projects"], 1);
+
+    let state_dir = f.temp.path().join("daemon-state");
+    let path1 = state_dir.join(file1);
+    let path2 = state_dir.join(file2);
+    assert!(path1.is_file());
+    assert!(path2.is_file());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for path in [&path1, &path2] {
+            let mode = fs::metadata(path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+    }
+
+    let parsed1 = precept_core::operator::export::parse_export(&fs::read(&path1).unwrap()).unwrap();
+    assert_eq!(parsed1.preferences.len(), 2);
+    assert_eq!(parsed1.projects.len(), 1);
+    assert_eq!(parsed1.projects[0].name, "alpha");
+
+    // Existing CLI preflight accepts the daemon-written export file cleanly.
+    let (ok, preflight) = cli(
+        &f,
+        &["profile", "import", path1.to_str().unwrap(), "--preflight"],
+    );
+    assert!(ok, "{preflight}");
+    assert_eq!(preflight["source"]["format"], "precept-profile-export");
+    assert_eq!(preflight["preferences"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn pending_export_offer_visibility_and_import_confirms_and_registers_projects() {
+    let dst_temp = precept_test_support::Builder::new()
+        .prefix("precept-pending-export-")
+        .tempdir()
+        .unwrap();
+    let repo = dst_temp.path().join("repo-one");
+    fs::create_dir(&repo).unwrap();
+    let git_ok = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&repo)
+        .status()
+        .unwrap()
+        .success();
+    assert!(git_ok);
+    let canonical_repo = repo.canonicalize().unwrap();
+
+    let state_dir = dst_temp.path().join("daemon-state");
+    precept_ipc::transport::private_dir(&state_dir, true).unwrap();
+    private_bytes(
+        &state_dir.join("projects.json"),
+        br#"{"format":1,"projects":[]}"#,
+    );
+    let db = state_dir.join("profile.sqlite3");
+    let mut daemon = Daemon::relaunch(dst_temp.path(), "run-pending", Some(&db));
+    daemon.ready();
+
+    let payload = json!({
+        "format": "precept-profile-export",
+        "version": 3,
+        "projects": [
+            { "name": "repo-one", "root": canonical_repo },
+            { "name": "missing-two", "root": dst_temp.path().join("missing-two") }
+        ],
+        "preferences": [
+            {
+                "scope": { "kind": "global" },
+                "key": "personal-confirmed",
+                "value": "Always write tests.",
+                "tags": ["testing"],
+                "origin": "operator",
+                "status": "confirmed",
+                "enabled": true
+            },
+            {
+                "scope": { "kind": "project", "name": "repo-one" },
+                "key": "repo-disabled",
+                "value": "Keep disabled flag.",
+                "tags": ["style"],
+                "origin": "operator",
+                "status": "confirmed",
+                "enabled": false
+            },
+            {
+                "scope": { "kind": "global" },
+                "key": "personal-suggested",
+                "value": "Suggested item.",
+                "tags": ["review"],
+                "origin": "agent",
+                "status": "suggested",
+                "enabled": true
+            }
+        ]
+    });
+    let payload_bytes = serde_json::to_vec_pretty(&payload).unwrap();
+
+    // Same-version or newer-version exports are not offered.
+    let same_name = format!(
+        "profile-export-{}-20261209T120000Z.json",
+        env!("CARGO_PKG_VERSION")
+    );
+    private_bytes(&state_dir.join(&same_name), &payload_bytes);
+    private_bytes(
+        &state_dir.join("profile-export-9.9.9-20261209T120001Z.json"),
+        &payload_bytes,
+    );
+    assert_eq!(
+        daemon.control("profile.export.pending", json!({})).unwrap()["export"],
+        Value::Null
+    );
+
+    // An older-version export is offered when the Profile is empty.
+    let older_name = "profile-export-0.6.0-20261209T120002Z.json";
+    let older_path = state_dir.join(older_name);
+    private_bytes(&older_path, &payload_bytes);
+
+    let pending = daemon.control("profile.export.pending", json!({})).unwrap();
+    let offer = &pending["export"];
+    assert_eq!(offer["file"], older_name);
+    assert_eq!(offer["from_version"], "0.6.0");
+    assert_eq!(offer["total_importable"], 3);
+    assert_eq!(offer["projects"][0]["name"], "repo-one");
+    assert_eq!(offer["projects"][0]["action"], "add");
+    assert_eq!(offer["projects"][1]["name"], "missing-two");
+    assert_eq!(offer["projects"][1]["action"], "skip");
+
+    // Path traversal and wrong binding are refused.
+    let b = daemon.binding();
+    assert_eq!(
+        daemon
+            .control(
+                "profile.export.import",
+                json!({
+                    "file": "../escape.json",
+                    "binding": b,
+                    "operation_id": "bad-path",
+                    "selected_indexes": [0],
+                }),
+            )
+            .unwrap_err(),
+        precept_ipc::Error::InvalidRequest
+    );
+    let mut wrong_binding = b.clone();
+    wrong_binding.owner_epoch += 99;
+    assert_eq!(
+        daemon
+            .control(
+                "profile.export.import",
+                json!({
+                    "file": older_name,
+                    "binding": wrong_binding,
+                    "operation_id": "bad-binding",
+                    "selected_indexes": [0],
+                }),
+            )
+            .unwrap_err(),
+        precept_ipc::Error::Unauthorized
+    );
+
+    // Importing confirms confirmed rules, keeps disabled flags, registers projects,
+    // and never deletes the export file.
+    let receipt = daemon
+        .control(
+            "profile.export.import",
+            json!({
+                "file": older_name,
+                "binding": b,
+                "operation_id": "import-offer",
+                "selected_indexes": [0, 1, 2],
+            }),
+        )
+        .unwrap();
+    assert_eq!(receipt["file"], older_name);
+    assert_eq!(receipt["confirmed"], 2);
+    assert_eq!(receipt["suggested"], 1);
+    assert_eq!(receipt["skipped"], 0);
+    assert_eq!(receipt["projects_registered"], json!(["repo-one"]));
+    assert_eq!(receipt["projects_skipped"][0]["name"], "missing-two");
+    assert!(older_path.is_file(), "export file must never be deleted");
+
+    let global_rows = daemon
+        .control(
+            "profile.preferences.list",
+            json!({"scope":{"kind":"global"},"after_id":0}),
+        )
+        .unwrap();
+    let global_records = global_rows["records"].as_array().unwrap();
+    assert_eq!(global_records.len(), 2);
+    assert_eq!(global_records[0]["key"], "personal-confirmed");
+    assert_eq!(global_records[0]["status"], "confirmed");
+    assert_eq!(global_records[1]["key"], "personal-suggested");
+    assert_eq!(global_records[1]["status"], "suggested");
+
+    let project_rows = daemon
+        .control(
+            "profile.preferences.list",
+            json!({"scope":{"kind":"project","name":"repo-one"},"after_id":0}),
+        )
+        .unwrap();
+    let project_records = project_rows["records"].as_array().unwrap();
+    assert_eq!(project_records.len(), 1);
+    assert_eq!(project_records[0]["key"], "repo-disabled");
+    assert_eq!(project_records[0]["status"], "confirmed");
+    assert_eq!(project_records[0]["enabled"], false);
+
+    // Now that the Profile is non-empty (and not upgraded), another older export
+    // with an unimported rule is NOT offered.
+    let extra_payload = json!({
+        "format": "precept-profile-export",
+        "version": 3,
+        "preferences": [{
+            "scope": { "kind": "global" },
+            "key": "extra-rule",
+            "value": "Extra rule.",
+            "tags": ["style"],
+            "origin": "operator",
+            "status": "confirmed"
+        }]
+    });
+    private_bytes(
+        &state_dir.join("profile-export-0.6.1-20261209T120003Z.json"),
+        &serde_json::to_vec_pretty(&extra_payload).unwrap(),
+    );
+    assert_eq!(
+        daemon.control("profile.export.pending", json!({})).unwrap()["export"],
+        Value::Null
+    );
+
+    // When an upgrade summary exists (upgraded Profile), the unimported older-version
+    // export IS offered.
+    private_bytes(
+        &state_dir.join("upgrade-0.6.json"),
+        br#"{"format":1,"summary":{"from_release":"0.6","completed_at":"2026-12-09T12:00:00Z","confirmed_rules":1,"disabled_rules":0,"suggested_rules":0,"deprecated_skipped":0,"rejected_skipped":0,"handoffs_skipped":0,"projects_registered":[],"projects_unregistered":[],"backup_path":"/tmp/bak","in_place":true}}"#,
+    );
+    daemon.kill();
+    let mut upgraded_daemon = Daemon::relaunch(dst_temp.path(), "run-upgraded", Some(&db));
+    upgraded_daemon.ready();
+    let upgraded_pending = upgraded_daemon
+        .control("profile.export.pending", json!({}))
+        .unwrap();
+    assert_eq!(
+        upgraded_pending["export"]["file"],
+        "profile-export-0.6.1-20261209T120003Z.json"
+    );
+    assert_eq!(upgraded_pending["export"]["total_importable"], 1);
+}
