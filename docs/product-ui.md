@@ -179,7 +179,17 @@ Settings includes **Software updates** for a managed Windows installation (per-u
 installation. Checking is always an explicit action; startup never checks or installs
 automatically. The fixed GitHub source and Ed25519 public key are compiled into the
 app. An available update is downloaded with progress, checked for size and SHA-256,
-then offered as **Install and restart**. Unknown or linked files in the installation
+then offered as **Install and restart**. Before replacing the binaries, the Desktop
+asks the connected daemon to write a versioned, owner-only `precept-profile-export`
+v3 file (`profile-export-<from_version>-<YYYYMMDDTHHMMSSZ>.json`, never
+overwriting) into the daemon's state directory; if the export fails, the update does
+not proceed and says why. On the first start of a newer release, when such an
+older-version export exists with unimported rules and the connected Profile was
+upgraded or is empty, the Dashboard offers **Import N rules from \<version\>**
+with the import preview (accepting confirms exported confirmed rules and registers
+eligible projects; **Not now** keeps the file and saves the dismissal in
+`settings.toml` so it is not offered again; export files are never deleted
+automatically). Unknown or linked files in the installation
 refuse self-update (top-level Inno Setup uninstaller files are recognized on Windows);
 configuration, runtime state and the WSL daemon are not replaced. Development runs,
 system packages (`.deb`, pacman) and macOS previews report self-update as

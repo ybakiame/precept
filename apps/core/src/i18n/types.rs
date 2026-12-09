@@ -441,4 +441,14 @@ msg_keys! {
     // Launch guide & Dashboard first-project card
     LaunchGuideDontShowAgain, DashboardFirstProjectTitle, DashboardFirstProjectBody,
     DashboardAddFirstProject, DashboardOpenLaunchGuide,
+    // Pre-update Profile export & first-start import offer
+    UpdateFailedExportUnavailable, UpdateFailedExportUnauthorized, UpdateFailedExportBusy,
+    UpdateFailedExportFailed,
+    UpdateExportOfferTitle, UpdateExportOfferBody, UpdateExportOfferActionOne,
+    UpdateExportOfferActionMany, UpdateExportNotNow,
+    UpdateExportDialogTitle, UpdateExportDialogBody, UpdateExportProjectsHeading,
+    UpdateExportProjectRegister, UpdateExportProjectSkipped,
+    UpdateExportConfirmOne, UpdateExportConfirmMany,
+    UpdateExportRuleConfirmed, UpdateExportRuleSuggested,
+    UpdateExportDone, UpdateExportError, UpdateExportScopeProject,
 }

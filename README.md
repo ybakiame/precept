@@ -103,8 +103,11 @@ Desktop's own version.
   Start menu shortcut, optionally adds `bin\` to your user `PATH`, and registers
   an entry in **Installed apps**. Requires the Microsoft Visual C++ v14
   Redistributable (x64); current binaries are unsigned, so SmartScreen may warn.
-  In-app **Software updates** replaces the managed files while keeping the
-  uninstaller intact and updating the installed version. Uninstalling removes
+  In-app **Software updates** exports your Profile to the daemon's state directory
+  before replacing managed files (stopping with the reason if export fails), keeps
+  the uninstaller intact, updates the installed version, and on the first start of a
+  newer release offers to import unimported rules from that export when the Profile
+  is empty or upgraded (exports are never deleted automatically). Uninstalling removes
   only Precept-owned files, the Start menu shortcut, notification/startup keys
   and the user `PATH` entry; `%LOCALAPPDATA%\precept` (your Profile, config and
   state) is never removed.

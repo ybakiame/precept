@@ -6,6 +6,7 @@ data between schemas with the versioned Profile export and import.
 
 ## 0.7.1
 
+- **Automatic Profile export before in-app updates.** Before **Settings → Software updates** replaces managed binaries, Precept exports your Profile to an owner-only file in the daemon's state directory (never overwriting, refusing the update with the reason if export fails). On the new release's first start, if the Profile is empty or was upgraded and unimported rules exist in an older-version export, the Dashboard offers **Import N rules from \<version\>** with a preview (confirming rules and registering eligible projects on accept, or keeping the file on **Not now** without offering it again).
 - **Agents page switches no longer fail twice after an external file edit.** Integration status reads carry sequence checks so out-of-order replies cannot overwrite newer digests or clear busy state prematurely.
 
 ## 0.7.0

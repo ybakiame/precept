@@ -31,6 +31,9 @@ pub struct Settings {
     /// `completed_at` of a 0.6 upgrade summary that the operator dismissed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub upgrade_summary_dismissed: Option<String>,
+    /// Pre-update export filename imported or dismissed with "Not now".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_export_dismissed: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,6 +112,7 @@ impl Settings {
             tag_colors: m.tag_colors.clone(),
             launch_guide_dismissed: m.launch_guide_dismissed,
             upgrade_summary_dismissed: m.upgrade_summary_dismissed.clone(),
+            update_export_dismissed: m.update_export_dismissed.clone(),
         }
     }
 
@@ -156,6 +160,11 @@ impl Settings {
         m.tag_colors = crate::tag_colors::sanitize(self.tag_colors.clone());
         m.launch_guide_dismissed = self.launch_guide_dismissed;
         m.upgrade_summary_dismissed = self.upgrade_summary_dismissed.clone();
+        m.update_export_dismissed = self
+            .update_export_dismissed
+            .as_deref()
+            .filter(|name| precept_core::operator::export::parse_export_filename(name).is_some())
+            .map(str::to_owned);
     }
 }
 
@@ -174,6 +183,7 @@ mod tests {
         m.set_tag_color("git", "oklch(60% 0.2 30)");
         m.launch_guide_dismissed = true;
         m.upgrade_summary_dismissed = Some("1700000000000".into());
+        m.update_export_dismissed = Some("profile-export-0.7.0-20261209T120000Z.json".into());
         m.custom_theme = CustomTheme {
             accent: 0xd0457a,
             background: 0x10141c,
@@ -196,6 +206,10 @@ mod tests {
         assert_eq!(
             fresh.upgrade_summary_dismissed.as_deref(),
             Some("1700000000000")
+        );
+        assert_eq!(
+            fresh.update_export_dismissed.as_deref(),
+            Some("profile-export-0.7.0-20261209T120000Z.json")
         );
         assert_eq!(fresh.custom_theme, m.custom_theme);
         assert_eq!(fresh.material, Material::MicaAlt);
@@ -224,10 +238,12 @@ mod tests {
         s.shortcuts.insert("nope".into(), "mod+x".into());
         s.appearance.material = Some("glass".into());
         s.appearance.opacity = Some(3);
+        s.update_export_dismissed = Some("../bad.json".into());
         let mut m = Model::loading();
         let theme = m.theme;
         s.apply(&mut m, Explicit::default());
         assert_eq!(m.theme, theme);
+        assert_eq!(m.update_export_dismissed, None);
         assert!(m.keymap.overrides().is_empty());
         assert_eq!(m.material, Material::Solid);
         assert_eq!(m.opacity, crate::appearance::opacity::MIN);

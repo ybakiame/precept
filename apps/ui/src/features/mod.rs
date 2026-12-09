@@ -91,6 +91,7 @@ enum PageKey {
             Option<String>,
         ),
         onboarding: (bool, precept_ui_core::OnboardingStep),
+        update_export_offer: Option<(String, String, usize)>,
         agents_levels: Box<AgentLevelsKey>,
         status: StatusKey,
     },
@@ -172,6 +173,9 @@ pub(crate) fn section_page(model: Signal<Model>) -> impl IntoElement {
                     m.sessions.error.clone(),
                 ),
                 onboarding: (m.onboarding_open, m.onboarding_step),
+                update_export_offer: m
+                    .update_export_offer()
+                    .map(|e| (e.file.clone(), e.from_version.clone(), e.importable_count())),
                 agents_levels: Box::new(AgentLevelsKey {
                     project: m.agents.project.clone(),
                     hooks: m.agents.hooks.clone(),
@@ -236,6 +240,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
             && matches!(current.phase, Phase::Empty | Phase::Unavailable)
         {
             return body
+                .child(updates::offer_card(model))
                 .child(first_project_card(model))
                 .child(attention_section(model))
                 .child(daemon(model));

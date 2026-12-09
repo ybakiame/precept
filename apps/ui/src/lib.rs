@@ -334,6 +334,13 @@ fn console(model: Signal<Model>) -> impl IntoElement {
                 model.update(|m| m.memory.delete_batch_open = false);
                 return;
             }
+            if model.with(|m| m.update_export_open) {
+                model.update(|m| {
+                    m.update_export_open = false;
+                    m.update_export_error = None;
+                });
+                return;
+            }
             if model.with(|m| !m.builtin_recommend_preview.is_empty()) {
                 model.update(|m| m.builtin_recommend_preview.clear());
                 return;

@@ -392,6 +392,26 @@ fn missing_unix_endpoint(location: &Location) -> bool {
         && std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
 }
 
+/// Returns true after a guarded IPC refusal when the local daemon runtime dir,
+/// capability file, or Unix socket is absent (not started or cleanly shut down).
+pub(crate) fn daemon_absent(location: &Location) -> bool {
+    if std::fs::symlink_metadata(&location.runtime_dir)
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    {
+        return true;
+    }
+    if let Ok(path) = location.credential_path(None)
+        && std::fs::symlink_metadata(&path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    {
+        return true;
+    }
+    #[cfg(unix)]
+    if missing_unix_endpoint(location) {
+        return true;
+    }
+    false
+}
+
 async fn fetch(location: &Location, selected: Option<&str>) -> precept_ipc::Result<Snapshot> {
     use precept_ipc::Error;
     use serde_json::json;

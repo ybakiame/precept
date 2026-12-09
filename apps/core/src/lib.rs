@@ -466,6 +466,20 @@ pub struct Model {
     pub upgrade_failure_dismissed: bool,
     /// Whether a `profile.upgrade.retry` call is currently running.
     pub upgrade_retrying: bool,
+    /// Pre-update export offered on startup (`profile.export.pending`).
+    pub update_export: Option<precept_core::operator::export::PendingExport>,
+    /// Selected `file_index` values in the pre-update export import preview.
+    pub update_export_picked: Vec<usize>,
+    /// Whether the pre-update export import preview dialog is open.
+    pub update_export_open: bool,
+    /// Whether `profile.export.import` is currently running.
+    pub update_export_busy: bool,
+    /// Fixed error code from `profile.export.import`.
+    pub update_export_error: Option<String>,
+    /// Read sequence for `profile.export.pending`.
+    pub update_export_read: u64,
+    /// Export filename imported or dismissed with "Not now" (saved in `settings.toml`).
+    pub update_export_dismissed: Option<String>,
     /// Suggestions waiting in the personal scope plus the selected project's,
     /// as last counted by the daemon. `None`: not counted (or the daemon could
     /// not say), which is never shown as zero.

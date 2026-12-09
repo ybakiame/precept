@@ -24,6 +24,14 @@ pub enum UpdateError {
     UnsafeInstallation,
     /// The release offers another version than this Desktop's.
     VersionMismatch,
+    /// Pre-update Profile export failed because the daemon/Profile was unavailable.
+    ExportUnavailable,
+    /// Pre-update Profile export was refused (missing or invalid operator capability).
+    ExportUnauthorized,
+    /// Pre-update Profile export was refused because the daemon is busy (e.g. upgrading).
+    ExportBusy,
+    /// Pre-update Profile export failed during export write or response validation.
+    ExportFailed,
 }
 
 #[derive(Debug, Clone)]
@@ -581,11 +589,48 @@ fn installation_at(executable: &Path) -> Result<nsh_updater::install::Installati
     Ok(installation)
 }
 
-pub fn install(update: &DownloadedUpdate) -> Result<(), UpdateError> {
+/// Asks the running daemon to write a versioned Profile export into its private
+/// state directory before an in-app update replaces binaries.
+pub fn export_before_update(
+    inputs: &crate::native::Inputs,
+) -> Result<precept_core::operator::export::ExportReceipt, UpdateError> {
+    let reply = inputs
+        .project_call("profile.export", serde_json::json!({}))
+        .map_err(|code| match code {
+            "Unauthorized" => {
+                if inputs.wsl_distribution.is_none()
+                    && let (Some(runtime_dir), Some(endpoint)) =
+                        (&inputs.runtime_dir, &inputs.endpoint)
+                {
+                    let location = precept_ipc::Location {
+                        runtime_dir: runtime_dir.clone(),
+                        endpoint: endpoint.clone(),
+                    };
+                    if crate::native::daemon_absent(&location) {
+                        return UpdateError::ExportUnavailable;
+                    }
+                }
+                UpdateError::ExportUnauthorized
+            }
+            "Busy" => UpdateError::ExportBusy,
+            "Unavailable" => UpdateError::ExportUnavailable,
+            _ => UpdateError::ExportFailed,
+        })?;
+    serde_json::from_value(reply).map_err(|_| UpdateError::ExportFailed)
+}
+
+fn install_into<F>(
+    update: &DownloadedUpdate,
+    executable: &Path,
+    export_profile: F,
+) -> Result<(), UpdateError>
+where
+    F: FnOnce() -> Result<(), UpdateError>,
+{
     verify_archive(&update.archive, &update.sha256, update.size)
         .map_err(|_| UpdateError::Install)?;
-    let executable = std::env::current_exe().map_err(|_| UpdateError::Unavailable)?;
-    let installation = installation_at(&executable)?;
+    let installation = installation_at(executable)?;
+    export_profile()?;
     installation
         .install(&update.archive)
         .map_err(|_| UpdateError::Install)?;
@@ -595,6 +640,16 @@ pub fn install(update: &DownloadedUpdate) -> Result<(), UpdateError> {
     }
     let _ = fs::remove_file(&update.archive);
     Ok(())
+}
+
+pub fn install(
+    update: &DownloadedUpdate,
+    inputs: &crate::native::Inputs,
+) -> Result<(), UpdateError> {
+    let executable = std::env::current_exe().map_err(|_| UpdateError::Unavailable)?;
+    install_into(update, &executable, || {
+        export_before_update(inputs).map(|_| ())
+    })
 }
 
 #[cfg(test)]
@@ -939,6 +994,101 @@ mod tests {
         assert!(
             musl.url
                 .ends_with("/precept-0.8.0-linux-x86_64-musl.tar.gz")
+        );
+    }
+
+    fn make_managed_archive(
+        directory: &Path,
+        desktop_bytes: &[u8],
+    ) -> (PathBuf, PathBuf, DownloadedUpdate) {
+        let desktop = if cfg!(windows) {
+            "precept-desktop.exe"
+        } else {
+            "precept-desktop"
+        };
+        let make_root = |root: &Path, payload: &[u8]| {
+            fs::create_dir_all(root.join("bin")).unwrap();
+            fs::create_dir_all(root.join("runtime")).unwrap();
+            fs::write(root.join("bin").join(desktop), payload).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(
+                    root.join("bin").join(desktop),
+                    fs::Permissions::from_mode(0o755),
+                )
+                .unwrap();
+            }
+            fs::write(
+                root.join("runtime/manifest.json"),
+                format!(r#"{{"files":[{{"file":"bin/{desktop}"}}]}}"#),
+            )
+            .unwrap();
+        };
+        let installed = directory.join("installed/Precept");
+        let replacement_parent = directory.join("replacement");
+        let replacement = replacement_parent.join("Precept");
+        make_root(&installed, b"old");
+        make_root(&replacement, desktop_bytes);
+        let archive = directory.join("update.tar.gz");
+        let status = std::process::Command::new("tar")
+            .arg("-czf")
+            .arg(&archive)
+            .arg("-C")
+            .arg(&replacement_parent)
+            .arg("Precept")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let archive_bytes = fs::read(&archive).unwrap();
+        let sha256 = precept_core::pointer::digest(&archive_bytes);
+        let downloaded = DownloadedUpdate {
+            version: "0.7.1".into(),
+            archive: archive.clone(),
+            sha256,
+            size: Some(archive_bytes.len() as u64),
+        };
+        (installed.join("bin").join(desktop), archive, downloaded)
+    }
+
+    #[test]
+    fn install_exports_before_replacing_binaries() {
+        let directory = precept_test_support::tempdir().unwrap();
+        let (exe_path, archive, downloaded) = make_managed_archive(directory.path(), b"new");
+        let mut saw_old_during_export = false;
+        install_into(&downloaded, &exe_path, || {
+            saw_old_during_export = fs::read(&exe_path).unwrap() == b"old";
+            Ok(())
+        })
+        .unwrap();
+        assert!(
+            saw_old_during_export,
+            "export must execute before binaries are replaced"
+        );
+        assert_eq!(fs::read(&exe_path).unwrap(), b"new");
+        assert!(!archive.exists());
+    }
+
+    #[test]
+    fn install_refuses_update_when_export_fails() {
+        let directory = precept_test_support::tempdir().unwrap();
+        let (exe_path, archive, downloaded) = make_managed_archive(directory.path(), b"new");
+        let err = install_into(&downloaded, &exe_path, || {
+            Err(UpdateError::ExportUnavailable)
+        })
+        .unwrap_err();
+        assert_eq!(err, UpdateError::ExportUnavailable);
+        assert_eq!(
+            fs::read(&exe_path).unwrap(),
+            b"old",
+            "existing binaries must remain untouched when export fails"
+        );
+        assert!(archive.exists());
+
+        // Offline/unconfigured Inputs fails export_before_update cleanly.
+        assert_eq!(
+            export_before_update(&crate::native::Inputs::default()),
+            Err(UpdateError::ExportUnauthorized)
         );
     }
 }

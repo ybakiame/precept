@@ -47,6 +47,13 @@ impl Model {
             upgrade_summary_dismissed: None,
             upgrade_failure_dismissed: false,
             upgrade_retrying: false,
+            update_export: None,
+            update_export_picked: Vec::new(),
+            update_export_open: false,
+            update_export_busy: false,
+            update_export_error: None,
+            update_export_read: 0,
+            update_export_dismissed: None,
             review_count: None,
             review_count_personal: None,
             review_count_project: None,
@@ -261,6 +268,12 @@ impl Model {
         self.upgrade_summary_open = false;
         self.upgrade_failure_dismissed = false;
         self.upgrade_retrying = false;
+        self.update_export = None;
+        self.update_export_picked.clear();
+        self.update_export_open = false;
+        self.update_export_busy = false;
+        self.update_export_error = None;
+        self.update_export_read = self.update_export_read.wrapping_add(1);
         self.builtin_busy = false;
         self.builtin_error = None;
         self.builtin_recommend_preview.clear();
@@ -479,6 +492,71 @@ impl Model {
         self.decide_launch_guide();
     }
 
+    /// Pending older-version pre-update export that should currently be offered.
+    pub fn update_export_offer(&self) -> Option<&precept_core::operator::export::PendingExport> {
+        if !self.live
+            || !self.profile_info.as_ref().is_some_and(|i| i.selected)
+            || self.upgrade_in_progress()
+            || self.upgrade_failed_blocking()
+        {
+            return None;
+        }
+        let export = self.update_export.as_ref()?;
+        if export.importable_count() == 0
+            || self.update_export_dismissed.as_deref() == Some(export.file.as_str())
+        {
+            return None;
+        }
+        Some(export)
+    }
+
+    /// Stores the latest `profile.export.pending` result and picks all non-existing rules.
+    pub fn set_pending_export(
+        &mut self,
+        pending: Option<precept_core::operator::export::PendingExport>,
+    ) {
+        self.update_export_picked = pending
+            .as_ref()
+            .map(|export| {
+                export
+                    .rules
+                    .iter()
+                    .filter(|r| !r.exists)
+                    .map(|r| r.file_index)
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.update_export = pending;
+        self.update_export_error = None;
+        if self.update_export_offer().is_none() {
+            self.update_export_open = false;
+        }
+    }
+
+    /// Dismisses or finishes the pending pre-update export offer and records its
+    /// filename in Desktop settings so it is not offered again.
+    pub fn dismiss_update_export(&mut self) {
+        if let Some(export) = self.update_export.as_ref() {
+            self.update_export_dismissed = Some(export.file.clone());
+        }
+        self.update_export_open = false;
+        self.update_export_error = None;
+        self.decide_launch_guide();
+    }
+
+    /// Toggles selection of one rule in the pre-update export import preview.
+    pub fn toggle_update_export_rule(&mut self, file_index: usize) {
+        match self.update_export_picked.binary_search(&file_index) {
+            Ok(pos) => {
+                self.update_export_picked.remove(pos);
+            }
+            Err(pos) => {
+                self.update_export_picked.insert(pos, file_index);
+            }
+        }
+        self.update_export_error = None;
+    }
+
     /// Decides once whether to automatically open the launch guide after the
     /// first live project list loads (never flashing open before data arrives).
     pub fn decide_launch_guide(&mut self) {
@@ -489,6 +567,7 @@ impl Model {
             || self.upgrade_in_progress()
             || self.upgrade_failed_blocking()
             || self.upgrade_summary_open
+            || self.update_export_offer().is_some()
         {
             return;
         }

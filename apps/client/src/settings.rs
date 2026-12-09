@@ -191,6 +191,7 @@ mod tests {
             .into(),
             launch_guide_dismissed: true,
             upgrade_summary_dismissed: Some("1700000000000".into()),
+            update_export_dismissed: Some("profile-export-0.7.0-20261209T120000Z.json".into()),
         };
         save_settings_to(&dir, &settings).unwrap();
         let text = std::fs::read_to_string(dir.join(SETTINGS_FILE)).unwrap();

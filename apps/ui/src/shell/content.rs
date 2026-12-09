@@ -66,6 +66,7 @@ fn workspace_shell(model: Signal<Model>, filter_ref: ElementRef) -> impl IntoEle
     profile::watch(model);
     profile::watch_count(model);
     features::upgrade::watch(model);
+    features::updates::watch_pending_export(model);
     agents::watch(model);
     settings::watch(model);
     sessions::watch(model);
@@ -190,6 +191,7 @@ fn workspace_shell(model: Signal<Model>, filter_ref: ElementRef) -> impl IntoEle
                                 .child(agents::pointer_dialog(model))
                                 .child(agents::exclude_dialog(model))
                                 .child(features::upgrade::summary_dialog(model))
+                                .child(features::updates::import_preview_dialog(model))
                                 .child(
                                     scroll()
                                         .flex_1()

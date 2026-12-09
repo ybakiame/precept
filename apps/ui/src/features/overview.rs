@@ -674,6 +674,7 @@ pub(crate) fn dashboard(model: Signal<Model>) -> impl IntoElement {
         .max_w(px(scale::layout::CONTENT_WIDE))
         .flex_shrink_0()
         .gap_7()
+        .child(super::updates::offer_card(model))
         .child(attention_section(model))
         .child(context_strip_section(model, p))
         .child(columns)
