@@ -262,6 +262,85 @@ impl AgentsPage {
             (false, false) => Level::None,
         })
     }
+
+    /// Advances the `integration.hooks` read sequence and returns it.
+    pub fn next_hooks_read(&mut self) -> u64 {
+        self.hooks_read = self.hooks_read.wrapping_add(1);
+        self.hooks_read
+    }
+
+    /// Advances the `integration.mcp` read sequence and returns it.
+    pub fn next_mcp_read(&mut self) -> u64 {
+        self.mcp_read = self.mcp_read.wrapping_add(1);
+        self.mcp_read
+    }
+
+    /// Applies an `integration.hooks` reply only if it matches the latest epoch,
+    /// read sequence, and active Agents project.
+    pub fn complete_hooks(
+        &mut self,
+        current_epoch: u64,
+        req_epoch: u64,
+        req_read: u64,
+        project: &str,
+        result: Result<Hooks, &'static str>,
+    ) -> bool {
+        if current_epoch != req_epoch
+            || self.hooks_read != req_read
+            || self.project.as_deref() != Some(project)
+        {
+            return false;
+        }
+        self.hook_busy = None;
+        match result {
+            Ok(h) => {
+                self.hooks = Some(h);
+                if self.mcp.is_some() {
+                    self.levels_key = Some((current_epoch, project.to_owned()));
+                }
+            }
+            Err(code) => {
+                self.hooks = None;
+                self.levels_key = None;
+                self.hooks_error = Some(code.into());
+            }
+        }
+        true
+    }
+
+    /// Applies an `integration.mcp` reply only if it matches the latest epoch,
+    /// read sequence, and active Agents project.
+    pub fn complete_mcp(
+        &mut self,
+        current_epoch: u64,
+        req_epoch: u64,
+        req_read: u64,
+        project: &str,
+        result: Result<McpEntries, &'static str>,
+    ) -> bool {
+        if current_epoch != req_epoch
+            || self.mcp_read != req_read
+            || self.project.as_deref() != Some(project)
+        {
+            return false;
+        }
+        self.mcp_busy = None;
+        match result {
+            Ok(e) => {
+                self.mcp = Some(e);
+                self.mcp_error = None;
+                if self.hooks.is_some() {
+                    self.levels_key = Some((current_epoch, project.to_owned()));
+                }
+            }
+            Err(code) => {
+                self.mcp = None;
+                self.levels_key = None;
+                self.mcp_error = Some(code.into());
+            }
+        }
+        true
+    }
 }
 
 /// The Agents page state.
@@ -274,12 +353,14 @@ pub struct AgentsPage {
     pub error: Option<String>,
     /// The project's session-start hooks (`integration.hooks`).
     pub hooks: Option<Hooks>,
+    pub hooks_read: u64,
     /// The harness whose hook is being switched.
     pub hook_busy: Option<String>,
     pub hooks_error: Option<String>,
     /// The project's MCP entries (user-level, or Qoder's shared project-local
     /// `.qoder/settings.local.json`).
     pub mcp: Option<McpEntries>,
+    pub mcp_read: u64,
     /// The client whose MCP entry is being switched.
     pub mcp_busy: Option<String>,
     /// Why the MCP entries could not be read (a fixed code).
@@ -307,4 +388,154 @@ pub struct AgentsPage {
     pub levels_key: Option<(u64, String)>,
     pub integrations_key: Option<(u64, String)>,
     pub activity_key: Option<(u64, String)>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_mcp(sha: &str, installed: bool) -> McpEntries {
+        McpEntries {
+            available: true,
+            clients: vec![McpEntry {
+                client: "claude".into(),
+                file: ".claude.json".into(),
+                exists: true,
+                sha256: Some(sha.into()),
+                installed,
+                current: installed,
+                ..Default::default()
+            }],
+        }
+    }
+
+    fn sample_hooks(sha: &str, installed: bool) -> Hooks {
+        Hooks {
+            available: true,
+            hooks: vec![HookState {
+                vendor: "claude".into(),
+                file: ".claude/settings.json".into(),
+                exists: true,
+                sha256: Some(sha.into()),
+                installed,
+                current: installed,
+                command: "precept-hook".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn stale_mcp_reply_is_ignored_and_preserves_newer_digest_and_busy_state() {
+        let mut page = AgentsPage {
+            project: Some("alpha".into()),
+            mcp: Some(sample_mcp("digest-v1", false)),
+            ..Default::default()
+        };
+
+        // An earlier read (seq 1) is superseded when a conflict-triggered re-read (seq 2) starts.
+        let stale_seq = page.next_mcp_read();
+        page.mcp_busy = Some("claude".into());
+        let latest_seq = page.next_mcp_read();
+
+        // Late reply from seq 1 arrives first: must be ignored and keep mcp_busy set.
+        assert!(!page.complete_mcp(
+            1,
+            1,
+            stale_seq,
+            "alpha",
+            Ok(sample_mcp("digest-stale", false))
+        ));
+        assert_eq!(page.mcp_busy.as_deref(), Some("claude"));
+        assert_eq!(
+            page.mcp
+                .as_ref()
+                .and_then(|m| m.get("claude"))
+                .and_then(|e| e.sha256.as_deref()),
+            Some("digest-v1")
+        );
+
+        // Latest reply (seq 2) lands with the fresh digest and clears busy.
+        assert!(page.complete_mcp(
+            1,
+            1,
+            latest_seq,
+            "alpha",
+            Ok(sample_mcp("digest-fresh", true))
+        ));
+        assert_eq!(page.mcp_busy, None);
+        assert_eq!(
+            page.mcp
+                .as_ref()
+                .and_then(|m| m.get("claude"))
+                .and_then(|e| e.sha256.as_deref()),
+            Some("digest-fresh")
+        );
+
+        // Even after seq 2 settled, an out-of-order seq 1 error or old snapshot cannot overwrite it.
+        assert!(!page.complete_mcp(1, 1, stale_seq, "alpha", Err("Unavailable")));
+        assert_eq!(
+            page.mcp
+                .as_ref()
+                .and_then(|m| m.get("claude"))
+                .and_then(|e| e.sha256.as_deref()),
+            Some("digest-fresh")
+        );
+        assert_eq!(page.mcp_error, None);
+    }
+
+    #[test]
+    fn stale_hooks_reply_is_ignored_and_epoch_or_project_mismatch_is_ignored() {
+        let mut page = AgentsPage {
+            project: Some("alpha".into()),
+            hooks: Some(sample_hooks("hook-v1", false)),
+            hook_busy: Some("claude".into()),
+            ..Default::default()
+        };
+
+        let stale_seq = page.next_hooks_read();
+        let latest_seq = page.next_hooks_read();
+
+        // Stale sequence, wrong epoch, or wrong project are all rejected without clearing busy.
+        assert!(!page.complete_hooks(
+            2,
+            2,
+            stale_seq,
+            "alpha",
+            Ok(sample_hooks("hook-old", false))
+        ));
+        assert!(!page.complete_hooks(
+            3,
+            2,
+            latest_seq,
+            "alpha",
+            Ok(sample_hooks("hook-old", false))
+        ));
+        assert!(!page.complete_hooks(
+            2,
+            2,
+            latest_seq,
+            "beta",
+            Ok(sample_hooks("hook-old", false))
+        ));
+        assert_eq!(page.hook_busy.as_deref(), Some("claude"));
+        assert_eq!(
+            page.hooks
+                .as_ref()
+                .and_then(|h| h.get("claude"))
+                .and_then(|e| e.sha256.as_deref()),
+            Some("hook-v1")
+        );
+
+        assert!(page.complete_hooks(2, 2, latest_seq, "alpha", Ok(sample_hooks("hook-v2", true))));
+        assert_eq!(page.hook_busy, None);
+        assert_eq!(
+            page.hooks
+                .as_ref()
+                .and_then(|h| h.get("claude"))
+                .and_then(|e| e.sha256.as_deref()),
+            Some("hook-v2")
+        );
+    }
 }

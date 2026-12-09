@@ -550,9 +550,9 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     std::fs::write(&claude_json, "{\n  \"numStartups\": 7\n}\n").unwrap();
     app.presses("Claude Code MCP server").unwrap();
     contains(&mut app, "The file changed since it was read");
-    // The retry applies once the page holds the new digest; on a slow host the
-    // re-read can lag, and a stale press is refused again, never applied.
-    press_until_checked(&mut app, "Claude Code MCP server");
+    usable(&mut app, "role:switch[Claude Code MCP server]");
+    app.presses("Claude Code MCP server").unwrap();
+    switch_checked(&mut app, "role:switch[Claude Code MCP server]", true);
     let v: Value = serde_json::from_str(&std::fs::read_to_string(&claude_json).unwrap()).unwrap();
     assert_eq!(v["numStartups"], 7);
     assert_eq!(v["mcpServers"]["precept"]["type"], "stdio");
@@ -736,27 +736,4 @@ fn usable(app: &mut nsh_testing::Headless, selector: &str) {
             .is_some_and(|st| !st.disabled && !st.busy)
     })
     .unwrap();
-}
-
-/// Presses a switch until it reads checked, at most three times, waiting for
-/// it to be usable before each press.
-fn press_until_checked(app: &mut nsh_testing::Headless, label: &str) {
-    let selector = format!("role:switch[{label}]");
-    for _ in 0..3 {
-        usable(app, &selector);
-        app.presses(label).unwrap();
-        let checked = app.wait_until(
-            &format!("{selector} checked"),
-            patience::PATIENCE / 3,
-            |s| {
-                s.accessibility_state(&selector)
-                    .ok()
-                    .is_some_and(|st| st.checked == Some(nsh_core::Checked::True))
-            },
-        );
-        if checked.is_ok() {
-            return;
-        }
-    }
-    panic!("{selector} never became checked after three presses");
 }

@@ -4,6 +4,10 @@ Precept follows [semantic versioning](https://semver.org/). While the version is
 0.x, a minor release may change the Profile schema or the local interfaces; move
 data between schemas with the versioned Profile export and import.
 
+## 0.7.1
+
+- **Agents page switches no longer fail twice after an external file edit.** Integration status reads carry sequence checks so out-of-order replies cannot overwrite newer digests or clear busy state prematurely.
+
 ## 0.7.0
 
 This release introduces Profile schema v3 and automatically upgrades 0.6 Profiles

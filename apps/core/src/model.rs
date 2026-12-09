@@ -247,6 +247,10 @@ impl Model {
         self.agents.integrations_key = None;
         self.agents.activity_key = None;
         self.agents.refresh = None;
+        self.agents.hook_busy = None;
+        self.agents.mcp_busy = None;
+        self.agents.next_hooks_read();
+        self.agents.next_mcp_read();
         self.daemon_settings = Default::default();
         self.sessions.loaded_key = None;
         self.memory.loaded_key = None;

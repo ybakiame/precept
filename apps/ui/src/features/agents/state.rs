@@ -21,29 +21,20 @@ fn windows_to_wsl(m: &Model) -> bool {
 /// Reads the project's hook states.
 /// (A refusal shown by `apply_hook` stays until the next switch.)
 pub(super) fn load_hooks(model: Signal<Model>, name: String) {
-    let epoch = model.get_untracked().epoch;
+    let mut read = 0;
+    let mut epoch = 0;
+    model.update(|m| {
+        epoch = m.epoch;
+        read = m.agents.next_hooks_read();
+    });
     crate::features::profile::call(
         model,
         "integration.hooks",
         serde_json::json!({ "project": name }),
         move |_, m, r| {
-            m.agents.hook_busy = None;
-            if m.epoch != epoch || m.agents.project.as_deref() != Some(name.as_str()) {
-                return;
-            }
-            match r.and_then(|v| serde_json::from_value::<Hooks>(v).map_err(|_| "Unavailable")) {
-                Ok(h) => {
-                    m.agents.hooks = Some(h);
-                    if m.agents.mcp.is_some() && m.epoch == epoch {
-                        m.agents.levels_key = Some((epoch, name));
-                    }
-                }
-                Err(code) => {
-                    m.agents.hooks = None;
-                    m.agents.levels_key = None;
-                    m.agents.hooks_error = Some(code.into());
-                }
-            }
+            let parsed =
+                r.and_then(|v| serde_json::from_value::<Hooks>(v).map_err(|_| "Unavailable"));
+            m.agents.complete_hooks(m.epoch, epoch, read, &name, parsed);
         },
     );
 }
@@ -59,6 +50,7 @@ pub(super) fn apply_hook(
     let Some(name) = m.agents.project.clone() else {
         return;
     };
+    let epoch = m.epoch;
     let expected = m
         .agents
         .hooks
@@ -70,12 +62,17 @@ pub(super) fn apply_hook(
         m.agents.hooks_error = None;
         m.agents.levels_key = None;
         m.agents.integrations_key = None;
+        m.agents.next_hooks_read();
+        m.agents.next_mcp_read();
     });
     crate::features::profile::call(
         model,
         "integration.hooks.apply",
         serde_json::json!({ "project": name, "vendor": vendor, "event": event, "enabled": enabled, "expected_sha256": expected }),
         move |model, m, r| {
+            if m.epoch != epoch || m.agents.project.as_deref() != Some(name.as_str()) {
+                return;
+            }
             // After a stale-file refusal the switch stays busy until the
             // re-read below lands, so a second press uses the new digest.
             if !matches!(&r, Err(code) if *code == "Conflict") {
@@ -100,32 +97,20 @@ pub(super) fn apply_hook(
 
 /// Reads the project's MCP entry in each client's user configuration.
 pub(super) fn load_mcp(model: Signal<Model>, name: String) {
-    let epoch = model.get_untracked().epoch;
+    let mut read = 0;
+    let mut epoch = 0;
+    model.update(|m| {
+        epoch = m.epoch;
+        read = m.agents.next_mcp_read();
+    });
     crate::features::profile::call(
         model,
         "integration.mcp",
         serde_json::json!({ "project": name }),
         move |_, m, r| {
-            m.agents.mcp_busy = None;
-            if m.agents.project.as_deref() != Some(name.as_str()) {
-                return;
-            }
-            match r.and_then(|v| serde_json::from_value::<McpEntries>(v).map_err(|_| "Unavailable"))
-            {
-                Ok(e) => {
-                    m.agents.mcp = Some(e);
-                    m.agents.mcp_error = None;
-                    if m.agents.hooks.is_some() && m.epoch == epoch {
-                        m.agents.levels_key = Some((epoch, name));
-                    }
-                }
-                // Shown on the tiles, in words: never a bare code.
-                Err(code) => {
-                    m.agents.mcp = None;
-                    m.agents.levels_key = None;
-                    m.agents.mcp_error = Some(code.into());
-                }
-            }
+            let parsed =
+                r.and_then(|v| serde_json::from_value::<McpEntries>(v).map_err(|_| "Unavailable"));
+            m.agents.complete_mcp(m.epoch, epoch, read, &name, parsed);
         },
     );
 }
@@ -139,6 +124,7 @@ pub(super) fn apply_mcp(model: Signal<Model>, client: &'static str, enabled: boo
     let Some(name) = m.agents.project.clone() else {
         return;
     };
+    let epoch = m.epoch;
     let expected = m
         .agents
         .mcp
@@ -163,6 +149,8 @@ pub(super) fn apply_mcp(model: Signal<Model>, client: &'static str, enabled: boo
         m.agents.hooks_error = None;
         m.agents.levels_key = None;
         m.agents.integrations_key = None;
+        m.agents.next_mcp_read();
+        m.agents.next_hooks_read();
     });
     crate::features::profile::call(
         model,
@@ -175,6 +163,9 @@ pub(super) fn apply_mcp(model: Signal<Model>, client: &'static str, enabled: boo
             "legacy_expected_sha256": legacy,
         }),
         move |model, m, r| {
+            if m.epoch != epoch || m.agents.project.as_deref() != Some(name.as_str()) {
+                return;
+            }
             // As for hooks: busy until the re-read lands after a refusal.
             if !matches!(&r, Err(code) if *code == "Conflict") {
                 m.agents.mcp_busy = None;
@@ -452,6 +443,8 @@ pub(super) fn apply_refresh(model: Signal<Model>) {
         m.agents.refresh_error = None;
         m.agents.levels_key = None;
         m.agents.integrations_key = None;
+        m.agents.next_hooks_read();
+        m.agents.next_mcp_read();
     });
     crate::features::profile::call(
         model,
@@ -490,6 +483,10 @@ pub(crate) fn fetch_levels(model: Signal<Model>, name: String) {
         return;
     }
     model.update(|m| {
+        if m.agents.project.as_deref() != Some(name.as_str()) {
+            m.agents.hook_busy = None;
+            m.agents.mcp_busy = None;
+        }
         m.agents.project = Some(name.clone());
         m.agents.hooks_error = None;
         m.agents.mcp_error = None;
@@ -502,6 +499,10 @@ pub(crate) fn fetch_levels(model: Signal<Model>, name: String) {
 pub(crate) fn fetch(model: Signal<Model>, name: String) {
     let epoch = model.get_untracked().epoch;
     model.update(|m| {
+        if m.agents.project.as_deref() != Some(name.as_str()) {
+            m.agents.hook_busy = None;
+            m.agents.mcp_busy = None;
+        }
         m.agents.project = Some(name.clone());
         m.agents.error = None;
         m.agents.hooks_error = None;
