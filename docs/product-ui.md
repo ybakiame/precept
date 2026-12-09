@@ -369,7 +369,9 @@ below the work sessions. Each hairline row shows relative time, what happened, t
 agent and source, and any exception outcome. The event tooltip includes absolute
 UTC time, agent details, release and commit when available. The section header
 reports evidence-chain integrity, shows the most recent read in its tooltip, and
-offers one **Refresh** for both sessions and recent activity. A session's sheet
+offers one **Refresh** for both sessions and recent activity. A compact MCP
+  binding line counts started sessions per recognized harness and source
+  (`roots`, `cwd`, `config`), without paths or guesses for older records. A session's sheet
 lists its recorded calls.
 
 ### Personal sync

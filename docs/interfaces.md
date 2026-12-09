@@ -643,11 +643,13 @@ protocol output and failures are sanitized. One `precept` server, started with
 the runtime directory, endpoint and optional `--agent NAME` (a wire name in the
 agent catalog), serves every registered project: it binds to the
 project whose registered root—or a daemon-verified linked Git worktree of it—holds
-the session's folder. The folder is the
-client's MCP roots when the client offers them in `initialize` (the server asks
-`roots/list` after `notifications/initialized` and again on
-`notifications/roots/list_changed`), else the working directory the client started
-it in; roots spanning more than one project or checkout, or none, bind nothing.
+the session's folder. Launch directory and server configuration are the primary
+binding: the working directory the client started the server in, or an explicit
+project-local server configuration such as Qoder's daemon-derived `cwd`. MCP
+roots are a legacy supplement (MCP 2026-07-28 deprecated roots, SEP-2577): when
+offered, the server asks `roots/list` after `notifications/initialized` and again
+on `notifications/roots/list_changed`; roots spanning more than one project or
+checkout, or none, bind nothing.
 To find the project it asks each published agent capability `project.worktree
 {path}` and then uses only the matching capability. The reply is `{served:
 false}` or `{served: true, project, kind, root_depth, worktree?}`. `kind` is
@@ -673,8 +675,12 @@ only the bound project's currently published agent capability, so a daemon
 restart does not require a new MCP stdio session. Requests are never replayed
 automatically; a call made during the restart can fail and be retried explicitly.
 
-Binding therefore requires the harness to deliver the session folder: either offer
-MCP roots in `initialize`, or start the server in the project folder. Qoder and
+Binding therefore requires the harness to deliver the session folder through its
+launch directory or server configuration; legacy MCP roots can supplement that.
+Each successful `daemon.health` started event records `binding_source` as
+`roots`, `cwd` or `config` and never the folder. Activity → Sessions aggregates
+those started events into per-harness counts by source; older records without a
+source are not guessed. Qoder and
 Qoder CN do not offer roots, so Precept writes their MCP entry at project scope
 with `cwd` set to the registered root; Qoder then starts `precept-mcp` in that
 folder and the same cwd fallback binds it. The entry is project-local and the
@@ -1216,9 +1222,9 @@ agents cannot call any of them.
 
 The daemon keeps an in-memory log of agent requests for the operator (the newest
 500 events, emptied on restart, never written to disk): `precept-mcp` starting
-(`daemon.health`) and `context.get` with their project, arrival
-(`mcp`), duration and outcome code, plus refused handshakes without a
-project. A context read records only counts (preferences, contracts, documents)
+(`daemon.health`, with `binding_source` when known) and `context.get` with their
+project, arrival (`mcp`), duration and outcome code, plus refused handshakes
+without a project. A context read records only counts (preferences, contracts, documents)
 and the contract-resolution status. Never values, selectors, task ids, paths,
 tokens or response bodies. `precept-mcp` sends an optional `client` label on agent
 requests (bounded to 64 characters, printable, never authentication):

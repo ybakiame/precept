@@ -125,6 +125,7 @@ fn mcp_starts_reads_and_refusals_are_logged_by_count_for_the_operator_only() {
     assert_eq!(context["counts"]["contract_status"], "not_configured");
     // "started" is recorded once the client has named itself.
     assert_eq!(alpha[2]["client"], "synthetic-client 9.1");
+    assert_eq!(alpha[2]["binding_source"], "cwd");
     assert!(events(&f, json!({"project":"beta"})).len() == 1);
     let all = f.daemon.control("activity.list", json!({})).unwrap();
     let text = all.to_string();
@@ -200,4 +201,93 @@ fn evidence_names_the_release_and_the_commit_it_happened_on() {
     let next = git(&["rev-parse", "HEAD"]);
     assert_ne!(next, head);
     assert_eq!(stamp_of_last_read()["head"], next.as_str());
+}
+
+#[test]
+fn mcp_binding_sources_cover_config_cwd_and_roots_without_paths() {
+    let f = Fixture::created();
+    let b = f.daemon.binding();
+    f.register(&b, "alpha");
+
+    let mut configured = Mcp::start_config(&f.daemon, "alpha");
+    configured.context(json!({}));
+    drop(configured);
+    let alpha = events(&f, json!({"project":"alpha"}));
+    let started = alpha
+        .iter()
+        .find(|event| event["kind"] == "started")
+        .unwrap();
+    assert_eq!(started["binding_source"], "config");
+
+    {
+        use std::io::{BufRead, BufReader, Write};
+        use std::process::Stdio;
+        let mut child = std::process::Command::new(exe("precept-mcp"))
+            .arg("--runtime-dir")
+            .arg(&f.daemon.location.runtime_dir)
+            .arg("--endpoint")
+            .arg(&f.daemon.location.endpoint)
+            .current_dir(f.temp.path().join("alpha"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut input = child.stdin.take().unwrap();
+        let mut output = BufReader::new(child.stdout.take().unwrap());
+        let mut next = || {
+            let mut line = String::new();
+            BufRead::read_line(&mut output, &mut line).unwrap();
+            serde_json::from_str::<Value>(&line).unwrap()
+        };
+        writeln!(
+            input,
+            "{}",
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+                "protocolVersion":"2025-11-25","capabilities":{"roots":{"listChanged":true}},
+                "clientInfo":{"name":"claude-code","version":"2.1"}
+            }})
+        )
+        .unwrap();
+        next();
+        writeln!(
+            input,
+            "{}",
+            json!({"jsonrpc":"2.0","method":"notifications/initialized"})
+        )
+        .unwrap();
+        let ask = next();
+        assert_eq!(ask["method"], "roots/list");
+        let uri = format!("file://{}", f.temp.path().join("alpha").display());
+        writeln!(
+            input,
+            "{}",
+            json!({"jsonrpc":"2.0","id":ask["id"],"result":{"roots":[{"uri":uri}]}})
+        )
+        .unwrap();
+        writeln!(input, "{}", json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_effective_context","arguments":{}}})).unwrap();
+        next();
+        drop(input);
+        let _ = child.wait();
+    }
+
+    let alpha = events(&f, json!({"project":"alpha"}));
+    let started: Vec<&Value> = alpha
+        .iter()
+        .filter(|event| event["kind"] == "started")
+        .collect();
+    assert_eq!(started[0]["binding_source"], "roots");
+    assert_eq!(started[1]["binding_source"], "cwd");
+    assert!(
+        started
+            .iter()
+            .any(|event| event["binding_source"] == "config")
+    );
+    let serialized = serde_json::to_string(&alpha).unwrap();
+    assert!(!serialized.contains(f.temp.path().to_str().unwrap()));
+    assert!(
+        alpha
+            .iter()
+            .all(|event| { event["kind"] == "started" || event["binding_source"].is_null() })
+    );
 }

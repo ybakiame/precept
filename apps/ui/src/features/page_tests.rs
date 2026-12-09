@@ -1766,6 +1766,17 @@ fn ActivityRedesignWorkbench() -> impl IntoElement {
                 },
                 "session": "aaaaaaaaaaaaaaaa",
                 "stamp": {"release": "0.5.1", "head": "abcdef1234567"}
+            }, {
+                "id": 2,
+                "at_ms": 1_763_640_110_000u64,
+                "kind": "started",
+                "via": "mcp",
+                "project": "alpha",
+                "client": "codex · codex 1",
+                "outcome": "ok",
+                "duration_ms": 1,
+                "binding_source": "cwd",
+                "stamp": {"release": "0.5.1", "head": "abcdef1234567"}
             }],
             "chain": { "ok": true, "entries": 3, "broken_at": null, "dropped": 0 }
         }))
@@ -1855,6 +1866,7 @@ fn activity_pages_sessions_sheet_assess_dedup_agent_and_chinese() {
     assert_eq!(app.screen().count("id:activity.list").unwrap(), 1);
     assert!(app.screen().shows("1 open · 0 closed"));
     assert!(app.screen().shows("Codex · MCP"));
+    assert!(app.screen().shows("MCP binding: Codex: 1 cwd"));
     assert!(app.screen().shows("Chain intact · 3 entries"));
     assert_eq!(app.screen().count("id:activity.refresh").unwrap(), 1);
     assert!(!app.screen().texts().iter().any(|t| t.contains("v0.5.1")));
@@ -1866,7 +1878,7 @@ fn activity_pages_sessions_sheet_assess_dedup_agent_and_chinese() {
     );
     let detail = app
         .screen()
-        .accessibility_description("id:activity.event")
+        .accessibility_description("id:activity.event >> nth=0")
         .unwrap()
         .unwrap();
     assert!(detail.contains("v0.5.1 · abcdef1"));

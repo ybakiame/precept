@@ -59,6 +59,16 @@ fn agent_launch(launch: &Launch, client: &Agent) -> Launch {
     out
 }
 
+/// Qoder's explicit project-local configuration also records that binding source.
+fn project_launch(launch: &Launch, client: &Agent) -> Launch {
+    let mut out = launch.clone();
+    if project_local(client) {
+        out.args.push("--binding-source".into());
+        out.args.push("config".into());
+    }
+    out
+}
+
 /// Older per-project entries: `precept-<name>` launching `precept-mcp`.
 fn legacy(client: &Agent, text: Option<&str>) -> Vec<String> {
     let Some(text) = text.filter(|t| !t.trim().is_empty()) else {

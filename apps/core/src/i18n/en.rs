@@ -634,7 +634,7 @@ text_catalog! {
     RequestUnavailable => "Precept could not answer. Check the connection and try again.",
     RequestUnauthorized => "Precept refused this with its current settings (the selected Profile, or this project's agent access).",
     SessionEvidence => "What this session did",
-    ActivityStarted => "Started precept-mcp",
+    ActivityStarted => "Started precept-mcp", ActivityBindingCounts => "MCP binding: {details}",
     ActivitySuggested => "Suggested a rule: it waits in Review",
     ActivitySuggestOff => "Tried to suggest a rule; suggestions are off for this project",
     ActivitySuggestNoProfile => "Tried to suggest a rule while no Profile was selected",

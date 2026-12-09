@@ -244,7 +244,17 @@ fn qoder_project_mcp_uses_cwd_and_migrates_both_user_files() {
         project["mcpServers"]["precept"]["command"],
         "/usr/bin/precept-mcp"
     );
-    assert_eq!(project["mcpServers"]["precept"]["args"], json!(launch.args));
+    assert_eq!(
+        project["mcpServers"]["precept"]["args"],
+        json!([
+            "--runtime-dir",
+            "/run/precept",
+            "--endpoint",
+            "precept",
+            "--binding-source",
+            "config"
+        ])
+    );
     for dir in [".qoder", ".qoder-cn"] {
         let path = home.join(dir).join("settings.json");
         let user: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();

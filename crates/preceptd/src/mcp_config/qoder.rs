@@ -85,6 +85,7 @@ pub fn project_status(
     launch: &Launch,
 ) -> Result<Value, Error> {
     let current = read_repo(root, PROJECT_FILE)?;
+    let effective = super::project_launch(launch, target.client);
     let state = found(target.client, current.as_deref(), SERVER);
     let installed = matches!(state, Some(Some(_)));
     let mut legacy_users = serde_json::Map::new();
@@ -134,7 +135,7 @@ pub fn project_status(
         "sha256": current.as_ref().map(|t| pointer::digest(t.as_bytes())),
         "malformed": state.is_none(),
         "installed": installed,
-        "current": exact(&state, launch),
+        "current": exact(&state, &effective),
         "broken": matches!(&state, Some(Some(Some(entry))) if !Path::new(&entry.command).is_file()),
         "legacy": legacy(target.client, current.as_deref()).len(),
         "legacy_users": legacy_users,
@@ -178,12 +179,13 @@ pub fn project_apply(
         return Err(Error::Conflict);
     }
     let present = found(target.client, current.as_deref(), SERVER).ok_or(Error::InvalidRequest)?;
-    let already = exact(&Some(present), launch);
+    let effective = super::project_launch(launch, target.client);
+    let already = exact(&Some(present), &effective);
     let old = legacy(target.client, current.as_deref());
     let next = if enabled && already && old.is_empty() {
         current.clone().unwrap_or_default()
     } else {
-        json_edit(target.client, current.as_deref(), launch, enabled)?
+        json_edit(target.client, current.as_deref(), &effective, enabled)?
     };
     let unchanged = current.as_deref() == Some(next.as_str()) || (current.is_none() && !enabled);
     if !unchanged {

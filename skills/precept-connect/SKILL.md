@@ -37,9 +37,10 @@ settings:
 {"mcpServers": {"precept": {"command": "<precept-mcp>", "args": ["--runtime-dir", "<dir>", "--endpoint", "<endpoint>"]}}}
 ```
 
-One server serves every project the developer registered in Precept. It binds to
-the folder the session runs in (or the workspace roots the harness reports) and
-serves nothing outside a registered project. Its tools:
+One server serves every project the developer registered in Precept. Launch
+directory and server configuration are the primary binding; workspace roots are
+a legacy supplement (MCP 2026-07-28 deprecated roots, SEP-2577). It serves
+nothing outside a registered project. Its tools:
 
 - `get_effective_context`: the rules that apply here. Call it before planning or
   editing, and again after the conversation was compacted.

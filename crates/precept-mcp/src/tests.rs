@@ -209,6 +209,30 @@ fn agent_flag_accepts_catalog_names_and_rejects_unknown_ones() {
         assert_eq!(parsed.agent, Some(known));
     }
 
+    let configured = Args::try_parse_from([
+        "precept-mcp",
+        "--runtime-dir",
+        "/r",
+        "--endpoint",
+        "/r/c",
+        "--binding-source",
+        "config",
+    ])
+    .unwrap();
+    assert_eq!(configured.binding_source.as_deref(), Some("config"));
+    assert!(
+        Args::try_parse_from([
+            "precept-mcp",
+            "--runtime-dir",
+            "/r",
+            "--endpoint",
+            "/r/c",
+            "--binding-source",
+            "elsewhere"
+        ])
+        .is_err()
+    );
+
     let mut bad = base.to_vec();
     bad.extend(["--agent", "unknown-agent"]);
     let err = Args::try_parse_from(bad).err().unwrap().to_string();

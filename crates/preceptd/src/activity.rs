@@ -8,6 +8,7 @@
 //! selectors, task ids, paths, tokens or response bodies. Refused handshakes
 //! are recorded without a project (the daemon cannot know it). Nothing is
 //! written to disk; a daemon restart starts an empty log.
+use precept_core::agents::BindingSource;
 use precept_ipc::Error;
 use serde::Serialize;
 use serde_json::Value;
@@ -74,6 +75,8 @@ pub struct Event {
     pub duration_ms: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub counts: Option<Counts>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub binding_source: Option<BindingSource>,
 }
 
 #[derive(Default)]
@@ -155,6 +158,7 @@ pub struct Record {
     pub outcome: String,
     pub duration_ms: u64,
     pub counts: Option<Counts>,
+    pub binding_source: Option<BindingSource>,
 }
 
 impl Activity {
@@ -171,6 +175,7 @@ impl Activity {
             outcome: r.outcome,
             duration_ms: r.duration_ms,
             counts: r.counts,
+            binding_source: r.binding_source,
         };
         if inner.events.len() == CAPACITY {
             inner.events.pop_front();
@@ -219,6 +224,7 @@ mod tests {
             outcome: "ok".into(),
             duration_ms: 1,
             counts: None,
+            binding_source: None,
         }
     }
 

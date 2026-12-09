@@ -6,7 +6,7 @@ use crate::{
     },
     work_session,
 };
-use precept_core::agents::Agent;
+use precept_core::agents::{Agent, BindingSource};
 use precept_ipc::{Access, Client, Error, Location, load_credential};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -36,6 +36,8 @@ pub(super) struct Bridge {
     /// The served project, credential and optional linked worktree; `None`
     /// serves nothing. Tool calls reload the project's current capability.
     bound: Option<Binding>,
+    /// How the current binding was established, never its folder.
+    binding_source: BindingSource,
     /// The client offered MCP roots in `initialize`.
     roots: bool,
     /// The current binding's "started" evidence was recorded.
@@ -55,15 +57,25 @@ pub(super) struct Bridge {
 }
 
 impl Bridge {
+    #[cfg(test)]
     pub(super) fn new(
         location: Location,
         agent: Option<&'static Agent>,
+    ) -> precept_ipc::Result<Self> {
+        Self::with_source(location, agent, BindingSource::Cwd)
+    }
+
+    pub(super) fn with_source(
+        location: Location,
+        agent: Option<&'static Agent>,
+        binding_source: BindingSource,
     ) -> precept_ipc::Result<Self> {
         Ok(Self {
             location,
             agent,
             conversation: conversation_key()?,
             bound: None,
+            binding_source,
             roots: false,
             started: false,
             initialized: false,
@@ -264,7 +276,7 @@ impl Bridge {
         };
         if self.bound.is_none() && !self.dirs.is_empty() {
             let dirs = self.dirs.clone();
-            self.bind(&dirs).await;
+            self.bind(&dirs, self.binding_source).await;
         }
         let Some(bound) = &self.bound else {
             return Ok(tool_error(UNBOUND));
@@ -330,17 +342,18 @@ impl Bridge {
     }
 
     /// Binds to the project of `dirs`; a change of project or worktree is logged.
-    pub(super) async fn bind(&mut self, dirs: &[PathBuf]) {
+    pub(super) async fn bind(&mut self, dirs: &[PathBuf], source: BindingSource) {
         self.dirs = dirs.to_vec();
         let next = resolve(&self.location, dirs).await;
         let before = self
             .bound
             .as_ref()
-            .map(|b| (b.project.clone(), b.worktree.clone()));
+            .map(|b| (b.project.clone(), b.worktree.clone(), self.binding_source));
         let after = next
             .as_ref()
-            .map(|b| (b.project.clone(), b.worktree.clone()));
+            .map(|b| (b.project.clone(), b.worktree.clone(), source));
         self.bound = next;
+        self.binding_source = source;
         if before != after {
             self.session = None;
             match &self.bound {
@@ -369,7 +382,7 @@ impl Bridge {
             return;
         }
         self.started = true;
-        let mut params = json!({});
+        let mut params = json!({"binding_source": self.binding_source});
         if let Some(client) = &self.client {
             params["client"] = json!(client);
         }
@@ -391,7 +404,7 @@ impl Bridge {
             if let Some(result) = message.get("result") {
                 let dirs = root_dirs(result);
                 if !dirs.is_empty() {
-                    self.bind(&dirs).await;
+                    self.bind(&dirs, BindingSource::Roots).await;
                 }
             }
             return None;

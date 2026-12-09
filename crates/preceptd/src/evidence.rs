@@ -10,6 +10,7 @@
 //! hash of the last one kept as the chain's base.
 use crate::activity::{Counts, Kind, Via};
 use crate::state::StateDir;
+use precept_core::agents::BindingSource;
 use precept_core::pointer::digest;
 use precept_ipc::Error;
 use serde::{Deserialize, Serialize};
@@ -46,6 +47,9 @@ pub struct Body {
     /// written before stamps existed (their hashes cover no stamp).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stamp: Option<crate::stamp::Stamp>,
+    /// How this MCP session bound, never its folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binding_source: Option<BindingSource>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -180,6 +184,7 @@ pub struct Entry {
     pub at_ms: u64,
     pub rule: Option<String>,
     pub stamp: crate::stamp::Stamp,
+    pub binding_source: Option<BindingSource>,
 }
 
 /// How often one rule denied a tool call: its key, the count and the last
@@ -227,6 +232,7 @@ impl Evidence {
                 counts: e.counts,
                 rule: e.rule,
                 stamp: Some(e.stamp),
+                binding_source: e.binding_source,
             };
             let line = Line {
                 hash: hash(&prev, &body),
@@ -407,6 +413,7 @@ mod tests {
                 head: Some("0123456789abcdef0123456789abcdef01234567".into()),
                 worktree: None,
             },
+            binding_source: None,
         }
     }
 
@@ -427,6 +434,7 @@ mod tests {
             counts: None,
             rule: None,
             stamp: None,
+            binding_source: None,
         };
         let json = serde_json::to_string(&old).unwrap();
         assert!(!json.contains("stamp"), "{json}");

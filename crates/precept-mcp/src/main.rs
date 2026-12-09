@@ -1,6 +1,7 @@
 //! One stdio bridge for every registered project: it serves the project whose
-//! root holds the session's folder (the client's MCP roots, else its own
-//! working directory) through that project's agent capability, and nothing
+//! root holds the session's folder (its launch directory or explicit server
+//! configuration, with legacy MCP roots as a supplement) through that project's
+//! agent capability, and nothing
 //! anywhere else. Only the daemon reads storage/repository data.
 mod binding;
 mod bridge;
@@ -12,7 +13,7 @@ mod work_session;
 
 use bridge::Bridge;
 use clap::Parser;
-use precept_core::agents::{self, Agent};
+use precept_core::agents::{self, Agent, BindingSource};
 use precept_ipc::{Error, Location, MAX_FRAME};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -33,6 +34,10 @@ struct Args {
     /// `codex`, `workbuddy`, ...).
     #[arg(long, value_parser = agent)]
     agent: Option<&'static Agent>,
+    /// Records how server configuration established the launch directory.
+    /// `config` is for a daemon-written project-local entry; default `cwd`.
+    #[arg(long, value_parser = ["cwd", "config"])]
+    binding_source: Option<String>,
 }
 
 // Bounded newline framing; unlike read_line this cannot allocate an unbounded line.
@@ -71,11 +76,15 @@ async fn line(reader: &mut BufReader<tokio::io::Stdin>) -> std::io::Result<Optio
 
 async fn run(args: Args) -> precept_ipc::Result<()> {
     args.location.root()?;
-    let mut bridge = Bridge::new(args.location, args.agent)?;
+    let source = match args.binding_source.as_deref() {
+        Some("config") => BindingSource::Config,
+        _ => BindingSource::Cwd,
+    };
+    let mut bridge = Bridge::with_source(args.location, args.agent, source)?;
     // Until the client names its workspace folders, the working directory
     // the client started this server in decides.
     let cwd: Vec<_> = std::env::current_dir().into_iter().collect();
-    bridge.bind(&cwd).await;
+    bridge.bind(&cwd, source).await;
     let mut input = BufReader::new(tokio::io::stdin());
     let mut output = tokio::io::stdout();
     while let Some(raw) = line(&mut input).await.map_err(|_| Error::Unavailable)? {

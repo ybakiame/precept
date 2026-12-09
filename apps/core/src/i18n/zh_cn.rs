@@ -528,7 +528,7 @@ text_catalog! {
     RequestUnavailable => "Precept 无法响应。请检查连接后重试。",
     RequestUnauthorized => "按当前设置（所选 Profile，或此项目的 Agent 访问），Precept 拒绝了此请求。",
     ChainBroken => "链在第 {n} 条处断裂：该记录在 Precept 之外被修改或删除，从此处起的记录不可信。", SessionEvidence => "本会话的操作",
-    ActivityStarted => "已启动 precept-mcp", ActivitySuggested => "提交了一条规则建议：在审阅中等待处理",
+    ActivityStarted => "已启动 precept-mcp", ActivityBindingCounts => "MCP 绑定：{details}", ActivitySuggested => "提交了一条规则建议：在审阅中等待处理",
     ActivitySuggestOff => "尝试提交规则建议；本项目未允许建议", ActivitySuggestNoProfile => "在未选择 Profile 时尝试提交规则建议",
     ActivitySuggestDuplicate => "提交的规则建议已存在", ActivitySuggestLimit => "规则建议被拒绝：已达上限",
     ActivitySuggestFailed => "提交规则建议失败", SuggestSwitch => "允许 Agent 为 {name} 提交规则建议并记录工作",

@@ -227,6 +227,7 @@ async fn peer(mut stream: Stream, service: Service, permit: Arc<OwnedSemaphorePe
                 outcome: e.to_string(),
                 duration_ms: 0,
                 counts: None,
+                binding_source: None,
             });
             let _ = write_frame(&mut stream, &Response::error(None, e)).await;
             return;
@@ -269,6 +270,13 @@ async fn peer(mut stream: Stream, service: Service, permit: Arc<OwnedSemaphorePe
             .get("client")
             .and_then(Value::as_str)
             .and_then(activity::client_label);
+        let binding_source = request
+            .params
+            .get("binding_source")
+            .cloned()
+            .and_then(|value| {
+                serde_json::from_value::<precept_core::agents::BindingSource>(value).ok()
+            });
         // The work session the request belongs to (precept-mcp remembers it):
         // evidence and memory attribution, removed before method decoding.
         let session = request
@@ -407,6 +415,9 @@ async fn peer(mut stream: Stream, service: Service, permit: Arc<OwnedSemaphorePe
                                 project,
                                 checkout.as_ref(),
                             ),
+                            binding_source: (kind == activity::Kind::Started)
+                                .then_some(binding_source)
+                                .flatten(),
                         },
                     );
                 }
@@ -418,6 +429,9 @@ async fn peer(mut stream: Stream, service: Service, permit: Arc<OwnedSemaphorePe
                     outcome,
                     duration_ms,
                     counts,
+                    binding_source: (kind == activity::Kind::Started)
+                        .then_some(binding_source)
+                        .flatten(),
                 });
             }
         }

@@ -21,6 +21,11 @@ data between schemas with the versioned Profile export and import.
   update or close its open work session. It only reads through the daemon,
   suppresses repeats with `stop_hook_active`, and reports configuration rather
   than guaranteed delivery. WorkBuddy and WorkBuddy AI remain unsupported.
+- **Activity records how each MCP session bound to its project.** Activity →
+  Sessions counts `roots`, `cwd` and `config` binding sources per harness without
+  recording paths. Launch directory and server configuration are now the primary
+  binding contract; MCP roots are a legacy supplement after their deprecation in
+  MCP 2026-07-28 (SEP-2577).
 
 ## 0.7.0
 

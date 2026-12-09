@@ -21,6 +21,10 @@ impl Mcp {
         Self::start_with_args(daemon, project, &[])
     }
     #[allow(dead_code)]
+    pub fn start_config(daemon: &Daemon, project: &str) -> Self {
+        Self::start_with_args(daemon, project, &["--binding-source", "config"])
+    }
+    #[allow(dead_code)]
     pub fn start_with_agent(daemon: &Daemon, project: &str, agent: &str) -> Self {
         Self::start_with_args(daemon, project, &["--agent", agent])
     }
@@ -108,6 +112,7 @@ impl Mcp {
             .recv_timeout(Duration::from_secs(12))
             .expect("owned MCP deadline")
     }
+
     /// Sends `message` as is; waits for a reply only when it has an id.
     #[allow(dead_code)]
     pub fn send(&mut self, message: Value) -> Option<Value> {

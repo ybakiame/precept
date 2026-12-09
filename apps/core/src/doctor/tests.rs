@@ -508,6 +508,7 @@ fn workspace_sharing_and_activity_name_the_break() {
         session: None,
         rule: None,
         stamp: None,
+        binding_source: None,
     };
     m.agents.activity.page = Some(crate::activity::Page {
         daemon_started_ms: 0,

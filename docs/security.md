@@ -132,9 +132,10 @@ separate design with its own threat model.
   oldest dropped with the last dropped hash kept as the base). Each entry holds
   the method kind, outcome, counts, the client's self-reported label and the work
   session id `precept-mcp` attaches, for a gate denial the key of the
-  committed rule that denied, and a stamp (the daemon's release and the commit
-  the verified checkout's HEAD names, read by the daemon, never supplied by the caller),
-  never values, selectors, task ids, paths,
+  committed rule that denied, a stamp (the daemon's release and the commit the
+  verified checkout's HEAD names, read by the daemon, never supplied by the
+  caller), and for an MCP start its `binding_source` (`roots`, `cwd` or
+  `config`), never values, selectors, task ids, paths,
   commands, file contents or tokens, plus the SHA-256 of the entry before: an edit or a
   removal in the middle is detected and reported, which is integrity, not a
   signature (whoever can write the daemon's state can rewrite the whole file).

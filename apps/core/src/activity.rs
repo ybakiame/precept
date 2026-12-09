@@ -38,6 +38,9 @@ pub struct Event {
     /// The release and commit it happened on.
     #[serde(default)]
     pub stamp: Option<crate::presentation::Stamp>,
+    /// How this MCP session bound to the project, with no path recorded.
+    #[serde(default)]
+    pub binding_source: Option<precept_core::agents::BindingSource>,
 }
 
 /// Whether the project's persisted evidence chain still verifies.
@@ -71,7 +74,43 @@ pub struct Activity {
     pub error: Option<String>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BindingCount {
+    pub agent: Option<&'static precept_core::agents::Agent>,
+    pub roots: u64,
+    pub cwd: u64,
+    pub config: u64,
+}
+
 impl Page {
+    /// Started MCP sessions by harness and binding source; older entries with
+    /// no recorded source and unknown clients are not guessed.
+    pub fn binding_counts(&self) -> Vec<BindingCount> {
+        use precept_core::agents::BindingSource;
+        let mut counts = std::collections::BTreeMap::<&'static str, BindingCount>::new();
+        for event in self.events.iter().filter(|event| {
+            event.kind == "started" && event.outcome == "ok" && event.binding_source.is_some()
+        }) {
+            let Some(agent) = event
+                .client
+                .as_deref()
+                .and_then(|label| crate::presentation::who(label).agent)
+            else {
+                continue;
+            };
+            let count = counts.entry(agent.name).or_insert_with(|| BindingCount {
+                agent: Some(agent),
+                ..Default::default()
+            });
+            match event.binding_source.unwrap() {
+                BindingSource::Roots => count.roots += 1,
+                BindingSource::Cwd => count.cwd += 1,
+                BindingSource::Config => count.config += 1,
+            }
+        }
+        counts.into_values().collect()
+    }
+
     /// Parses and bounds a daemon reply.
     pub fn parse(value: serde_json::Value) -> Result<Self, &'static str> {
         let mut page: Self = serde_json::from_value(value).map_err(|_| "Unavailable")?;
@@ -135,7 +174,12 @@ impl crate::Model {
     pub fn activity_summary(&self, e: &Event) -> String {
         let ok = e.outcome == "ok";
         match (e.kind.as_str(), ok) {
-            ("started", true) => self.word(Msg::ActivityStarted).to_owned(),
+            ("started", true) => match e.binding_source {
+                Some(source) => {
+                    format!("{} ({})", self.word(Msg::ActivityStarted), source.as_str())
+                }
+                None => self.word(Msg::ActivityStarted).to_owned(),
+            },
             ("started", false) => self.word(Msg::ActivityStartFailed).to_owned(),
             ("context", true) => {
                 let c = e.counts.clone().unwrap_or_default();
@@ -308,5 +352,35 @@ mod tests {
             m.activity_summary(&page.events[1]),
             "Project memory request failed"
         );
+    }
+
+    #[test]
+    fn binding_counts_group_started_sessions_by_harness_and_source() {
+        let event = |id, client, source| {
+            json!({"id":id,"at_ms":id,"kind":"started","via":"mcp","project":"alpha",
+                "client":client,"outcome":"ok","duration_ms":1,"binding_source":source})
+        };
+        let page = Page::parse(json!({"daemon_started_ms":0,"events":[
+            event(6, "claude-code 2.1", Some("cwd")),
+            event(5, "claude-code 2.1", Some("roots")),
+            event(4, "claude-code 2.1", Some("roots")),
+            event(3, "codex-mcp-client 1.0", Some("config")),
+            event(2, "unknown-client 1.0", Some("roots")),
+            event(1, "claude-code 2.1", None)
+        ]}))
+        .unwrap();
+        let counts = page.binding_counts();
+        assert_eq!(counts.len(), 2);
+        assert_eq!(counts[0].agent.unwrap().name, "claude");
+        assert_eq!(
+            (counts[0].roots, counts[0].cwd, counts[0].config),
+            (2, 1, 0)
+        );
+        assert_eq!(counts[1].agent.unwrap().name, "codex");
+        assert_eq!(
+            (counts[1].roots, counts[1].cwd, counts[1].config),
+            (0, 0, 1)
+        );
+        assert!(page.events[3].client.is_some());
     }
 }

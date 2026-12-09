@@ -145,10 +145,42 @@ pub(crate) fn activity(model: Signal<Model>) -> impl IntoElement {
                     .child(ui::empty(model, m.word(Msg::ActivityEmpty)).icon(ui::icons::AGENTS))
                     .into_element();
             }
+            let counts = page.binding_counts();
+            let mut details = Vec::new();
+            for count in counts {
+                let mut sources = Vec::new();
+                for (n, source) in [
+                    (count.roots, "roots"),
+                    (count.cwd, "cwd"),
+                    (count.config, "config"),
+                ] {
+                    if n > 0 {
+                        sources.push(format!("{n} {source}"));
+                    }
+                }
+                if let Some(agent) = count.agent {
+                    details.push(format!("{}: {}", agent.label, sources.join(", ")));
+                }
+            }
             let mut rows = list(model).test_id("activity.list");
             for e in page.events.iter().take(SHOWN) {
                 rows = rows.row(activity_row(model, &m, e));
             }
-            rows.into_element()
+            if details.is_empty() {
+                rows.into_element()
+            } else {
+                view()
+                    .gap_2()
+                    .child(
+                        text(
+                            m.word(Msg::ActivityBindingCounts)
+                                .replace("{details}", &details.join(" · ")),
+                        )
+                        .text_size(scale::text::sized(scale::text::CAPTION))
+                        .text_color(move || palette(model).muted),
+                    )
+                    .child(rows)
+                    .into_element()
+            }
         }))
 }

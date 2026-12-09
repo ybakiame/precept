@@ -149,6 +149,9 @@ impl Service {
                 #[serde(default)]
                 #[allow(dead_code)]
                 client: Option<String>,
+                #[serde(default)]
+                #[allow(dead_code)]
+                binding_source: Option<precept_core::agents::BindingSource>,
             }
             let _: Health = decode(params)?;
             let selected = self.profiles.selected();
@@ -219,7 +222,8 @@ impl Service {
                 .map(|b| {
                     json!({"id":b.seq,"at_ms":b.at_ms,"kind":b.kind,"via":b.via,"project":project,
                         "client":b.client,"session":b.session,"outcome":b.outcome,
-                        "duration_ms":b.duration_ms,"counts":b.counts,"rule":b.rule,"stamp":b.stamp})
+                        "duration_ms":b.duration_ms,"counts":b.counts,"rule":b.rule,"stamp":b.stamp,
+                        "binding_source":b.binding_source})
                 })
                 .collect();
             if p.before.is_none() {

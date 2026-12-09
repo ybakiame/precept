@@ -4,6 +4,25 @@
 //! this one list. A new client is a new entry here; only a configuration
 //! format no entry uses yet needs code of its own.
 
+/// How an MCP stdio session bound to its project, with no folder recorded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BindingSource {
+    Roots,
+    Cwd,
+    Config,
+}
+
+impl BindingSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Roots => "roots",
+            Self::Cwd => "cwd",
+            Self::Config => "config",
+        }
+    }
+}
+
 /// How Precept edits the harness's hook configuration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HookFormat {
