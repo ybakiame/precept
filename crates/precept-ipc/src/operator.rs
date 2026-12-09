@@ -50,6 +50,7 @@ pub const CONTROL_METHODS: &[&str] = &[
     "rules.lint",
     "import.scan",
     "sessions.list",
+    "sessions.abandon",
     "memories.list",
     "memories.edit",
     "memories.restore",

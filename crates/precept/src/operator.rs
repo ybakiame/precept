@@ -227,6 +227,36 @@ pub async fn profile(location: &Location, command: Profile) -> Result<Value> {
     precept_ipc::operator::control(location, method, params).await
 }
 #[derive(Subcommand)]
+pub enum Session {
+    /// Close a stale open work session as abandoned, keeping its full record.
+    CloseAsAbandoned {
+        project: String,
+        id: String,
+        /// Revision shown by sessions.list when the operator chose this session.
+        #[arg(long)]
+        expected_rev: u64,
+        /// Why the operator is closing it (kept in the session record).
+        #[arg(long)]
+        reason: String,
+    },
+}
+
+pub async fn session(location: &Location, command: Session) -> Result<Value> {
+    let Session::CloseAsAbandoned {
+        project,
+        id,
+        expected_rev,
+        reason,
+    } = command;
+    control(
+        location,
+        "sessions.abandon",
+        json!({"project":project,"id":id,"expected_rev":expected_rev,"reason":reason}),
+    )
+    .await
+}
+
+#[derive(Subcommand)]
 pub enum Settings {
     /// Show daemon-held trust settings, active counts and work-session caps.
     Show,

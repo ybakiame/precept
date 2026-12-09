@@ -917,6 +917,15 @@ and decision details, takeovers and attached evidence are available through
 `get_work_session`, which returns the full current record for conflict
 recovery and cross-conversation resume. Operator `sessions.list {project}`
 returns every session and `sessions.delete {project, id}` removes one.
+An open session is stale when its last update is more than 24 hours old; this is
+a label only, never an automatic status change, and continued sessions are never
+stale. Operator-only `sessions.abandon {project, id, expected_rev, reason}` closes
+a stale open session with revision CAS. The daemon chooses `handover` when any
+item is todo, doing or blocked, otherwise `closed` (done); it records
+`abandoned {by: "operator", at_ms, on, reason}` and keeps every item, claim and
+decision readable. A non-stale, closed or continued session is
+`InvalidTransition`; an agent capability is `Unauthorized`. CLI equivalent:
+`precept session close-as-abandoned PROJECT ID --expected-rev N --reason TEXT`.
 Agent session calls
 are in the activity log as `session`.
 

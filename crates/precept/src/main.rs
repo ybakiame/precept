@@ -42,6 +42,11 @@ enum Query {
         #[command(subcommand)]
         command: operator::Settings,
     },
+    /// Inspect or close agent work sessions.
+    Session {
+        #[command(subcommand)]
+        command: operator::Session,
+    },
     /// Pending suggested preferences only, with a commit-sequence watermark.
     ReviewQueue(operator::ReviewQueueArgs),
     /// Exact record, bounded decision history and projected peer demotions.
@@ -135,6 +140,7 @@ async fn run(args: Args) -> precept_ipc::Result<serde_json::Value> {
         Query::Project { command } => return operator::project(&args.location, command).await,
         Query::Builtins { command } => return operator::builtins(&args.location, command).await,
         Query::Settings { command } => return operator::settings(&args.location, command).await,
+        Query::Session { command } => return operator::session(&args.location, command).await,
         Query::Preferences { command } => {
             return operator::preferences(&args.location, command).await;
         }

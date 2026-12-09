@@ -877,7 +877,10 @@ impl Service {
                 _ => Err(Error::Unsupported),
             };
         }
-        if matches!(request.method.as_str(), "sessions.list" | "sessions.delete") {
+        if matches!(
+            request.method.as_str(),
+            "sessions.list" | "sessions.abandon" | "sessions.delete"
+        ) {
             if access != Access::Operator {
                 return Err(Error::Unauthorized);
             }

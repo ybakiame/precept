@@ -509,6 +509,7 @@ impl Sessions {
                 started_on: Some(stamp.clone()),
                 updated_on: Some(stamp),
                 closed_on: None,
+                abandoned: None,
                 continues_session: Some(old_id.to_owned()),
                 continued_by: None,
             };
@@ -682,6 +683,7 @@ impl Sessions {
             started_on: Some(stamp.clone()),
             updated_on: Some(stamp),
             closed_on: None,
+            abandoned: None,
             continues_session: None,
             continued_by: None,
         };
@@ -1006,6 +1008,71 @@ impl Sessions {
         let out = session.clone();
         Self::save(state, project, all, Some(&out.id), caps.max_sessions)?;
         Ok((out, changes))
+    }
+
+    pub fn abandon(
+        &self,
+        state: &StateDir,
+        project: &str,
+        request: model::Abandon,
+        stamp: Stamp,
+        attached: Option<Attached>,
+    ) -> Result<Session, Error> {
+        let reason = required_text(&request.reason, model::MAX_ABANDON_REASON, "reason")?;
+        let _held = self.lock.lock().unwrap();
+        let mut all = Self::load(state, project)?;
+        let session = all
+            .iter_mut()
+            .find(|session| session.id == request.id)
+            .ok_or(Error::NotFound)?;
+        if session.status != "open" || session.continued_by.is_some() {
+            return Err(Error::InvalidTransition);
+        }
+        if request.expected_rev != session.rev {
+            return Err(Error::Conflict);
+        }
+        let now = now_ms();
+        if !session.is_stale_at(now) {
+            return Err(Error::InvalidTransition);
+        }
+        let handover = session.items.iter().any(|item| {
+            matches!(
+                item.state,
+                ItemState::Todo | ItemState::Doing | ItemState::Blocked
+            )
+        });
+        session.status = if handover { "handover" } else { "closed" }.into();
+        session.updated_ms = now;
+        session.updated_on = Some(stamp.clone());
+        session.rev += 1;
+        session.attached = attached;
+        session.abandoned = Some(model::Abandoned {
+            by: "operator".into(),
+            at_ms: now,
+            on: stamp.clone(),
+            reason,
+        });
+        if handover {
+            for item in &mut session.items {
+                if item.state == ItemState::Doing {
+                    item.state = ItemState::Todo;
+                    item.blocked_reason = None;
+                    item.changed_on = Some(stamp.clone());
+                }
+            }
+        } else {
+            session.closed_ms = Some(now);
+            session.closed_on = Some(stamp.clone());
+        }
+        let out = session.clone();
+        Self::save(
+            state,
+            project,
+            all,
+            Some(&out.id),
+            SessionCaps::MAX_SESSIONS,
+        )?;
+        Ok(out)
     }
 
     pub fn delete(&self, state: &StateDir, project: &str, id: &str) -> Result<(), Error> {

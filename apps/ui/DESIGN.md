@@ -597,6 +597,8 @@ work is called done. "RM" is what reduced motion does.
 | Checks by commit data arrives or changes project | The shared fact strip and commit rows replace in place; no entrance replay per revision | — |
 | Checks by commit `Show all` / `Show fewer` toggled | Unknown rows expand or collapse in place without entrance replay | Instant |
 | A session becomes Stale or Same goal | Its badges, warning tint and remedy sentence appear with the list's rebuild; no motion on data | — |
+| Close as abandoned opens | The shared dialog presents with its reason input and focus management; no custom entrance | Appears |
+| Abandonment or MCP binding counts arrive | The session outcome, abandonment record and per-harness binding counts update in place; no motion on data | — |
 | A session's decisions, continuations or ran-on commits arrive | They appear with the sheet's body under hairline-separated headings; no motion on data | — |
 | A Same conversation row is pressed | The sheet stays open and switches to that session's content in place; no extra entrance | Instant |
 | Relative time tooltip opens on hover or focus | Shared tooltip fades in place with the absolute UTC minute; page layout never moves | Appears |

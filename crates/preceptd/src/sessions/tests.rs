@@ -496,6 +496,7 @@ fn persisted_blank_owners_normalize_to_none() {
         started_on: None,
         updated_on: None,
         closed_on: None,
+        abandoned: None,
         continues_session: None,
         continued_by: None,
     };
@@ -1889,4 +1890,162 @@ fn continuing_with_max_sessions_one_evicts_predecessor_and_materializes_item_tex
     assert_eq!(listed[0].id, continued.id);
     assert_eq!(listed[0].items.len(), 1);
     assert_eq!(listed[0].items[0].text, "Inherited item text");
+}
+
+#[test]
+fn operator_abandon_uses_daemon_outcome_and_preserves_the_record() {
+    let (_dir, state) = state();
+    let sessions = Sessions::new();
+    let started = sessions
+        .start(
+            &state,
+            "alpha",
+            Update {
+                goal: Some("Abandoned implementation".into()),
+                items: Some(vec![item("implement", "Implement", ItemState::Doing, &[])]),
+                ..Default::default()
+            },
+            stamp(),
+        )
+        .unwrap();
+    let with_evidence = sessions
+        .update(
+            &state,
+            "alpha",
+            Update {
+                id: Some(started.id.clone()),
+                expected_rev: Some(started.rev),
+                operations: Some(vec![
+                    Operation::Claim {
+                        claim: NewClaim {
+                            id: Some("unit".into()),
+                            check: "cargo test".into(),
+                            status: ClaimStatus::Pass,
+                            reason: None,
+                            item: None,
+                            scope: None,
+                            reverifies: None,
+                            ran_on: None,
+                        },
+                    },
+                    Operation::Decide {
+                        decision: NewDecision {
+                            id: Some("scope".into()),
+                            text: "Keep the existing scope".into(),
+                            reason: None,
+                            files: vec![],
+                            item: None,
+                            supersedes: None,
+                        },
+                    },
+                ]),
+                ..Default::default()
+            },
+            false,
+            stamp(),
+            None,
+        )
+        .unwrap();
+    let mut persisted = with_evidence.clone();
+    persisted.updated_ms = 0;
+    state
+        .write(
+            "sessions-alpha.json",
+            &serde_json::to_vec(&json!({"format":2,"sessions":[persisted]})).unwrap(),
+        )
+        .unwrap();
+
+    assert_eq!(
+        sessions.abandon(
+            &state,
+            "alpha",
+            Abandon {
+                id: started.id.clone(),
+                expected_rev: 1,
+                reason: "stale revision".into(),
+            },
+            stamp(),
+            None
+        ),
+        Err(Error::Conflict)
+    );
+    let abandoned = sessions
+        .abandon(
+            &state,
+            "alpha",
+            Abandon {
+                id: started.id.clone(),
+                expected_rev: with_evidence.rev,
+                reason: "Agent left without handing over".into(),
+            },
+            stamp(),
+            Some(Attached::default()),
+        )
+        .unwrap();
+    assert_eq!(abandoned.status, "handover");
+    assert_eq!(abandoned.items[0].state, ItemState::Todo);
+    assert_eq!(abandoned.claims.len(), 1);
+    assert_eq!(abandoned.decisions.len(), 1);
+    let record = abandoned.abandoned.as_ref().unwrap();
+    assert_eq!(record.by, "operator");
+    assert_eq!(record.reason, "Agent left without handing over");
+    assert!(record.at_ms > 0);
+    assert!(abandoned.attached.is_some());
+    let reread = sessions.get(&state, "alpha", &started.id).unwrap();
+    assert_eq!(reread, abandoned);
+
+    let finished = sessions
+        .start(
+            &state,
+            "alpha",
+            Update {
+                goal: Some("Abandoned deferred work".into()),
+                items: Some(vec![item("later", "Later", ItemState::Deferred, &[])]),
+                ..Default::default()
+            },
+            stamp(),
+        )
+        .unwrap();
+    let mut old = finished.clone();
+    old.updated_ms = 0;
+    let all = vec![reread, old];
+    state
+        .write(
+            "sessions-alpha.json",
+            &serde_json::to_vec(&json!({"format":2,"sessions":all})).unwrap(),
+        )
+        .unwrap();
+    let closed = sessions
+        .abandon(
+            &state,
+            "alpha",
+            Abandon {
+                id: finished.id.clone(),
+                expected_rev: finished.rev,
+                reason: "No active work remains".into(),
+            },
+            stamp(),
+            None,
+        )
+        .unwrap();
+    assert_eq!(closed.status, "closed");
+    assert!(closed.closed_ms.is_some());
+    assert!(closed.closed_on.is_some());
+
+    assert!(!started.is_stale_at(started.updated_ms + STALE_MS));
+    assert!(started.is_stale_at(started.updated_ms + STALE_MS + 1));
+    assert_eq!(
+        sessions.abandon(
+            &state,
+            "alpha",
+            Abandon {
+                id: started.id.clone(),
+                expected_rev: abandoned.rev,
+                reason: "not stale now".into(),
+            },
+            stamp(),
+            None
+        ),
+        Err(Error::InvalidTransition)
+    );
 }

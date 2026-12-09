@@ -344,4 +344,71 @@ fn an_agents_work_session_is_shown_and_deleted() {
         &mut app,
         &format!("continued in {}/a11y (Next)", &second[..8]),
     );
+    app.presses("Close detail").unwrap();
+
+    let stale = tokio_runtime(|| async {
+        let credential = precept_ipc::load_credential(&f.location, &cap).unwrap();
+        let mut client = precept_ipc::Client::connect(&f.location, &credential)
+            .await
+            .unwrap();
+        let started = client
+            .request(
+                "session.start",
+                json!({"goal":"Recover abandoned work","items":[{"id":"implement","text":"Implement","state":"doing"}]}),
+            )
+            .await
+            .unwrap();
+        client
+            .request(
+                "session.update",
+                json!({"id":started["id"],"expected_rev":1,"operations":[
+                    {"op":"claim","claim":{"id":"unit","check":"cargo test","status":"PASS"}},
+                    {"op":"decide","decision":{"id":"scope","text":"Keep the record readable"}}
+                ]}),
+            )
+            .await
+            .unwrap();
+        started
+    });
+    let path = f.root.path().join("daemon-state/sessions-alpha.json");
+    let mut stored: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    for session in stored["sessions"].as_array_mut().unwrap() {
+        if session["id"] == stale["id"] {
+            session["updated_ms"] = json!(0);
+        }
+    }
+    std::fs::write(&path, serde_json::to_vec(&stored).unwrap()).unwrap();
+    app.presses("id:activity.refresh").unwrap();
+    contains(&mut app, "Recover abandoned work");
+    contains(&mut app, "Stale");
+    app.presses("Recover abandoned work").unwrap();
+    app.presses("id:sessions.abandon").unwrap();
+    app.sees("Close this stale session as abandoned?").unwrap();
+    app.type_text("id:sessions.abandon.reason", "Agent exited")
+        .unwrap();
+    app.presses("id:sessions.abandon.confirm").unwrap();
+    let start = Instant::now();
+    loop {
+        let listed = f.call("sessions.list", json!({"project":"alpha"})).unwrap();
+        let session = listed["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|session| session["id"] == stale["id"])
+            .unwrap();
+        if session["status"] == "handover" && session["abandoned"].is_object() {
+            assert_eq!(session["abandoned"]["by"], "operator");
+            assert_eq!(session["abandoned"]["reason"], "Agent exited");
+            assert_eq!(session["claims"].as_array().unwrap().len(), 1);
+            assert_eq!(session["decisions"].as_array().unwrap().len(), 1);
+            break;
+        }
+        assert!(start.elapsed() < patience::PATIENCE, "abandoned");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    contains(&mut app, "Closed as abandoned");
+    contains(&mut app, "Agent exited");
+    contains(&mut app, "cargo test");
+    contains(&mut app, "Keep the record readable");
+    assert_eq!(session["status"], "open");
 }

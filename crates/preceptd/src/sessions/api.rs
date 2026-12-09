@@ -458,6 +458,10 @@ pub fn handle_operator(
         project: String,
         #[serde(default, deserialize_with = "present")]
         id: Option<String>,
+        #[serde(default, deserialize_with = "present")]
+        expected_rev: Option<u64>,
+        #[serde(default, deserialize_with = "present")]
+        reason: Option<String>,
     }
     let p: P = decode(params)?;
     if !precept_ipc::valid_project(&p.project) || !service.profiles.listed(&p.project) {
@@ -475,6 +479,28 @@ pub fn handle_operator(
             Ok(json!({
                 "sessions": sessions.iter().map(|s| view_at(s, now.as_ref(), &sessions)).collect::<Vec<_>>(),
             }))
+        }
+        ("sessions.abandon", Some(id)) => {
+            let expected_rev = p.expected_rev.ok_or(Error::InvalidRequest)?;
+            let reason = p.reason.as_deref().ok_or(Error::InvalidRequest)?;
+            let started = service
+                .sessions
+                .get(state, &p.project, &id)
+                .map(|session| session.started_ms)?;
+            let stamp = crate::stamp::Stamp::with_worktree(&service.profiles, &p.project);
+            let attached = attach(service, &p.project, &id, started, &stamp, None);
+            let session = service.sessions.abandon(
+                state,
+                &p.project,
+                super::model::Abandon {
+                    id,
+                    expected_rev,
+                    reason: reason.to_owned(),
+                },
+                stamp,
+                Some(attached),
+            )?;
+            Ok(view_in(service, &p.project, &session, None))
         }
         ("sessions.delete", Some(id)) => {
             service.sessions.delete(state, &p.project, &id)?;

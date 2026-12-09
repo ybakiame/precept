@@ -221,7 +221,12 @@ separate design with its own threat model.
   Work-state transition errors may also name stored item ids and states.
   Continuation uses the predecessor's revision and persists both session
   links in a single write. The predecessor stays readable and cannot reopen.
-  Evidence records the error code alone.
+  Only the Operator capability can close a stale open session as abandoned,
+  using its expected revision and a bounded reason. The daemon chooses handover
+  when unfinished items remain and done otherwise, records operator, time and
+  reason, and preserves every item, claim and decision; agent capabilities are
+  refused and continued sessions cannot be abandoned. Evidence records the error
+  code alone.
 - Project memory follows the same boundary: agents' notes written only where
   the operator allows agent writes, bounded, kept in `memory-<project>.json`
   (0600) in the daemon's private state, never in the Profile or the repository,

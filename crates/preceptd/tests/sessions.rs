@@ -837,3 +837,128 @@ fn compact_session_updates_summarize_older_claims_and_detail_touched_claims() {
         "{text}"
     );
 }
+
+#[test]
+fn operator_closes_only_stale_sessions_as_abandoned_through_the_cli() {
+    let f = Fixture::created();
+    let b = f.daemon.binding();
+    f.register(&b, "alpha");
+    f.daemon
+        .control("project.propose", json!({"name":"alpha","enabled":true}))
+        .unwrap();
+    let agent = f.daemon.credential("agent-alpha.cap");
+    let started = f
+        .daemon
+        .call(
+            &agent,
+            "session.start",
+            json!({"goal":"Abandoned task","items":[{"id":"work","text":"Implement","state":"doing"}]}),
+        )
+        .unwrap();
+    let id = started["id"].as_str().unwrap().to_owned();
+    f.daemon
+        .call(
+            &agent,
+            "session.update",
+            json!({"id":id,"expected_rev":1,"operations":[
+                {"op":"claim","claim":{"id":"unit","check":"cargo test","status":"PASS"}},
+                {"op":"decide","decision":{"id":"scope","text":"Keep the session record"}}
+            ]}),
+        )
+        .unwrap();
+    assert_eq!(
+        f.daemon.call(
+            &agent,
+            "sessions.abandon",
+            json!({"project":"alpha","id":id,"expected_rev":2,"reason":"agent must not close"})
+        ),
+        Err(Error::Unauthorized)
+    );
+    let path = f.temp.path().join("daemon-state/sessions-alpha.json");
+    let mut stored: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    stored["sessions"][0]["updated_ms"] = json!(0);
+    fs::write(&path, serde_json::to_vec(&stored).unwrap()).unwrap();
+
+    let output = Process::new(exe("precept"))
+        .arg("--runtime-dir")
+        .arg(&f.daemon.location.runtime_dir)
+        .arg("--endpoint")
+        .arg(&f.daemon.location.endpoint)
+        .args([
+            "session",
+            "close-as-abandoned",
+            "alpha",
+            &id,
+            "--expected-rev",
+            "2",
+            "--reason",
+            "The agent stopped without a handover",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let closed: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(closed["status"], "handover");
+    assert_eq!(closed["abandoned"]["by"], "operator");
+    assert_eq!(
+        closed["abandoned"]["reason"],
+        "The agent stopped without a handover"
+    );
+    assert!(closed["abandoned"]["at_ms"].as_u64().unwrap() > 0);
+    assert_eq!(closed["claims"].as_array().unwrap().len(), 1);
+    assert_eq!(closed["decisions"].as_array().unwrap().len(), 1);
+    assert!(closed["attached"].is_object());
+    assert_eq!(closed["items"][0]["state"], "todo");
+
+    let recent = f
+        .daemon
+        .call(&agent, "session.start", json!({"goal":"Still active"}))
+        .unwrap();
+    assert_eq!(
+        f.daemon.control(
+            "sessions.abandon",
+            json!({"project":"alpha","id":recent["id"],"expected_rev":1,"reason":"not stale"})
+        ),
+        Err(Error::InvalidTransition)
+    );
+
+    let continued = f
+        .daemon
+        .call(
+            &agent,
+            "session.start",
+            json!({"continues_session":id,"expected_rev":3}),
+        )
+        .unwrap();
+    assert!(continued["continues_session"].is_string());
+    let mut stored: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    for session in stored["sessions"].as_array_mut().unwrap() {
+        if session["id"] == id {
+            session["updated_ms"] = json!(0);
+        }
+    }
+    fs::write(&path, serde_json::to_vec(&stored).unwrap()).unwrap();
+    assert_eq!(
+        f.daemon.control(
+            "sessions.abandon",
+            json!({"project":"alpha","id":id,"expected_rev":4,"reason":"continued"})
+        ),
+        Err(Error::InvalidTransition)
+    );
+    let listed = f
+        .daemon
+        .control("sessions.list", json!({"project":"alpha"}))
+        .unwrap();
+    let old = listed["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|session| session["id"] == id)
+        .unwrap();
+    assert_eq!(old["claims"].as_array().unwrap().len(), 1);
+    assert_eq!(old["decisions"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        old["abandoned"]["reason"],
+        "The agent stopped without a handover"
+    );
+}

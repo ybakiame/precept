@@ -111,9 +111,11 @@ Organize navigation around two main groups plus utilities:
   with their currency, verified, enforced, observed) and its takeovers; a reported
   PASS never shares the success look of a verified check, on Sessions and
   Checks by commit alike. The Sessions list marks an open session nobody
-  updated for a day as **Stale** and unfinished sessions sharing a goal as **Same
-  goal**, each with the sentence that says what to do; it never closes or merges
-  them. **Checks by commit** shows the evidence chain's integrity, coverage, what is still
+  updated for more than 24 hours as **Stale** (continued sessions are excluded)
+  and unfinished sessions sharing a goal as **Same goal**, each with the sentence
+  that says what to do. Labels never change status by themselves or merge
+  sessions; a stale session can be closed as abandoned through the operator
+  workflow. **Checks by commit** shows the evidence chain's integrity, coverage, what is still
   unknown and the levels by commit. On **Dashboard**, the focal hierarchy leads
   with **"N things need you"** and an ordered list of attention rows (or
   **"Nothing needs you"** in one line with no empty card), followed by the
@@ -329,8 +331,13 @@ grouped by Doing, Blocked, Next, Deferred and Done with distinct status indicato
 dependencies, owner, blocked reason), summary, constraints, **Decisions**, **Achieved
 levels** (reported claims with currency, verified, enforced, observed, and takeovers),
 **Same conversation** hairline rows (newest first; pressing one switches the sheet in
-place), and recorded calls. The sheet footer pins **Delete session…** (behind
-confirmation). Nothing else is editable here. **Checks by commit** leads with the shared
+place), and recorded calls. The sheet footer pins **Delete session…** behind
+confirmation). A stale open session's footer also pins **Close as abandoned…**, which opens a
+  reason dialog and uses the displayed revision. The daemon hands it over when
+  unfinished items remain or closes it done otherwise, recording operator, time
+  and reason without removing any item, claim or decision; the sheet shows that
+  abandonment record. **Delete session…** is destructive and confirmed separately.Nothing
+  else is editable here. **Checks by commit** leads with the shared
 3-column fact strip (**Evidence chain**, **Coverage**, **Still unknown**), followed by
 **By commit** and **Still unknown** hairline lists.
 

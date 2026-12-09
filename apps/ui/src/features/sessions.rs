@@ -1,12 +1,12 @@
 //! Sessions: the selected project's work sessions, as agents recorded them
-//! (goal, doing / next / done, summary). Read-only for the operator except
-//! Delete; agents write them through MCP where the operator allows it.
+//! (goal, doing / next / done, summary). Operators can close stale sessions as
+//! abandoned or delete them; agents write them through MCP where allowed.
 use crate::*;
 use precept_ui_core::presentation::relative_ms;
 use precept_ui_core::work::Concern;
 use precept_ui_core::{
     i18n::Msg,
-    work::{WorkItem, WorkItemState, WorkSession},
+    work::{AbandonDraft, WorkItem, WorkItemState, WorkSession},
 };
 use tokens::palette;
 use ui::{
@@ -26,6 +26,7 @@ pub(crate) fn load(model: Signal<Model>, project: String) {
             s.list = None;
             s.open = None;
             s.delete = None;
+            s.abandon = None;
             s.show_closed = false;
         }
         s.project = Some(project.clone());
@@ -91,6 +92,52 @@ fn delete(model: Signal<Model>) {
                 let current = model.get();
                 if current.epoch == epoch
                     && current.sessions.project.as_deref() == Some(request_project.as_str())
+                {
+                    load(model, project);
+                }
+            });
+        },
+    );
+}
+
+fn abandon(model: Signal<Model>) {
+    let m = model.get();
+    let (Some(project), Some(draft)) = (m.sessions.project.clone(), m.sessions.abandon.clone())
+    else {
+        return;
+    };
+    let epoch = m.epoch;
+    let request_id = draft.id.clone();
+    model.update(|m| m.sessions.busy = true);
+    super::profile::call(
+        model,
+        "sessions.abandon",
+        serde_json::json!({
+            "project": project,
+            "id": draft.id,
+            "expected_rev": draft.expected_rev,
+            "reason": draft.reason,
+        }),
+        move |model, m, r| {
+            if m.epoch != epoch
+                || m.sessions.project.as_deref() != Some(project.as_str())
+                || m.sessions
+                    .abandon
+                    .as_ref()
+                    .is_none_or(|d| d.id != request_id)
+            {
+                return;
+            }
+            m.sessions.busy = false;
+            m.sessions.abandon = None;
+            match r {
+                Ok(_) => ui::notify(ui::Tone::Success, m.word(Msg::ToastSessionAbandoned)),
+                Err(code) => m.sessions.error = Some(code.into()),
+            }
+            spawn(async move {
+                let current = model.get();
+                if current.epoch == epoch
+                    && current.sessions.project.as_deref() == Some(project.as_str())
                 {
                     load(model, project);
                 }
@@ -661,6 +708,27 @@ fn levels_section(model: Signal<Model>, m: &Model, s: &WorkSession) -> Option<An
     Some(out.into_element())
 }
 
+fn abandonment_section(
+    model: Signal<Model>,
+    m: &Model,
+    abandoned: &precept_ui_core::work::Abandoned,
+) -> AnyElement {
+    let when = relative_ms(m.locale, abandoned.at_ms);
+    let byline = m
+        .word(Msg::SessionAbandonedBy)
+        .replace("{by}", &actor(m, Some(&abandoned.by)))
+        .replace("{time}", &when.relative);
+    view()
+        .pt_3()
+        .border_t_1()
+        .border_color(move || palette(model).hairline)
+        .gap_1()
+        .child(text(m.word(Msg::SessionAbandoned)).font_weight(FontWeight::SEMIBOLD))
+        .child(time_text(model, byline, when.absolute))
+        .child(text(abandoned.reason.clone()).text_size(scale::text::sized(scale::text::BODY)))
+        .into_element()
+}
+
 fn summary_section(model: Signal<Model>, summary: &str) -> AnyElement {
     let m = model.get_untracked();
     view()
@@ -752,6 +820,23 @@ fn detail_footer(model: Signal<Model>) -> impl IntoElement {
             return crate::ui::nothing();
         };
         let id = s.id.clone();
+        let close = s
+            .is_stale_at(precept_ui_core::presentation::now_ms())
+            .then(|| {
+                let draft = AbandonDraft {
+                    id: s.id.clone(),
+                    expected_rev: s.rev,
+                    reason: String::new(),
+                };
+                button(model, "")
+                    .test_id("sessions.abandon")
+                    .label_fn(word(model, Msg::SessionCloseAbandoned))
+                    .variant(ButtonVariant::Default)
+                    .size(ButtonSize::Small)
+                    .disabled(move || model.get().sessions.busy)
+                    .on_press(move || model.update(|m| m.sessions.abandon = Some(draft.clone())))
+                    .into_element()
+            });
         view()
             .w_full()
             .flex_row()
@@ -759,6 +844,7 @@ fn detail_footer(model: Signal<Model>) -> impl IntoElement {
             .items_center()
             .justify_between()
             .gap_2()
+            .child(close)
             .child(
                 button(model, "")
                     .test_id("sessions.delete")
@@ -904,6 +990,9 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
                     .child(item_section(model, Msg::SessionTodo, &todo))
                     .child(item_section(model, Msg::SessionDeferred, &deferred))
                     .child(item_section(model, Msg::SessionDone, &done));
+                if let Some(abandoned) = &s.abandoned {
+                    body = body.child(abandonment_section(model, &m, abandoned));
+                }
                 if let Some(sum) = &s.summary {
                     body = body.child(summary_section(model, sum));
                 }
@@ -986,6 +1075,57 @@ fn delete_dialog(model: Signal<Model>) -> impl IntoElement {
         .open(move || model.get().sessions.delete.is_some())
         .on_cancel(move || model.update(|m| m.sessions.delete = None))
         .on_confirm(move || delete(model))
+}
+
+fn abandon_dialog(model: Signal<Model>) -> impl IntoElement {
+    let reason_ref = element_ref();
+    ui::dialog(model, "")
+        .icon(icons::ALERT, ui::DialogTone::Danger)
+        .title_fn(word(model, Msg::SessionAbandonTitle))
+        .description_fn(word(model, Msg::SessionAbandonBody))
+        .initial_focus(&reason_ref)
+        .content_fn(move || {
+            ui::field(
+                model,
+                word(model, Msg::SessionAbandonReason),
+                ui::input(model, "")
+                    .test_id("sessions.abandon.reason")
+                    .label_fn(word(model, Msg::SessionAbandonReason))
+                    .element_ref(&reason_ref)
+                    .max_length(500)
+                    .value(move || {
+                        model
+                            .get()
+                            .sessions
+                            .abandon
+                            .as_ref()
+                            .map(|draft| draft.reason.clone())
+                            .unwrap_or_default()
+                    })
+                    .on_change(move |value: &str| {
+                        model.update(|m| {
+                            if let Some(draft) = &mut m.sessions.abandon {
+                                draft.reason = value.chars().take(500).collect();
+                            }
+                        })
+                    }),
+            )
+            .into_element()
+        })
+        .cancel_fn(word(model, Msg::Cancel))
+        .confirm_id("sessions.abandon.confirm")
+        .confirm_fn(word(model, Msg::SessionAbandonConfirm))
+        .confirm_disabled(move || {
+            let m = model.get();
+            m.sessions.busy
+                || m.sessions
+                    .abandon
+                    .as_ref()
+                    .is_none_or(|draft| draft.reason.trim().is_empty())
+        })
+        .open(move || model.get().sessions.abandon.is_some())
+        .on_cancel(move || model.update(|m| m.sessions.abandon = None))
+        .on_confirm(move || abandon(model))
 }
 
 /// Session controls share the Activity tab row with the segmented control.
@@ -1113,4 +1253,5 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
         .child(detail(model))
         // After the sheet, so the dialogs stack above it.
         .child(delete_dialog(model))
+        .child(abandon_dialog(model))
 }

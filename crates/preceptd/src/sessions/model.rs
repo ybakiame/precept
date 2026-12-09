@@ -7,6 +7,8 @@ pub const MAX_ITEM: usize = 200;
 pub const MAX_ITEM_ID: usize = 24;
 pub const MAX_OWNER: usize = 64;
 pub const MAX_SUMMARY: usize = 1000;
+pub const MAX_ABANDON_REASON: usize = 500;
+pub const STALE_MS: u64 = 24 * 60 * 60 * 1000;
 pub const IN_CONTEXT: usize = 5;
 pub const MAX_CHECK: usize = 120;
 pub const MAX_CANDIDATES: usize = 5;
@@ -184,6 +186,17 @@ pub struct Attached {
     /// are unknown, not empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unread: Vec<String>,
+}
+
+/// An operator's decision to close a stale session as abandoned. The daemon
+/// chooses handover when unfinished items remain, done otherwise.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Abandoned {
+    pub by: String,
+    pub at_ms: u64,
+    pub on: crate::stamp::Stamp,
+    pub reason: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -407,6 +420,9 @@ pub struct Session {
     pub updated_on: Option<crate::stamp::Stamp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closed_on: Option<crate::stamp::Stamp>,
+    /// Present after an operator closed this stale session as abandoned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub abandoned: Option<Abandoned>,
     /// Earlier session this session continued from (`start_session continues_session`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub continues_session: Option<String>,
@@ -415,12 +431,26 @@ pub struct Session {
     pub continued_by: Option<String>,
 }
 
+impl Session {
+    pub fn is_stale_at(&self, now_ms: u64) -> bool {
+        self.status == "open"
+            && self.continued_by.is_none()
+            && now_ms.saturating_sub(self.updated_ms) > STALE_MS
+    }
+}
+
 pub(super) fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
     D: Deserializer<'de>,
     T: Deserialize<'de>,
 {
     T::deserialize(deserializer).map(Some)
+}
+
+pub struct Abandon {
+    pub id: String,
+    pub expected_rev: u64,
+    pub reason: String,
 }
 
 #[derive(Default, Deserialize)]
@@ -514,6 +544,7 @@ impl LegacySession {
             started_on: None,
             updated_on: None,
             closed_on: None,
+            abandoned: None,
             continues_session: None,
             continued_by: None,
         };

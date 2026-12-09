@@ -102,6 +102,8 @@ where
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct WorkSession {
     pub id: String,
+    #[serde(default)]
+    pub rev: u64,
     pub agent: Option<String>,
     pub conversation: Option<String>,
     pub status: String,
@@ -132,6 +134,17 @@ pub struct WorkSession {
     /// The newer session that continued this one, if any.
     #[serde(default)]
     pub continued_by: Option<String>,
+    /// The operator's abandonment record, after they closed a stale session.
+    #[serde(default)]
+    pub abandoned: Option<Abandoned>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct Abandoned {
+    pub by: String,
+    pub at_ms: u64,
+    pub on: crate::presentation::Stamp,
+    pub reason: String,
 }
 
 impl WorkSession {
@@ -139,6 +152,12 @@ impl WorkSession {
     /// nothing waits for pickup here.
     pub fn finished(&self) -> bool {
         self.status == "closed" || self.status == CONTINUED
+    }
+
+    pub fn is_stale_at(&self, now_ms: u64) -> bool {
+        self.status == "open"
+            && self.continued_by.is_none()
+            && now_ms.saturating_sub(self.updated_ms) > STALE_MS
     }
 }
 
@@ -290,6 +309,10 @@ pub fn parse(v: serde_json::Value) -> Result<Vec<WorkSession>, &'static str> {
         for t in &mut session.takeovers {
             t.by = t.by.as_deref().map(|b| sanitize(b, 64));
         }
+        if let Some(abandoned) = &mut session.abandoned {
+            abandoned.by = sanitize(&abandoned.by, 64);
+            abandoned.reason = sanitize(&abandoned.reason, 500);
+        }
         if let Some(a) = &mut session.attached {
             if a.verified.len() > 256 || a.observed.len() > 16 || a.enforced.len() > 256 {
                 return Err("Unavailable");
@@ -320,10 +343,19 @@ pub struct SessionsPage {
     pub open: Option<String>,
     /// The session armed for deletion (confirmation shown).
     pub delete: Option<String>,
+    /// The stale session and revision being closed as abandoned, with its reason.
+    pub abandon: Option<AbandonDraft>,
     /// Whether closed sessions are shown in the Sessions list (hidden by default).
     pub show_closed: bool,
     /// Cache key `(epoch, project)` for `list`.
     pub loaded_key: Option<(u64, String)>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AbandonDraft {
+    pub id: String,
+    pub expected_rev: u64,
+    pub reason: String,
 }
 
 /// How long an open session may go without an update before it reads as
@@ -351,7 +383,7 @@ pub fn concerns(
     for s in list {
         let mut found = Vec::new();
         let idle = now_ms.saturating_sub(s.updated_ms);
-        if s.status == "open" && idle > STALE_MS {
+        if s.is_stale_at(now_ms) {
             found.push(Concern::Stale(idle / STALE_MS));
         }
         if unfinished(s)
@@ -575,11 +607,11 @@ mod tests {
         // The newer session shares the goal; only one of them is unfinished.
         let newer = parse(
             json!({"sessions":[{"id":"new","status":"open","goal":"Ship it",
-            "started_ms":0,"updated_ms":0,"items":[]}]}),
+            "started_ms":0,"updated_ms":3 * STALE_MS,"items":[]}]}),
         )
         .unwrap()
         .remove(0);
-        assert!(concerns(&[continued, newer], 1).is_empty());
+        assert!(concerns(&[continued, newer], 3 * STALE_MS + 1).is_empty());
     }
 
     #[test]

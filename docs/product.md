@@ -130,7 +130,11 @@ Items carry explicit state, dependencies, optional owner and blocked reason;
 agents update them through single-item operations with revision checks instead
 of replacing whole lists. Another conversation can read the full session, resume
 it explicitly, or append work without deleting unrelated items. Briefings group
-items by state.
+items by state. An open session idle for more than 24 hours is labeled stale;
+continued sessions are excluded. The operator can close a stale session as
+abandoned with a reason: the daemon hands it over when unfinished items remain
+or closes it done otherwise, and the full record stays readable. Agents cannot
+perform that operator action.
 
 Precept sets up and supports Claude Code, Codex, Kimi Code, Antigravity, Qoder, Qoder CN,
 WorkBuddy, WorkBuddy AI and CodeBuddy. Kimi Code reads MCP from
