@@ -262,8 +262,9 @@ daemon-held work-session caps (`settings.session_caps`) with range validation,
 **Save limits**, and **Reset defaults**; the Desktop session parser reads what
 the daemon serves directly rather than mirroring hardcoded caps. **Harnesses on this computer** presents integrations as a single
 **harness matrix**: one row per active or expanded harness (defaulting to Claude Code
-when none are connected yet) across seven columns (**Harness**, **MCP tools**,
-**Session briefing**, **Tool gate**, **Read warning**, **Compaction**, **Correction**).
+when none are connected yet) across eight columns (**Harness**, **MCP tools**,
+**Session briefing**, **Tool gate**, **Read warning**, **Compaction**, **Correction**,
+**Session end**).
 Each harness cell shows its status dot, name, and live connection level (`Hooks + MCP`,
 `Hooks only`, `MCP only`, `Not connected`, `Not checked`, or `Entries outdated` /
 `Entries broken`). Supported integration cells render only the switch (its
@@ -278,8 +279,11 @@ in the matrix footer's **Not set up** chip strip (`+`) and join the matrix when 
   (`~/.qoder/settings.json`), **Qoder CN** (`~/.qoder-cn/settings.json`), **WorkBuddy**
   (`~/.workbuddy/settings.json`, `~/.workbuddy/mcp.json`), **WorkBuddy AI**
   (`~/.workbuddy-ai/settings.json`, `~/.workbuddy-ai/mcp.json`), and **CodeBuddy**
-  (`~/.codebuddy/settings.json`, `~/.codebuddy/mcp.json`) support all six columns,
-  including **Correction reminder** (which checks the developer's message locally inside
+  (`~/.codebuddy/settings.json`, `~/.codebuddy/mcp.json`) support the six briefing,
+  gate, read, compaction and correction columns. Claude Code, Qoder, Qoder CN and
+  CodeBuddy also support **Session end**; WorkBuddy and WorkBuddy AI show `—`
+  there because their exact desktop stop-output contract is not established.
+  **Correction reminder** checks the developer's message locally inside
   the hook and never sends it to Precept). For Qoder and Qoder CN, MCP is a shared
   project-local switch in `<project>/.qoder/settings.local.json` including the
   daemon-derived project `cwd`; enabling it previews both the project file and removal of
@@ -291,7 +295,7 @@ in the matrix footer's **Not set up** chip strip (`+`) and join the matrix when 
 - **Codex** (`~/.codex/config.toml`, `~/.codex/hooks.json`), **Antigravity**
   (`~/.gemini/config/mcp_config.json`, `~/.gemini/config/hooks.json`), and **Kimi Code**
   (`~/.kimi-code/mcp.json`, `~/.kimi-code/config.toml`) support MCP tools, Session
-  briefing, and Tool gate; unsupported columns show `—`. Kimi hooks are independent
+  briefing, Tool gate and Session end; unsupported columns show `—`. Kimi hooks are independent
   `[[hooks]]` TOML tables and its PreCompact return values are ignored by the client, so
   Precept does not offer a compaction reminder there.
 - **Repository** lists the fixed `AGENTS.md` pointer switch (previewed before writing)

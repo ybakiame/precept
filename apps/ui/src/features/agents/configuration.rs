@@ -33,6 +33,8 @@ pub(super) fn hook_detail(m: &Model, vendor: &str, event: &str) -> String {
         Msg::ReadHookOn
     } else if event == "pre_compact" {
         Msg::CompactHookOn
+    } else if event == "session_end" {
+        Msg::SessionEndHookOn
     } else if event == "prompt" {
         Msg::PromptHookOn
     } else if event == "pre_tool" {
@@ -63,6 +65,7 @@ pub(super) fn hook_cell(
         "pre_tool" => Msg::GateHookSpoken,
         "post_read" => Msg::ReadHookSpoken,
         "pre_compact" => Msg::CompactHookSpoken,
+        "session_end" => Msg::SessionEndHookSpoken,
         "prompt" => Msg::PromptHookSpoken,
         _ => Msg::HookSpoken,
     };

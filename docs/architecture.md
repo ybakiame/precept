@@ -55,7 +55,8 @@ lockfiles. NSH dependencies do not enter the daemon's dependency closure.
 `precept_core::agents` lists every harness Precept connects as data: its wire name
 (the `--vendor` and IPC value), label, hook and MCP files, how each file is edited
 (grouped or named JSON hooks, Kimi TOML hooks; Claude Code JSON, Codex TOML, plain
-`mcpServers` JSON or Qoder's project-local entry), the events its hooks accept, its
+`mcpServers` JSON or Qoder's project-local entry), the events its hooks accept
+(including documented Stop feedback for the optional session-end reminder), its
 gate matcher and its hook output shape. The daemon's integration requests, the
 entry refresh, `precept-hook`, `precept doctor` and `init`, and the Desktop's
 Agents page and Diagnostics all iterate this list. A new harness is one entry;

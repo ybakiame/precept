@@ -300,7 +300,12 @@ before the harness compacts the conversation: `--event pre-compact` under
 `PreCompact`, listed under `compact_hooks`. `event: "prompt"` (the same
 Claude-shaped harnesses) adds the memory correction reminder under
 `UserPromptSubmit` with `--event prompt` and no matcher, listed under
-`prompt_hooks`. Each event can be added, removed or refreshed independently.
+`prompt_hooks`. `event: "session_end"` (Claude Code, Codex, Kimi Code,
+Antigravity, Qoder, Qoder CN and CodeBuddy; WorkBuddy and WorkBuddy AI are
+`Unsupported`) adds an off-by-default work-session reminder under `Stop` with
+`--event session-end`, listed under `end_hooks`. Precept uses `Stop`, not the
+observational `SessionEnd` event, because only documented stop feedback can give
+the agent a visible reason and one continuation. Each event can be added, removed or refreshed independently.
 These lists describe the adapters Precept exposes. A host can recognize an
 event and still have different matchers, input fields or output handling.
 An installed entry shows configuration state; delivery depends on the host
@@ -1090,6 +1095,19 @@ after compaction. The harness determines whether this output reaches the model,
 the user interface or the compaction summary. The hook does not write session
 state or guarantee a turn before compaction. On any error it prints nothing
 (fail-open); unsupported vendors print nothing.
+
+`precept-hook --event session-end` answers a `Stop` input for Claude Code,
+Codex, Kimi Code, Antigravity, Qoder, Qoder CN or CodeBuddy. With no open work
+session it prints nothing. With one, it reads the session through agent
+`context.get` (no write) and asks the agent to update it with
+`update_work_state` or close it with `close_session`. Claude Code and Codex get
+`{"decision":"block","reason":...}`; Antigravity gets
+`{"decision":"continue","reason":...}`; Kimi Code, Qoder, Qoder CN and
+CodeBuddy get the reason on stderr with exit 2, their documented agent-feedback
+form. A true `stop_hook_active` suppresses the reminder, preventing loops.
+WorkBuddy and WorkBuddy AI are unsupported and make no daemon request. This is
+one cooperative continuation, not guaranteed delivery or saved state; errors
+produce no reminder and exit 0.
 
 `precept-hook --event prompt` reads the `prompt` field of `UserPromptSubmit`
 only for a supported harness in a served checkout.

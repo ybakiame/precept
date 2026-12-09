@@ -263,7 +263,10 @@ fn workbuddy_and_codebuddy_vendors_use_their_own_data_roots_and_claude_shape() {
         )
         .unwrap();
         let l = launch(Path::new("/r"));
-        for event in HookEvent::ALL {
+        for event in HookEvent::ALL
+            .into_iter()
+            .filter(|event| event.supported(vendor))
+        {
             let cmd = command(&l, vendor, "alpha", event);
             let d = hook_status(home, vendor, "alpha", &cmd, event).unwrap()["sha256"]
                 .as_str()
@@ -289,6 +292,12 @@ fn workbuddy_and_codebuddy_vendors_use_their_own_data_roots_and_claude_shape() {
             assert!(v["hooks"][key].is_array(), "{name} {key}");
         }
         assert!(v["hooks"]["UserPromptSubmit"][0].get("matcher").is_none());
+        if vendor.session_end {
+            assert!(v["hooks"]["Stop"].is_array(), "{name} Stop");
+            assert!(text.contains("--event session-end"));
+        } else {
+            assert!(v["hooks"].get("Stop").is_none());
+        }
         assert!(text.contains("--event prompt"));
         assert!(text.contains(&format!("--vendor {name} --project alpha")));
         assert!(
@@ -416,4 +425,60 @@ fn antigravity_named_hooks_keep_other_hooks_and_separate_events() {
         parsed["other-tool"]["SessionStart"][0]["command"],
         "echo other"
     );
+}
+
+#[test]
+fn session_end_entries_are_independent_and_only_offered_where_supported() {
+    for vendor in AGENTS {
+        let dir = precept_test_support::tempdir().unwrap();
+        let home = dir.path();
+        let l = launch(Path::new("/r"));
+        let event = HookEvent::SessionEnd;
+        assert_eq!(event.supported(vendor), vendor.session_end);
+        let cmd = command(&l, vendor, "alpha", event);
+        assert!(cmd.ends_with("--event session-end"));
+        if !vendor.session_end {
+            continue;
+        }
+        let start = command(&l, vendor, "alpha", HookEvent::SessionStart);
+        let started = hook_apply(
+            home,
+            vendor,
+            "alpha",
+            &start,
+            true,
+            None,
+            HookEvent::SessionStart,
+        )
+        .unwrap();
+        let added = hook_apply(
+            home,
+            vendor,
+            "alpha",
+            &cmd,
+            true,
+            started["sha256"].as_str(),
+            event,
+        )
+        .unwrap();
+        assert_eq!(added["installed"], true, "{vendor:?}");
+        let raw = fs::read_to_string(config_file(home, vendor)).unwrap();
+        assert!(raw.contains("\"Stop\""), "{vendor:?}");
+        assert!(raw.contains("session-end"), "{vendor:?}");
+        assert!(raw.contains("SessionStart"), "{vendor:?}");
+        let removed = hook_apply(
+            home,
+            vendor,
+            "alpha",
+            &cmd,
+            false,
+            added["sha256"].as_str(),
+            event,
+        )
+        .unwrap();
+        assert_eq!(removed["installed"], false);
+        let raw = fs::read_to_string(config_file(home, vendor)).unwrap();
+        assert!(!raw.contains("session-end"));
+        assert!(raw.contains("SessionStart"));
+    }
 }

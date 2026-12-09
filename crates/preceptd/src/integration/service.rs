@@ -85,6 +85,8 @@ impl Service {
                     // The work-state reminder before compaction.
                     "compact_hooks": status(HookEvent::PreCompact)?,
                     "prompt_hooks": status(HookEvent::Prompt)?,
+                    // One-shot work-session reminder when the agent stops.
+                    "end_hooks": status(HookEvent::SessionEnd)?,
                     "gate": self.profiles.gated(&p.project),
                 }))
             }

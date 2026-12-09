@@ -93,11 +93,12 @@ fn installation(mcp: &Value, projects: &[(String, String, Value)]) -> String {
             w.join(" ")
         };
         out.push_str(&format!(
-            "- `SessionStart`: `{}`\n- `PreToolUse`: `{}`\n- `PostToolUse` (`Read`): `{}`\n- `PreCompact`: `{}`\n",
+            "- `SessionStart`: `{}`\n- `PreToolUse`: `{}`\n- `PostToolUse` (`Read`): `{}`\n- `PreCompact`: `{}`\n- `Stop`: `{}`\n",
             line(None),
             line(Some("pre-tool")),
             line(Some("post-read")),
-            line(Some("pre-compact"))
+            line(Some("pre-compact")),
+            line(Some("session-end"))
         ));
     }
     out
@@ -186,6 +187,7 @@ mod tests {
         )), "{text}");
         assert!(text.contains("--event pre-tool`"));
         assert!(text.contains("--event post-read`"));
+        assert!(text.contains("--event session-end`"));
         assert!(installation(&mcp, &[]).contains("No project is registered"));
         let no_hook = json!({"executable":"/x","args":[]});
         assert!(

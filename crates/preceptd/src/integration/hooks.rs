@@ -32,20 +32,25 @@ pub enum HookEvent {
     PreCompact,
     /// On a developer prompt: suggest memory upkeep when it looks like a correction.
     Prompt,
+    /// When the agent tries to stop: remind it once to update or close its open
+    /// work session, using the harness's documented Stop feedback.
+    SessionEnd,
 }
 impl HookEvent {
-    pub const ALL: [HookEvent; 5] = [
+    pub const ALL: [HookEvent; 6] = [
         HookEvent::SessionStart,
         HookEvent::PreTool,
         HookEvent::PostRead,
         HookEvent::PreCompact,
         HookEvent::Prompt,
+        HookEvent::SessionEnd,
     ];
     /// Whether `agent` accepts this event's output.
     pub fn supported(self, agent: &Agent) -> bool {
         match self {
             Self::SessionStart | Self::PreTool => true,
             Self::PostRead | Self::PreCompact | Self::Prompt => agent.full_events,
+            Self::SessionEnd => agent.session_end,
         }
     }
     /// The event's key in the harness configuration (the same everywhere).
@@ -56,13 +61,14 @@ impl HookEvent {
             Self::PostRead => "PostToolUse",
             Self::PreCompact => "PreCompact",
             Self::Prompt => "UserPromptSubmit",
+            Self::SessionEnd => "Stop",
         }
     }
     /// The tool matcher an entry carries: the gate's shell commands and file
     /// writes in `agent`'s tool names, or the read tool.
     pub(super) fn matcher(self, agent: &Agent) -> Option<&'static str> {
         match self {
-            Self::SessionStart | Self::PreCompact | Self::Prompt => None,
+            Self::SessionStart | Self::PreCompact | Self::Prompt | Self::SessionEnd => None,
             Self::PreTool => Some(agent.tool_matcher),
             Self::PostRead => Some("Read"),
         }
@@ -75,6 +81,7 @@ impl HookEvent {
             Self::PostRead => "post-read",
             Self::PreCompact => "pre-compact",
             Self::Prompt => "prompt",
+            Self::SessionEnd => "session-end",
         }
     }
 }

@@ -481,3 +481,74 @@ fn pre_compact_reminds_the_agent_to_keep_its_work_session_current() {
         .collect();
     assert_eq!(installed, ["claude"]);
 }
+
+#[test]
+fn session_end_reminds_once_without_writing_and_only_where_supported() {
+    let f = Fixture::created();
+    let b = f.daemon.binding();
+    f.register(&b, "alpha");
+    f.daemon
+        .control("project.propose", json!({"name":"alpha","enabled":true}))
+        .unwrap();
+    let cap = f.daemon.location.runtime_dir.join("agent-alpha.cap");
+    let agent = f.daemon.credential("agent-alpha.cap");
+    let session = f
+        .daemon
+        .call(
+            &agent,
+            "session.start",
+            json!({"goal":"Finish before stopping","conversation":"stop-conv"}),
+        )
+        .unwrap();
+    let id = session["id"].as_str().unwrap();
+    let input = json!({"session_id":"stop-conv","stop_hook_active":false}).to_string();
+
+    for vendor in ["claude", "codex", "antigravity"] {
+        let (ok, stdout, stderr) = hook_event(&f, vendor, &cap, &input, Some("session-end"));
+        assert!(ok && stderr.is_empty(), "{vendor}: {stderr}");
+        let out: Value = serde_json::from_str(&stdout).unwrap();
+        let expected = if vendor == "antigravity" {
+            "continue"
+        } else {
+            "block"
+        };
+        assert_eq!(out["decision"], expected, "{vendor}");
+        let reason = out["reason"].as_str().unwrap();
+        assert!(
+            reason.contains(id) && reason.contains("expected_rev=1"),
+            "{vendor}: {reason}"
+        );
+    }
+    for vendor in ["kimi", "qoder", "qoder_cn", "codebuddy"] {
+        let (ok, stdout, stderr) = hook_event(&f, vendor, &cap, &input, Some("session-end"));
+        assert!(!ok && stdout.is_empty(), "{vendor}: {stdout}");
+        assert!(
+            stderr.contains(id) && stderr.contains("close_session"),
+            "{vendor}: {stderr}"
+        );
+    }
+    for vendor in ["workbuddy", "workbuddy_ai"] {
+        let (ok, stdout, stderr) = hook_event(&f, vendor, &cap, &input, Some("session-end"));
+        assert!(ok && stdout.is_empty() && stderr.is_empty(), "{vendor}");
+    }
+    let continued = json!({"session_id":"stop-conv","stop_hook_active":true}).to_string();
+    let (ok, stdout, stderr) = hook_event(&f, "claude", &cap, &continued, Some("session-end"));
+    assert!(ok && stdout.is_empty() && stderr.is_empty());
+    assert_eq!(
+        f.daemon
+            .call(&agent, "session.get", json!({"id":id}))
+            .unwrap()["rev"],
+        1,
+        "the hook only reads"
+    );
+
+    f.daemon
+        .call(
+            &agent,
+            "session.close",
+            json!({"id":id,"expected_rev":1,"outcome":"handover","carry_open_items":true}),
+        )
+        .unwrap();
+    let (ok, stdout, stderr) = hook_event(&f, "claude", &cap, &input, Some("session-end"));
+    assert!(ok && stdout.is_empty() && stderr.is_empty());
+}

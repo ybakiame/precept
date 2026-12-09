@@ -212,3 +212,30 @@ fn shapes_and_moments() {
     assert!(!inside(&sub, br#"{"cwd":"/no/such/dir"}"#));
     std::fs::remove_dir(&sub).unwrap();
 }
+
+#[test]
+fn session_end_uses_each_documented_stop_feedback_shape_once() {
+    let note = "Precept: update or close the open work session.";
+    for vendor in ["claude", "codex"] {
+        assert_eq!(
+            session_end_output(agents::named(vendor), note.into()),
+            Some(Effect::Json(json!({"decision":"block","reason":note})))
+        );
+    }
+    assert_eq!(
+        session_end_output(agents::named("antigravity"), note.into()),
+        Some(Effect::Json(json!({"decision":"continue","reason":note})))
+    );
+    for vendor in ["kimi", "qoder", "qoder_cn", "codebuddy"] {
+        assert_eq!(
+            session_end_output(agents::named(vendor), note.into()),
+            Some(Effect::AgentMessage(note.into()))
+        );
+    }
+    for vendor in ["workbuddy", "workbuddy_ai"] {
+        assert_eq!(session_end_output(agents::named(vendor), note.into()), None);
+    }
+    assert!(stop_hook_active(br#"{"stop_hook_active":true}"#));
+    assert!(!stop_hook_active(br#"{"stop_hook_active":false}"#));
+    assert!(!stop_hook_active(b"not json"));
+}

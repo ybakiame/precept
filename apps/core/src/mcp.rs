@@ -93,6 +93,9 @@ pub struct Hooks {
     /// Correction reminder entries (on developer message submission).
     #[serde(default)]
     pub prompt_hooks: Vec<HookState>,
+    /// Session-end work-session reminder entries (Stop feedback).
+    #[serde(default)]
+    pub end_hooks: Vec<HookState>,
     /// Whether the operator turned the gate on for the project.
     #[serde(default)]
     pub gate: bool,
@@ -102,13 +105,14 @@ impl Hooks {
         self.hooks.iter().find(|h| h.vendor == vendor)
     }
     /// The entry of `vendor` for `event` (`session_start`, `pre_tool`,
-    /// `post_read`, `pre_compact` or `prompt`).
+    /// `post_read`, `pre_compact`, `prompt` or `session_end`).
     pub fn of(&self, vendor: &str, event: &str) -> Option<&HookState> {
         let list = match event {
             "pre_tool" => &self.gate_hooks,
             "post_read" => &self.read_hooks,
             "pre_compact" => &self.compact_hooks,
             "prompt" => &self.prompt_hooks,
+            "session_end" => &self.end_hooks,
             _ => &self.hooks,
         };
         list.iter().find(|h| h.vendor == vendor)

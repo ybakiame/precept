@@ -225,6 +225,7 @@ fn repository_rules_and_the_gate_report_what_was_observed() {
         }],
         compact_hooks: vec![],
         prompt_hooks: vec![],
+        end_hooks: vec![],
         gate: true,
     });
     let g = find(&checks(&m), Msg::DoctorGate).clone();

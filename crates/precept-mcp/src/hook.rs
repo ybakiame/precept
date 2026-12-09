@@ -37,6 +37,9 @@ enum Event {
     /// work session current so the work survives compaction.
     PreCompact,
     Prompt,
+    /// When the agent tries to stop: give it one chance to update or close its
+    /// open work session before allowing the stop.
+    SessionEnd,
 }
 
 #[derive(Parser)]
@@ -313,6 +316,67 @@ fn compact_output(vendor: &Agent, note: &str) -> Option<Value> {
     }
 }
 
+#[derive(Debug, PartialEq)]
+enum Effect {
+    Json(Value),
+    AgentMessage(String),
+}
+
+fn stop_hook_active(stdin: &[u8]) -> bool {
+    serde_json::from_slice::<Value>(stdin)
+        .ok()
+        .and_then(|v| v.get("stop_hook_active").and_then(Value::as_bool))
+        .unwrap_or(false)
+}
+
+/// Reads, never writes: an open session earns one stop continuation with a
+/// reminder to bring it current or close it. Continuations are not repeated.
+async fn session_end(
+    args: &Args,
+    stdin: &[u8],
+    checkout: &mut HookCheckout,
+) -> precept_ipc::Result<Option<Effect>> {
+    if stop_hook_active(stdin) {
+        return Ok(None);
+    }
+    let context = checkout
+        .client
+        .request(
+            "context.get",
+            context_params(args, stdin, checkout.worktree.as_deref()),
+        )
+        .await?;
+    let mine = context
+        .pointer("/work_hint/conversation_session/id")
+        .cloned();
+    let open = context["work_sessions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|s| match &mine {
+            Some(id) => &s["id"] == id,
+            None => s["status"] == "open",
+        });
+    let Some(session) = open else {
+        return Ok(None);
+    };
+    let note = format!(
+        "Precept: this turn is ending with an open work session. Read session `{}` with get_work_session, then update it with update_work_state (single-item operations, expected_rev={}), or close it with close_session (done or handover).",
+        session["id"].as_str().unwrap_or("?"),
+        session["rev"].as_u64().unwrap_or(0)
+    );
+    Ok(session_end_output(args.vendor, note))
+}
+
+fn session_end_output(vendor: &Agent, note: String) -> Option<Effect> {
+    match vendor.name {
+        "claude" | "codex" => Some(Effect::Json(json!({"decision":"block","reason":note}))),
+        "antigravity" => Some(Effect::Json(json!({"decision":"continue","reason":note}))),
+        "kimi" | "qoder" | "qoder_cn" | "codebuddy" => Some(Effect::AgentMessage(note)),
+        _ => None,
+    }
+}
+
 /// `path` relative to `root` (lexically: `.` and `..` resolved), or `None`
 /// when it is outside. A relative path is taken from `cwd`. A path that is
 /// lexically outside but names an existing file is compared again by its
@@ -581,27 +645,32 @@ async fn main() {
     if args.event == Event::PostRead && read_path(&stdin).is_none() {
         return;
     }
+    if args.event == Event::SessionEnd && !args.vendor.session_end {
+        return;
+    }
     let in_main_root = args.root.as_ref().is_none_or(|root| inside(root, &stdin));
     let timeout = std::time::Duration::from_secs(4);
     let run = tokio::time::timeout(timeout, async {
         let Some(mut checkout) = resolve_checkout(&args, &stdin).await? else {
-            return Ok::<Option<Value>, precept_ipc::Error>(None);
+            return Ok::<Option<Effect>, precept_ipc::Error>(None);
         };
         match args.event {
             Event::PreTool => Ok(gate(&args, &stdin, &mut checkout)
                 .await?
-                .map(|reason| deny_output(args.vendor, &reason))),
+                .map(|reason| Effect::Json(deny_output(args.vendor, &reason)))),
             Event::PreCompact => {
                 let note = compact_note(&args, &stdin, &mut checkout).await?;
-                Ok(compact_output(args.vendor, &note))
+                Ok(compact_output(args.vendor, &note).map(Effect::Json))
             }
             Event::PostRead => Ok(read_check(&args, &stdin, &mut checkout)
                 .await?
-                .and_then(|warning| read_output(args.vendor, &warning))),
+                .and_then(|warning| read_output(args.vendor, &warning))
+                .map(Effect::Json)),
             Event::SessionStart => {
                 let text = briefing(&args, moment(&stdin), &stdin, &mut checkout).await?;
-                Ok(Some(output(args.vendor, &text)))
+                Ok(Some(Effect::Json(output(args.vendor, &text))))
             }
+            Event::SessionEnd => session_end(&args, &stdin, &mut checkout).await,
             Event::Prompt => Ok(None),
         }
     })
@@ -611,10 +680,15 @@ async fn main() {
         Event::PreCompact => "compact note skipped",
         Event::PostRead => "read not checked",
         Event::SessionStart => "no briefing",
+        Event::SessionEnd => "session-end reminder skipped",
         Event::Prompt => "",
     };
     match run {
-        Ok(Ok(Some(out))) => println!("{out}"),
+        Ok(Ok(Some(Effect::Json(out)))) => println!("{out}"),
+        Ok(Ok(Some(Effect::AgentMessage(note)))) => {
+            eprintln!("{note}");
+            std::process::exit(2);
+        }
         Ok(Ok(None)) => {}
         Ok(Err(e)) if in_main_root => eprintln!("precept-hook: {label} ({e})"),
         Err(_) if in_main_root => eprintln!("precept-hook: {label} (timeout)"),

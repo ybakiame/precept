@@ -43,6 +43,7 @@ fn refresh_details(model: Signal<Model>) -> impl IntoElement {
                 "pre_tool" => Msg::FeaturePreToolGate,
                 "post_read" => Msg::FeaturePostRead,
                 "pre_compact" => Msg::FeaturePreCompact,
+                "session_end" => Msg::FeatureSessionEnd,
                 "prompt" => Msg::FeaturePrompt,
                 _ => Msg::FeatureSessionStart,
             })
@@ -137,6 +138,7 @@ fn is_connected(m: &Model, agent: &Agent) -> bool {
             "post_read",
             "pre_compact",
             "prompt",
+            "session_end",
         ]
         .into_iter()
         .any(|event| hooks.of(agent.name, event).is_some_and(|h| h.installed))
@@ -195,6 +197,7 @@ fn matrix_header(model: Signal<Model>, m: &Model) -> AnyElement {
         .child(col(Msg::AgentsMatrixColRead))
         .child(col(Msg::AgentsMatrixColCompact))
         .child(col(Msg::AgentsMatrixColCorrection))
+        .child(col(Msg::AgentsMatrixColSessionEnd))
         .into_element()
 }
 
@@ -291,6 +294,11 @@ fn matrix_row(model: Signal<Model>, agent: &'static Agent) -> AnyElement {
         .child(hook_cell(model, agent, "session_start", MATRIX_COL))
         .child(hook_cell(model, agent, "pre_tool", MATRIX_COL))
         .children(full_cells)
+        .child(if agent.session_end {
+            hook_cell(model, agent, "session_end", MATRIX_COL)
+        } else {
+            not_supported_cell(model)
+        })
         .into_element()
 }
 

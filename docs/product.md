@@ -138,9 +138,11 @@ perform that operator action.
 
 Precept sets up and supports Claude Code, Codex, Kimi Code, Antigravity, Qoder, Qoder CN,
 WorkBuddy, WorkBuddy AI and CodeBuddy. Kimi Code reads MCP from
-`~/.kimi-code/mcp.json` and supports Precept's SessionStart and PreToolUse entries
-in `~/.kimi-code/config.toml`; Precept offers the other three
-hook entries only through its grouped JSON adapters with the full event set. WorkBuddy and WorkBuddy AI keep separate
+`~/.kimi-code/mcp.json` and supports Precept's SessionStart, PreToolUse and Stop
+entries in `~/.kimi-code/config.toml`. Post-read, pre-compaction and prompt hooks
+use the grouped JSON adapters with the full event set; session-end reminders use
+Stop where the harness documents agent-visible stop feedback (all built-in
+adapters except WorkBuddy and WorkBuddy AI). WorkBuddy and WorkBuddy AI keep separate
 data roots; CodeBuddy's CN and international editions share one. WorkBuddy and
 WorkBuddy AI ask the operator to trust a newly written MCP server in their
 connector settings; CodeBuddy Code asks for a one-time review of hooks written
@@ -165,6 +167,7 @@ The Agents page offers these add-ons independently where Precept has an adapter:
 | Stale-document warning | After a file read, tells the agent when committed rule checks on that file fail | Documents that drift from the code, with checks committed | One local question per read; Claude Code, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI and CodeBuddy; never blocks |
 | Compaction reminder | Sends work-session guidance to the harness before compaction | Long sessions where the harness surfaces the guidance | One local context read. The hook does not save work or guarantee a model turn before compaction |
 | Memory correction reminder | Reminds agents to replace or dispute corrected notes and to record newly stated work constraints | Keeping corrections and constraints available to later sessions | One title-only local read per detected correction. The prompt stays in the hook process. Offered to the same harnesses as the stale-document warning |
+| Session-end reminder | At Stop, gives the agent one continuation to update or close its open work session | Preventing an open session from being forgotten when a turn ends | Off by default. One read-only context request and at most one continuation; suppressed when `stop_hook_active` is true. Claude Code, Codex, Kimi Code, Antigravity, Qoder, Qoder CN and CodeBuddy; WorkBuddy and WorkBuddy AI unsupported |
 | AGENTS.md pointer | Tells agents that read AGENTS.md to call the `precept` MCP server | Agents without a session-start hook, or MCP-only setups | Committed: teammates without Precept see a pointer to a server they do not have; best for solo repositories or teams that all use Precept |
 | Rules in Git (`.precept/rules`) | Conventions that travel with the repository, reviewed like code, for every person and machine; checks and guards | Shared conventions; checks ("verified"); repository-owned guards | Kept and committed in the repository; uncommitted files do not apply |
 

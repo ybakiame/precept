@@ -1474,6 +1474,7 @@ fn agents_matrix_cells_outdated_actions_and_chinese_fit() {
         "Read warning",
         "Compaction",
         "Correction",
+        "Session end",
     ] {
         assert!(app.screen().shows(col), "missing matrix column `{col}`");
     }

@@ -181,6 +181,11 @@ separate design with its own threat model.
   possible correction, it requests only the project's note identifiers, kinds
   and titles, then matches titles locally. The prompt and its terms never
   leave the hook process and are never logged, persisted or added to evidence.
+- The optional session-end hook is read-only and off by default. Where the
+  harness documents agent-visible Stop feedback, it reads the open work session
+  and returns at most one continuation asking the agent to update or close it;
+  `stop_hook_active` suppresses repeats. WorkBuddy and WorkBuddy AI make no
+  request. Delivery is cooperative, never guaranteed, and not an enforcement level.
 - Project-bound MCP tools: read-only context and explain tools, and,
   where the operator allows agent writes, `suggest_rule`, work-session and
   project-memory tools; no

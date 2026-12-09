@@ -56,14 +56,14 @@ Step 1 is the complete setup for an MCP-only harness. Call
 `get_effective_context` before planning or editing and again after compaction.
 Read the current work session when resuming work, and keep it current when the
 developer grants agent writes. This setup has no automatic start briefing,
-cooperative tool gate, stale-document warning, compaction reminder or
-correction reminder.
+cooperative tool gate, stale-document warning, compaction reminder, session-end
+reminder or correction reminder.
 
 ## Step 2: hooks (only for harnesses that read Claude Code's hook format)
 
 Some harnesses document hooks in exactly Claude Code's format (check that
 harness's own documentation): a `hooks` object in a settings file, events such as
-`SessionStart`, `PreToolUse`, `PostToolUse` and `PreCompact`, the hook input as
+`SessionStart`, `PreToolUse`, `PostToolUse`, `PreCompact` and `Stop`, the hook input as
 JSON on stdin with `cwd`, `tool_name` and `tool_input`, and JSON on stdout with
 `hookSpecificOutput`. Use the
 commands from **This installation** for the project only where the harness
@@ -77,6 +77,7 @@ the other supported events individually when requested:
 | `PreToolUse` | `Bash\|Write\|Edit\|MultiEdit\|NotebookEdit` (this harness's names for shell and file-writing tools) | The developer's opt-in gate: a call that breaks a committed hard rule is denied with the rule's reason |
 | `PostToolUse` | `Read` (its file-read tool) | A note when committed rules' claims about the file just read no longer hold |
 | `PreCompact` | none | Work-session guidance where the harness surfaces the hook output |
+| `Stop` | none | With an open work session, one continuation asking the agent to update or close it. No output without one or when `stop_hook_active` is true. Use only when the harness documents agent-visible Stop feedback; `SessionEnd` alone is not enough |
 
 Each command is written in a shape like this:
 

@@ -60,6 +60,9 @@ pub struct Agent {
     /// Accepts the post-read warning, pre-compaction reminder and prompt
     /// correction reminder in Claude Code's full hook shape.
     pub full_events: bool,
+    /// Documents a Stop event whose feedback can continue the agent with a
+    /// visible reason (the exact desktop WorkBuddy contract is not established).
+    pub session_end: bool,
     /// The pre-tool gate's matcher: shell commands and file writes, in the
     /// harness's own tool names.
     pub tool_matcher: &'static str,
@@ -81,6 +84,7 @@ pub const AGENTS: &[Agent] = &[
         hooks: HookFormat::Grouped,
         output: HookOutput::Claude,
         full_events: true,
+        session_end: true,
         tool_matcher: CLAUDE_TOOLS,
         mcp_file: ".claude.json",
         mcp: McpFormat::ClaudeJson,
@@ -95,6 +99,7 @@ pub const AGENTS: &[Agent] = &[
         hooks: HookFormat::Grouped,
         output: HookOutput::Claude,
         full_events: false,
+        session_end: true,
         tool_matcher: "Bash|apply_patch",
         mcp_file: ".codex/config.toml",
         mcp: McpFormat::CodexToml,
@@ -109,6 +114,7 @@ pub const AGENTS: &[Agent] = &[
         hooks: HookFormat::KimiToml,
         output: HookOutput::Claude,
         full_events: false,
+        session_end: true,
         tool_matcher: CLAUDE_TOOLS,
         mcp_file: ".kimi-code/mcp.json",
         mcp: McpFormat::ServersJson,
@@ -123,6 +129,7 @@ pub const AGENTS: &[Agent] = &[
         hooks: HookFormat::Named,
         output: HookOutput::Antigravity,
         full_events: false,
+        session_end: true,
         tool_matcher: "run_command|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content",
         mcp_file: ".gemini/config/mcp_config.json",
         mcp: McpFormat::ServersJson,
@@ -137,6 +144,7 @@ pub const AGENTS: &[Agent] = &[
         hooks: HookFormat::Grouped,
         output: HookOutput::Claude,
         full_events: true,
+        session_end: true,
         tool_matcher: "Bash|Write|Edit|NotebookEdit",
         mcp_file: ".qoder/settings.json",
         mcp: McpFormat::QoderProject,
@@ -151,6 +159,7 @@ pub const AGENTS: &[Agent] = &[
         hooks: HookFormat::Grouped,
         output: HookOutput::Claude,
         full_events: true,
+        session_end: true,
         tool_matcher: "Bash|Write|Edit|NotebookEdit",
         mcp_file: ".qoder-cn/settings.json",
         mcp: McpFormat::QoderProject,
@@ -165,6 +174,7 @@ pub const AGENTS: &[Agent] = &[
         hooks: HookFormat::Grouped,
         output: HookOutput::Claude,
         full_events: true,
+        session_end: false,
         tool_matcher: CLAUDE_TOOLS,
         mcp_file: ".workbuddy/mcp.json",
         mcp: McpFormat::ServersJson,
@@ -179,6 +189,7 @@ pub const AGENTS: &[Agent] = &[
         hooks: HookFormat::Grouped,
         output: HookOutput::Claude,
         full_events: true,
+        session_end: false,
         tool_matcher: CLAUDE_TOOLS,
         mcp_file: ".workbuddy-ai/mcp.json",
         mcp: McpFormat::ServersJson,
@@ -193,6 +204,7 @@ pub const AGENTS: &[Agent] = &[
         hooks: HookFormat::Grouped,
         output: HookOutput::Claude,
         full_events: true,
+        session_end: true,
         tool_matcher: CLAUDE_TOOLS,
         mcp_file: ".codebuddy/mcp.json",
         mcp: McpFormat::ServersJson,
@@ -260,6 +272,18 @@ mod tests {
         for a in AGENTS.iter().filter(|a| a.full_events) {
             assert_eq!(a.hooks, HookFormat::Grouped, "{}", a.name);
             assert_eq!(a.output, HookOutput::Claude, "{}", a.name);
+        }
+    }
+
+    #[test]
+    fn session_end_support_requires_documented_agent_feedback() {
+        for a in AGENTS {
+            assert_eq!(
+                a.session_end,
+                !matches!(a.name, "workbuddy" | "workbuddy_ai"),
+                "{}",
+                a.name
+            );
         }
     }
 
