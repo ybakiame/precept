@@ -78,7 +78,7 @@ the other supported events individually when requested:
 | `PreToolUse` | `Bash\|Write\|Edit\|MultiEdit\|NotebookEdit` (this harness's names for shell and file-writing tools) | The developer's opt-in gate: a call that breaks a committed hard rule is denied with the rule's reason |
 | `PostToolUse` | `Read` (its file-read tool) | A note when committed rules' claims about the file just read no longer hold |
 | `PreCompact` | none | Work-session guidance where the harness surfaces the hook output |
-| `Stop` | none | With an open work session, one continuation asking the agent to update or close it. No output without one or when `stop_hook_active` is true. Use only when the harness documents agent-visible Stop feedback; `SessionEnd` alone is not enough |
+| `Stop` | none | When this conversation's own open work session has gone 30 minutes without an update, one continuation asking the agent to update or close it. No output otherwise or when `stop_hook_active` is true. Use only when the harness documents agent-visible Stop feedback; `SessionEnd` alone is not enough |
 
 Each command is written in a shape like this:
 

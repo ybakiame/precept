@@ -239,3 +239,15 @@ fn session_end_uses_each_documented_stop_feedback_shape_once() {
     assert!(!stop_hook_active(br#"{"stop_hook_active":false}"#));
     assert!(!stop_hook_active(b"not json"));
 }
+
+#[test]
+fn session_end_reminds_only_about_a_session_left_without_updates() {
+    let now = 10 * SESSION_END_STALE_MS;
+    assert!(
+        !stale(Some(now - 60_000), now),
+        "updated a minute ago is current"
+    );
+    assert!(!stale(Some(now - SESSION_END_STALE_MS + 1), now));
+    assert!(stale(Some(now - SESSION_END_STALE_MS), now));
+    assert!(!stale(None, now), "unknown update time is never nagged");
+}

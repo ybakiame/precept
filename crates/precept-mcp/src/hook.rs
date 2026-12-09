@@ -329,8 +329,14 @@ fn stop_hook_active(stdin: &[u8]) -> bool {
         .unwrap_or(false)
 }
 
-/// Reads, never writes: an open session earns one stop continuation with a
-/// reminder to bring it current or close it. Continuations are not repeated.
+/// A session updated within this long is current: keeping it open across
+/// turns is the intended workflow, so it earns no reminder.
+const SESSION_END_STALE_MS: u64 = 30 * 60 * 1000;
+
+/// Reads, never writes: this conversation's own open session, when it has not
+/// been updated for [`SESSION_END_STALE_MS`], earns one stop continuation with
+/// a reminder to bring it current or close it. Continuations are not repeated;
+/// another agent's session is never named.
 async fn session_end(
     args: &Args,
     stdin: &[u8],
@@ -346,17 +352,22 @@ async fn session_end(
             context_params(args, stdin, checkout.worktree.as_deref()),
         )
         .await?;
-    let mine = context
+    let Some(mine) = context
         .pointer("/work_hint/conversation_session/id")
-        .cloned();
+        .cloned()
+    else {
+        return Ok(None);
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
     let open = context["work_sessions"]
         .as_array()
         .into_iter()
         .flatten()
-        .find(|s| match &mine {
-            Some(id) => &s["id"] == id,
-            None => s["status"] == "open",
-        });
+        .find(|s| s["id"] == mine && s["status"] == "open")
+        .filter(|s| stale(s["updated_ms"].as_u64(), now));
     let Some(session) = open else {
         return Ok(None);
     };
@@ -366,6 +377,12 @@ async fn session_end(
         session["rev"].as_u64().unwrap_or(0)
     );
     Ok(session_end_output(args.vendor, note))
+}
+
+/// True when a session's last update is older than the reminder threshold;
+/// an unknown update time is treated as current.
+fn stale(updated_ms: Option<u64>, now: u64) -> bool {
+    updated_ms.is_some_and(|at| now.saturating_sub(at) >= SESSION_END_STALE_MS)
 }
 
 fn session_end_output(vendor: &Agent, note: String) -> Option<Effect> {

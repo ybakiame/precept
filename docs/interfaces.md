@@ -1103,14 +1103,17 @@ state or guarantee a turn before compaction. On any error it prints nothing
 (fail-open); unsupported vendors print nothing.
 
 `precept-hook --event session-end` answers a `Stop` input for Claude Code,
-Codex, Kimi Code, Antigravity, Qoder, Qoder CN or CodeBuddy. With no open work
-session it prints nothing. With one, it reads the session through agent
-`context.get` (no write) and asks the agent to update it with
+Codex, Kimi Code, Antigravity, Qoder, Qoder CN or CodeBuddy. It reads through
+agent `context.get` (no write) and considers only the open work session of the
+calling conversation, never another agent's; when that session has not been
+updated for 30 minutes it asks the agent to update it with
 `update_work_state` or close it with `close_session`. Claude Code and Codex get
 `{"decision":"block","reason":...}`; Antigravity gets
 `{"decision":"continue","reason":...}`; Kimi Code, Qoder, Qoder CN and
 CodeBuddy get the reason on stderr with exit 2, their documented agent-feedback
-form. A true `stop_hook_active` suppresses the reminder, preventing loops.
+form. Otherwise, or with a true `stop_hook_active` (preventing loops), it prints
+nothing, so an agent that keeps its session current across turns is never
+interrupted.
 WorkBuddy and WorkBuddy AI are unsupported and make no daemon request. This is
 one cooperative continuation, not guaranteed delivery or saved state; errors
 produce no reminder and exit 0.

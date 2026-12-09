@@ -18,7 +18,9 @@ data between schemas with the versioned Profile export and import.
 - **Optional session-end reminders keep work sessions from being forgotten.**
   Claude Code, Codex, Kimi Code, Antigravity, Qoder, Qoder CN and CodeBuddy can
   install an off-by-default Stop hook that gives the agent one continuation to
-  update or close its open work session. It only reads through the daemon,
+  update or close its own open work session when it has gone 30 minutes
+  without an update; a session kept current is never interrupted. It only reads
+  through the daemon,
   suppresses repeats with `stop_hook_active`, and reports configuration rather
   than guaranteed delivery. WorkBuddy and WorkBuddy AI remain unsupported.
 - **Activity records how each MCP session bound to its project.** Activity →

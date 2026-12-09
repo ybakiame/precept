@@ -503,6 +503,23 @@ fn session_end_reminds_once_without_writing_and_only_where_supported() {
     let id = session["id"].as_str().unwrap();
     let input = json!({"session_id":"stop-conv","stop_hook_active":false}).to_string();
 
+    // A session kept current is never interrupted.
+    let (ok, stdout, stderr) = hook_event(&f, "claude", &cap, &input, Some("session-end"));
+    assert!(
+        ok && stdout.is_empty() && stderr.is_empty(),
+        "fresh: {stdout}{stderr}"
+    );
+    // Left an hour without an update, it earns the reminder.
+    let path = f.temp.path().join("daemon-state/sessions-alpha.json");
+    let mut stored: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let hour_ago = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
+        - 60 * 60 * 1000;
+    stored["sessions"][0]["updated_ms"] = json!(hour_ago);
+    std::fs::write(&path, serde_json::to_vec(&stored).unwrap()).unwrap();
+
     for vendor in ["claude", "codex", "antigravity"] {
         let (ok, stdout, stderr) = hook_event(&f, vendor, &cap, &input, Some("session-end"));
         assert!(ok && stderr.is_empty(), "{vendor}: {stderr}");
