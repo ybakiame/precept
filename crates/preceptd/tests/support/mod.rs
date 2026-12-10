@@ -32,6 +32,17 @@ pub fn exe(name: &str) -> PathBuf {
         .join("../../target/debug")
         .join(file)
 }
+#[allow(dead_code)]
+pub fn file_uri(path: &Path) -> String {
+    url::Url::from_file_path(path)
+        .unwrap_or_else(|_| {
+            panic!(
+                "failed to convert test path to file URI: {}",
+                path.display()
+            )
+        })
+        .to_string()
+}
 pub fn private_bytes(path: &Path, bytes: &[u8]) {
     let mut f = precept_ipc::transport::new_private(path).unwrap();
     f.write_all(bytes).unwrap();

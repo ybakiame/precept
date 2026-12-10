@@ -364,7 +364,7 @@ fn one_mcp_entry_per_client_serves_the_project_of_the_session_folder() {
     .unwrap();
     let ask = next();
     assert_eq!(ask["method"], "roots/list");
-    let uri = format!("file://{}", f.temp.path().join("beta").display());
+    let uri = file_uri(&f.temp.path().join("beta"));
     writeln!(
         input,
         "{}",

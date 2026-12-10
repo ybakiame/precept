@@ -258,7 +258,7 @@ fn mcp_binding_sources_cover_config_cwd_and_roots_without_paths() {
         .unwrap();
         let ask = next();
         assert_eq!(ask["method"], "roots/list");
-        let uri = format!("file://{}", f.temp.path().join("alpha").display());
+        let uri = file_uri(&f.temp.path().join("alpha"));
         writeln!(
             input,
             "{}",
