@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Starts a Precept release; the hosted Release workflow builds it:
+# Prepare the version metadata with node tools/prepare-release.mjs <version>.
 #
 #   tools/release.sh <version>            check, fast-forward main, push the tag
 #   tools/release.sh <version> --publish  publish the accepted draft Release
