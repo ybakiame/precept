@@ -267,6 +267,7 @@ fn real_components_profile_grant_suggestion_confirm_reject_and_disconnect() {
     app.press_key("alt+shift+v").unwrap();
     contains(&mut app, "commit 4");
     app.sees("#2 · editor").unwrap();
+    app.sees("Show full digest").unwrap();
     app.press_key("alt+shift+n").unwrap();
     app.sees("Nothing is written until you apply it").unwrap();
     app.press_key("alt+shift+v").unwrap();
