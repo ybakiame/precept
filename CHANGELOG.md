@@ -4,6 +4,29 @@ Precept follows [semantic versioning](https://semver.org/). While the version is
 0.x, a minor release may change the Profile schema or the local interfaces; move
 data between schemas with the versioned Profile export and import.
 
+## 0.7.2
+
+- **Seamless Profile, project and WSL daemon refresh after updates.** Reconnecting
+  or reloading now refreshes both Profile and project state together, Profile
+  selection or upgrade transitions automatically reload the project list and
+  effective rules without stale "Not registered in this Profile" badges, and
+  **Install / Update daemon** for WSL now exports the active selected Profile
+  before replacing binaries (safely skipping older daemons without
+  `profile.export`), syncs the helper path and reconnects automatically.
+- **Clearer WSL version mismatch guidance.** Installing or updating a WSL daemon
+  now distinguishes when Desktop is older than the latest published release
+  (update Desktop in **Settings → Software updates** first) from when Desktop is
+  ahead of the latest published release (wait for the release to publish and
+  check again).
+- **Grant-scoped MCP tool exposure.** When a project's **Allow suggestions**
+  (`propose`) switch is off, `tools/list` exposes only the four read-only tools
+  (`get_effective_context`, `explain_rule`, `get_work_session`, `recall`),
+  cutting tool-schema overhead by more than half; enabling `propose` exposes the
+  full tool set.
+- **Single-call work-session close.** `close_session` now accepts optional
+  `operations` so agents can apply final item, claim, constraint or decision
+  updates atomically in the same call as closing or handing over a session.
+
 ## 0.7.1
 
 - **Automatic Profile export before in-app updates.** Before **Settings → Software updates** replaces managed binaries, Precept exports your Profile to an owner-only file in the daemon's state directory (never overwriting, refusing the update with the reason if export fails). On the new release's first start, if the Profile is empty or was upgraded and unimported rules exist in an older-version export, the Dashboard offers **Import N rules from \<version\>** with a preview (confirming rules and registering eligible projects on accept, or keeping the file on **Not now** without offering it again).
