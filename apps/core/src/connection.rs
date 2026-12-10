@@ -229,8 +229,14 @@ pub mod wsl_status {
     /// the GUI reconnects at once (never shown as a state).
     pub const BRIDGE_RESTARTED: &str = "WSL bridge restarted for a new release";
     pub const INSTALL_FAILED: &str = "WSL daemon install or update failed";
-    /// The release offers another daemon version than this Desktop's.
+    pub const INSTALL_EXPORT_UNAVAILABLE: &str = "WSL pre-update Profile export unavailable";
+    pub const INSTALL_EXPORT_UNAUTHORIZED: &str = "WSL pre-update Profile export unauthorized";
+    pub const INSTALL_EXPORT_BUSY: &str = "WSL pre-update Profile export busy";
+    pub const INSTALL_EXPORT_FAILED: &str = "WSL pre-update Profile export failed";
+    /// The latest published release is newer than this Desktop.
     pub const INSTALL_VERSION_MISMATCH: &str = "WSL daemon release does not match this Desktop";
+    /// This Desktop is newer than the latest published release.
+    pub const INSTALL_DESKTOP_AHEAD: &str = "WSL daemon release predates this Desktop";
     pub const DAEMON_UNREACHABLE: &str = "WSL daemon not running or not reachable";
     pub const QUERY_TIMED_OUT: &str = "WSL query timed out";
     /// The runtime was refused (ownership/permissions); shared with local reads.
@@ -268,7 +274,12 @@ pub mod wsl_status {
             BRIDGE_TIMEOUT => Msg::WslBridgeTimeout,
             BRIDGE_DISCONNECTED | BRIDGE_RESTARTED => Msg::WslBridgeDisconnected,
             INSTALL_FAILED => Msg::InstallDaemonFailed,
+            INSTALL_EXPORT_UNAVAILABLE => Msg::UpdateFailedExportUnavailable,
+            INSTALL_EXPORT_UNAUTHORIZED => Msg::UpdateFailedExportUnauthorized,
+            INSTALL_EXPORT_BUSY => Msg::UpdateFailedExportBusy,
+            INSTALL_EXPORT_FAILED => Msg::UpdateFailedExportFailed,
             INSTALL_VERSION_MISMATCH => Msg::InstallDaemonVersionMismatch,
+            INSTALL_DESKTOP_AHEAD => Msg::InstallDaemonDesktopAhead,
             DAEMON_UNREACHABLE => Msg::WslDaemonUnreachable,
             QUERY_TIMED_OUT => Msg::WslQueryTimedOut,
             RUNTIME_REFUSED => Msg::WslRuntimeRefused,
@@ -388,6 +399,61 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn wsl_version_mismatch_messages_follow_the_release_direction() {
+        assert_eq!(
+            wsl_status::message(wsl_status::INSTALL_VERSION_MISMATCH),
+            Some(crate::i18n::Msg::InstallDaemonVersionMismatch)
+        );
+        assert_eq!(
+            wsl_status::message(wsl_status::INSTALL_DESKTOP_AHEAD),
+            Some(crate::i18n::Msg::InstallDaemonDesktopAhead)
+        );
+        for reason in [
+            wsl_status::INSTALL_VERSION_MISMATCH,
+            wsl_status::INSTALL_DESKTOP_AHEAD,
+        ] {
+            let msg = wsl_status::message(reason).unwrap();
+            for locale in [crate::i18n::Locale::En, crate::i18n::Locale::ZhCn] {
+                assert!(!crate::i18n::tr(locale, msg).is_empty());
+            }
+        }
+        assert!(
+            crate::i18n::tr(
+                crate::i18n::Locale::En,
+                crate::i18n::Msg::InstallDaemonDesktopAhead
+            )
+            .contains("newer than the latest published release")
+        );
+    }
+
+    #[test]
+    fn wsl_export_failures_keep_specific_operator_messages() {
+        for (reason, expected) in [
+            (
+                wsl_status::INSTALL_EXPORT_UNAVAILABLE,
+                crate::i18n::Msg::UpdateFailedExportUnavailable,
+            ),
+            (
+                wsl_status::INSTALL_EXPORT_UNAUTHORIZED,
+                crate::i18n::Msg::UpdateFailedExportUnauthorized,
+            ),
+            (
+                wsl_status::INSTALL_EXPORT_BUSY,
+                crate::i18n::Msg::UpdateFailedExportBusy,
+            ),
+            (
+                wsl_status::INSTALL_EXPORT_FAILED,
+                crate::i18n::Msg::UpdateFailedExportFailed,
+            ),
+        ] {
+            assert_eq!(wsl_status::message(reason), Some(expected));
+            for locale in [crate::i18n::Locale::En, crate::i18n::Locale::ZhCn] {
+                assert!(!crate::i18n::tr(locale, expected).is_empty());
+            }
+        }
+    }
+
     #[test]
     fn saved_connection_round_trips_without_fixture_rows_and_refuses_invalid() {
         let mut c = Connection::default();

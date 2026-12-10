@@ -267,6 +267,7 @@ msg_keys! {
     StateDisabled, StateInstalled, StateMissing,
     StateStopped, StateRefused, StateSelected, StateUnselected,
     StateUnknown, StartDaemon, InstallUpdateDaemon, InstallDaemonFailed, InstallDaemonVersionMismatch,
+    InstallDaemonDesktopAhead,
     Connect, HintSystemd, HintService, HintDaemonExecutable,
     LocalStartFailed, CheckDaemonExecutable, HintStopped, HintStoppedLocal,
     HintProfile, HintRefused, DiscoveryStartFailed, DiscoveryStartTimeout,

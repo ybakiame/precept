@@ -22,8 +22,12 @@ pub enum UpdateError {
     Download,
     Install,
     UnsafeInstallation,
-    /// The release offers another version than this Desktop's.
-    VersionMismatch,
+    /// The latest published release is newer than this Desktop.
+    DesktopOutdated,
+    /// This Desktop is newer than the latest published release.
+    DesktopAhead,
+    /// The running daemon predates pre-update Profile export.
+    ExportUnsupported,
     /// Pre-update Profile export failed because the daemon/Profile was unavailable.
     ExportUnavailable,
     /// Pre-update Profile export was refused (missing or invalid operator capability).
@@ -211,6 +215,19 @@ pub struct DaemonArchive {
     pub sha256: String,
 }
 
+fn compare_semver(a: &str, b: &str) -> Option<std::cmp::Ordering> {
+    fn parts(version: &str) -> Option<[u64; 3]> {
+        let mut parts = version.split('.');
+        let parsed = [
+            parts.next()?.parse().ok()?,
+            parts.next()?.parse().ok()?,
+            parts.next()?.parse().ok()?,
+        ];
+        parts.next().is_none().then_some(parsed)
+    }
+    Some(parts(a)?.cmp(&parts(b)?))
+}
+
 /// What the signed `manifest` offers as the daemon for this Desktop: only the
 /// archive of exactly `version` (a newer release needs the Desktop updated
 /// first; daemon and Desktop share one protocol version).
@@ -228,7 +245,10 @@ fn daemon_from(
         .map_err(|_| UpdateError::Manifest)?
         .ok_or(UpdateError::Manifest)?;
     if available.version != version {
-        return Err(UpdateError::VersionMismatch);
+        return Err(match compare_semver(&available.version, version) {
+            Some(std::cmp::Ordering::Less) => UpdateError::DesktopAhead,
+            _ => UpdateError::DesktopOutdated,
+        });
     }
     Ok(DaemonArchive {
         url: available.url,
@@ -589,6 +609,29 @@ fn installation_at(executable: &Path) -> Result<nsh_updater::install::Installati
     Ok(installation)
 }
 
+fn export_error(inputs: &crate::native::Inputs, code: &'static str) -> UpdateError {
+    match code {
+        "Unauthorized" => {
+            if inputs.wsl_distribution.is_none()
+                && let (Some(runtime_dir), Some(endpoint)) = (&inputs.runtime_dir, &inputs.endpoint)
+            {
+                let location = precept_ipc::Location {
+                    runtime_dir: runtime_dir.clone(),
+                    endpoint: endpoint.clone(),
+                };
+                if crate::native::daemon_absent(&location) {
+                    return UpdateError::ExportUnavailable;
+                }
+            }
+            UpdateError::ExportUnauthorized
+        }
+        "Unsupported" => UpdateError::ExportUnsupported,
+        "Busy" => UpdateError::ExportBusy,
+        "Unavailable" => UpdateError::ExportUnavailable,
+        _ => UpdateError::ExportFailed,
+    }
+}
+
 /// Asks the running daemon to write a versioned Profile export into its private
 /// state directory before an in-app update replaces binaries.
 pub fn export_before_update(
@@ -596,26 +639,7 @@ pub fn export_before_update(
 ) -> Result<precept_core::operator::export::ExportReceipt, UpdateError> {
     let reply = inputs
         .project_call("profile.export", serde_json::json!({}))
-        .map_err(|code| match code {
-            "Unauthorized" => {
-                if inputs.wsl_distribution.is_none()
-                    && let (Some(runtime_dir), Some(endpoint)) =
-                        (&inputs.runtime_dir, &inputs.endpoint)
-                {
-                    let location = precept_ipc::Location {
-                        runtime_dir: runtime_dir.clone(),
-                        endpoint: endpoint.clone(),
-                    };
-                    if crate::native::daemon_absent(&location) {
-                        return UpdateError::ExportUnavailable;
-                    }
-                }
-                UpdateError::ExportUnauthorized
-            }
-            "Busy" => UpdateError::ExportBusy,
-            "Unavailable" => UpdateError::ExportUnavailable,
-            _ => UpdateError::ExportFailed,
-        })?;
+        .map_err(|code| export_error(inputs, code))?;
     serde_json::from_value(reply).map_err(|_| UpdateError::ExportFailed)
 }
 
@@ -655,6 +679,29 @@ pub fn install(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn semver_comparison_is_numeric_and_rejects_malformed_versions() {
+        assert_eq!(
+            compare_semver("0.7.2", "0.7.1"),
+            Some(std::cmp::Ordering::Greater)
+        );
+        assert_eq!(
+            compare_semver("0.7.0", "0.7.1"),
+            Some(std::cmp::Ordering::Less)
+        );
+        assert_eq!(
+            compare_semver("0.10.0", "0.9.9"),
+            Some(std::cmp::Ordering::Greater)
+        );
+        assert_eq!(
+            compare_semver("1.2.3", "1.2.3"),
+            Some(std::cmp::Ordering::Equal)
+        );
+        for malformed in ["1.2", "1.2.3.4", "v1.2.3", "1.2.x", ""] {
+            assert_eq!(compare_semver(malformed, "1.2.3"), None);
+        }
+    }
 
     #[test]
     fn packaged_configuration_is_fixed_and_matches_the_product_version() {
@@ -713,7 +760,7 @@ mod tests {
                 .url
                 .ends_with("/precept-0.9.1-linux-x86_64-musl.tar.gz")
         );
-        // Another version than the Desktop's is refused.
+        // The direction of another version determines the corrective action.
         assert_eq!(
             daemon_from(
                 &config,
@@ -721,7 +768,16 @@ mod tests {
                 Some(signature.as_bytes()),
                 "0.9.0"
             ),
-            Err(UpdateError::VersionMismatch)
+            Err(UpdateError::DesktopOutdated)
+        );
+        assert_eq!(
+            daemon_from(
+                &config,
+                signed.as_bytes(),
+                Some(signature.as_bytes()),
+                "0.9.2"
+            ),
+            Err(UpdateError::DesktopAhead)
         );
         // A changed manifest, or none signed, is refused.
         let changed = signed.replace(&"a".repeat(64), &"c".repeat(64));
@@ -1049,6 +1105,25 @@ mod tests {
             size: Some(archive_bytes.len() as u64),
         };
         (installed.join("bin").join(desktop), archive, downloaded)
+    }
+
+    #[test]
+    fn export_errors_keep_their_specific_classification() {
+        let inputs = crate::native::Inputs::default();
+        assert_eq!(
+            export_error(&inputs, "Unsupported"),
+            UpdateError::ExportUnsupported
+        );
+        assert_eq!(
+            export_error(&inputs, "Unauthorized"),
+            UpdateError::ExportUnauthorized
+        );
+        assert_eq!(export_error(&inputs, "Busy"), UpdateError::ExportBusy);
+        assert_eq!(
+            export_error(&inputs, "Unavailable"),
+            UpdateError::ExportUnavailable
+        );
+        assert_eq!(export_error(&inputs, "Conflict"), UpdateError::ExportFailed);
     }
 
     #[test]

@@ -411,7 +411,8 @@ pub fn wsl_install_update(distribution: &str, user: &str) -> Result<Discovery, &
     // The archive and its SHA-256 come from the update manifest signed with
     // the app's key, for exactly this Desktop's version.
     let signed = crate::update::daemon_archive().map_err(|e| match e {
-        crate::update::UpdateError::VersionMismatch => status::INSTALL_VERSION_MISMATCH,
+        crate::update::UpdateError::DesktopOutdated => status::INSTALL_VERSION_MISMATCH,
+        crate::update::UpdateError::DesktopAhead => status::INSTALL_DESKTOP_AHEAD,
         _ => status::INSTALL_FAILED,
     })?;
     let state = format!("/home/{user}/.local/state/precept");

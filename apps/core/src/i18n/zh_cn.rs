@@ -639,6 +639,7 @@ text_catalog! {
     InstallUpdateDaemon => "在 WSL 中安装 / 更新 daemon",
     InstallDaemonFailed => "安装或更新失败。请检查网络后重试。",
     InstallDaemonVersionMismatch => "最新发布版本与当前桌面端版本不一致。请先在“设置 → 软件更新”中更新 Precept 桌面端，再安装 daemon。",
+    InstallDaemonDesktopAhead => "当前桌面端版本高于最新公开发布版本。请等待该版本正式发布后重新检查，再安装匹配的 WSL daemon。",
     Connect => "连接",
     HintSystemd => "在 /etc/wsl.conf 中启用 systemd（[boot] systemd=true），然后运行 wsl --shutdown。",
     HintService => "在该发行版中安装 precept 包。",

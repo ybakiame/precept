@@ -786,6 +786,7 @@ text_catalog! {
     InstallUpdateDaemon => "Install / Update daemon in WSL",
     InstallDaemonFailed => "Install or update failed. Check network and try again.",
     InstallDaemonVersionMismatch => "The latest release is a different version from this Desktop. Update Precept Desktop in Settings → Software updates first, then install the daemon.",
+    InstallDaemonDesktopAhead => "This Desktop is newer than the latest published release. Wait for that release to publish, then check again before installing the WSL daemon.",
     Connect => "Connect",
     HintSystemd => "Enable systemd in /etc/wsl.conf ([boot] systemd=true), then run wsl --shutdown.",
     HintService => "Install the precept package in this distribution.",
