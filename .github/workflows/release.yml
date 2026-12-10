@@ -118,6 +118,14 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: Windows Defender exclusions
+        shell: pwsh
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath @('${{ github.workspace }}', $env:TEMP, "$env:USERPROFILE\.cargo") -ErrorAction Stop
+          } catch {
+            Write-Warning 'Windows Defender exclusions are unavailable; continuing.'
+          }
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
