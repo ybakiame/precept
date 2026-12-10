@@ -689,7 +689,16 @@ the project and root explicitly and read the session `cwd` from their input.
 
 Tools: `get_effective_context` and `explain_rule` (read-only), and `suggest_rule
 {scope: project|personal, key, value, tags?, applies_to?, enforcement?,
-replaces?}`, which calls agent `preference.suggest`. With `replaces` (the id of a
+replaces?}`, which calls agent `preference.suggest`. Agent-only read-only RPC
+`project.capabilities {}` returns `{propose}` for the credential's own project;
+Operator credentials and all fields are refused. On every `tools/list`, a bound
+`precept-mcp` uses that reply to expose either all 12 tools when `propose` is on,
+or only `get_effective_context`, `explain_rule`, `get_work_session` and `recall`
+when it is off. An unbound server or a failed capability request defaults to the
+full list so initialization and daemon restarts do not break clients; every
+`tools/call` remains subject to daemon authorization. This protocol-discovery
+RPC is not recorded in agent activity or work-session evidence.
+With `replaces` (the id of a
 confirmed rule of that scope, from `get_effective_context`; else `NotFound`) the
 suggestion is an update of that rule: it takes its key and, when not given, its
 tags, where it applies, priority and enforcement; `key` may be left out.
@@ -737,7 +746,7 @@ each rule worded as `context.explain` words it but without its `value`, plus
 Work sessions: `start_session {goal?, conversation_id?, resume_session_id?,
 continues_session?, expected_rev?, items?, constraints?}`, `update_work_state
 {session_id, expected_rev, goal?, operations?}`, `close_session {session_id,
-expected_rev, outcome?, summary?, claims?, carry_open_items?}` and `get_work_session {session_id}`
+expected_rev, outcome?, summary?, claims?, operations?, carry_open_items?}` and `get_work_session {session_id}`
 call agent `session.start` / `session.update` / `session.close` / `session.get`.
 They are accepted only where the operator allows the project's agents to write
 (`project.propose`) and never touch the Profile. Each
@@ -785,7 +794,7 @@ owners are at most 64. Dependencies may name items in any state of the same
 session, never the item itself, and must form an acyclic graph. A blocked item
 requires a reason; other states reject one.
 
-`update_work_state` applies ordered single-item operations atomically instead of
+`update_work_state` and optional `close_session` `operations` apply ordered single-item operations atomically instead of
 replacing whole lists: `add {item}`, `update {id, text?, kind?, depends_on?,
 owner?, blocked_reason?}`, `start {id}`, `complete {id}`, `defer {id}`,
 `block {id, reason}`, `reopen {id}` and `remove {id}`. `start` accepts todo,
@@ -805,6 +814,10 @@ Set `carry_open_items: true` on that handover to acknowledge the remaining
 untouched items at that revision. Adding or updating an item reconciles it;
 changing a constraint, recording a claim or updating the goal does not. The
 explicit acknowledgement can also accompany the initial handover request.
+On close, `operations` and final `claims` are applied before the done/handover
+checks and before attached evidence is computed. Any operation validation
+failure or stale `expected_rev` leaves the open session and its revision
+unchanged; otherwise the close and all final updates persist in one write.
 
 Updates, closes and explicit resumes require `expected_rev`; a mismatch is
 `Conflict`, never a silent overwrite. Work-state validation failures are
@@ -1137,7 +1150,7 @@ persists them.
 | `get_effective_context` | optional boolean `include_documents`; optional `selector` object | compatible confirmed preferences, effective repository contracts, explicit resolution status, work-session summaries, memory index and opt-in allowlisted documents | Read-only |
 | `explain_rule` | string `key`; optional `selector` | every rule of the key with outcome and reason | Read-only |
 | `suggest_rule` | `scope`, `key`, `value`, optional `tags`, `applies_to`, `enforcement`, `replaces` | the rule's id and status (`suggested`, or `confirmed` when the matching opt-in maintain switch is on) | A `suggested` record, or a new `confirmed` advisory rule with provenance when the matching add-only switch is enabled |
-| `start_session`, `update_work_state`, `close_session`, `get_work_session` | goal (optional with `continues_session`), structured `items` (with `continues`) and `constraints`; `resume_session_id` or `continues_session` with `expected_rev`; ordered single-item `operations` including `claim` (latest per check with `runs`), `decide` (with optional `supersedes`), `constrain` and `unconstrain`; required `expected_rev` for update/close/resume/continue; close `outcome` (`done`/`handover`), `summary`, final `claims` and handover-only `carry_open_items`; session id | `start_session`, `close_session` and `get_work_session` return full session state including `rev`, claims with `level`, `runs` and `currency`, active/superseded decisions, `continues_session`/`continued_by`, `attached`, takeovers; `update_work_state` replies compactly with only `rev`, one line per change and warnings | Daemon-private session record, where allowed; a stale `expected_rev` is `Conflict` |
+| `start_session`, `update_work_state`, `close_session`, `get_work_session` | goal (optional with `continues_session`), structured `items` (with `continues`) and `constraints`; `resume_session_id` or `continues_session` with `expected_rev`; ordered single-item `operations` including `claim` (latest per check with `runs`), `decide` (with optional `supersedes`), `constrain` and `unconstrain`; required `expected_rev` for update/close/resume/continue; close `outcome` (`done`/`handover`), `summary`, final `claims`, optional final `operations` and handover-only `carry_open_items`; session id | `start_session`, `close_session` and `get_work_session` return full session state including `rev`, claims with `level`, `runs` and `currency`, active/superseded decisions, `continues_session`/`continued_by`, `attached`, takeovers; `update_work_state` replies compactly with only `rev`, one line per change and warnings | Daemon-private session record, where allowed; a stale `expected_rev` is `Conflict` |
 | `remember`, `recall`, `reaffirm`, `dispute`, `forget` | kind, title, body and optional ids of the note replaced or attempt resolved; query/kind/`mine`/`since_ms`/`upkeep` or note id alone; note id and optional basis or reason as appropriate | the note(s), index lines, upkeep index (id + reason) or status | Daemon-private project memory, where allowed (`recall` counts recalls; fetch by id and `upkeep` do not; agent `forget` is recoverable for 14 days) |
 
 The optional `selector` contains only `agent_id`, `path`, `language`, `task_tags`.

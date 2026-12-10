@@ -962,3 +962,144 @@ fn operator_closes_only_stale_sessions_as_abandoned_through_the_cli() {
         "The agent stopped without a handover"
     );
 }
+
+#[test]
+fn close_session_applies_final_operations_in_one_call() {
+    let f = Fixture::created();
+    let binding = f.daemon.binding();
+    f.register(&binding, "alpha");
+    f.daemon
+        .control("project.propose", json!({"name":"alpha","enabled":true}))
+        .unwrap();
+    let mut mcp = Mcp::start(&f.daemon, "alpha");
+    let started = mcp.request(
+        "tools/call",
+        json!({"name":"start_session","arguments":{
+            "goal":"Close with final updates",
+            "items":[{"id":"verify","text":"Run final verification","state":"doing"}]
+        }}),
+    );
+    assert_eq!(started["result"]["isError"], false, "{started}");
+    let listed = f
+        .daemon
+        .control("sessions.list", json!({"project":"alpha"}))
+        .unwrap();
+    let id = listed["sessions"][0]["id"].as_str().unwrap();
+    let closed = mcp.request(
+        "tools/call",
+        json!({"name":"close_session","arguments":{
+            "session_id":id,
+            "expected_rev":1,
+            "summary":"Finished and verified in one call.",
+            "operations":[
+                {"op":"complete","id":"verify"},
+                {"op":"claim","claim":{
+                    "id":"final-check","check":"final integration check","status":"PASS",
+                    "item":"verify","scope":"single-call close"
+                }}
+            ]
+        }}),
+    );
+    assert_eq!(closed["result"]["isError"], false, "{closed}");
+    let text = closed["result"]["content"][0]["text"].as_str().unwrap();
+    let session: Value = serde_json::from_str(text.split_once('\n').unwrap().1).unwrap();
+    assert_eq!(session["status"], "closed");
+    assert_eq!(session["rev"], 2);
+    assert_eq!(session["items"][0]["state"], "done");
+    assert_eq!(session["claims"].as_array().unwrap().len(), 1);
+    assert_eq!(session["claims"][0]["id"], "final-check");
+    assert_eq!(session["claims"][0]["status"], "PASS");
+    assert!(session["attached"].is_object());
+
+    let agent = f.daemon.credential("agent-alpha.cap");
+    let handover = f
+        .daemon
+        .call(
+            &agent,
+            "session.start",
+            json!({"goal":"Reconcile during handover","items":[{"id":"next","text":"Next work"}]}),
+        )
+        .unwrap();
+    let handed_over = f
+        .daemon
+        .call(
+            &agent,
+            "session.close",
+            json!({
+                "id":handover["id"],"expected_rev":1,"outcome":"handover",
+                "operations":[{"op":"update","id":"next","owner":"next agent"}]
+            }),
+        )
+        .unwrap();
+    assert_eq!(handed_over["status"], "handover");
+    assert_eq!(handed_over["rev"], 2);
+    assert_eq!(handed_over["items"][0]["owner"], "next agent");
+}
+
+#[test]
+fn close_session_rejects_invalid_operations_without_closing() {
+    let f = Fixture::created();
+    let binding = f.daemon.binding();
+    f.register(&binding, "alpha");
+    f.daemon
+        .control("project.propose", json!({"name":"alpha","enabled":true}))
+        .unwrap();
+    let agent = f.daemon.credential("agent-alpha.cap");
+    let started = f
+        .daemon
+        .call(
+            &agent,
+            "session.start",
+            json!({"goal":"Atomic close","items":[{"id":"task","text":"Finish atomically"}]}),
+        )
+        .unwrap();
+    let id = started["id"].as_str().unwrap();
+    let invalid = f.daemon.call(
+        &agent,
+        "session.close",
+        json!({
+            "id":id,"expected_rev":1,
+            "operations":[
+                {"op":"complete","id":"task"},
+                {"op":"complete","id":"missing"}
+            ]
+        }),
+    );
+    assert!(matches!(
+        invalid,
+        Err(Error::InvalidWorkState { field, .. }) if field == "operations[1].id"
+    ));
+    let current = f
+        .daemon
+        .call(&agent, "session.get", json!({"id":id}))
+        .unwrap();
+    assert_eq!(current["status"], "open");
+    assert_eq!(current["rev"], 1);
+    assert_eq!(current["items"][0]["state"], "todo");
+    assert!(current["claims"].as_array().is_none_or(Vec::is_empty));
+    assert!(current["attached"].is_null());
+
+    assert_eq!(
+        f.daemon.call(
+            &agent,
+            "session.close",
+            json!({
+                "id":id,"expected_rev":0,
+                "operations":[
+                    {"op":"complete","id":"task"},
+                    {"op":"claim","claim":{"check":"stale close","status":"PASS"}}
+                ]
+            }),
+        ),
+        Err(Error::Conflict)
+    );
+    let current = f
+        .daemon
+        .call(&agent, "session.get", json!({"id":id}))
+        .unwrap();
+    assert_eq!(current["status"], "open");
+    assert_eq!(current["rev"], 1);
+    assert_eq!(current["items"][0]["state"], "todo");
+    assert!(current["claims"].as_array().is_none_or(Vec::is_empty));
+    assert!(current["attached"].is_null());
+}

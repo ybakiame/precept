@@ -89,22 +89,29 @@ pub fn handle(
             } else {
                 Stamp::now_in(&service.profiles, &project, checkout)
             };
-            let attached = if close {
-                let started = update
+            let started = if close {
+                update
                     .id
                     .as_deref()
                     .and_then(|id| service.sessions.get(state, &project, id).ok())
-                    .map_or(0, |s| s.started_ms);
-                Some(attach(
-                    service,
-                    &project,
-                    update.id.as_deref().unwrap_or(""),
-                    started,
-                    &stamp,
-                    checkout,
-                ))
+                    .map_or(0, |s| s.started_ms)
             } else {
-                None
+                0
+            };
+            let attached_id = update.id.clone().unwrap_or_default();
+            let attached_project = project.clone();
+            let attached_stamp = stamp.clone();
+            let attached = move || {
+                close.then(|| {
+                    attach(
+                        service,
+                        &attached_project,
+                        &attached_id,
+                        started,
+                        &attached_stamp,
+                        checkout,
+                    )
+                })
             };
             let (session, changes) = service
                 .sessions

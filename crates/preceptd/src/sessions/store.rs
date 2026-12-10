@@ -723,7 +723,7 @@ impl Sessions {
             update,
             close,
             stamp,
-            attached,
+            || attached,
             SessionCaps::default(),
         )
     }
@@ -736,7 +736,7 @@ impl Sessions {
         update: Update,
         close: bool,
         stamp: Stamp,
-        attached: Option<Attached>,
+        attached: impl FnOnce() -> Option<Attached>,
         caps: SessionCaps,
     ) -> Result<(Session, Vec<String>), Error> {
         let id = update
@@ -781,14 +781,12 @@ impl Sessions {
                 "only allowed when handing over",
             ));
         }
-        if close {
-            if update.goal.is_some() {
-                return Err(invalid("goal", "not allowed when closing a session"));
-            }
-            if update.operations.is_some() {
-                return Err(invalid("operations", "not allowed when closing a session"));
-            }
-        } else if update.summary.is_some() || update.claims.is_some() || update.outcome.is_some() {
+        if close && update.goal.is_some() {
+            return Err(invalid("goal", "not allowed when closing a session"));
+        }
+        if !close
+            && (update.summary.is_some() || update.claims.is_some() || update.outcome.is_some())
+        {
             let field = if update.summary.is_some() {
                 "summary"
             } else if update.claims.is_some() {
@@ -810,29 +808,6 @@ impl Sessions {
         }
         if expected != session.rev {
             return Err(Error::Conflict);
-        }
-        if close && handover && update.carry_open_items != Some(true) {
-            let untouched: Vec<_> = session
-                .items
-                .iter()
-                .filter(|item| {
-                    !item.reconciled
-                        && matches!(
-                            item.state,
-                            ItemState::Todo | ItemState::Doing | ItemState::Blocked
-                        )
-                })
-                .map(|item| format!("`{}` ({})", item.id, item.state.as_str()))
-                .collect();
-            if !untouched.is_empty() {
-                return Err(invalid(
-                    "items",
-                    format!(
-                        "open items unchanged since start or takeover: {}. Reconcile them with update_work_state, or retry handover with carry_open_items: true to explicitly carry the remaining items",
-                        untouched.join(", ")
-                    ),
-                ));
-            }
         }
         let mut changes = Vec::new();
         let prev_items_len = session.items.len();
@@ -953,6 +928,29 @@ impl Sessions {
             return Err(invalid("request", "no changes supplied"));
         }
         model::validate_items_bounded(&session.items, caps.max_items.max(prev_items_len))?;
+        if close && handover && update.carry_open_items != Some(true) {
+            let untouched: Vec<_> = session
+                .items
+                .iter()
+                .filter(|item| {
+                    !item.reconciled
+                        && matches!(
+                            item.state,
+                            ItemState::Todo | ItemState::Doing | ItemState::Blocked
+                        )
+                })
+                .map(|item| format!("`{}` ({})", item.id, item.state.as_str()))
+                .collect();
+            if !untouched.is_empty() {
+                return Err(invalid(
+                    "items",
+                    format!(
+                        "open items unchanged since start or takeover: {}. Reconcile them with update_work_state, or retry handover with carry_open_items: true to explicitly carry the remaining items",
+                        untouched.join(", ")
+                    ),
+                ));
+            }
+        }
         // Done means finished: open work is completed, deferred, removed or
         // handed over, never left behind in a closed session.
         if close && !handover {
@@ -985,7 +983,7 @@ impl Sessions {
             if !handover {
                 session.closed_ms = Some(now);
             }
-            session.attached = attached;
+            session.attached = attached();
             for item in &mut session.items {
                 if item.state == ItemState::Doing {
                     item.state = ItemState::Todo;

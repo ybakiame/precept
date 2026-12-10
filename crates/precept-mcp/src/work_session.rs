@@ -92,12 +92,13 @@ pub(super) fn tools() -> [Value; 4] {
             "expected_rev":{"type":"integer","minimum":0},
             "operations":operation_list_schema()
         },"required":["session_id","expected_rev"],"additionalProperties":false}}),
-        json!({"name":"close_session","description":"Use done only after all items are done, deferred or removed. Use handover when another agent or conversation should continue. Reconcile open items before handover. If refused for untouched items, update them or retry with carry_open_items true at the latest revision. Keep the session open between turns of the same conversation. Pass the latest expected_rev and use claims for any remaining checks. The reply includes attached observations, denials and rule checks.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
+        json!({"name":"close_session","description":"Use done only after all items are done, deferred or removed. Use handover when another agent or conversation should continue. Final item, claim, constraint and decision updates may be passed in operations in this same call. Reconcile open items before handover. If refused for untouched items, update them or retry with carry_open_items true at the latest revision. Keep the session open between turns of the same conversation. Pass the latest expected_rev and use claims for any remaining checks. The reply includes attached observations, denials and rule checks.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
             "session_id":{"type":"string","maxLength":32},
             "outcome":{"type":"string","enum":["done","handover"],"default":"done"},
             "summary":{"type":"string","maxLength":1000},
             "carry_open_items":{"type":"boolean","description":"Handover only: explicitly carry open items unchanged since start or takeover."},
             "claims":{"type":"array","maxItems":SessionCaps::MAX_CLAIMS,"items":claim_schema()},
+            "operations":operation_list_schema(),
             "expected_rev":{"type":"integer","minimum":0}
         },"required":["session_id","expected_rev"],"additionalProperties":false}}),
         json!({"name":"get_work_session","description":"Read full session state, including items, constraints, decisions, check currency and close evidence. Use before resuming or after Conflict.","annotations":read_annotations,"inputSchema":{"type":"object","properties":{
@@ -419,6 +420,7 @@ pub(super) fn request(
             "expected_rev",
             "outcome",
             "claims",
+            "operations",
             "carry_open_items",
         ],
         "get_work_session" => &["session_id"],
@@ -720,6 +722,8 @@ mod tests {
         }))
         .unwrap();
         let error = request("update_work_state", &args).unwrap_err();
+        assert!(error.contains("operations[0].reason"), "{error}");
+        let error = request("close_session", &args).unwrap_err();
         assert!(error.contains("operations[0].reason"), "{error}");
     }
 
