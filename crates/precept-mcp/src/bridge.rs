@@ -2,7 +2,7 @@ use crate::{
     binding::{Binding, UNBOUND, client_label, format_client_label, resolve, root_dirs},
     protocol::{
         INSTRUCTIONS, LEGACY, STATELESS, error, info, memory_reply, prompt_get, prompts,
-        suggestion_reply, tool_error, tools,
+        suggestion_reply, tool_error, tools_for,
     },
     work_session,
 };
@@ -394,6 +394,22 @@ impl Bridge {
         }
     }
 
+    /// Discovery metadata is not a tool grant; daemon-side tool calls remain authoritative.
+    async fn may_propose(&self) -> bool {
+        let Some(bound) = &self.bound else {
+            return true;
+        };
+        let Ok(mut client) = Client::connect(&self.location, &bound.credential).await else {
+            return true;
+        };
+        client
+            .request("project.capabilities", json!({}))
+            .await
+            .ok()
+            .and_then(|reply| reply["propose"].as_bool())
+            .unwrap_or(true)
+    }
+
     pub(super) async fn handle(&mut self, message: Value) -> Option<Value> {
         let id = message.get("id").cloned().unwrap_or(Value::Null);
         if !message.is_object() || message.get("jsonrpc") != Some(&json!("2.0")) {
@@ -463,7 +479,10 @@ impl Bridge {
                 diagnose("request before MCP initialization");
                 return Some(error(id, -32000, "MCP initialization required"));
             }
-            Some("tools/list") => json!({"tools":tools()}),
+            Some("tools/list") => {
+                let may_propose = self.may_propose().await;
+                json!({"tools":tools_for(may_propose)})
+            }
             Some("prompts/list") => json!({"prompts":prompts()}),
             Some("prompts/get") => {
                 let Some(name) = params.get("name").and_then(Value::as_str) else {

@@ -291,3 +291,63 @@ fn mcp_binding_sources_cover_config_cwd_and_roots_without_paths() {
             .all(|event| { event["kind"] == "started" || event["binding_source"].is_null() })
     );
 }
+
+#[test]
+fn project_capabilities_and_tools_list_follow_the_grant_without_activity() {
+    let f = Fixture::created();
+    let binding = f.daemon.binding();
+    f.register(&binding, "alpha");
+    let agent = f.daemon.credential("agent-alpha.cap");
+    assert_eq!(
+        f.daemon
+            .call(&agent, "project.capabilities", json!({}))
+            .unwrap(),
+        json!({"propose":false})
+    );
+    assert_eq!(
+        f.daemon.control("project.capabilities", json!({})),
+        Err(Error::Unauthorized)
+    );
+    assert_eq!(
+        f.daemon
+            .call(&agent, "project.capabilities", json!({"project":"alpha"})),
+        Err(Error::InvalidRequest)
+    );
+
+    let mut mcp = Mcp::start(&f.daemon, "alpha");
+    let off = mcp.request("tools/list", json!({}));
+    let off_tools = off["result"]["tools"].as_array().unwrap();
+    let off_names: Vec<&str> = off_tools
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        off_names,
+        [
+            "get_effective_context",
+            "explain_rule",
+            "get_work_session",
+            "recall"
+        ]
+    );
+
+    f.daemon
+        .control("project.propose", json!({"name":"alpha","enabled":true}))
+        .unwrap();
+    assert_eq!(
+        f.daemon
+            .call(&agent, "project.capabilities", json!({}))
+            .unwrap(),
+        json!({"propose":true})
+    );
+    let on = mcp.request("tools/list", json!({}));
+    let on_tools = on["result"]["tools"].as_array().unwrap();
+    assert_eq!(on_tools.len(), 12);
+    let off_bytes = serde_json::to_vec(&off["result"]["tools"]).unwrap().len();
+    let on_bytes = serde_json::to_vec(&on["result"]["tools"]).unwrap().len();
+    assert!(
+        off_bytes * 2 < on_bytes,
+        "read-only tools/list is {off_bytes} bytes; full list is {on_bytes} bytes"
+    );
+    assert!(events(&f, json!({"project":"alpha"})).is_empty());
+}

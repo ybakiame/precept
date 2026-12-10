@@ -61,7 +61,12 @@ pub(super) fn annotations(read_only: bool, destructive: bool, idempotent: bool) 
     })
 }
 
+#[cfg(test)]
 pub(super) fn tools() -> Value {
+    tools_for(true)
+}
+
+pub(super) fn tools_for(may_propose: bool) -> Value {
     let read_annotations = annotations(true, false, true);
     let write_annotations = annotations(false, false, false);
     let changing_annotations = annotations(false, true, false);
@@ -75,7 +80,7 @@ pub(super) fn tools() -> Value {
         close_session,
         get_work_session,
     ] = work_session::tools();
-    json!([
+    let tools = json!([
         {"name":"get_effective_context","description":"Call this first, before planning or editing in this project: returns the developer's confirmed preferences and applicable rules, plus session and memory summaries. Use get_work_session for full work state and recall for note bodies. Optional selector labels (agent_id, path, language, task_tags) narrow applicability; they are not authorization.","annotations":read_annotations,"inputSchema":{"type":"object","properties":{"include_documents":{"type":"boolean","default":false},"selector":selector},"additionalProperties":false}},
         {"name":"explain_rule","description":"Show which rules for a key apply and why others do not. Use for missing or conflicting rules. Read-only.","annotations":read_annotations,"inputSchema":{"type":"object","properties":{"key":{"type":"string","maxLength":120},"selector":selector},"required":["key"],"additionalProperties":false}},
         {"name":"suggest_rule","description":"Suggest a lasting preference or verified convention for operator review. Use a kebab-case key and omit one-off instructions and private data. Normally it stays suggested until the developer confirms it; if the developer opted into agent-maintained rules for that scope, new advisory rules (not replacements) are confirmed immediately. To update a confirmed rule, pass replaces with its ID from get_effective_context and keep its scope (the key can be omitted).","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
@@ -124,7 +129,24 @@ pub(super) fn tools() -> Value {
         {"name":"forget","description":"Remove an obsolete note. The operator can recover it for 14 days. Keep confirmed notes and dispute uncertain ones.","annotations":changing_annotations,"inputSchema":{"type":"object","properties":{
             "id":{"type":"string"}
         },"required":["id"],"additionalProperties":false}}
-    ])
+    ]);
+    if may_propose {
+        return tools;
+    }
+    Value::Array(
+        tools
+            .as_array()
+            .expect("tool schemas are an array")
+            .iter()
+            .filter(|tool| {
+                matches!(
+                    tool["name"].as_str(),
+                    Some("get_effective_context" | "explain_rule" | "get_work_session" | "recall")
+                )
+            })
+            .cloned()
+            .collect(),
+    )
 }
 
 pub(super) fn error(id: Value, code: i64, message: &str) -> Value {

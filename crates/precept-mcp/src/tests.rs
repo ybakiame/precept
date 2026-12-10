@@ -2,7 +2,7 @@ use crate::{
     Args,
     binding::{MAX_CLIENT_LABEL, client_label, format_client_label, root_dirs, root_dirs_in},
     bridge::Bridge,
-    protocol::{info, memory_reply, suggestion_reply, tools},
+    protocol::{info, memory_reply, suggestion_reply, tools, tools_for},
 };
 use clap::Parser;
 use precept_core::agents::{AGENTS, named};
@@ -392,5 +392,65 @@ fn tools_expose_spec_annotations_and_prompts_expose_tidy_memory() {
             .as_str()
             .unwrap()
             .contains("14 days")
+    );
+}
+
+#[test]
+fn tools_list_hides_write_tools_when_propose_is_off_and_measures_byte_reduction() {
+    const FULL_LIST_BUDGET: usize = 24 * 1024;
+    const READ_ONLY_LIST_BUDGET: usize = 4 * 1024;
+
+    let full = tools_for(true);
+    let read_only = tools_for(false);
+    assert_eq!(tools(), full);
+    assert_eq!(full.as_array().unwrap().len(), 12);
+    let names: Vec<&str> = read_only
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "get_effective_context",
+            "explain_rule",
+            "get_work_session",
+            "recall"
+        ]
+    );
+
+    let full_bytes = serde_json::to_vec(&json!({"tools":full})).unwrap().len();
+    let read_only_bytes = serde_json::to_vec(&json!({"tools":read_only}))
+        .unwrap()
+        .len();
+    assert!(
+        read_only_bytes * 2 < full_bytes,
+        "read-only tools/list is {read_only_bytes} bytes; full list is {full_bytes} bytes"
+    );
+    assert!(
+        full_bytes <= FULL_LIST_BUDGET,
+        "full tools/list is {full_bytes} bytes, above the {FULL_LIST_BUDGET}-byte budget"
+    );
+    assert!(
+        read_only_bytes <= READ_ONLY_LIST_BUDGET,
+        "read-only tools/list is {read_only_bytes} bytes, above the {READ_ONLY_LIST_BUDGET}-byte budget"
+    );
+
+    let close = full
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "close_session")
+        .unwrap();
+    let update = full
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "update_work_state")
+        .unwrap();
+    assert_eq!(
+        close["inputSchema"]["properties"]["operations"],
+        update["inputSchema"]["properties"]["operations"]
     );
 }

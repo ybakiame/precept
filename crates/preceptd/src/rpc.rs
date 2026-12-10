@@ -890,6 +890,13 @@ impl Service {
             }
             return sessions::api::handle_operator(self, &request.method, params);
         }
+        if request.method == "project.capabilities" {
+            let Access::Agent { project } = access else {
+                return Err(Error::Unauthorized);
+            };
+            let _: Empty = decode(params)?;
+            return Ok(json!({"propose": self.profiles.can_propose(&project)}));
+        }
         // Where an agent capability's own project lives: precept-mcp asks
         // each published capability to find the one for its session's folder.
         // Whether a path lies in this project's main checkout or a verified
