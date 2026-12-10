@@ -163,6 +163,10 @@ fn pre_update_export_offer_imports_confirms_registers_projects_and_keeps_export_
     let mut app = nsh_testing::Headless::start(cfg).unwrap();
 
     app.sees("Import 2 rules from 0.6.0").unwrap();
+    assert!(
+        app.settle(),
+        "Profile-driven snapshot refresh must settle before interacting"
+    );
     app.presses("id:update-export.open").unwrap();
     app.sees("Import rules from Precept 0.6.0").unwrap();
     app.sees("global-from-update").unwrap();

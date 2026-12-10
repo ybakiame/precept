@@ -26,23 +26,62 @@ pub(crate) fn blocking_failure(m: &Model) -> bool {
     m.upgrade_failed_blocking()
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Refresh {
+    None,
+    Snapshot,
+    ProfileAndSnapshot,
+}
+
+#[derive(Default)]
+struct WatchState {
+    active: bool,
+    completed_at: Option<String>,
+}
+
+impl WatchState {
+    fn observe(&mut self, active: bool, completed_at: Option<String>) -> Refresh {
+        let previous = std::mem::replace(&mut self.active, active);
+        let new_completion = completed_at.is_some() && self.completed_at != completed_at;
+        self.completed_at = completed_at;
+        if previous && !active {
+            Refresh::ProfileAndSnapshot
+        } else if !previous && !active && new_completion {
+            Refresh::Snapshot
+        } else {
+            Refresh::None
+        }
+    }
+}
+
 /// Polls `profile.info` while the daemon reports an in-progress upgrade and
-/// triggers a full snapshot reload once the upgrade leaves `Upgrading`.
+/// refreshes once it finishes, including a completion first seen after the fact.
 pub(crate) fn watch(model: Signal<Model>) {
-    let active = computed(move || model.get().upgrade_in_progress());
-    let was_active = std::rc::Rc::new(std::cell::Cell::new(false));
+    let state = computed(move || {
+        let m = model.get();
+        (
+            m.upgrade_in_progress(),
+            m.upgrade_summary()
+                .map(|summary| summary.completed_at.clone()),
+        )
+    });
+    let observed = std::rc::Rc::new(std::cell::RefCell::new(WatchState::default()));
     effect(move || {
-        let now = active.get();
-        let prev = was_active.replace(now);
-        if prev && !now {
-            untracked(|| {
-                #[cfg(all(feature = "ipc", not(test)))]
-                {
+        let (now, completed_at) = state.get();
+        let refresh = observed.borrow_mut().observe(now, completed_at);
+        untracked(|| {
+            #[cfg(all(feature = "ipc", not(test)))]
+            match refresh {
+                Refresh::None => {}
+                Refresh::Snapshot => crate::load(model),
+                Refresh::ProfileAndSnapshot => {
                     super::profile::read(model);
                     crate::load(model);
                 }
-            });
-        }
+            }
+            #[cfg(any(not(feature = "ipc"), test))]
+            let _ = refresh;
+        });
         #[cfg(all(feature = "ipc", not(test)))]
         if now {
             let epoch = model.get_untracked().connection_epoch;
@@ -629,6 +668,40 @@ mod tests {
             summary: sample_summary(),
         }));
         model
+    }
+
+    #[test]
+    fn upgrading_to_completed_refreshes_profile_and_snapshot_once() {
+        let mut state = WatchState::default();
+        assert_eq!(state.observe(false, None), Refresh::None);
+        assert_eq!(state.observe(true, None), Refresh::None);
+        assert_eq!(
+            state.observe(false, Some("2026-12-10T00:00:00Z".into())),
+            Refresh::ProfileAndSnapshot
+        );
+        assert_eq!(
+            state.observe(false, Some("2026-12-10T00:00:00Z".into())),
+            Refresh::None
+        );
+    }
+
+    #[test]
+    fn completion_first_seen_after_the_fact_reloads_one_snapshot() {
+        let mut state = WatchState::default();
+        assert_eq!(
+            state.observe(false, Some("2026-12-10T00:00:00Z".into())),
+            Refresh::Snapshot
+        );
+        assert_eq!(
+            state.observe(false, Some("2026-12-10T00:00:00Z".into())),
+            Refresh::None
+        );
+        assert_eq!(
+            state.observe(false, Some("2026-12-10T00:01:00Z".into())),
+            Refresh::Snapshot
+        );
+        assert_eq!(state.observe(false, None), Refresh::None);
+        assert_eq!(state.observe(false, None), Refresh::None);
     }
 
     #[component]

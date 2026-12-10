@@ -222,17 +222,19 @@ fn status(model: Signal<Model>, state: Signal<Phase>) -> impl IntoElement {
                 .word(match error {
                     UpdateError::Network => Msg::UpdateFailedNetwork,
                     // Only the daemon lookup reports a version mismatch.
-                    UpdateError::Manifest | UpdateError::VersionMismatch => {
-                        Msg::UpdateFailedManifest
-                    }
+                    UpdateError::Manifest
+                    | UpdateError::DesktopOutdated
+                    | UpdateError::DesktopAhead => Msg::UpdateFailedManifest,
                     UpdateError::Download => Msg::UpdateFailedDownload,
                     UpdateError::Install => Msg::UpdateFailedInstall,
                     UpdateError::UnsafeInstallation => Msg::UpdateFailedUnsafe,
                     UpdateError::Unavailable => Msg::UpdateUnavailable,
+                    UpdateError::ExportUnsupported | UpdateError::ExportFailed => {
+                        Msg::UpdateFailedExportFailed
+                    }
                     UpdateError::ExportUnavailable => Msg::UpdateFailedExportUnavailable,
                     UpdateError::ExportUnauthorized => Msg::UpdateFailedExportUnauthorized,
                     UpdateError::ExportBusy => Msg::UpdateFailedExportBusy,
-                    UpdateError::ExportFailed => Msg::UpdateFailedExportFailed,
                 })
                 .into(),
         }

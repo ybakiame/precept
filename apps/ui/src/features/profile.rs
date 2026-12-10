@@ -47,6 +47,36 @@ pub(crate) fn call(
     }
 }
 
+fn apply_info(m: &mut Model, info: precept_ui_core::operator::ProfileInfo) -> bool {
+    let previous = m.profile_info.as_ref().map(|current| {
+        (
+            current.selected,
+            current
+                .binding
+                .as_ref()
+                .map(|binding| (&binding.profile_id, &binding.generation)),
+        )
+    });
+    let current = (
+        info.selected,
+        info.binding
+            .as_ref()
+            .map(|binding| (&binding.profile_id, &binding.generation)),
+    );
+    let changed = previous != Some(current);
+    if changed {
+        m.profile_epoch = m
+            .profile_epoch
+            .checked_add(1)
+            .expect("Profile epoch exhausted");
+    }
+    m.project_add.profile_selected = Some(info.selected);
+    let upgrade = info.upgrade.clone();
+    *m.profile_info = Some(info);
+    m.sync_upgrade_status(upgrade);
+    changed && m.live
+}
+
 /// Re-reads the Profile state everyone shows (Review summary, Workspaces gate).
 pub(crate) fn read(model: Signal<Model>) {
     if !model.get_untracked().live {
@@ -65,7 +95,7 @@ pub(crate) fn read(model: Signal<Model>) {
         model,
         "profile.info",
         serde_json::json!({}),
-        move |_, m, r| {
+        move |model, m, r| {
             if m.connection_epoch != connection_epoch || m.profile_read_epoch != read_epoch {
                 return;
             }
@@ -74,25 +104,11 @@ pub(crate) fn read(model: Signal<Model>) {
             else {
                 return;
             };
-            let previous = m
-                .profile_info
-                .as_ref()
-                .and_then(|i| i.binding.as_ref())
-                .map(|b| (&b.profile_id, &b.generation));
-            let current = info
-                .binding
-                .as_ref()
-                .map(|b| (&b.profile_id, &b.generation));
-            if previous != current {
-                m.profile_epoch = m
-                    .profile_epoch
-                    .checked_add(1)
-                    .expect("Profile epoch exhausted");
+            if apply_info(m, info) {
+                crate::background().run(|| {
+                    spawn(async move { crate::load(model) });
+                });
             }
-            m.project_add.profile_selected = Some(info.selected);
-            let upgrade = info.upgrade.clone();
-            *m.profile_info = Some(info);
-            m.sync_upgrade_status(upgrade);
         },
     );
 }
@@ -412,4 +428,54 @@ pub(crate) fn section(model: Signal<Model>, show_next: bool) -> impl IntoElement
                 )
                 .child(current),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use precept_ui_core::operator::{Binding, ProfileInfo};
+
+    fn info(selected: bool, profile: char, generation: char) -> ProfileInfo {
+        ProfileInfo {
+            selected,
+            binding: Some(Binding {
+                profile_id: profile.to_string().repeat(32),
+                generation: generation.to_string().repeat(32),
+                owner_epoch: 1,
+            }),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn profile_transitions_reload_one_snapshot_and_repeated_reads_do_not() {
+        let mut model = Model::fixture();
+        model.live = true;
+        *model.profile_info = Some(info(true, 'a', 'b'));
+        let epoch = model.profile_epoch;
+
+        assert!(apply_info(&mut model, info(false, 'a', 'b')));
+        assert_eq!(model.profile_epoch, epoch + 1);
+        assert_eq!(model.project_add.profile_selected, Some(false));
+
+        let epoch = model.profile_epoch;
+        assert!(!apply_info(&mut model, info(false, 'a', 'b')));
+        assert_eq!(model.profile_epoch, epoch);
+
+        assert!(apply_info(&mut model, info(true, 'a', 'c')));
+        assert_eq!(model.profile_epoch, epoch + 1);
+        assert!(apply_info(&mut model, info(true, 'd', 'c')));
+        assert_eq!(model.profile_epoch, epoch + 2);
+    }
+
+    #[test]
+    fn an_offline_profile_transition_never_requests_a_snapshot() {
+        let mut model = Model::fixture();
+        model.live = false;
+        *model.profile_info = Some(info(false, 'a', 'b'));
+        let epoch = model.profile_epoch;
+
+        assert!(!apply_info(&mut model, info(true, 'a', 'b')));
+        assert_eq!(model.profile_epoch, epoch + 1);
+    }
 }

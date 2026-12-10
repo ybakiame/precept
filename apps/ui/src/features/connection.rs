@@ -148,34 +148,93 @@ fn probe(draft: &Connection, start: bool) -> Result<Discovery, &'static str> {
     }
 }
 
+#[cfg(any(feature = "ipc", test))]
+fn should_export_before_wsl_update(m: &Model, draft: &Connection) -> bool {
+    m.live
+        && draft.target == Target::Wsl
+        && m.connection.target == Target::Wsl
+        && m.connection.distribution == draft.distribution
+        && m.profile_info.as_ref().is_some_and(|info| info.selected)
+}
+
+#[cfg(any(feature = "ipc", test))]
+fn wsl_export_decision(
+    result: Result<(), precept_ui_client::update::UpdateError>,
+) -> Result<(), precept_ui_client::update::UpdateError> {
+    use precept_ui_client::update::UpdateError;
+    match result {
+        Ok(()) | Err(UpdateError::ExportUnsupported) => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(any(feature = "ipc", test))]
+fn export_failure_status(error: precept_ui_client::update::UpdateError) -> &'static str {
+    use precept_ui_client::update::UpdateError;
+    match error {
+        UpdateError::ExportUnavailable => wsl_status::INSTALL_EXPORT_UNAVAILABLE,
+        UpdateError::ExportUnauthorized => wsl_status::INSTALL_EXPORT_UNAUTHORIZED,
+        UpdateError::ExportBusy => wsl_status::INSTALL_EXPORT_BUSY,
+        UpdateError::ExportUnsupported | UpdateError::ExportFailed => {
+            wsl_status::INSTALL_EXPORT_FAILED
+        }
+        _ => wsl_status::INSTALL_FAILED,
+    }
+}
+
+#[cfg(any(feature = "ipc", test))]
+fn sync_installed_helper(m: &mut Model, helper: String) -> bool {
+    m.connection_draft.helper = helper.clone();
+    if m.connection.target == Target::Wsl
+        && m.connection.distribution == m.connection_draft.distribution
+    {
+        m.connection.helper = helper;
+        true
+    } else {
+        false
+    }
+}
+
 #[cfg(feature = "ipc")]
 fn install(model: Signal<Model>) {
     let mut epoch = 0;
     model.update(|m| epoch = m.begin_probe(true));
     let draft = model.get().connection_draft.clone();
     let user = draft.user.clone();
+    let export_inputs = model.with_untracked(|m| {
+        should_export_before_wsl_update(m, &draft)
+            .then(|| precept_ui_client::native::Inputs::from_connection(&m.connection))
+    });
     crate::background().run(|| {
         spawn(async move {
             let result = blocking(move || {
+                if let Some(inputs) = export_inputs {
+                    let inputs = inputs.map_err(|_| {
+                        export_failure_status(
+                            precept_ui_client::update::UpdateError::ExportUnauthorized,
+                        )
+                    })?;
+                    wsl_export_decision(
+                        precept_ui_client::update::export_before_update(&inputs).map(|_| ()),
+                    )
+                    .map_err(export_failure_status)?;
+                }
                 precept_ui_client::discover::wsl_install_update(&draft.distribution, &draft.user)
             })
             .await
             .unwrap_or(Err(wsl_status::INSTALL_FAILED));
             let installed = result.is_ok();
-            if installed {
-                let helper = precept_ui_client::discover::user_helper(&user);
-                model.update(|m| m.connection_draft.helper = helper);
-            }
-            model.update(|m| m.finish_probe(epoch, result));
+            let mut reconnect = false;
+            model.update(|m| {
+                if installed {
+                    let helper = precept_ui_client::discover::user_helper(&user);
+                    reconnect = sync_installed_helper(m, helper);
+                }
+                m.finish_probe(epoch, result);
+            });
             // The installer closed the old bridge; read again through the new
-            // one when this is the connection in use, so every page comes back
-            // on the installed release without the operator restarting.
-            let m = model.get_untracked();
-            if installed
-                && m.live
-                && m.connection.target == Target::Wsl
-                && m.connection.distribution == m.connection_draft.distribution
-            {
+            // one when this is the connection in use, even if its last read failed.
+            if installed && reconnect {
                 crate::reconnect(model);
             }
         });
@@ -882,4 +941,93 @@ fn actions(model: Signal<Model>, show_next: bool) -> impl IntoElement {
                 .disabled(move || !target_ready() || busy())
                 .on_press(move || apply(model)),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use precept_ui_client::update::UpdateError;
+    use precept_ui_core::operator::ProfileInfo;
+
+    fn wsl_model(live: bool, selected: Option<bool>) -> Model {
+        let mut model = Model::fixture();
+        model.live = live;
+        model.connection.target = Target::Wsl;
+        model.connection.distribution = "archlinux".into();
+        model.connection.helper = "/usr/bin/precept-bridge".into();
+        model.connection_draft = model.connection.clone();
+        *model.profile_info = selected.map(|selected| ProfileInfo {
+            selected,
+            ..Default::default()
+        });
+        model
+    }
+
+    #[test]
+    fn wsl_export_is_required_only_for_the_live_selected_connection() {
+        let draft = wsl_model(true, Some(true)).connection_draft;
+        assert!(should_export_before_wsl_update(
+            &wsl_model(true, Some(true)),
+            &draft
+        ));
+        for model in [
+            wsl_model(false, Some(true)),
+            wsl_model(true, Some(false)),
+            wsl_model(true, None),
+        ] {
+            assert!(!should_export_before_wsl_update(&model, &draft));
+        }
+
+        let mut other = wsl_model(true, Some(true));
+        other.connection_draft.distribution = "Ubuntu-24.04".into();
+        assert!(!should_export_before_wsl_update(
+            &other,
+            &other.connection_draft
+        ));
+        other.connection_draft = draft;
+        other.connection.target = Target::Local;
+        assert!(!should_export_before_wsl_update(
+            &other,
+            &other.connection_draft
+        ));
+    }
+
+    #[test]
+    fn wsl_export_skips_only_an_older_daemon_without_the_method() {
+        assert_eq!(wsl_export_decision(Ok(())), Ok(()));
+        assert_eq!(
+            wsl_export_decision(Err(UpdateError::ExportUnsupported)),
+            Ok(())
+        );
+        for error in [
+            UpdateError::ExportUnavailable,
+            UpdateError::ExportUnauthorized,
+            UpdateError::ExportBusy,
+            UpdateError::ExportFailed,
+        ] {
+            assert_eq!(wsl_export_decision(Err(error)), Err(error));
+        }
+    }
+
+    #[test]
+    fn installed_helper_replaces_the_active_path_and_reconnects_even_offline() {
+        let mut model = wsl_model(false, Some(true));
+        assert!(sync_installed_helper(
+            &mut model,
+            "/home/operator/.local/bin/precept-bridge".into()
+        ));
+        assert_eq!(
+            model.connection.helper,
+            "/home/operator/.local/bin/precept-bridge"
+        );
+        assert_eq!(model.connection.helper, model.connection_draft.helper);
+
+        model.connection.distribution = "Ubuntu-24.04".into();
+        model.connection.helper = "/usr/bin/precept-bridge".into();
+        assert!(!sync_installed_helper(
+            &mut model,
+            "/home/other/helper".into()
+        ));
+        assert_eq!(model.connection.helper, "/usr/bin/precept-bridge");
+    }
 }

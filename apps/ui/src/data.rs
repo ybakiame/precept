@@ -21,4 +21,7 @@ pub(super) fn switch_project(model: Signal<Model>, index: usize) {
 }
 pub(super) fn reconnect(model: Signal<Model>) {
     load(model);
+    if model.get_untracked().live {
+        crate::features::profile::read(model);
+    }
 }

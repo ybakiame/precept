@@ -201,11 +201,16 @@ On Windows, selecting a WSL distribution probes the bridge, packaged unit and da
 If the helper or unit is missing or incompatible, Connection offers **Install / Update
 daemon in WSL**. That explicit action reads the signed update manifest of this repository's GitHub
 Release, verifies its signature with the app's update key, and installs only the musl
-daemon archive of the Desktop's own version: a release of another version asks to
-update the Desktop first. The archive is downloaded in WSL and must match the signed
-SHA-256 before user-local binaries and the user unit are installed and started. It never
-uses sudo, a package manager or a shell. The selected helper path is updated to the
-user-local bridge; the Profile is the daemon's own, created at its first start.
+daemon archive of the Desktop's own version: a newer release asks to update the Desktop
+first, while a Desktop newer than the published release asks to wait for publication. When
+the active WSL connection has a selected Profile, the Desktop first asks its daemon for the
+same versioned, owner-only pre-update export used by Desktop self-update. An older daemon
+that does not support export does not block its own upgrade; every other export failure
+aborts before binaries are replaced and says why. The archive is downloaded in WSL and
+must match the signed SHA-256 before user-local binaries and the user unit are installed
+and started. It never uses sudo, a package manager or a shell. The selected and active
+helper paths are updated to the user-local bridge, and an active distribution reconnects
+even if its previous read failed; the Profile is the daemon's own, created at its first start.
 
 A persistent scope indicator identifies the applied daemon target and selected
 project/worktree, plus the task when relevant. Personal scope is
