@@ -4,6 +4,26 @@ Precept follows [semantic versioning](https://semver.org/). While the version is
 0.x, a minor release may change the Profile schema or the local interfaces; move
 data between schemas with the versioned Profile export and import.
 
+## 0.7.3
+
+- **Idempotent repeat session operations.** Repeating `start`, `complete`,
+  `defer`, `block` (with the same normalized reason), `reopen`, or `constrain`
+  in `update_work_state` or `close_session` now succeeds as a no-op with a
+  warning instead of rejecting the whole batch, while strict CAS (`expected_rev`)
+  and invalid-operation checks remain enforced.
+- **Protected active-session retention.** Routine session trimming now evicts
+  closed and already-continued sessions first (oldest first) and never silently
+  drops `open` or unpicked `handover` sessions; when every configured slot is
+  occupied by an active session, starting a fresh session is explicitly refused
+  until an existing session is closed or continued.
+- **Handover resume conversation rebinding.** `start_session` with
+  `resume_session_id` documents and verifies binding the caller's
+  `conversation_id` to the resumed session.
+- **Aligned MCP instructions and contract docs.** Updated `INSTRUCTIONS` to
+  guide agents to pass final updates in `close_session(operations)` and reflect
+  opt-in agent-maintained advisory rules, added a 2,048-byte static budget, and
+  aligned `README.md`, `docs/product.md`, and `docs/interfaces.md`.
+
 ## 0.7.2
 
 - **Seamless Profile, project and WSL daemon refresh after updates.** Reconnecting
