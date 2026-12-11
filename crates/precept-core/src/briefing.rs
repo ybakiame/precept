@@ -547,6 +547,12 @@ fn rule_index_entry(rule: &Value, state: Option<&str>, max_bytes: usize) -> Stri
 /// Renders `context` (the `context.get` projection) for `project`.
 pub fn render(project: &str, context: &Value, moment: Moment) -> String {
     let mut out = String::new();
+    let display = ["project_label", "project"]
+        .into_iter()
+        .filter_map(|field| context.get(field).and_then(Value::as_str))
+        .map(|value| one_line(value, 64))
+        .find(|value| !value.is_empty())
+        .unwrap_or_else(|| one_line(project, 64));
     let wt_suffix = context
         .get("worktree")
         .and_then(Value::as_object)
@@ -567,7 +573,7 @@ pub fn render(project: &str, context: &Value, moment: Moment) -> String {
             })
         })
         .unwrap_or_default();
-    out.push_str(&format!("# Precept: context for {project}{wt_suffix}\n\n"));
+    out.push_str(&format!("# Precept: context for {display}{wt_suffix}\n\n"));
     if moment == Moment::Compact {
         out.push_str(
             "Your conversation was compacted. These rules still apply; call \
@@ -829,6 +835,24 @@ mod tests {
         assert!(
             work(&unread)
                 .contains("Not read at close: evidence (those levels are unknown, not empty)")
+        );
+    }
+
+    #[test]
+    fn heading_prefers_a_sanitized_project_label_and_falls_back_to_the_key() {
+        let labelled = json!({"project":"alpha","project_label":" Alpha\n Product "});
+        assert!(
+            render("alpha", &labelled, Moment::Start)
+                .starts_with("# Precept: context for Alpha Product\n")
+        );
+        let unlabelled = json!({"project":"alpha"});
+        assert!(
+            render("unused", &unlabelled, Moment::Start)
+                .starts_with("# Precept: context for alpha\n")
+        );
+        assert!(
+            render("alpha", &json!({}), Moment::Start)
+                .starts_with("# Precept: context for alpha\n")
         );
     }
 

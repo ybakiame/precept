@@ -372,6 +372,16 @@ impl Profiles {
     pub fn state_dir(&self) -> &StateDir {
         &self.state_dir
     }
+    /// The operator's display label, without changing the project identity.
+    pub fn project_label(&self, project: &str) -> Option<String> {
+        self.state
+            .lock()
+            .unwrap()
+            .switches
+            .labels
+            .get(project)
+            .cloned()
+    }
     /// Whether the operator lets this served project's agents write their
     /// own records (suggestions, work sessions).
     pub fn can_propose(&self, project: &str) -> bool {
