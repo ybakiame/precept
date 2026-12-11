@@ -797,7 +797,12 @@ requires a reason; other states reject one.
 `update_work_state` and optional `close_session` `operations` apply ordered single-item operations atomically instead of
 replacing whole lists: `add {item}`, `update {id, text?, kind?, depends_on?,
 owner?, blocked_reason?}`, `start {id}`, `complete {id}`, `defer {id}`,
-`block {id, reason}`, `reopen {id}` and `remove {id}`. `start` accepts todo,
+`block {id, reason}`, `reopen {id}` and `remove {id}`. Repeating a transition
+when the item is already in the requested state is an idempotent no-op with a
+change note and warning: this covers `complete` on done, `start` on doing,
+`defer` on deferred, `reopen` on todo, and `block` on blocked with the same
+normalized reason. It does not bypass validation or revision checks. Otherwise
+`start` accepts todo,
 blocked or deferred items; `complete` accepts any non-done item; `defer` and
 `block` reject done items until reopened; `reopen` accepts done, blocked or
 deferred items. Initial and added items inherit the calling client as owner when
@@ -829,7 +834,11 @@ Bounds:
 goal 500 characters, summary 1000, and operator-configurable `session_caps`
 (kept in daemon-private state via `settings.session_caps`, with defaults and
 inclusive ranges): `max_sessions` 1–200 (default 20; closed or continued ones are
-dropped first, otherwise the oldest other open session), `max_items` 1–200
+dropped oldest `updated_ms` first, with deterministic id tie-breaking, before any
+active session; routine retention never drops an open session or an unpicked
+handover, and a fresh start is refused with `InvalidWorkState` at `max_sessions`
+when every slot is active). A continuation at a full cap remains valid because
+its predecessor becomes continued and therefore eligible for eviction. `max_items` 1–200
 (default 36 items per session), `max_claims` 1–200 (default 24 distinct checks
 per session), `max_constraints` 1–64 (default 8 per session), `max_takeovers`
 1–64 (default 16 per session), `max_decisions` 1–200 (default 24 active
@@ -865,7 +874,9 @@ five sessions waiting for pickup or open in other conversations, newest first;
 the agent chooses, nothing is merged. `constraints` (at most `max_constraints`, default 8, 200 characters
 each; set at start, changed by `constrain {text}` / `unconstrain {text}`) say
 what the work must not do or must keep; they are descriptive and never
-enforced or granted. `claim {claim}` records a check as it happens, and
+enforced or granted. Repeating an identical active constraint after trimming is
+an idempotent no-op with a change note and warning rather than a duplicate or an
+error. `claim {claim}` records a check as it happens, and
 `close_session` takes final `claims`: `{id?, check (120), status (PASS, FAIL,
 SKIPPED, NOT_RUN), reason? (200; required for SKIPPED and NOT_RUN), item?,
 scope? (120), reverifies? (<session id>/<claim id>), ran_on? (lowercase commit

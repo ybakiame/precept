@@ -157,8 +157,8 @@ With the daemon running (the Desktop starts it, or the packaged user service),
 
 In a Git checkout, `precept init` sets it up from one previewed plan: it
 registers the checkout as a project, then lists everything else it would do
-(let agents suggest rules and keep work sessions, file the repository's
-instruction files as suggestions to review, turn on the recommended built-in
+(let agents suggest rules and keep work sessions, import the repository's
+instruction files from their preview, turn on the recommended built-in
 rules, add the MCP entry and session-start hook of each harness found on this
 computer) and applies that list on one answer. It ends with the briefing an
 agent receives and its size. `--plan` prints the plan without changing
@@ -172,8 +172,8 @@ Windows package verifier `tools/portable/windows-doctor.ps1` additionally suppor
 bounded native and optional WSL checks.
 
 `precept profile import FILE --preflight` reports a redacted, read-only import plan.
-The actual `--operation-prefix` import creates suggestions that require exact
-operator review.
+The actual `--operation-prefix` import creates exported confirmed rules as confirmed
+in one step, while pending suggestions arrive as suggestions for exact operator review.
 
 `precept builtins defaults` manages curated workflow and safety rules inherited
 by all projects (`--enable`, `--disable`, `--recommended`). The recommended

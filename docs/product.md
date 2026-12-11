@@ -226,9 +226,10 @@ the truth.
    from their preview, and lint repository rules with line/column diagnostics. Rust,
    Git, security and testing templates are previewed and copied for review; Precept
    does not write them.
-2. **Review.** Inspect suggestions from agents and imports with their source, scope,
+2. **Review.** Inspect agent suggestions and other unconfirmed proposals with their source, scope,
    tags, affected files, conservative duplicate/similar pointers and retained
    project gate evidence; confirm or reject the exact record, singly or in bulk.
+   Accepting an import preview instead confirms its imported rules in one step.
 3. **Work with any agent.** Agents receive the applicable rules at session start
    and on request, and propose what they learn.
 4. **Keep it true.** Run contract checks and documentation claims against the
@@ -250,7 +251,8 @@ launch or supervise agents; closing a UI does not stop the daemon.
 
 - No replacement agent harness, agent launcher, terminal multiplexer, fleet
   scheduler, automatic worktree orchestration or autonomous repository rewriting.
-- No rule auto-confirmation, chat-history mining, raw transcript ingestion, hidden
+- No default or unapproved rule auto-confirmation (opt-in agent-maintained advisory
+  switches are off by default), chat-history mining, raw transcript ingestion, hidden
   telemetry, credential scraping or background model calls.
 - No cloud account or remote service requirement. Any future team sharing keeps
   runtime state out of repositories and private data local unless the user

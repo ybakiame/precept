@@ -2,7 +2,7 @@ use crate::{
     Args,
     binding::{MAX_CLIENT_LABEL, client_label, format_client_label, root_dirs, root_dirs_in},
     bridge::Bridge,
-    protocol::{info, memory_reply, suggestion_reply, tools, tools_for},
+    protocol::{INSTRUCTIONS, info, memory_reply, suggestion_reply, tools, tools_for},
 };
 use clap::Parser;
 use precept_core::agents::{AGENTS, named};
@@ -14,6 +14,26 @@ fn server_metadata_uses_the_package_version() {
     let info = info();
     assert_eq!(info["name"], "precept");
     assert_eq!(info["version"], env!("CARGO_PKG_VERSION"));
+}
+
+#[test]
+fn initialize_instructions_cover_current_writes_within_a_static_byte_budget() {
+    const MAX_INSTRUCTION_BYTES: usize = 2048;
+
+    assert!(
+        INSTRUCTIONS.len() <= MAX_INSTRUCTION_BYTES,
+        "initialize instructions are {} bytes, above the {MAX_INSTRUCTION_BYTES}-byte budget",
+        INSTRUCTIONS.len()
+    );
+    for required in [
+        "normally stays suggested",
+        "agent-maintained advisory rules",
+        "close_session operations",
+        "instead of a separate update_work_state call",
+    ] {
+        assert!(INSTRUCTIONS.contains(required), "missing {required:?}");
+    }
+    assert!(!INSTRUCTIONS.contains("never an active rule"));
 }
 
 #[test]
@@ -177,7 +197,7 @@ fn suggestion_replies_say_it_is_not_active_and_whether_to_retry() {
     assert!(maintained_text.contains("#8") && maintained_text.contains("revoke"));
     for (e, needle) in [
         (Error::Unauthorized, "not allowed"),
-        (Error::Unavailable, "writes are off"),
+        (Error::Unavailable, "propose access is off"),
         (Error::Conflict, "already"),
         (Error::Capacity, "limit"),
         (Error::InvalidTransition, "only add new advisory rules"),
