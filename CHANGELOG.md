@@ -4,25 +4,58 @@ Precept follows [semantic versioning](https://semver.org/). While the version is
 0.x, a minor release may change the Profile schema or the local interfaces; move
 data between schemas with the versioned Profile export and import.
 
-## 0.7.3
+## 0.8.0
 
-- **Idempotent repeat session operations.** Repeating `start`, `complete`,
-  `defer`, `block` (with the same normalized reason), `reopen`, or `constrain`
-  in `update_work_state` or `close_session` now succeeds as a no-op with a
-  warning instead of rejecting the whole batch, while strict CAS (`expected_rev`)
-  and invalid-operation checks remain enforced.
-- **Protected active-session retention.** Routine session trimming now evicts
-  closed and already-continued sessions first (oldest first) and never silently
-  drops `open` or unpicked `handover` sessions; when every configured slot is
-  occupied by an active session, starting a fresh session is explicitly refused
-  until an existing session is closed or continued.
-- **Handover resume conversation rebinding.** `start_session` with
-  `resume_session_id` documents and verifies binding the caller's
-  `conversation_id` to the resumed session.
-- **Aligned MCP instructions and contract docs.** Updated `INSTRUCTIONS` to
-  guide agents to pass final updates in `close_session(operations)` and reflect
-  opt-in agent-maintained advisory rules, added a 2,048-byte static budget, and
-  aligned `README.md`, `docs/product.md`, and `docs/interfaces.md`.
+This release introduces first-class **Task continuity** (daemon-private session
+store format v3, with automatic one-time atomic migration from v2 and a
+non-overwriting `.v2.bak` backup), startup cost reductions to eliminate double
+reads, stronger active-session reliability, and privacy-safe delivery telemetry
+for real-world dogfooding.
+
+- **Task continuity & Implicit Tasks.** Tasks now outlive individual sessions
+  and harness switches, carrying standing constraints (`recorded`,
+  `acknowledged`, `supported_by_evidence`) and optional opaque runtime
+  references (`external_ref`). Short single-agent work pays zero extra
+  round-trips: `start_session` without `task_id` creates an implicit Task and
+  `close_session(done)` completes it automatically, while `handover` keeps the
+  Task open so another session or harness can attach to the same `task_id` and
+  receive Task constraints first.
+- **One-time atomic v2 → v3 session migration & bounded retention.** Existing
+  `sessions-<project>.json` v2 files are upgraded atomically to v3 (grouping
+  continuation chains into Tasks and keeping an untouched `0600` `.v2.bak`
+  backup). Active `open` Tasks and unpicked `handover` sessions are never
+  silently evicted by routine LRU trimming, subject to explicit active-slot,
+  100-entry completed archive, and 4 MiB file bounds.
+- **Scoped first read & single-call `start_session`.** `get_effective_context`
+  with a non-empty `selector` now returns full bodies for matching rules and
+  compact `body_omitted: true` index entries for non-matching rules.
+  `start_session` accepts optional `task_id`, `include_context: true`, and
+  `selector` to return the scoped context slice in one call without a redundant
+  `get_effective_context` read. Active Task constraints are surfaced first in
+  SessionStart briefings.
+- **Idempotent repeat session operations & handover conversation rebinding.**
+  Repeating `start`, `complete`, `defer`, `block` (same normalized reason),
+  `reopen`, `constrain`, or `ack_constraint` succeeds as a no-op with a warning
+  instead of rejecting the whole batch. `start_session` with `resume_session_id`
+  supports binding the caller's `conversation_id`.
+- **Project display labels in agent context & briefings.** `context.get` and
+  embedded startup context now include the operator's `project_label` when set,
+  and SessionStart briefings show that label in their heading while keeping the
+  internal `project` key stable.
+- **Privacy-safe delivery telemetry & `precept stats`.** Hash-chained project
+  evidence now records optional numeric delivery metrics (`method`,
+  `request_bytes`, `response_bytes`, `task_id`, `rules_full`, `rules_omitted`)
+  without breaking pre-0.8.0 hash chains or logging private values.
+  `close_session` accepts optional `client_usage` (with `source` and
+  `cost_estimated`). Operator-only `activity.stats` and
+  `precept stats --project <name> [--since-hours <N>] [--json]` report
+  short-task vs multi-session relay P50/P90 calls and delivered bytes,
+  avoidable calls (`duplicate_context_reads`, `update_before_close`,
+  `retry_after_error`), and explicit telemetry coverage (`unknown` when client
+  usage is absent).
+- **Aligned MCP instructions and contract docs.** Updated `INSTRUCTIONS` for
+  single-call startup/close and opt-in agent-maintained advisory rules (within a
+  2,048-byte budget) and aligned `README.md` and `docs/`.
 
 ## 0.7.2
 
