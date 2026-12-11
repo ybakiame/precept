@@ -241,6 +241,94 @@ pub enum Session {
     },
 }
 
+fn stat_number(value: &Value, pointer: &str) -> u64 {
+    value.pointer(pointer).and_then(Value::as_u64).unwrap_or(0)
+}
+
+fn delivered_kb(bytes: u64) -> String {
+    format!("{:.1}", bytes as f64 / 1000.0)
+}
+
+fn render_stats(value: &Value) -> String {
+    let totals = &value["totals"];
+    let mut out = format!(
+        "Project: {}\nSince: {}\nCalls: {} ({} ok, {} errors, {} bps error rate)\nDelivered: {} KB total; context {} KB, sessions {} KB, memory {} KB\nRules: {} full, {} omitted\n\n",
+        value["project"].as_str().unwrap_or("?"),
+        value["since_ms"].as_u64().map_or_else(
+            || "all retained records".into(),
+            |ms| format!("Unix ms {ms}")
+        ),
+        stat_number(totals, "/calls"),
+        stat_number(totals, "/ok"),
+        stat_number(totals, "/errors"),
+        stat_number(totals, "/error_rate_bps"),
+        delivered_kb(stat_number(totals, "/response_bytes")),
+        delivered_kb(stat_number(totals, "/context_bytes")),
+        delivered_kb(stat_number(totals, "/session_bytes")),
+        delivered_kb(stat_number(totals, "/memory_bytes")),
+        stat_number(totals, "/rules_full"),
+        stat_number(totals, "/rules_omitted"),
+    );
+    out.push_str(
+        "Workload                 Tasks  Sessions  Avg rev  Claims  Constraints  Delivered KB\n",
+    );
+    for (key, label) in [
+        ("short_single_session", "Short single-session"),
+        ("multi_session_relay", "Multi-session relay"),
+    ] {
+        let workload = &value["workloads"][key];
+        out.push_str(&format!(
+            "{label:<24} {:>5}  {:>8}  {:>7}  {:>6}  {:>12}  {:>12}\n",
+            stat_number(workload, "/tasks"),
+            stat_number(workload, "/sessions"),
+            format!(
+                "{:.1}",
+                stat_number(workload, "/avg_rev_tenths") as f64 / 10.0
+            ),
+            stat_number(workload, "/total_claims"),
+            stat_number(workload, "/total_constraints"),
+            delivered_kb(stat_number(workload, "/delivered_bytes")),
+        ));
+    }
+    out.push_str("\nClient                   Calls  Errors  Delivered KB\n");
+    if let Some(clients) = value["by_client"].as_object() {
+        for (client, stats) in clients {
+            out.push_str(&format!(
+                "{client:<24} {:>5}  {:>6}  {:>12}\n",
+                stat_number(stats, "/calls"),
+                stat_number(stats, "/errors"),
+                delivered_kb(stat_number(stats, "/response_bytes")),
+            ));
+        }
+    }
+    out
+}
+
+pub async fn stats(
+    location: &Location,
+    project: &str,
+    since_hours: Option<u64>,
+    json: bool,
+) -> Result<String> {
+    let since_ms = since_hours.map(|hours| {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_millis() as u64)
+            .unwrap_or(0);
+        now.saturating_sub(hours.saturating_mul(3_600_000))
+    });
+    let mut params = json!({"project":project});
+    if let Some(since_ms) = since_ms {
+        params["since_ms"] = since_ms.into();
+    }
+    let value = control(location, "activity.stats", params).await?;
+    if json {
+        Ok(format!("{value}\n"))
+    } else {
+        Ok(render_stats(&value))
+    }
+}
+
 pub async fn session(location: &Location, command: Session) -> Result<Value> {
     let Session::CloseAsAbandoned {
         project,
@@ -771,4 +859,32 @@ pub async fn review(location: &Location, p: Review, action: &str) -> Result<Valu
         _ => return Err(Error::InvalidRequest),
     };
     submit(location, p.authority, command).await
+}
+
+#[cfg(test)]
+mod stats_tests {
+    use super::*;
+
+    #[test]
+    fn human_stats_summarize_workloads_clients_and_rule_delivery() {
+        let output = render_stats(&json!({
+            "project":"alpha","since_ms":null,
+            "totals":{"calls":3,"ok":2,"errors":1,"error_rate_bps":3333,
+                "response_bytes":2500,"context_bytes":1000,"session_bytes":1200,
+                "memory_bytes":300,"rules_full":4,"rules_omitted":2},
+            "workloads":{
+                "short_single_session":{"tasks":1,"sessions":1,"avg_rev_tenths":20,
+                    "total_claims":1,"total_constraints":2,"delivered_bytes":1000},
+                "multi_session_relay":{"tasks":1,"sessions":2,"avg_rev_tenths":25,
+                    "total_claims":3,"total_constraints":4,"delivered_bytes":1500}
+            },
+            "by_client":{"client-a":{"calls":3,"errors":1,"response_bytes":2500}}
+        }));
+        assert!(output.contains("Calls: 3 (2 ok, 1 errors, 3333 bps error rate)"));
+        assert!(output.contains("Rules: 4 full, 2 omitted"));
+        assert!(output.contains("Short single-session"));
+        assert!(output.contains("Multi-session relay"));
+        assert!(output.contains("client-a"));
+        assert!(output.contains("2.5"));
+    }
 }

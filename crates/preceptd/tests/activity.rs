@@ -10,6 +10,7 @@ use precept_core::operator::{Channel, Origin};
 use precept_ipc::{Credential, Error};
 use precept_write::{Command, Expected, Scope};
 use serde_json::{Value, json};
+use std::process::Command as Process;
 use support::*;
 
 const SECRET: &str = "ACTIVITY_PRIVATE_VALUE";
@@ -350,4 +351,205 @@ fn project_capabilities_and_tools_list_follow_the_grant_without_activity() {
         "read-only tools/list is {off_bytes} bytes; full list is {on_bytes} bytes"
     );
     assert!(events(&f, json!({"project":"alpha"})).is_empty());
+}
+
+#[test]
+fn activity_stats_aggregates_real_delivery_workloads_usage_and_cli_json() {
+    let f = Fixture::created();
+    let binding = f.daemon.binding();
+    f.register(&binding, "alpha");
+    f.daemon
+        .control("project.propose", json!({"name":"alpha","enabled":true}))
+        .unwrap();
+    for (operation, key, language) in [
+        ("stats-standing", "standing-rule", None),
+        ("stats-rust", "rust-rule", Some("rust")),
+        ("stats-python", "python-rule", Some("python")),
+    ] {
+        let mut rule = precept_core::operator::RuleOptions::default();
+        rule.applies_to.languages = language.into_iter().map(str::to_owned).collect();
+        f.daemon
+            .mutate(
+                &binding,
+                operation,
+                Command::AuthorPreference {
+                    scope: Scope::Global,
+                    key: key.into(),
+                    value: "synthetic preference body".into(),
+                    tags: vec!["test".into()],
+                    rule,
+                    channel: Channel::Cli,
+                    note: None,
+                },
+            )
+            .unwrap();
+    }
+    let agent = f.daemon.credential("agent-alpha.cap");
+    let call = |method: &str, params: Value| f.daemon.call(&agent, method, params);
+    call(
+        "context.get",
+        json!({"selector":{"language":"rust"},"client":"client-a"}),
+    )
+    .unwrap();
+
+    let short = call(
+        "session.start",
+        json!({"goal":"Short delivery","client":"client-a","constraints":["do not push"],
+            "include_context":true,"selector":{"language":"rust"}}),
+    )
+    .unwrap();
+    let short_task = short["task_id"].as_str().unwrap().to_owned();
+    call(
+        "session.close",
+        json!({"id":short["id"],"expected_rev":1,"client":"client-a",
+            "claims":[{"check":"delivery","status":"PASS"}],
+            "client_usage":{"model":"synthetic-model","input_tokens":120,
+                "cached_input_tokens":20,"output_tokens":30,"cost_usd_micros":42}}),
+    )
+    .unwrap();
+
+    let relay_first = call(
+        "session.start",
+        json!({"goal":"Relay delivery","client":"client-a","constraints":["keep scope"]}),
+    )
+    .unwrap();
+    let relay_task = relay_first["task_id"].as_str().unwrap().to_owned();
+    assert_ne!(relay_task, short_task);
+    call(
+        "session.close",
+        json!({"id":relay_first["id"],"expected_rev":1,"outcome":"handover",
+            "client":"client-a","client_usage":{"input_tokens":10,"output_tokens":5}}),
+    )
+    .unwrap();
+    let relay_second = call(
+        "session.start",
+        json!({"task_id":relay_task,"client":"client-b"}),
+    )
+    .unwrap();
+    call(
+        "session.close",
+        json!({"id":relay_second["id"],"expected_rev":1,"client":"client-b",
+            "claims":[{"check":"relay","status":"PASS"}],
+            "client_usage":{"input_tokens":20,"cached_input_tokens":4,
+                "output_tokens":8,"cost_usd_micros":7}}),
+    )
+    .unwrap();
+    call("memory.recall", json!({"query":"none","client":"client-a"})).unwrap();
+    assert_eq!(
+        call("session.get", json!({"id":"missing","client":"client-a"})),
+        Err(Error::NotFound)
+    );
+    assert_eq!(
+        call("activity.stats", json!({"project":"alpha"})),
+        Err(Error::Unauthorized)
+    );
+
+    let stats = f
+        .daemon
+        .control("activity.stats", json!({"project":"alpha"}))
+        .unwrap();
+    assert_eq!(stats["project"], "alpha");
+    assert!(stats["since_ms"].is_null());
+    assert_eq!(stats["totals"]["calls"], 9);
+    assert_eq!(stats["totals"]["ok"], 8);
+    assert_eq!(stats["totals"]["errors"], 1);
+    assert_eq!(stats["totals"]["error_rate_bps"], 1111);
+    assert_eq!(stats["totals"]["rules_full"], 4);
+    assert_eq!(stats["totals"]["rules_omitted"], 2);
+    assert!(stats["totals"]["response_bytes"].as_u64().unwrap() > 0);
+    let categorized = ["context_bytes", "session_bytes", "memory_bytes"]
+        .into_iter()
+        .map(|key| stats["totals"][key].as_u64().unwrap())
+        .sum::<u64>();
+    assert_eq!(
+        categorized,
+        stats["totals"]["response_bytes"].as_u64().unwrap()
+    );
+    assert_eq!(stats["by_method"]["session.start"]["calls"], 3);
+    assert_eq!(stats["by_method"]["session.close"]["calls"], 3);
+    assert_eq!(stats["by_method"]["session.get"]["errors"], 1);
+    assert_eq!(stats["by_method"]["session.get"]["response_bytes"], 0);
+    assert_eq!(stats["by_client"]["client-a"]["calls"], 7);
+    assert_eq!(stats["by_client"]["client-a"]["errors"], 1);
+    assert_eq!(stats["by_client"]["client-b"]["calls"], 2);
+
+    let short_stats = &stats["workloads"]["short_single_session"];
+    assert_eq!(short_stats["tasks"], 1);
+    assert_eq!(short_stats["sessions"], 1);
+    assert_eq!(short_stats["avg_rev_tenths"], 20);
+    assert_eq!(short_stats["total_claims"], 1);
+    assert_eq!(short_stats["total_constraints"], 1);
+    assert!(short_stats["delivered_bytes"].as_u64().unwrap() > 0);
+    assert_eq!(short_stats["client_usage_totals"]["input_tokens"], 120);
+    assert_eq!(
+        short_stats["client_usage_totals"]["cached_input_tokens"],
+        20
+    );
+    assert_eq!(short_stats["client_usage_totals"]["output_tokens"], 30);
+    assert_eq!(short_stats["client_usage_totals"]["cost_usd_micros"], 42);
+    let relay_stats = &stats["workloads"]["multi_session_relay"];
+    assert_eq!(relay_stats["tasks"], 1);
+    assert_eq!(relay_stats["sessions"], 2);
+    assert_eq!(relay_stats["avg_rev_tenths"], 20);
+    assert_eq!(relay_stats["total_claims"], 1);
+    assert_eq!(relay_stats["total_constraints"], 2);
+    assert!(relay_stats["delivered_bytes"].as_u64().unwrap() > 0);
+    assert_eq!(relay_stats["client_usage_totals"]["input_tokens"], 30);
+    assert_eq!(relay_stats["client_usage_totals"]["cached_input_tokens"], 4);
+    assert_eq!(relay_stats["client_usage_totals"]["output_tokens"], 13);
+    assert_eq!(relay_stats["client_usage_totals"]["cost_usd_micros"], 7);
+    assert!(!stats.to_string().contains("synthetic-model"));
+
+    let evidence = events(&f, json!({"project":"alpha"}));
+    let refused = evidence
+        .iter()
+        .find(|event| event["method"] == "session.get" && event["outcome"] == "NotFound")
+        .unwrap();
+    assert!(refused["response_bytes"].is_null());
+    let started = evidence
+        .iter()
+        .find(|event| event["method"] == "session.start" && event["task_id"] == short_task.as_str())
+        .unwrap();
+    assert!(started["response_bytes"].as_u64().unwrap() > 0);
+    assert_eq!(started["rules_full"], 2);
+    assert_eq!(started["rules_omitted"], 1);
+
+    let empty = f
+        .daemon
+        .control(
+            "activity.stats",
+            json!({"project":"alpha","since_ms":u64::MAX}),
+        )
+        .unwrap();
+    assert_eq!(empty["totals"]["calls"], 0);
+    assert_eq!(empty["workloads"]["short_single_session"]["tasks"], 0);
+    assert_eq!(empty["workloads"]["multi_session_relay"]["tasks"], 0);
+    for bad in [
+        json!({"project":"../alpha"}),
+        json!({"project":"alpha","since_ms":null}),
+        json!({"project":"alpha","other":1}),
+    ] {
+        assert_eq!(
+            f.daemon.control("activity.stats", bad),
+            Err(Error::InvalidRequest)
+        );
+    }
+
+    let output = Process::new(exe("precept"))
+        .arg("--runtime-dir")
+        .arg(&f.daemon.location.runtime_dir)
+        .arg("--endpoint")
+        .arg(&f.daemon.location.endpoint)
+        .args(["stats", "--project", "alpha", "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    let cli: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(cli["project"], stats["project"]);
+    assert_eq!(cli["totals"], stats["totals"]);
+    assert_eq!(cli["workloads"], stats["workloads"]);
 }

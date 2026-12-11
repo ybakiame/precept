@@ -112,6 +112,15 @@ enum Query {
         #[arg(long)]
         before: Option<u64>,
     },
+    /// Aggregated local delivery and client-reported usage telemetry.
+    Stats {
+        #[arg(long)]
+        project: String,
+        #[arg(long)]
+        since_hours: Option<u64>,
+        #[arg(long)]
+        json: bool,
+    },
     /// Why each rule of KEY reaches a request (narrowed like an agent's
     /// selector) or not, with the reason.
     Explain {
@@ -326,6 +335,21 @@ async fn main() {
     ) && let Some(message) = upgrading_message(&args.location).await
     {
         println!("{message}");
+        return;
+    }
+    if let Query::Stats {
+        project,
+        since_hours,
+        json,
+    } = &args.command
+    {
+        match operator::stats(&args.location, project, *since_hours, *json).await {
+            Ok(output) => print!("{output}"),
+            Err(error) => {
+                println!("{}", json!({"error":error}));
+                std::process::exit(3);
+            }
+        }
         return;
     }
     match run(args).await {

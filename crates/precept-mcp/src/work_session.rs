@@ -34,6 +34,17 @@ fn claim_schema() -> Value {
     },"required":["check","status"],"additionalProperties":false})
 }
 
+fn client_usage_schema() -> Value {
+    let integer = json!({"type":"integer","minimum":0});
+    json!({"type":"object","properties":{
+        "model":{"type":"string","maxLength":80},
+        "input_tokens":integer,
+        "cached_input_tokens":integer,
+        "output_tokens":integer,
+        "cost_usd_micros":integer
+    },"additionalProperties":false})
+}
+
 fn decision_schema() -> Value {
     json!({"type":"object","properties":{
         "id":{"type":"string","maxLength":24,"description":"Stable lowercase id; assigned when omitted"},
@@ -102,6 +113,7 @@ pub(super) fn tools() -> [Value; 4] {
             "summary":{"type":"string","maxLength":1000},
             "carry_open_items":{"type":"boolean","description":"Handover only: explicitly carry open items unchanged since start or takeover."},
             "claims":{"type":"array","maxItems":SessionCaps::MAX_CLAIMS,"items":claim_schema()},
+            "client_usage":client_usage_schema(),
             "operations":operation_list_schema(),
             "expected_rev":{"type":"integer","minimum":0}
         },"required":["session_id","expected_rev"],"additionalProperties":false}}),
@@ -227,6 +239,40 @@ fn claim(value: &Value, field: &str) -> Result<(), String> {
     ] {
         if let Some(value) = object.get(key) {
             string(value, max, &format!("{field}.{key}"))?;
+        }
+    }
+    Ok(())
+}
+
+fn client_usage(value: &Value) -> Result<(), String> {
+    let Some(object) = value.as_object() else {
+        return Err("client_usage must be an object".into());
+    };
+    let allowed = [
+        "model",
+        "input_tokens",
+        "cached_input_tokens",
+        "output_tokens",
+        "cost_usd_micros",
+    ];
+    if object.keys().any(|key| !allowed.contains(&key.as_str())) {
+        return Err("client_usage contains an unknown field".into());
+    }
+    if let Some(model) = object.get("model") {
+        string(model, 80, "client_usage.model")?;
+        if model
+            .as_str()
+            .is_some_and(|m| m.chars().any(char::is_control))
+        {
+            return Err("client_usage.model cannot contain control characters".into());
+        }
+    }
+    for key in allowed.into_iter().skip(1) {
+        if object
+            .get(key)
+            .is_some_and(|value| value.as_u64().is_none())
+        {
+            return Err(format!("client_usage.{key} must be a non-negative integer"));
         }
     }
     Ok(())
@@ -429,6 +475,7 @@ pub(super) fn request(
             "claims",
             "operations",
             "carry_open_items",
+            "client_usage",
         ],
         "get_work_session" => &["session_id"],
         _ => return Err("unknown work-session tool".into()),
@@ -512,6 +559,9 @@ pub(super) fn request(
         && (!carry.is_boolean() || args.get("outcome").and_then(Value::as_str) != Some("handover"))
     {
         return Err("carry_open_items must be boolean and is only allowed for handover".into());
+    }
+    if let Some(usage) = args.get("client_usage") {
+        client_usage(usage)?;
     }
     match tool {
         "start_session" => {
@@ -692,7 +742,9 @@ mod tests {
         assert_eq!(params["operations"][0]["claim"]["status"], "PASS");
         let close = serde_json::from_value(json!({
             "session_id":"ab","expected_rev":3,"outcome":"handover",
-            "claims":[{"check":"windows acceptance","status":"NOT_RUN","reason":"no host"}]
+            "claims":[{"check":"windows acceptance","status":"NOT_RUN","reason":"no host"}],
+            "client_usage":{"model":"synthetic-model","input_tokens":120,"cached_input_tokens":20,
+                "output_tokens":30,"cost_usd_micros":42}
         }))
         .unwrap();
         let (method, params) = request("close_session", &close).unwrap();
@@ -700,10 +752,14 @@ mod tests {
             (method, params["outcome"].as_str()),
             ("session.close", Some("handover"))
         );
+        assert_eq!(params["client_usage"]["input_tokens"], 120);
         for bad in [
             json!({"session_id":"ab","expected_rev":3,"outcome":"later"}),
             json!({"session_id":"ab","expected_rev":3,"claims":[{"check":"x","status":"OK"}]}),
             json!({"session_id":"ab","expected_rev":3,"claims":[{"check":"x","status":"PASS","level":"verified"}]}),
+            json!({"session_id":"ab","expected_rev":3,"client_usage":{"model":"bad\nmodel"}}),
+            json!({"session_id":"ab","expected_rev":3,"client_usage":{"input_tokens":-1}}),
+            json!({"session_id":"ab","expected_rev":3,"client_usage":{"other":1}}),
         ] {
             let args = serde_json::from_value(bad.clone()).unwrap();
             assert!(request("close_session", &args).is_err(), "{bad}");

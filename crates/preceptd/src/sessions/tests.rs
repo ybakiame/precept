@@ -635,6 +635,7 @@ fn persisted_blank_owners_normalize_to_none() {
         abandoned: None,
         continues_session: None,
         continued_by: None,
+        client_usage: None,
     };
     state
         .write(
@@ -2185,6 +2186,7 @@ fn v2_session(id: &str, goal: &str, status: &str, started_ms: u64, updated_ms: u
         abandoned: None,
         continues_session: None,
         continued_by: None,
+        client_usage: None,
     }
 }
 

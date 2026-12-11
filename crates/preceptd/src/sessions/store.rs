@@ -8,11 +8,11 @@ use crate::stamp::Stamp;
 use crate::state::StateDir;
 use precept_core::operator::SessionCaps;
 use precept_ipc::{Error, transport::new_private};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::io::Write;
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     path::PathBuf,
     sync::Mutex,
 };
@@ -137,6 +137,9 @@ fn validate_sessions(sessions: &mut [Session]) -> Result<(), Error> {
             return Err(Error::Unavailable);
         }
         required_text(&session.goal, MAX_GOAL, "goal").map_err(|_| Error::Unavailable)?;
+        if let Some(usage) = &session.client_usage {
+            model::validate_client_usage(usage).map_err(|_| Error::Unavailable)?;
+        }
         if let Some(summary) = &session.summary {
             model::text(summary, MAX_SUMMARY, "summary").map_err(|_| Error::Unavailable)?;
         }
@@ -496,6 +499,31 @@ fn prepare_sessions_for_save(sessions: &mut [Session]) {
     }
 }
 
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct ClientUsageTotals {
+    pub input_tokens: u64,
+    pub cached_input_tokens: u64,
+    pub output_tokens: u64,
+    pub cost_usd_micros: u64,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct WorkloadStats {
+    pub tasks: u64,
+    pub sessions: u64,
+    pub avg_rev_tenths: u64,
+    pub total_claims: u64,
+    pub total_constraints: u64,
+    pub delivered_bytes: u64,
+    pub client_usage_totals: ClientUsageTotals,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Workloads {
+    pub short_single_session: WorkloadStats,
+    pub multi_session_relay: WorkloadStats,
+}
+
 pub struct Sessions {
     lock: Mutex<()>,
 }
@@ -617,6 +645,85 @@ impl Sessions {
         Ok(Self::load(state, project)?.tasks)
     }
 
+    /// Workload totals for retained v3 Tasks and sessions started in the window.
+    pub fn activity_stats(
+        &self,
+        state: &StateDir,
+        project: &str,
+        since_ms: u64,
+        delivered_by_task: &BTreeMap<String, u64>,
+    ) -> Result<Workloads, Error> {
+        let _held = self.lock.lock().unwrap();
+        let file = Self::load(state, project)?;
+        let mut out = Workloads::default();
+        for task in &file.tasks {
+            let sessions: Vec<&Session> = file
+                .sessions
+                .iter()
+                .filter(|session| session.task_id == task.id && session.started_ms >= since_ms)
+                .collect();
+            if sessions.is_empty() {
+                continue;
+            }
+            let all_sessions: Vec<&Session> = file
+                .sessions
+                .iter()
+                .filter(|session| session.task_id == task.id)
+                .collect();
+            let relay = !task.implicit
+                || all_sessions.len() > 1
+                || all_sessions.iter().any(|session| {
+                    session.status == "handover"
+                        || session.continues_session.is_some()
+                        || session.continued_by.is_some()
+                        || !session.takeovers.is_empty()
+                });
+            let workload = if relay {
+                &mut out.multi_session_relay
+            } else {
+                &mut out.short_single_session
+            };
+            workload.tasks = workload.tasks.saturating_add(1);
+            workload.sessions = workload.sessions.saturating_add(sessions.len() as u64);
+            workload.delivered_bytes = workload
+                .delivered_bytes
+                .saturating_add(delivered_by_task.get(&task.id).copied().unwrap_or(0));
+            for session in sessions {
+                workload.avg_rev_tenths = workload
+                    .avg_rev_tenths
+                    .saturating_add(session.rev.saturating_mul(10));
+                workload.total_claims = workload
+                    .total_claims
+                    .saturating_add(session.claims.len() as u64);
+                workload.total_constraints = workload
+                    .total_constraints
+                    .saturating_add(session.constraints.len() as u64);
+                if let Some(usage) = &session.client_usage {
+                    let totals = &mut workload.client_usage_totals;
+                    totals.input_tokens = totals
+                        .input_tokens
+                        .saturating_add(usage.input_tokens.unwrap_or(0));
+                    totals.cached_input_tokens = totals
+                        .cached_input_tokens
+                        .saturating_add(usage.cached_input_tokens.unwrap_or(0));
+                    totals.output_tokens = totals
+                        .output_tokens
+                        .saturating_add(usage.output_tokens.unwrap_or(0));
+                    totals.cost_usd_micros = totals
+                        .cost_usd_micros
+                        .saturating_add(usage.cost_usd_micros.unwrap_or(0));
+                }
+            }
+        }
+        for workload in [&mut out.short_single_session, &mut out.multi_session_relay] {
+            workload.avg_rev_tenths = workload
+                .avg_rev_tenths
+                .checked_div(workload.sessions)
+                .unwrap_or(0);
+        }
+        Ok(out)
+    }
+
     pub fn task(&self, state: &StateDir, project: &str, id: &str) -> Result<Task, Error> {
         let _held = self.lock.lock().unwrap();
         Self::load(state, project)?
@@ -694,12 +801,14 @@ impl Sessions {
         if update.summary.is_some() {
             return Err(invalid("summary", "not allowed when starting a session"));
         }
-        if update.claims.is_some() || update.outcome.is_some() {
+        if update.claims.is_some() || update.outcome.is_some() || update.client_usage.is_some() {
             return Err(invalid(
                 if update.claims.is_some() {
                     "claims"
-                } else {
+                } else if update.outcome.is_some() {
                     "outcome"
+                } else {
+                    "client_usage"
                 },
                 "only allowed when closing a session",
             ));
@@ -967,6 +1076,7 @@ impl Sessions {
                 abandoned: None,
                 continues_session: Some(old_id.to_owned()),
                 continued_by: None,
+                client_usage: None,
             };
             all.sessions.push(session.clone());
             Self::save(state, project, all, Some(&session.id), caps.max_sessions)?;
@@ -1239,6 +1349,7 @@ impl Sessions {
             abandoned: None,
             continues_session: None,
             continued_by: None,
+            client_usage: None,
         };
         all.sessions.push(session.clone());
         Self::save(state, project, all, Some(&session.id), caps.max_sessions)?;
@@ -1347,17 +1458,27 @@ impl Sessions {
             return Err(invalid("goal", "not allowed when closing a session"));
         }
         if !close
-            && (update.summary.is_some() || update.claims.is_some() || update.outcome.is_some())
+            && (update.summary.is_some()
+                || update.claims.is_some()
+                || update.outcome.is_some()
+                || update.client_usage.is_some())
         {
             let field = if update.summary.is_some() {
                 "summary"
             } else if update.claims.is_some() {
                 "claims"
-            } else {
+            } else if update.outcome.is_some() {
                 "outcome"
+            } else {
+                "client_usage"
             };
             return Err(invalid(field, "only allowed when closing a session"));
         }
+        let client_usage = update
+            .client_usage
+            .as_ref()
+            .map(model::validate_client_usage)
+            .transpose()?;
         let _held = self.lock.lock().unwrap();
         let mut all = Self::load(state, project)?;
         let known = continuable(&all.sessions, Some(id));
@@ -1589,6 +1710,9 @@ impl Sessions {
             }
             if let Some(summary) = &update.summary {
                 session.summary = model::text(summary, MAX_SUMMARY, "summary")?;
+            }
+            if update.client_usage.is_some() {
+                session.client_usage = client_usage;
             }
             if !handover {
                 session.closed_on = Some(stamp.clone());

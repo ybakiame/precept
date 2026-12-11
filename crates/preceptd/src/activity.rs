@@ -4,8 +4,8 @@
 //!
 //! Recorded per agent request: when, which project, how it arrived (an
 //! external MCP client or an Precept session), the MCP client's self-reported
-//! name, what it read, the outcome and counts. Never preference values,
-//! selectors, task ids, paths, tokens or response bodies. Refused handshakes
+//! name, what it read, the outcome, delivery counts and optional Task id. Never
+//! preference values, selectors, paths, tokens or response bodies. Refused handshakes
 //! are recorded without a project (the daemon cannot know it). Nothing is
 //! written to disk; a daemon restart starts an empty log.
 use precept_core::agents::BindingSource;
@@ -32,7 +32,7 @@ pub enum Kind {
     Context,
     /// `suggest_rule` (`preference.suggest`): an agent suggested a rule.
     Suggested,
-    /// An agent started, updated or closed its work session.
+    /// An agent started, read, updated or closed its work session.
     Session,
     /// An agent wrote, reaffirmed, removed or searched project memory.
     Memory,
@@ -77,6 +77,16 @@ pub struct Event {
     pub counts: Option<Counts>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub binding_source: Option<BindingSource>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub method: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub response_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rules_full: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rules_omitted: Option<u32>,
 }
 
 #[derive(Default)]
@@ -130,6 +140,30 @@ pub fn context_counts(result: &Value) -> Counts {
     }
 }
 
+/// A Task correlation id, never a goal, conversation or session body.
+pub fn task_id(raw: &str) -> Option<String> {
+    (raw.len() == 8
+        && raw
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+    .then(|| raw.to_owned())
+}
+
+/// Full and compact preference entries in a delivered context slice.
+pub fn rule_counts(method: &str, result: &Value) -> Option<(u32, u32)> {
+    let context = match method {
+        "context.get" => Some(result),
+        "session.start" => result.get("context"),
+        _ => None,
+    }?;
+    let preferences = context.get("preferences")?.as_array()?;
+    let omitted = preferences
+        .iter()
+        .filter(|entry| entry.get("body_omitted").and_then(Value::as_bool) == Some(true))
+        .count() as u32;
+    Some((preferences.len() as u32 - omitted, omitted))
+}
+
 /// An outcome word: `ok` or the error code.
 /// `ok`, else the error's code alone: a work-state refusal's field and
 /// reason go to the caller, not into the log.
@@ -159,6 +193,11 @@ pub struct Record {
     pub duration_ms: u64,
     pub counts: Option<Counts>,
     pub binding_source: Option<BindingSource>,
+    pub method: Option<String>,
+    pub response_bytes: Option<u64>,
+    pub task_id: Option<String>,
+    pub rules_full: Option<u32>,
+    pub rules_omitted: Option<u32>,
 }
 
 impl Activity {
@@ -176,6 +215,11 @@ impl Activity {
             duration_ms: r.duration_ms,
             counts: r.counts,
             binding_source: r.binding_source,
+            method: r.method,
+            response_bytes: r.response_bytes,
+            task_id: r.task_id,
+            rules_full: r.rules_full,
+            rules_omitted: r.rules_omitted,
         };
         if inner.events.len() == CAPACITY {
             inner.events.pop_front();
@@ -225,6 +269,11 @@ mod tests {
             duration_ms: 1,
             counts: None,
             binding_source: None,
+            method: None,
+            response_bytes: None,
+            task_id: None,
+            rules_full: None,
+            rules_omitted: None,
         }
     }
 
@@ -268,6 +317,23 @@ mod tests {
         );
         let weird = context_counts(&json!({"contract_resolution":{"status":"<x>"}}));
         assert_eq!(weird.contract_status, "unknown");
+    }
+
+    #[test]
+    fn delivery_counts_accept_only_task_ids_and_context_slices() {
+        assert_eq!(task_id("0123abcd"), Some("0123abcd".into()));
+        assert_eq!(task_id("0123ABCD"), None);
+        assert_eq!(task_id("not-a-task"), None);
+        let context = json!({"preferences":[
+            {"key":"full","value":"not logged"},
+            {"key":"omitted","body_omitted":true}
+        ]});
+        assert_eq!(rule_counts("context.get", &context), Some((1, 1)));
+        assert_eq!(
+            rule_counts("session.start", &json!({"context":context})),
+            Some((1, 1))
+        );
+        assert_eq!(rule_counts("context.explain", &json!({})), None);
     }
 
     #[test]

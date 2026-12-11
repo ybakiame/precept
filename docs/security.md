@@ -131,12 +131,14 @@ separate design with its own threat model.
   private state (`evidence-<project>.jsonl`, 0600; at most 1500 entries, the
   oldest dropped with the last dropped hash kept as the base). Each entry holds
   the method kind, outcome, counts, the client's self-reported label and the work
-  session id `precept-mcp` attaches, for a gate denial the key of the
+  session id `precept-mcp` attaches, the exact IPC method, successful serialized
+  response byte count, an optional eight-hex Task correlation id, full/omitted
+  preference-entry counts, for a gate denial the key of the
   committed rule that denied, a stamp (the daemon's release and the commit the
   verified checkout's HEAD names, read by the daemon, never supplied by the
   caller), and for an MCP start its `binding_source` (`roots`, `cwd` or
-  `config`), never values, selectors, task ids, paths,
-  commands, file contents or tokens, plus the SHA-256 of the entry before: an edit or a
+  `config`), never values, selectors, paths,
+  commands, file contents, session bodies, raw conversations or tokens, plus the SHA-256 of the entry before: an edit or a
   removal in the middle is detected and reported, which is integrity, not a
   signature (whoever can write the daemon's state can rewrite the whole file).
   Refused handshakes, which carry no project, stay in daemon memory. Readable by
@@ -244,7 +246,11 @@ separate design with its own threat model.
   history or raw transcripts into it. Task constraint acknowledgement is an
   agent-reported state transition inside an existing work-state or close batch:
   `acknowledged` remains level `reported`, never `verified`, and only independent
-  evidence may support `supported_by_evidence`.
+  evidence may support `supported_by_evidence`. Optional close-time `client_usage`
+  stores only a bounded model label and numeric token/cost fields, all explicitly
+  client-reported and unverified. Operator `activity.stats` returns only aggregate
+  counts, byte volumes, error rates and workload/usage totals; it does not return
+  model labels, preference values, private paths, session bodies or transcripts.
 - Project memory follows the same boundary: agents' notes written only where
   the operator allows agent writes, bounded, kept in `memory-<project>.json`
   (0600) in the daemon's private state, never in the Profile or the repository,
@@ -282,8 +288,9 @@ separate design with its own threat model.
   are conservative warnings, not semantic proof or enforcement claims.
 - Work-session claims are historical. Bounded Fingerprint v1 stores only a digest,
   not raw diffs/files; overflow or missing observations remain unverified.
-- No product network listener, telemetry, automatic model call, history ingestion,
-  credential import or remote synchronization.
+- No product network listener, remote telemetry, automatic model call, history
+  ingestion, credential import or remote synchronization. Local delivery telemetry
+  is operator-only and contains only the bounded metadata and aggregates above.
 
 ## Limitations
 

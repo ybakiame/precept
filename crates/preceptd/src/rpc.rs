@@ -223,7 +223,9 @@ impl Service {
                     json!({"id":b.seq,"at_ms":b.at_ms,"kind":b.kind,"via":b.via,"project":project,
                         "client":b.client,"session":b.session,"outcome":b.outcome,
                         "duration_ms":b.duration_ms,"counts":b.counts,"rule":b.rule,"stamp":b.stamp,
-                        "binding_source":b.binding_source})
+                        "binding_source":b.binding_source,"method":b.method,
+                        "response_bytes":b.response_bytes,"task_id":b.task_id,
+                        "rules_full":b.rules_full,"rules_omitted":b.rules_omitted})
                 })
                 .collect();
             if p.before.is_none() {
@@ -243,6 +245,48 @@ impl Service {
                 "events": events,
                 "more": more,
                 "chain": chain,
+            }));
+        }
+        if request.method == "activity.stats" {
+            if access != Access::Operator {
+                return Err(Error::Unauthorized);
+            }
+            let p: ActivityStats = decode(params)?;
+            if !precept_ipc::valid_project(&p.project) {
+                return Err(Error::InvalidRequest);
+            }
+            let since_ms = p.since_ms.unwrap_or(0);
+            let state = self.profiles.state_dir();
+            let evidence = self.evidence.stats(state, &p.project, since_ms)?;
+            let workloads = self.sessions.activity_stats(
+                state,
+                &p.project,
+                since_ms,
+                &evidence.delivered_by_task,
+            )?;
+            let error_rate_bps = if evidence.calls == 0 {
+                0
+            } else {
+                ((u128::from(evidence.errors) * 10_000) / u128::from(evidence.calls)) as u64
+            };
+            return Ok(json!({
+                "project": p.project,
+                "since_ms": p.since_ms,
+                "totals": {
+                    "calls": evidence.calls,
+                    "ok": evidence.ok,
+                    "errors": evidence.errors,
+                    "error_rate_bps": error_rate_bps,
+                    "response_bytes": evidence.response_bytes,
+                    "context_bytes": evidence.context_bytes,
+                    "session_bytes": evidence.session_bytes,
+                    "memory_bytes": evidence.memory_bytes,
+                    "rules_full": evidence.rules_full,
+                    "rules_omitted": evidence.rules_omitted,
+                },
+                "by_method": evidence.by_method,
+                "by_client": evidence.by_client,
+                "workloads": workloads,
             }));
         }
         // The AGENTS.md pointer and the Git exclude block of a served project:
@@ -1261,6 +1305,9 @@ impl Service {
         // Context carries the project's recent work sessions: where other
         // agents left the work (agents' own records, not reviewed rules).
         if request.method == "context.get" && result.is_object() {
+            if let Some(label) = self.profiles.project_label(&project) {
+                result["project_label"] = Value::String(label);
+            }
             if let Some(wt) = checkout {
                 let branch = result
                     .pointer("/repository/branch")

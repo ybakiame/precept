@@ -2,8 +2,9 @@
 //! survives restarts and any change in the middle shows. One line per agent
 //! request (what kind, which client and session, the outcome and counts, and
 //! for a gate denial the key of the rule that denied, and the release and
-//! project commit it happened on; never values,
-//! selectors, paths, commands or file contents), each carrying the
+//! project commit it happened on, exact method and delivery counts, and an
+//! optional Task correlation id; never values, selectors, paths, commands,
+//! session bodies or file contents), each carrying the
 //! SHA-256 of the line before. Integrity only, not a signature: whoever can
 //! write the daemon's private state can rewrite it whole, but not edit or
 //! drop an entry unnoticed. Bounded; the oldest entries are dropped with the
@@ -50,6 +51,16 @@ pub struct Body {
     /// How this MCP session bound, never its folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub binding_source: Option<BindingSource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub method: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rules_full: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rules_omitted: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,6 +122,29 @@ pub struct Status {
     pub entries: usize,
     pub dropped: u64,
     pub broken_at: Option<u64>,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct CallStats {
+    pub calls: u64,
+    pub errors: u64,
+    pub response_bytes: u64,
+}
+
+#[derive(Default)]
+pub struct Stats {
+    pub calls: u64,
+    pub ok: u64,
+    pub errors: u64,
+    pub response_bytes: u64,
+    pub context_bytes: u64,
+    pub session_bytes: u64,
+    pub memory_bytes: u64,
+    pub rules_full: u64,
+    pub rules_omitted: u64,
+    pub by_method: BTreeMap<String, CallStats>,
+    pub by_client: BTreeMap<String, CallStats>,
+    pub delivered_by_task: BTreeMap<String, u64>,
 }
 
 /// Every project's chain, loaded on first use and kept in memory.
@@ -185,6 +219,11 @@ pub struct Entry {
     pub rule: Option<String>,
     pub stamp: crate::stamp::Stamp,
     pub binding_source: Option<BindingSource>,
+    pub method: Option<String>,
+    pub response_bytes: Option<u64>,
+    pub task_id: Option<String>,
+    pub rules_full: Option<u32>,
+    pub rules_omitted: Option<u32>,
 }
 
 /// How often one rule denied a tool call: its key, the count and the last
@@ -233,6 +272,11 @@ impl Evidence {
                 rule: e.rule,
                 stamp: Some(e.stamp),
                 binding_source: e.binding_source,
+                method: e.method,
+                response_bytes: e.response_bytes,
+                task_id: e.task_id,
+                rules_full: e.rules_full,
+                rules_omitted: e.rules_omitted,
             };
             let line = Line {
                 hash: hash(&prev, &body),
@@ -283,6 +327,58 @@ impl Evidence {
             let more = out.len() > limit;
             out.truncate(limit);
             Ok((out, more))
+        })
+    }
+    /// Numeric delivery totals for retained entries at or after `since_ms`.
+    pub fn stats(&self, state: &StateDir, project: &str, since_ms: u64) -> Result<Stats, Error> {
+        self.with(state, project, |chain| {
+            let mut out = Stats::default();
+            for line in &chain.lines {
+                let body = &line.body;
+                if body.at_ms < since_ms {
+                    continue;
+                }
+                let failed = !matches!(body.outcome.as_str(), "ok" | "allow" | "deny");
+                let bytes = body.response_bytes.unwrap_or(0);
+                out.calls = out.calls.saturating_add(1);
+                out.ok = out.ok.saturating_add(u64::from(!failed));
+                out.errors = out.errors.saturating_add(u64::from(failed));
+                out.response_bytes = out.response_bytes.saturating_add(bytes);
+                out.rules_full = out
+                    .rules_full
+                    .saturating_add(u64::from(body.rules_full.unwrap_or(0)));
+                out.rules_omitted = out
+                    .rules_omitted
+                    .saturating_add(u64::from(body.rules_omitted.unwrap_or(0)));
+                let method = body.method.as_deref().unwrap_or("unknown");
+                if method.starts_with("context.") {
+                    out.context_bytes = out.context_bytes.saturating_add(bytes);
+                } else if method.starts_with("session.") {
+                    out.session_bytes = out.session_bytes.saturating_add(bytes);
+                } else if method.starts_with("memory.") {
+                    out.memory_bytes = out.memory_bytes.saturating_add(bytes);
+                }
+                for (key, client) in [
+                    (method, false),
+                    (body.client.as_deref().unwrap_or("unknown"), true),
+                ] {
+                    let entry = if client {
+                        &mut out.by_client
+                    } else {
+                        &mut out.by_method
+                    }
+                    .entry(key.to_owned())
+                    .or_default();
+                    entry.calls = entry.calls.saturating_add(1);
+                    entry.errors = entry.errors.saturating_add(u64::from(failed));
+                    entry.response_bytes = entry.response_bytes.saturating_add(bytes);
+                }
+                if let Some(task) = &body.task_id {
+                    let delivered = out.delivered_by_task.entry(task.clone()).or_default();
+                    *delivered = delivered.saturating_add(bytes);
+                }
+            }
+            Ok(out)
         })
     }
     /// What the chain holds for one work session: its own requests by kind
@@ -414,7 +510,49 @@ mod tests {
                 worktree: None,
             },
             binding_source: None,
+            method: None,
+            response_bytes: None,
+            task_id: None,
+            rules_full: None,
+            rules_omitted: None,
         }
+    }
+
+    #[test]
+    fn pre_080_line_keeps_its_hash_when_new_telemetry_is_appended() {
+        let temp = precept_test_support::tempdir().unwrap();
+        let state = StateDir::open(&temp.path().join("state")).unwrap();
+        let old = r#"{"seq":1,"at_ms":1,"kind":"context","via":"mcp","client":null,"session":null,"outcome":"ok","duration_ms":1,"counts":null,"prev":"genesis","hash":"04e5da0a9d573bfaa8f742b4d0d7e8a091da3f8ec38ed7b129e9dbe10d8977d5"}"#;
+        let text = format!(
+            "{}\n{old}\n",
+            r#"{"format":1,"base":"genesis","dropped":0}"#
+        );
+        state
+            .write_bounded("evidence-alpha.jsonl", text.as_bytes(), MAX_FILE)
+            .unwrap();
+        assert!(Evidence::new().status(&state, "alpha").unwrap().ok);
+
+        let mut current = entry(Kind::Session, Some("0123456789abcdef"));
+        current.method = Some("session.start".into());
+        current.response_bytes = Some(456);
+        current.task_id = Some("01234567".into());
+        current.rules_full = Some(2);
+        current.rules_omitted = Some(1);
+        Evidence::new().append(&state, "alpha", current).unwrap();
+
+        let fresh = Evidence::new();
+        assert!(fresh.status(&state, "alpha").unwrap().ok);
+        let (bodies, _) = fresh.list(&state, "alpha", None, 2).unwrap();
+        assert_eq!(bodies[1].method, None);
+        assert_eq!(bodies[1].response_bytes, None);
+        assert_eq!(bodies[1].task_id, None);
+        assert_eq!(bodies[1].rules_full, None);
+        assert_eq!(bodies[1].rules_omitted, None);
+        assert_eq!(bodies[0].method.as_deref(), Some("session.start"));
+        assert_eq!(bodies[0].response_bytes, Some(456));
+        assert_eq!(bodies[0].task_id.as_deref(), Some("01234567"));
+        assert_eq!(bodies[0].rules_full, Some(2));
+        assert_eq!(bodies[0].rules_omitted, Some(1));
     }
 
     #[test]
@@ -435,6 +573,11 @@ mod tests {
             rule: None,
             stamp: None,
             binding_source: None,
+            method: None,
+            response_bytes: None,
+            task_id: None,
+            rules_full: None,
+            rules_omitted: None,
         };
         let json = serde_json::to_string(&old).unwrap();
         assert!(!json.contains("stamp"), "{json}");

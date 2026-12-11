@@ -29,6 +29,7 @@ pub const CONTROL_METHODS: &[&str] = &[
     "settings.agent_maintain_personal",
     "settings.session_caps",
     "activity.list",
+    "activity.stats",
     "assess.get",
     "context.resolve",
     "integration.pointer",

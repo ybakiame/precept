@@ -147,6 +147,7 @@ pub fn handle(
                 let one_line = |line: String| line.split_whitespace().collect::<Vec<_>>().join(" ");
                 Ok(json!({
                     "id": session.id,
+                    "task_id": session.task_id,
                     "status": session.status,
                     "rev": session.rev,
                     "changes": changes.into_iter().map(one_line).collect::<Vec<_>>(),

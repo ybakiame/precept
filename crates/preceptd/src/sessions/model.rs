@@ -496,6 +496,49 @@ impl FileV3 {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ClientUsage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cached_input_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_usd_micros: Option<u64>,
+}
+
+pub fn validate_client_usage(raw: &ClientUsage) -> Result<ClientUsage, Error> {
+    let model = raw
+        .model
+        .as_deref()
+        .map(|model| {
+            let model = model.trim();
+            if model.chars().count() > 80 {
+                return Err(invalid("client_usage.model", "at most 80 characters"));
+            }
+            if model.chars().any(char::is_control) {
+                return Err(invalid(
+                    "client_usage.model",
+                    "control characters are not allowed",
+                ));
+            }
+            Ok((!model.is_empty()).then(|| model.to_owned()))
+        })
+        .transpose()?
+        .flatten();
+    Ok(ClientUsage {
+        model,
+        input_tokens: raw.input_tokens,
+        cached_input_tokens: raw.cached_input_tokens,
+        output_tokens: raw.output_tokens,
+        cost_usd_micros: raw.cost_usd_micros,
+    })
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Session {
     pub id: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -538,6 +581,9 @@ pub struct Session {
     /// Newer session that continued this one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub continued_by: Option<String>,
+    /// Optional client-reported model usage for offline correlation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_usage: Option<ClientUsage>,
 }
 
 impl Session {
@@ -548,7 +594,7 @@ impl Session {
     }
 }
 
-pub(super) fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+pub(crate) fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
     D: Deserializer<'de>,
     T: Deserialize<'de>,
@@ -605,6 +651,9 @@ pub struct Update {
     /// Start only: continue an open or handed-over session (requires `expected_rev`).
     #[serde(default, deserialize_with = "present")]
     pub continues_session: Option<String>,
+    /// Close only: optional client-reported model usage and cost.
+    #[serde(default, deserialize_with = "present")]
+    pub client_usage: Option<ClientUsage>,
 }
 
 pub fn invalid(field: impl Into<String>, reason: impl Into<String>) -> Error {

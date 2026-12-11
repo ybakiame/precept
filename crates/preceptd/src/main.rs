@@ -145,6 +145,13 @@ struct ActivityList {
     #[serde(default)]
     before: Option<u64>,
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ActivityStats {
+    project: String,
+    #[serde(default, deserialize_with = "sessions::model::present")]
+    since_ms: Option<u64>,
+}
 fn decode<T: serde::de::DeserializeOwned>(v: Value) -> precept_ipc::Result<T> {
     serde_json::from_value(v).map_err(|_| Error::InvalidRequest)
 }
@@ -232,6 +239,11 @@ async fn peer(mut stream: Stream, service: Service, permit: Arc<OwnedSemaphorePe
                 duration_ms: 0,
                 counts: None,
                 binding_source: None,
+                method: None,
+                response_bytes: None,
+                task_id: None,
+                rules_full: None,
+                rules_omitted: None,
             });
             let _ = write_frame(&mut stream, &Response::error(None, e)).await;
             return;
@@ -289,6 +301,17 @@ async fn peer(mut stream: Stream, service: Service, permit: Arc<OwnedSemaphorePe
             .and_then(|o| o.remove("session"))
             .and_then(|v| v.as_str().map(str::to_owned))
             .filter(|s| s.len() <= 32 && s.bytes().all(|b| b.is_ascii_hexdigit()));
+        let request_task_id = request
+            .params
+            .get("task_id")
+            .and_then(Value::as_str)
+            .and_then(activity::task_id);
+        let request_session_id = request
+            .params
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .or_else(|| session.clone());
         // Optional linked worktree path for agent requests: daemon-verified
         // on every request against the project's `.git/worktrees` registry.
         let worktree_raw =
@@ -354,12 +377,26 @@ async fn peer(mut stream: Stream, service: Service, permit: Arc<OwnedSemaphorePe
                 ),
             }
         };
+        let close = matches!(result, Err(Error::Timeout | Error::OutcomeUnknown));
+        let response = match &result {
+            Ok(v) => Response::ok(id.clone(), v.clone()),
+            Err(e) => Response::error(Some(id.clone()), e.clone()),
+        };
+        let response_bytes = response
+            .error
+            .is_none()
+            .then(|| {
+                serde_json::to_vec(&response)
+                    .ok()
+                    .map(|raw| raw.len() as u64)
+            })
+            .flatten();
         if let Access::Agent { project } = &access {
             let kind = match method.as_str() {
                 "daemon.health" => Some(activity::Kind::Started),
                 "context.get" | "context.explain" => Some(activity::Kind::Context),
                 "preference.suggest" => Some(activity::Kind::Suggested),
-                "session.start" | "session.update" | "session.close" => {
+                "session.start" | "session.update" | "session.close" | "session.get" => {
                     Some(activity::Kind::Session)
                 }
                 "gate.check" => Some(activity::Kind::Gate),
@@ -384,6 +421,26 @@ async fn peer(mut stream: Stream, service: Service, permit: Arc<OwnedSemaphorePe
                     _ => activity::outcome(&result),
                 };
                 let duration_ms = began.elapsed().as_millis() as u64;
+                let task_id = response
+                    .result
+                    .as_ref()
+                    .and_then(|v| v.get("task_id"))
+                    .and_then(Value::as_str)
+                    .and_then(activity::task_id)
+                    .or(request_task_id.clone())
+                    .or_else(|| {
+                        let id = request_session_id.as_deref()?;
+                        service
+                            .sessions
+                            .get(service.profiles.state_dir(), project, id)
+                            .ok()
+                            .map(|session| session.task_id)
+                    });
+                let (rules_full, rules_omitted) = response
+                    .result
+                    .as_ref()
+                    .and_then(|v| activity::rule_counts(&method, v))
+                    .map_or((None, None), |(full, omitted)| (Some(full), Some(omitted)));
                 // The session a start opened is its own evidence's session.
                 let session = session
                     .clone()
@@ -422,6 +479,11 @@ async fn peer(mut stream: Stream, service: Service, permit: Arc<OwnedSemaphorePe
                             binding_source: (kind == activity::Kind::Started)
                                 .then_some(binding_source)
                                 .flatten(),
+                            method: Some(method.clone()),
+                            response_bytes,
+                            task_id: task_id.clone(),
+                            rules_full,
+                            rules_omitted,
                         },
                     );
                 }
@@ -436,14 +498,14 @@ async fn peer(mut stream: Stream, service: Service, permit: Arc<OwnedSemaphorePe
                     binding_source: (kind == activity::Kind::Started)
                         .then_some(binding_source)
                         .flatten(),
+                    method: Some(method.clone()),
+                    response_bytes,
+                    task_id,
+                    rules_full,
+                    rules_omitted,
                 });
             }
         }
-        let close = matches!(result, Err(Error::Timeout | Error::OutcomeUnknown));
-        let response = match result {
-            Ok(v) => Response::ok(id.clone(), v),
-            Err(e) => Response::error(Some(id.clone()), e),
-        };
         if let Err(e) = write_frame(&mut stream, &response).await {
             if e == Error::TooLarge {
                 let _ = write_frame(&mut stream, &Response::error(Some(id), e)).await;

@@ -1244,8 +1244,22 @@ fn scoped_context_and_start_session_slice_avoid_a_second_full_read() {
             )
             .unwrap();
     }
+    f.daemon
+        .control(
+            "project.label",
+            json!({"name":"alpha","label":"Alpha\n Product"}),
+        )
+        .unwrap_err();
+    f.daemon
+        .control(
+            "project.label",
+            json!({"name":"alpha","label":"Alpha Product"}),
+        )
+        .unwrap();
     let agent = f.daemon.credential("agent-alpha.cap");
     let full = f.daemon.call(&agent, "context.get", json!({})).unwrap();
+    assert_eq!(full["project"], "alpha");
+    assert_eq!(full["project_label"], "Alpha Product");
     let selector = json!({"language":"rust"});
     let scoped = f
         .daemon
@@ -1285,9 +1299,95 @@ fn scoped_context_and_start_session_slice_avoid_a_second_full_read() {
     assert_eq!(started["task"]["constraints"][0]["text"], "do not push");
     assert_eq!(started["task"]["constraints"][0]["level"], "reported");
     assert_eq!(started["context"]["preferences"], scoped["preferences"]);
+    assert_eq!(started["context"]["project_label"], "Alpha Product");
     assert_eq!(started["context"]["tasks"][0]["id"], started["task"]["id"]);
     assert!(
         serde_json::to_vec(&started["context"]).unwrap().len()
             < serde_json::to_vec(&full).unwrap().len()
     );
+}
+
+#[test]
+fn close_session_validates_and_persists_optional_client_usage() {
+    let mut f = Fixture::created();
+    let binding = f.daemon.binding();
+    f.register(&binding, "alpha");
+    f.daemon
+        .control("project.propose", json!({"name":"alpha","enabled":true}))
+        .unwrap();
+    let agent = f.daemon.credential("agent-alpha.cap");
+    let started = f
+        .daemon
+        .call(
+            &agent,
+            "session.start",
+            json!({"goal":"Measure delivery","conversation":"usage-conversation","client":"client-a"}),
+        )
+        .unwrap();
+    let id = started["id"].as_str().unwrap();
+    assert!(started.get("client_usage").is_none());
+
+    for usage in [
+        json!({"model":"bad\nmodel"}),
+        json!({"model":"x".repeat(81)}),
+        json!({"input_tokens":-1}),
+        json!({"unknown":1}),
+    ] {
+        assert!(
+            f.daemon
+                .call(
+                    &agent,
+                    "session.close",
+                    json!({"id":id,"expected_rev":1,"client_usage":usage}),
+                )
+                .is_err()
+        );
+    }
+    assert!(f
+        .daemon
+        .call(
+            &agent,
+            "session.update",
+            json!({"id":id,"expected_rev":1,"goal":"Still open","client_usage":{"input_tokens":1}}),
+        )
+        .is_err());
+
+    let closed = f
+        .daemon
+        .call(
+            &agent,
+            "session.close",
+            json!({
+                "id":id,"expected_rev":1,"summary":"Measured.",
+                "client_usage":{"model":"  synthetic-model  ","input_tokens":120,
+                    "cached_input_tokens":20,"output_tokens":30,"cost_usd_micros":42}
+            }),
+        )
+        .unwrap();
+    assert_eq!(closed["client_usage"]["model"], "synthetic-model");
+    assert_eq!(closed["client_usage"]["input_tokens"], 120);
+    assert_eq!(closed["client_usage"]["cached_input_tokens"], 20);
+    assert_eq!(closed["client_usage"]["output_tokens"], 30);
+    assert_eq!(closed["client_usage"]["cost_usd_micros"], 42);
+    for key in [
+        "id",
+        "task_id",
+        "conversation",
+        "started_ms",
+        "closed_ms",
+        "agent",
+    ] {
+        assert!(
+            closed.get(key).is_some_and(|value| !value.is_null()),
+            "{key}"
+        );
+    }
+
+    f.restart("run-usage");
+    let agent = f.daemon.credential("agent-alpha.cap");
+    let persisted = f
+        .daemon
+        .call(&agent, "session.get", json!({"id":id}))
+        .unwrap();
+    assert_eq!(persisted["client_usage"], closed["client_usage"]);
 }

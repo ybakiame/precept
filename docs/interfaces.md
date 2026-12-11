@@ -373,8 +373,11 @@ stay. Integration entries still carry the old `--root`: `integration.refresh`
 reports them outdated until the operator applies it. Operator-only
 `project.label {name, label}` sets the display name `project.list` reports as
 `label` (1–64 characters, trimmed, no control characters; `null` or the name
-itself clears it). It is daemon-private presentation, never sent to agents or
-used as an identity, and it resets when the project is removed.
+itself clears it). It is daemon-private presentation, never an identity, and it
+resets when the project is removed. Agent and operator `context.get` include the
+optional `project_label` when one is set (including the context slice embedded in
+`session.start`), while `project` remains the stable key. Session-start briefing
+headings prefer the sanitized single-line label and otherwise use `project`.
 
 Agent `gate.check {tool: "shell", command}` or `{tool: "write", paths}`
 (repository-relative, at most 32) answers `{decision: "allow", gate: "off"}`
@@ -752,7 +755,7 @@ each rule worded as `context.explain` words it but without its `value`, plus
 Work sessions: `start_session {goal?, conversation_id?, task_id?, resume_session_id?,
 continues_session?, expected_rev?, items?, constraints?, include_context?, selector?}`,
 `update_work_state {session_id, expected_rev, goal?, operations?}`, `close_session {session_id,
-expected_rev, outcome?, summary?, claims?, operations?, carry_open_items?}` and `get_work_session {session_id}`
+expected_rev, outcome?, summary?, claims?, operations?, carry_open_items?, client_usage?}` and `get_work_session {session_id}`
 call agent `session.start` / `session.update` / `session.close` / `session.get`.
 They are accepted only where the operator allows the project's agents to write
 (`project.propose`) and never touch the Profile. Each
@@ -936,12 +939,17 @@ stay readable; the oldest drop beyond that. Superseding or landing a carried
 decision does not free a place under the cap. Errors at any session cap (items, constraints, claims,
 decisions) state the configured cap and name `start_session` `continues_session`.
 `session.update` (`update_work_state`) returns a compact reply containing only
-the new revision, one line per change (`changes`), and warnings (`warnings`):
+the session and Task correlation IDs, new revision, one line per change (`changes`), and warnings (`warnings`):
 one summary for earlier claims that are no longer current, individual stale
 claims touched by this update, and caps near—preserving the first sentence
 format (`Session \`id\` (status, rev N).`) without repeating the full session JSON.
 `start_session`, `close_session` and `get_work_session` keep returning the full
-session state. A decision is the agent's report, level `reported`:
+session state, including the correlation keys `id`, `task_id`, `conversation`,
+`started_ms`, `closed_ms` and `agent`. `close_session` also accepts an optional
+`client_usage` object with `model` (at most 80 characters, no controls),
+`input_tokens`, `cached_input_tokens`, `output_tokens` and `cost_usd_micros`
+(non-negative integers); it is client-reported, persisted on the session for
+offline correlation and never independently verified by Precept. A decision is the agent's report, level `reported`:
 it records a choice and authorizes nothing; the contract files it names are
 where the decision actually lands. At close (either outcome) the
 daemon attaches `attached {at_ms, on, observed, enforced, verified}`: the
@@ -1199,7 +1207,7 @@ persists them.
 | `get_effective_context` | optional booleans `include_documents`, `compact`; optional `selector` object | compatible confirmed preferences, effective repository contracts, explicit resolution status, work-session summaries, memory index and opt-in allowlisted documents; scoped calls return matching full bodies and `body_omitted` indices for other rules | Read-only |
 | `explain_rule` | string `key`; optional `selector` | every rule of the key with outcome and reason | Read-only |
 | `suggest_rule` | `scope`, `key`, `value`, optional `tags`, `applies_to`, `enforcement`, `replaces` | the rule's id and status (`suggested`, or `confirmed` when the matching opt-in maintain switch is on) | A `suggested` record, or a new `confirmed` advisory rule with provenance when the matching add-only switch is enabled |
-| `start_session`, `update_work_state`, `close_session`, `get_work_session` | goal (optional with `continues_session`), optional `task_id`, `include_context` and `selector`; structured `items` (with `continues`) and `constraints`; `resume_session_id` or `continues_session` with `expected_rev`; ordered single-item `operations` including `claim`, `decide`, `constrain`, `unconstrain` and `ack_constraint`; required `expected_rev` for update/close/resume/continue; close `outcome` (`done`/`handover`), `summary`, final `claims`, optional final `operations` and handover-only `carry_open_items`; session id | `start_session`, `close_session` and `get_work_session` return full session state including `task_id`, `rev`, claims with `level`, `runs` and `currency`, active/superseded decisions, `continues_session`/`continued_by`, `attached`, takeovers; requested starts also return scoped context; `update_work_state` replies compactly with only `rev`, one line per change and warnings | Daemon-private Task/session record, where allowed; a stale `expected_rev` is `Conflict` |
+| `start_session`, `update_work_state`, `close_session`, `get_work_session` | goal (optional with `continues_session`), optional `task_id`, `include_context` and `selector`; structured `items` (with `continues`) and `constraints`; `resume_session_id` or `continues_session` with `expected_rev`; ordered single-item `operations` including `claim`, `decide`, `constrain`, `unconstrain` and `ack_constraint`; required `expected_rev` for update/close/resume/continue; close `outcome` (`done`/`handover`), `summary`, final `claims`, optional final `operations`, handover-only `carry_open_items` and optional `client_usage`; session id | `start_session`, `close_session` and `get_work_session` return full session state including `task_id`, `rev`, claims with `level`, `runs` and `currency`, active/superseded decisions, `continues_session`/`continued_by`, `attached`, takeovers; requested starts also return scoped context; `update_work_state` replies compactly with only `rev`, one line per change and warnings | Daemon-private Task/session record, where allowed; a stale `expected_rev` is `Conflict` |
 | `remember`, `recall`, `reaffirm`, `dispute`, `forget` | kind, title, body and optional ids of the note replaced or attempt resolved; query/kind/`mine`/`since_ms`/`upkeep` or note id alone; note id and optional basis or reason as appropriate | the note(s), index lines, upkeep index (id + reason) or status | Daemon-private project memory, where allowed (`recall` counts recalls; fetch by id and `upkeep` do not; agent `forget` is recoverable for 14 days) |
 
 The optional `selector` contains only `agent_id`, `path`, `language`, `task_tags`.
@@ -1290,8 +1298,11 @@ The daemon keeps an in-memory log of agent requests for the operator (the newest
 (`daemon.health`, with `binding_source` when known) and `context.get` with their
 project, arrival (`mcp`), duration and outcome code, plus refused handshakes
 without a project. A context read records only counts (preferences, contracts, documents)
-and the contract-resolution status. Never values, selectors, task ids, paths,
-tokens or response bodies. `precept-mcp` sends an optional `client` label on agent
+and the contract-resolution status. Successful replies also record the exact IPC
+`method`, serialized `response_bytes`, an associated eight-hex `task_id`, and the
+numbers of full and `body_omitted` preference entries (`rules_full` and
+`rules_omitted`); refused replies omit `response_bytes`. Never values, selectors,
+paths, tokens or response bodies. `precept-mcp` sends an optional `client` label on agent
 requests (bounded to 64 characters, printable, never authentication):
 `<agent> · <clientInfo>` when both `--agent` and `clientInfo` are known (truncating
 only the `clientInfo` part), `<agent>` without `clientInfo`, or the `clientInfo`
@@ -1303,6 +1314,20 @@ evidence only. Operator-only `activity.list` takes optional `project` and `befor
 refused handshakes from memory), `more`, and `chain {ok, entries, dropped,
 broken_at}` from verifying the whole chain; without one, the in-memory log since
 the daemon started. `precept activity` prints it.
+
+Operator-only read-only `activity.stats {project, since_ms?}` refuses Agent
+credentials and aggregates the project's retained evidence plus v3 Tasks and
+sessions started in the optional window. It returns `project`, `since_ms`, numeric
+`totals` (`calls`, `ok`, `errors`, integer `error_rate_bps`, `response_bytes`,
+`context_bytes`, `session_bytes`, `memory_bytes`, `rules_full`, `rules_omitted`),
+`by_method` and `by_client` call/error/byte maps, and `workloads` split into
+`short_single_session` (an implicit one-session Task without a handover or
+takeover) and `multi_session_relay`. Each workload reports tasks, sessions,
+integer `avg_rev_tenths`, claims, constraints, evidence bytes correlated by Task,
+and numeric sums of optional client-reported token/cost usage. Model names and
+session content are not included. `precept stats --project NAME [--since-hours N]
+[--json]` calls this method; without `--json` it prints concise workload and
+per-client summaries with delivered KB and full/omitted rule counts.
 
 `precept-mcp` writes one sanitized line per failure to stderr (refused arguments,
 calls before initialization, daemon errors by code), which MCP clients show in
