@@ -80,7 +80,7 @@ pub(super) fn tools() -> [Value; 4] {
         json!({"name":"start_session","description":"Open or resume a session before multi-step work. Reuse an open session for this conversation_id. To pick up a handover, use resume_session_id and expected_rev. At the cap or after compaction, use continues_session and expected_rev to carry open items, constraints and active decisions to a new session. Include existing constraints at start and record new ones immediately with update_work_state. Reply includes full state. Recall relevant_notes before relying on them.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
             "goal":{"type":"string","minLength":1,"maxLength":500,"description":"Required unless continues_session is supplied (defaults to the continued session's goal)"},
             "conversation_id":{"type":"string","maxLength":128},
-            "resume_session_id":{"type":"string","maxLength":32},
+            "resume_session_id":{"type":"string","maxLength":32,"description":"Id of an open or waiting handover to resume (requires expected_rev); conversation_id also rebinds it to that conversation"},
             "continues_session":{"type":"string","maxLength":32,"description":"Id of an open or handed-over session to continue into a new session (requires expected_rev)"},
             "expected_rev":{"type":"integer","minimum":0,"description":"Required when resume_session_id or continues_session is supplied"},
             "items":item_list_schema(),
@@ -690,6 +690,15 @@ mod tests {
         let (method, params) = request("start_session", &cont).unwrap();
         assert_eq!(method, "session.start");
         assert_eq!(params["continues_session"], "0123456789abcdef");
+        let resume = serde_json::from_value(json!({
+            "resume_session_id":"0123456789abcdef","expected_rev":4,
+            "goal":"Ship","conversation_id":"next-conversation"
+        }))
+        .unwrap();
+        let (method, params) = request("start_session", &resume).unwrap();
+        assert_eq!(method, "session.start");
+        assert_eq!(params["id"], "0123456789abcdef");
+        assert_eq!(params["conversation"], "next-conversation");
         let reply = session_reply(
             "session.close",
             Ok(json!({"id":"ab","status":"handover","rev":4})),

@@ -113,14 +113,15 @@ pub fn handle(
                     )
                 })
             };
-            let (session, changes) = service
+            let (session, changes, mut warnings) = service
                 .sessions
                 .update_detailed_with_caps(state, &project, update, close, stamp, attached, caps)?;
             if close {
                 Ok(view_in(service, &project, &session, checkout))
             } else {
-                let warnings =
-                    update_warnings(service, &project, &session, checkout, &changes, caps);
+                warnings.extend(update_warnings(
+                    service, &project, &session, checkout, &changes, caps,
+                ));
                 let one_line = |line: String| line.split_whitespace().collect::<Vec<_>>().join(" ");
                 Ok(json!({
                     "id": session.id,

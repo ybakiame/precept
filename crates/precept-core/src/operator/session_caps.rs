@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionCaps {
-    /// Most sessions retained per project before older closed/continued sessions trim.
+    /// Most sessions retained per project; active sessions never trim for newer work.
     pub max_sessions: usize,
     /// Most milestone/task items in one work session (and max dependencies per item).
     pub max_items: usize,

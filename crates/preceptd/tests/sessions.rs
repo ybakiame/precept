@@ -329,7 +329,10 @@ fn mcp_structured_session_round_trip_returns_full_state_and_precise_errors() {
         json!({"name":"update_work_state","arguments":{
             "session_id":id,
             "expected_rev":1,
-            "operations":[{"op":"add","item":{"id":"docs","text":"Docs","depends_on":["api"]}}]
+            "operations":[
+                {"op":"add","item":{"id":"docs","text":"Docs","depends_on":["api"]}},
+                {"op":"start","id":"api"}
+            ]
         }}),
     );
     assert_eq!(updated["result"]["isError"], false);
@@ -338,6 +341,12 @@ fn mcp_structured_session_round_trip_returns_full_state_and_precise_errors() {
             .as_str()
             .unwrap()
             .contains("rev 2")
+    );
+    assert!(
+        updated["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("item `api` is already doing")
     );
     let bad = mcp.request(
         "tools/call",
@@ -354,30 +363,19 @@ fn mcp_structured_session_round_trip_returns_full_state_and_precise_errors() {
             .unwrap()
             .contains("operations[0].id")
     );
-    for (item, message) in [
-        (
-            "api",
-            "item `api` is doing; it can move to done, blocked, deferred",
-        ),
-        (
-            "docs",
-            "item `docs` is todo; mark dependencies api done before moving it to doing",
-        ),
-    ] {
-        let refused = mcp.request(
-            "tools/call",
-            json!({"name":"update_work_state","arguments":{
-                "session_id":id, "expected_rev":2, "operations":[{"op":"start","id":item}]
-            }}),
-        );
-        assert_eq!(refused["result"]["isError"], true);
-        assert!(
-            refused["result"]["content"][0]["text"]
-                .as_str()
-                .unwrap()
-                .contains(message)
-        );
-    }
+    let refused = mcp.request(
+        "tools/call",
+        json!({"name":"update_work_state","arguments":{
+            "session_id":id, "expected_rev":2, "operations":[{"op":"start","id":"docs"}]
+        }}),
+    );
+    assert_eq!(refused["result"]["isError"], true);
+    assert!(
+        refused["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("item `docs` is todo; mark dependencies api done before moving it to doing")
+    );
     let current = mcp.request(
         "tools/call",
         json!({"name":"get_work_session","arguments":{"session_id":id}}),
@@ -1034,6 +1032,106 @@ fn close_session_applies_final_operations_in_one_call() {
     assert_eq!(handed_over["status"], "handover");
     assert_eq!(handed_over["rev"], 2);
     assert_eq!(handed_over["items"][0]["owner"], "next agent");
+}
+
+#[test]
+fn repeat_operations_are_idempotent_and_resume_rebinds_conversation() {
+    let f = Fixture::created();
+    let binding = f.daemon.binding();
+    f.register(&binding, "alpha");
+    f.daemon
+        .control("project.propose", json!({"name":"alpha","enabled":true}))
+        .unwrap();
+    let agent = f.daemon.credential("agent-alpha.cap");
+    let started = f
+        .daemon
+        .call(
+            &agent,
+            "session.start",
+            json!({
+                "goal":"Exercise harmless retries",
+                "constraints":["keep scope"],
+                "items":[{"id":"task","text":"Finished work","state":"done"}]
+            }),
+        )
+        .unwrap();
+    let id = started["id"].as_str().unwrap();
+    let repeated = f
+        .daemon
+        .call(
+            &agent,
+            "session.update",
+            json!({
+                "id":id,"expected_rev":1,
+                "operations":[
+                    {"op":"complete","id":"task"},
+                    {"op":"constrain","text":"  keep scope  "}
+                ]
+            }),
+        )
+        .unwrap();
+    assert_eq!(repeated["rev"], 2);
+    let warnings = repeated["warnings"].as_array().unwrap();
+    assert!(warnings.iter().any(|warning| {
+        warning
+            .as_str()
+            .is_some_and(|text| text.contains("item `task` is already done"))
+    }));
+    assert!(warnings.iter().any(|warning| {
+        warning
+            .as_str()
+            .is_some_and(|text| text.contains("constraint is already active"))
+    }));
+    assert_eq!(
+        f.daemon.call(
+            &agent,
+            "session.update",
+            json!({"id":id,"expected_rev":1,"operations":[{"op":"complete","id":"task"}]})
+        ),
+        Err(Error::Conflict)
+    );
+    let current = f
+        .daemon
+        .call(&agent, "session.get", json!({"id":id}))
+        .unwrap();
+    assert_eq!(current["rev"], 2);
+    assert_eq!(current["constraints"], json!(["keep scope"]));
+
+    let waiting = f
+        .daemon
+        .call(
+            &agent,
+            "session.close",
+            json!({"id":id,"expected_rev":2,"outcome":"handover"}),
+        )
+        .unwrap();
+    assert_eq!(waiting["status"], "handover");
+    let resumed = f
+        .daemon
+        .call(
+            &agent,
+            "session.start",
+            json!({
+                "id":id,"expected_rev":waiting["rev"],"goal":"Exercise harmless retries",
+                "conversation":"resumed-conversation"
+            }),
+        )
+        .unwrap();
+    assert_eq!(resumed["status"], "open");
+    assert_eq!(resumed["conversation"], "resumed-conversation");
+    assert_eq!(
+        resumed["takeovers"].as_array().unwrap().last().unwrap()["conversation"],
+        "resumed-conversation"
+    );
+    let context = f
+        .daemon
+        .call(
+            &agent,
+            "context.get",
+            json!({"conversation":"resumed-conversation"}),
+        )
+        .unwrap();
+    assert_eq!(context["work_hint"]["conversation_session"]["id"], id);
 }
 
 #[test]

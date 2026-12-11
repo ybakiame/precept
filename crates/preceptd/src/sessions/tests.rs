@@ -175,6 +175,81 @@ fn single_item_operations_allow_cross_state_dependencies_and_claims() {
 }
 
 #[test]
+fn harmless_repeat_operations_warn_without_mutating_items_or_constraints() {
+    let (_dir, state) = state();
+    let sessions = Sessions::new();
+    let started = sessions
+        .start(
+            &state,
+            "alpha",
+            Update {
+                goal: Some("Retry safely".into()),
+                constraints: Some(vec!["keep scope".into()]),
+                items: Some(vec![
+                    item("done", "Done", ItemState::Done, &[]),
+                    item("doing", "Doing", ItemState::Doing, &[]),
+                    NewItem {
+                        blocked_reason: Some("same reason".into()),
+                        ..item("blocked", "Blocked", ItemState::Blocked, &[])
+                    },
+                    item("deferred", "Deferred", ItemState::Deferred, &[]),
+                    item("todo", "Todo", ItemState::Todo, &[]),
+                ]),
+                ..Default::default()
+            },
+            stamp(),
+        )
+        .unwrap();
+    let mut repeat = update(&started.id, started.rev);
+    repeat.operations = Some(vec![
+        Operation::Complete { id: "done".into() },
+        Operation::Start { id: "doing".into() },
+        Operation::Defer {
+            id: "deferred".into(),
+        },
+        Operation::Block {
+            id: "blocked".into(),
+            reason: "  same reason  ".into(),
+        },
+        Operation::Reopen { id: "todo".into() },
+        Operation::Constrain {
+            text: " keep scope ".into(),
+        },
+    ]);
+    let (changed, changes, warnings) = sessions
+        .update_detailed(&state, "alpha", repeat, false, stamp(), None)
+        .unwrap();
+    assert_eq!(changed.items, started.items);
+    assert_eq!(changed.constraints, ["keep scope"]);
+    assert_eq!(changes.len(), 6);
+    assert_eq!(warnings.len(), 6);
+    for expected in [
+        "item `done` is already done",
+        "item `doing` is already doing",
+        "item `deferred` is already deferred",
+        "item `blocked` is already blocked",
+        "item `todo` is already todo",
+        "constraint is already active",
+    ] {
+        assert!(
+            warnings.iter().any(|warning| warning.contains(expected)),
+            "missing {expected:?} in {warnings:?}"
+        );
+    }
+
+    let mut stale = update(&started.id, started.rev);
+    stale.operations = Some(vec![Operation::Complete { id: "done".into() }]);
+    assert_eq!(
+        sessions.update(&state, "alpha", stale, false, stamp(), None),
+        Err(Error::Conflict)
+    );
+    assert_eq!(
+        sessions.get(&state, "alpha", &started.id).unwrap().rev,
+        changed.rev
+    );
+}
+
+#[test]
 fn dependencies_are_session_wide_unique_and_acyclic() {
     let (_dir, state) = state();
     let sessions = Sessions::new();
@@ -263,40 +338,118 @@ fn cas_and_bounds_refuse_without_writing() {
 }
 
 #[test]
-fn capacity_keeps_the_commit_and_evicts_the_oldest_other_open_session() {
-    for (tied, removed, retained) in [(true, "s19", "s00"), (false, "s00", "s19")] {
-        let (_dir, state) = state();
-        let old: Vec<Value> = (0..SessionCaps::DEFAULT_SESSIONS)
-            .map(|index| {
-                let updated = if tied { u64::MAX } else { index as u64 + 1 };
-                json!({"id":format!("s{index:02}"),"agent":null,"conversation":null,
-                    "status":"open","started_ms":updated,"updated_ms":updated,"closed_ms":null,
-                    "goal":"Old","items":[],"summary":null,"rev":1})
-            })
-            .collect();
-        state
-            .write(
-                "sessions-alpha.json",
-                &serde_json::to_vec(&json!({"format":2,"sessions":old})).unwrap(),
-            )
-            .unwrap();
-        let sessions = Sessions::new();
-        let started = sessions
-            .start(
-                &state,
-                "alpha",
-                Update {
-                    goal: Some("New".into()),
-                    ..Default::default()
-                },
-                stamp(),
-            )
-            .unwrap();
-        let listed = sessions.list(&state, "alpha").unwrap();
-        assert_eq!(listed.len(), SessionCaps::DEFAULT_SESSIONS);
-        assert!(listed.iter().any(|session| session.id == started.id));
-        assert!(!listed.iter().any(|session| session.id == removed));
-        assert!(listed.iter().any(|session| session.id == retained));
+fn capacity_evicts_closed_and_continued_sessions_before_active_work() {
+    let (_dir, state) = state();
+    let caps = SessionCaps {
+        max_sessions: 5,
+        ..Default::default()
+    };
+    let old = json!([
+        {"id":"open","agent":null,"conversation":null,"status":"open",
+            "started_ms":5,"updated_ms":5,"closed_ms":null,"goal":"Open","items":[],"summary":null,"rev":1},
+        {"id":"waiting","agent":null,"conversation":null,"status":"handover",
+            "started_ms":4,"updated_ms":4,"closed_ms":null,"goal":"Waiting","items":[],"summary":null,"rev":1},
+        {"id":"closed-a","agent":null,"conversation":null,"status":"closed",
+            "started_ms":2,"updated_ms":2,"closed_ms":2,"goal":"Closed A","items":[],"summary":null,"rev":1},
+        {"id":"closed-b","agent":null,"conversation":null,"status":"closed",
+            "started_ms":2,"updated_ms":2,"closed_ms":2,"goal":"Closed B","items":[],"summary":null,"rev":1},
+        {"id":"continued-old","agent":null,"conversation":null,"status":"handover",
+            "started_ms":1,"updated_ms":1,"closed_ms":null,"goal":"Continued","items":[],"summary":null,"rev":1,
+            "continued_by":"elsewhere"}
+    ]);
+    state
+        .write(
+            "sessions-alpha.json",
+            &serde_json::to_vec(&json!({"format":2,"sessions":old})).unwrap(),
+        )
+        .unwrap();
+    let sessions = Sessions::new();
+    let start = |goal: &str| {
+        sessions.start_with_caps(
+            &state,
+            "alpha",
+            Update {
+                goal: Some(goal.into()),
+                ..Default::default()
+            },
+            stamp(),
+            None,
+            caps,
+        )
+    };
+
+    start("First").unwrap();
+    let listed = sessions.list(&state, "alpha").unwrap();
+    assert_eq!(listed.len(), caps.max_sessions);
+    assert!(!listed.iter().any(|session| session.id == "continued-old"));
+    start("Second").unwrap();
+    let listed = sessions.list(&state, "alpha").unwrap();
+    assert!(
+        !listed.iter().any(|session| session.id == "closed-b"),
+        "the higher id breaks an updated_ms tie deterministically"
+    );
+    start("Third").unwrap();
+    let listed = sessions.list(&state, "alpha").unwrap();
+    assert_eq!(listed.len(), caps.max_sessions);
+    assert!(!listed.iter().any(|session| session.id == "closed-a"));
+    for active in ["open", "waiting"] {
+        assert!(listed.iter().any(|session| session.id == active));
+    }
+
+    let error = start("Must not evict active work").unwrap_err();
+    match error {
+        Error::InvalidWorkState { field, reason } => {
+            assert_eq!(field, "max_sessions");
+            assert!(reason.contains("close a stale session"), "{reason}");
+        }
+        other => panic!("expected an active-cap refusal, got {other:?}"),
+    }
+    assert_eq!(
+        sessions.list(&state, "alpha").unwrap().len(),
+        caps.max_sessions
+    );
+}
+
+#[test]
+fn capacity_refuses_a_new_session_when_every_slot_is_active() {
+    let (_dir, state) = state();
+    let old: Vec<Value> = (0..SessionCaps::DEFAULT_SESSIONS)
+        .map(|index| {
+            json!({"id":format!("s{index:02}"),"agent":null,"conversation":null,
+                "status":"open","started_ms":index + 1,"updated_ms":index + 1,"closed_ms":null,
+                "goal":"Old","items":[],"summary":null,"rev":1})
+        })
+        .collect();
+    state
+        .write(
+            "sessions-alpha.json",
+            &serde_json::to_vec(&json!({"format":2,"sessions":old})).unwrap(),
+        )
+        .unwrap();
+    let sessions = Sessions::new();
+    let error = sessions
+        .start(
+            &state,
+            "alpha",
+            Update {
+                goal: Some("New".into()),
+                ..Default::default()
+            },
+            stamp(),
+        )
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        Error::InvalidWorkState { field, .. } if field == "max_sessions"
+    ));
+    let listed = sessions.list(&state, "alpha").unwrap();
+    assert_eq!(listed.len(), SessionCaps::DEFAULT_SESSIONS);
+    for index in 0..SessionCaps::DEFAULT_SESSIONS {
+        assert!(
+            listed
+                .iter()
+                .any(|session| session.id == format!("s{index:02}"))
+        );
     }
 }
 
@@ -1417,7 +1570,7 @@ fn claims_replace_same_check_and_increment_runs() {
     rerun.reverifies = Some(format!("{}/c0", s.id));
     let mut change = update(&s.id, s.rev);
     change.operations = Some(vec![Operation::Claim { claim: rerun }]);
-    let (s, changes) = sessions
+    let (s, changes, _) = sessions
         .update_detailed(&state, "alpha", change, false, stamp(), None)
         .unwrap();
     assert_eq!(s.claims.len(), SessionCaps::DEFAULT_CLAIMS);
