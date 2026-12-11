@@ -41,7 +41,9 @@ fn client_usage_schema() -> Value {
         "input_tokens":integer,
         "cached_input_tokens":integer,
         "output_tokens":integer,
-        "cost_usd_micros":integer
+        "cost_usd_micros":integer,
+        "source":{"type":"string","maxLength":48,"description":"Client-side usage provenance, such as claude_otel, codex_json or self_reported"},
+        "cost_estimated":{"type":"boolean","description":"Whether cost is an API-equivalent estimate rather than billed cost"}
     },"additionalProperties":false})
 }
 
@@ -254,6 +256,8 @@ fn client_usage(value: &Value) -> Result<(), String> {
         "cached_input_tokens",
         "output_tokens",
         "cost_usd_micros",
+        "source",
+        "cost_estimated",
     ];
     if object.keys().any(|key| !allowed.contains(&key.as_str())) {
         return Err("client_usage contains an unknown field".into());
@@ -267,13 +271,33 @@ fn client_usage(value: &Value) -> Result<(), String> {
             return Err("client_usage.model cannot contain control characters".into());
         }
     }
-    for key in allowed.into_iter().skip(1) {
+    for key in [
+        "input_tokens",
+        "cached_input_tokens",
+        "output_tokens",
+        "cost_usd_micros",
+    ] {
         if object
             .get(key)
             .is_some_and(|value| value.as_u64().is_none())
         {
             return Err(format!("client_usage.{key} must be a non-negative integer"));
         }
+    }
+    if let Some(source) = object.get("source") {
+        string(source, 48, "client_usage.source")?;
+        if source
+            .as_str()
+            .is_some_and(|source| !source.bytes().all(|byte| (0x20..=0x7e).contains(&byte)))
+        {
+            return Err("client_usage.source must contain only printable ASCII".into());
+        }
+    }
+    if object
+        .get("cost_estimated")
+        .is_some_and(|value| !value.is_boolean())
+    {
+        return Err("client_usage.cost_estimated must be boolean".into());
     }
     Ok(())
 }
@@ -744,7 +768,7 @@ mod tests {
             "session_id":"ab","expected_rev":3,"outcome":"handover",
             "claims":[{"check":"windows acceptance","status":"NOT_RUN","reason":"no host"}],
             "client_usage":{"model":"synthetic-model","input_tokens":120,"cached_input_tokens":20,
-                "output_tokens":30,"cost_usd_micros":42}
+                "output_tokens":30,"cost_usd_micros":42,"source":"claude_otel","cost_estimated":true}
         }))
         .unwrap();
         let (method, params) = request("close_session", &close).unwrap();
@@ -753,12 +777,18 @@ mod tests {
             ("session.close", Some("handover"))
         );
         assert_eq!(params["client_usage"]["input_tokens"], 120);
+        assert_eq!(params["client_usage"]["source"], "claude_otel");
+        assert_eq!(params["client_usage"]["cost_estimated"], true);
         for bad in [
             json!({"session_id":"ab","expected_rev":3,"outcome":"later"}),
             json!({"session_id":"ab","expected_rev":3,"claims":[{"check":"x","status":"OK"}]}),
             json!({"session_id":"ab","expected_rev":3,"claims":[{"check":"x","status":"PASS","level":"verified"}]}),
             json!({"session_id":"ab","expected_rev":3,"client_usage":{"model":"bad\nmodel"}}),
             json!({"session_id":"ab","expected_rev":3,"client_usage":{"input_tokens":-1}}),
+            json!({"session_id":"ab","expected_rev":3,"client_usage":{"source":"x".repeat(49)}}),
+            json!({"session_id":"ab","expected_rev":3,"client_usage":{"source":"otel\n"}}),
+            json!({"session_id":"ab","expected_rev":3,"client_usage":{"source":"非ASCII"}}),
+            json!({"session_id":"ab","expected_rev":3,"client_usage":{"cost_estimated":"yes"}}),
             json!({"session_id":"ab","expected_rev":3,"client_usage":{"other":1}}),
         ] {
             let args = serde_json::from_value(bad.clone()).unwrap();

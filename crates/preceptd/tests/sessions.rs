@@ -1330,6 +1330,10 @@ fn close_session_validates_and_persists_optional_client_usage() {
     for usage in [
         json!({"model":"bad\nmodel"}),
         json!({"model":"x".repeat(81)}),
+        json!({"source":"x".repeat(49)}),
+        json!({"source":"bad\nsource"}),
+        json!({"source":"非ASCII"}),
+        json!({"cost_estimated":"yes"}),
         json!({"input_tokens":-1}),
         json!({"unknown":1}),
     ] {
@@ -1360,7 +1364,8 @@ fn close_session_validates_and_persists_optional_client_usage() {
             json!({
                 "id":id,"expected_rev":1,"summary":"Measured.",
                 "client_usage":{"model":"  synthetic-model  ","input_tokens":120,
-                    "cached_input_tokens":20,"output_tokens":30,"cost_usd_micros":42}
+                    "cached_input_tokens":20,"output_tokens":30,"cost_usd_micros":42,
+                    "source":"  claude_otel  ","cost_estimated":true}
             }),
         )
         .unwrap();
@@ -1369,6 +1374,8 @@ fn close_session_validates_and_persists_optional_client_usage() {
     assert_eq!(closed["client_usage"]["cached_input_tokens"], 20);
     assert_eq!(closed["client_usage"]["output_tokens"], 30);
     assert_eq!(closed["client_usage"]["cost_usd_micros"], 42);
+    assert_eq!(closed["client_usage"]["source"], "claude_otel");
+    assert_eq!(closed["client_usage"]["cost_estimated"], true);
     for key in [
         "id",
         "task_id",

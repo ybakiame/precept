@@ -5,6 +5,7 @@ use super::{
 use precept_core::operator::SessionCaps;
 use precept_ipc::Error;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 fn stamp() -> crate::stamp::Stamp {
     crate::stamp::Stamp {
@@ -2159,6 +2160,80 @@ fn operator_abandon_uses_daemon_outcome_and_preserves_the_record() {
         ),
         Err(Error::InvalidTransition)
     );
+}
+
+#[test]
+fn activity_stats_link_session_evidence_and_use_nearest_rank_percentiles() {
+    let (_dir, state) = state();
+    let sessions = Sessions::new();
+    let first = sessions
+        .start(
+            &state,
+            "alpha",
+            Update {
+                goal: Some("First measured Task".into()),
+                ..Default::default()
+            },
+            stamp(),
+        )
+        .unwrap();
+    let second = sessions
+        .start(
+            &state,
+            "alpha",
+            Update {
+                goal: Some("Second measured Task".into()),
+                ..Default::default()
+            },
+            stamp(),
+        )
+        .unwrap();
+    let by_task = BTreeMap::from([
+        (
+            first.task_id.clone(),
+            crate::evidence::TaskActivity {
+                calls: 1,
+                response_bytes: 100,
+            },
+        ),
+        (
+            second.task_id.clone(),
+            crate::evidence::TaskActivity {
+                calls: 5,
+                response_bytes: 500,
+            },
+        ),
+    ]);
+    let by_session = BTreeMap::from([(
+        first.id.clone(),
+        crate::evidence::TaskActivity {
+            calls: 2,
+            response_bytes: 200,
+        },
+    )]);
+    let stats = sessions
+        .activity_stats(&state, "alpha", 0, &by_task, &by_session)
+        .unwrap();
+    let short = stats.workloads.short_single_session;
+    assert_eq!(short.tasks, 2);
+    assert_eq!(short.sessions, 2);
+    assert_eq!(short.delivered_bytes, 800);
+    assert_eq!((short.calls_p50, short.calls_p90), (3, 5));
+    assert_eq!(
+        (short.delivered_bytes_p50, short.delivered_bytes_p90),
+        (300, 500)
+    );
+    assert_eq!(short.sessions_with_client_usage, 0);
+    assert_eq!(stats.coverage.total_sessions, 2);
+    assert_eq!(stats.coverage.sessions_with_client_usage, 0);
+    assert_eq!(stats.coverage.sessions_linked_to_task, 2);
+
+    let empty = sessions
+        .activity_stats(&state, "alpha", u64::MAX, &by_task, &by_session)
+        .unwrap();
+    assert_eq!(empty.workloads.short_single_session.calls_p50, 0);
+    assert_eq!(empty.workloads.short_single_session.delivered_bytes_p90, 0);
+    assert_eq!(empty.coverage.total_sessions, 0);
 }
 
 fn v2_session(id: &str, goal: &str, status: &str, started_ms: u64, updated_ms: u64) -> Session {

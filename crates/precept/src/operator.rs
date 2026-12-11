@@ -249,10 +249,46 @@ fn delivered_kb(bytes: u64) -> String {
     format!("{:.1}", bytes as f64 / 1000.0)
 }
 
+fn client_usage_line(reported: u64, sessions: u64, usage: &Value) -> String {
+    if reported == 0 {
+        return format!("client usage: unknown (0/{sessions} sessions reported)");
+    }
+    format!(
+        "client usage: {} input, {} cached input, {} output tokens; cost {} USD micros",
+        stat_number(usage, "/input_tokens"),
+        stat_number(usage, "/cached_input_tokens"),
+        stat_number(usage, "/output_tokens"),
+        stat_number(usage, "/cost_usd_micros"),
+    )
+}
+
+fn overall_client_usage(value: &Value) -> Value {
+    let mut totals = serde_json::Map::new();
+    for field in [
+        "input_tokens",
+        "cached_input_tokens",
+        "output_tokens",
+        "cost_usd_micros",
+    ] {
+        let total = ["short_single_session", "multi_session_relay"]
+            .into_iter()
+            .map(|key| {
+                stat_number(
+                    value,
+                    &format!("/workloads/{key}/client_usage_totals/{field}"),
+                )
+            })
+            .fold(0_u64, u64::saturating_add);
+        totals.insert(field.into(), total.into());
+    }
+    Value::Object(totals)
+}
+
 fn render_stats(value: &Value) -> String {
     let totals = &value["totals"];
+    let coverage = &value["coverage"];
     let mut out = format!(
-        "Project: {}\nSince: {}\nCalls: {} ({} ok, {} errors, {} bps error rate)\nDelivered: {} KB total; context {} KB, sessions {} KB, memory {} KB\nRules: {} full, {} omitted\n\n",
+        "Project: {}\nSince: {}\nCalls: {} ({} ok, {} errors, {} bps error rate)\nDelivered: {} KB total; received {} KB; context {} KB, sessions {} KB, memory {} KB\nRules: {} full, {} omitted\n",
         value["project"].as_str().unwrap_or("?"),
         value["since_ms"].as_u64().map_or_else(
             || "all retained records".into(),
@@ -263,12 +299,35 @@ fn render_stats(value: &Value) -> String {
         stat_number(totals, "/errors"),
         stat_number(totals, "/error_rate_bps"),
         delivered_kb(stat_number(totals, "/response_bytes")),
+        delivered_kb(stat_number(totals, "/request_bytes")),
         delivered_kb(stat_number(totals, "/context_bytes")),
         delivered_kb(stat_number(totals, "/session_bytes")),
         delivered_kb(stat_number(totals, "/memory_bytes")),
         stat_number(totals, "/rules_full"),
         stat_number(totals, "/rules_omitted"),
     );
+    out.push_str(&format!(
+        "Coverage: usage reported: {}/{} sessions, bytes recorded: {}/{} events\n",
+        stat_number(coverage, "/sessions_with_client_usage"),
+        stat_number(coverage, "/total_sessions"),
+        stat_number(coverage, "/events_with_response_bytes"),
+        stat_number(coverage, "/total_events"),
+    ));
+    out.push_str(&format!(
+        "Avoidable calls: {} duplicate context reads, {} update-before-close, {} retries after errors\n",
+        stat_number(value, "/avoidable_calls/duplicate_context_reads"),
+        stat_number(value, "/avoidable_calls/update_before_close"),
+        stat_number(value, "/avoidable_calls/retry_after_error"),
+    ));
+    let overall_usage = overall_client_usage(value);
+    out.push_str(&format!(
+        "Overall {}\n\n",
+        client_usage_line(
+            stat_number(coverage, "/sessions_with_client_usage"),
+            stat_number(coverage, "/total_sessions"),
+            &overall_usage,
+        )
+    ));
     out.push_str(
         "Workload                 Tasks  Sessions  Avg rev  Claims  Constraints  Delivered KB\n",
     );
@@ -289,15 +348,31 @@ fn render_stats(value: &Value) -> String {
             stat_number(workload, "/total_constraints"),
             delivered_kb(stat_number(workload, "/delivered_bytes")),
         ));
+        out.push_str(&format!(
+            "  Task calls p50/p90: {}/{}; delivered KB p50/p90: {}/{}\n",
+            stat_number(workload, "/calls_p50"),
+            stat_number(workload, "/calls_p90"),
+            delivered_kb(stat_number(workload, "/delivered_bytes_p50")),
+            delivered_kb(stat_number(workload, "/delivered_bytes_p90")),
+        ));
+        out.push_str(&format!(
+            "  {}\n",
+            client_usage_line(
+                stat_number(workload, "/sessions_with_client_usage"),
+                stat_number(workload, "/sessions"),
+                &workload["client_usage_totals"],
+            )
+        ));
     }
-    out.push_str("\nClient                   Calls  Errors  Delivered KB\n");
+    out.push_str("\nClient                   Calls  Errors  Delivered KB  Received KB\n");
     if let Some(clients) = value["by_client"].as_object() {
         for (client, stats) in clients {
             out.push_str(&format!(
-                "{client:<24} {:>5}  {:>6}  {:>12}\n",
+                "{client:<24} {:>5}  {:>6}  {:>12}  {:>11}\n",
                 stat_number(stats, "/calls"),
                 stat_number(stats, "/errors"),
                 delivered_kb(stat_number(stats, "/response_bytes")),
+                delivered_kb(stat_number(stats, "/request_bytes")),
             ));
         }
     }
@@ -870,15 +945,23 @@ mod stats_tests {
         let output = render_stats(&json!({
             "project":"alpha","since_ms":null,
             "totals":{"calls":3,"ok":2,"errors":1,"error_rate_bps":3333,
-                "response_bytes":2500,"context_bytes":1000,"session_bytes":1200,
-                "memory_bytes":300,"rules_full":4,"rules_omitted":2},
+                "response_bytes":2500,"request_bytes":700,"context_bytes":1000,
+                "session_bytes":1200,"memory_bytes":300,"rules_full":4,"rules_omitted":2},
+            "coverage":{"total_sessions":3,"sessions_with_client_usage":0,
+                "total_events":3,"events_with_response_bytes":2},
+            "avoidable_calls":{"duplicate_context_reads":2,"update_before_close":1,
+                "retry_after_error":1},
             "workloads":{
-                "short_single_session":{"tasks":1,"sessions":1,"avg_rev_tenths":20,
-                    "total_claims":1,"total_constraints":2,"delivered_bytes":1000},
-                "multi_session_relay":{"tasks":1,"sessions":2,"avg_rev_tenths":25,
-                    "total_claims":3,"total_constraints":4,"delivered_bytes":1500}
+                "short_single_session":{"tasks":1,"sessions":1,"sessions_with_client_usage":0,
+                    "avg_rev_tenths":20,"total_claims":1,"total_constraints":2,
+                    "calls_p50":2,"calls_p90":2,"delivered_bytes":1000,
+                    "delivered_bytes_p50":1000,"delivered_bytes_p90":1000},
+                "multi_session_relay":{"tasks":1,"sessions":2,"sessions_with_client_usage":0,
+                    "avg_rev_tenths":25,"total_claims":3,"total_constraints":4,
+                    "calls_p50":4,"calls_p90":4,"delivered_bytes":1500,
+                    "delivered_bytes_p50":1500,"delivered_bytes_p90":1500}
             },
-            "by_client":{"client-a":{"calls":3,"errors":1,"response_bytes":2500}}
+            "by_client":{"client-a":{"calls":3,"errors":1,"response_bytes":2500,"request_bytes":700}}
         }));
         assert!(output.contains("Calls: 3 (2 ok, 1 errors, 3333 bps error rate)"));
         assert!(output.contains("Rules: 4 full, 2 omitted"));
@@ -886,5 +969,12 @@ mod stats_tests {
         assert!(output.contains("Multi-session relay"));
         assert!(output.contains("client-a"));
         assert!(output.contains("2.5"));
+        assert!(
+            output.contains("Coverage: usage reported: 0/3 sessions, bytes recorded: 2/3 events")
+        );
+        assert!(output.contains("2 duplicate context reads"));
+        assert_eq!(output.matches("client usage: unknown (0/").count(), 3);
+        assert!(output.contains("client usage: unknown (0/3 sessions reported)"));
+        assert!(!output.contains("client usage: 0 input"));
     }
 }

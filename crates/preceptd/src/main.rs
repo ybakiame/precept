@@ -280,6 +280,9 @@ async fn peer(mut stream: Stream, service: Service, permit: Arc<OwnedSemaphorePe
             return;
         }
         let method = request.method.clone();
+        let request_bytes = serde_json::to_vec(&request.params)
+            .ok()
+            .map(|raw| raw.len() as u64);
         let began = std::time::Instant::now();
         let client = request
             .params
@@ -484,6 +487,7 @@ async fn peer(mut stream: Stream, service: Service, permit: Arc<OwnedSemaphorePe
                             task_id: task_id.clone(),
                             rules_full,
                             rules_omitted,
+                            request_bytes,
                         },
                     );
                 }

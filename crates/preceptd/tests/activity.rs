@@ -404,7 +404,8 @@ fn activity_stats_aggregates_real_delivery_workloads_usage_and_cli_json() {
         json!({"id":short["id"],"expected_rev":1,"client":"client-a",
             "claims":[{"check":"delivery","status":"PASS"}],
             "client_usage":{"model":"synthetic-model","input_tokens":120,
-                "cached_input_tokens":20,"output_tokens":30,"cost_usd_micros":42}}),
+                "cached_input_tokens":20,"output_tokens":30,"cost_usd_micros":42,
+                "source":"claude_otel","cost_estimated":true}}),
     )
     .unwrap();
 
@@ -457,6 +458,16 @@ fn activity_stats_aggregates_real_delivery_workloads_usage_and_cli_json() {
     assert_eq!(stats["totals"]["rules_full"], 4);
     assert_eq!(stats["totals"]["rules_omitted"], 2);
     assert!(stats["totals"]["response_bytes"].as_u64().unwrap() > 0);
+    assert!(stats["totals"]["request_bytes"].as_u64().unwrap() > 0);
+    assert_eq!(stats["avoidable_calls"]["duplicate_context_reads"], 1);
+    assert_eq!(stats["avoidable_calls"]["update_before_close"], 0);
+    assert_eq!(stats["avoidable_calls"]["retry_after_error"], 0);
+    assert_eq!(stats["coverage"]["total_sessions"], 3);
+    assert_eq!(stats["coverage"]["sessions_with_client_usage"], 3);
+    assert_eq!(stats["coverage"]["sessions_linked_to_task"], 3);
+    assert_eq!(stats["coverage"]["total_events"], 9);
+    assert_eq!(stats["coverage"]["events_with_response_bytes"], 8);
+    assert_eq!(stats["coverage"]["events_with_request_bytes"], 9);
     let categorized = ["context_bytes", "session_bytes", "memory_bytes"]
         .into_iter()
         .map(|key| stats["totals"][key].as_u64().unwrap())
@@ -469,6 +480,12 @@ fn activity_stats_aggregates_real_delivery_workloads_usage_and_cli_json() {
     assert_eq!(stats["by_method"]["session.close"]["calls"], 3);
     assert_eq!(stats["by_method"]["session.get"]["errors"], 1);
     assert_eq!(stats["by_method"]["session.get"]["response_bytes"], 0);
+    assert!(
+        stats["by_method"]["session.get"]["request_bytes"]
+            .as_u64()
+            .unwrap()
+            > 0
+    );
     assert_eq!(stats["by_client"]["client-a"]["calls"], 7);
     assert_eq!(stats["by_client"]["client-a"]["errors"], 1);
     assert_eq!(stats["by_client"]["client-b"]["calls"], 2);
@@ -476,10 +493,21 @@ fn activity_stats_aggregates_real_delivery_workloads_usage_and_cli_json() {
     let short_stats = &stats["workloads"]["short_single_session"];
     assert_eq!(short_stats["tasks"], 1);
     assert_eq!(short_stats["sessions"], 1);
+    assert_eq!(short_stats["sessions_with_client_usage"], 1);
     assert_eq!(short_stats["avg_rev_tenths"], 20);
     assert_eq!(short_stats["total_claims"], 1);
     assert_eq!(short_stats["total_constraints"], 1);
     assert!(short_stats["delivered_bytes"].as_u64().unwrap() > 0);
+    assert_eq!(short_stats["calls_p50"], 2);
+    assert_eq!(short_stats["calls_p90"], 2);
+    assert_eq!(
+        short_stats["delivered_bytes_p50"],
+        short_stats["delivered_bytes"]
+    );
+    assert_eq!(
+        short_stats["delivered_bytes_p90"],
+        short_stats["delivered_bytes"]
+    );
     assert_eq!(short_stats["client_usage_totals"]["input_tokens"], 120);
     assert_eq!(
         short_stats["client_usage_totals"]["cached_input_tokens"],
@@ -490,15 +518,27 @@ fn activity_stats_aggregates_real_delivery_workloads_usage_and_cli_json() {
     let relay_stats = &stats["workloads"]["multi_session_relay"];
     assert_eq!(relay_stats["tasks"], 1);
     assert_eq!(relay_stats["sessions"], 2);
+    assert_eq!(relay_stats["sessions_with_client_usage"], 2);
     assert_eq!(relay_stats["avg_rev_tenths"], 20);
     assert_eq!(relay_stats["total_claims"], 1);
     assert_eq!(relay_stats["total_constraints"], 2);
     assert!(relay_stats["delivered_bytes"].as_u64().unwrap() > 0);
+    assert_eq!(relay_stats["calls_p50"], 4);
+    assert_eq!(relay_stats["calls_p90"], 4);
+    assert_eq!(
+        relay_stats["delivered_bytes_p50"],
+        relay_stats["delivered_bytes"]
+    );
+    assert_eq!(
+        relay_stats["delivered_bytes_p90"],
+        relay_stats["delivered_bytes"]
+    );
     assert_eq!(relay_stats["client_usage_totals"]["input_tokens"], 30);
     assert_eq!(relay_stats["client_usage_totals"]["cached_input_tokens"], 4);
     assert_eq!(relay_stats["client_usage_totals"]["output_tokens"], 13);
     assert_eq!(relay_stats["client_usage_totals"]["cost_usd_micros"], 7);
     assert!(!stats.to_string().contains("synthetic-model"));
+    assert!(!stats.to_string().contains("claude_otel"));
 
     let evidence = events(&f, json!({"project":"alpha"}));
     let refused = evidence
@@ -506,11 +546,13 @@ fn activity_stats_aggregates_real_delivery_workloads_usage_and_cli_json() {
         .find(|event| event["method"] == "session.get" && event["outcome"] == "NotFound")
         .unwrap();
     assert!(refused["response_bytes"].is_null());
+    assert!(refused["request_bytes"].as_u64().unwrap() > 0);
     let started = evidence
         .iter()
         .find(|event| event["method"] == "session.start" && event["task_id"] == short_task.as_str())
         .unwrap();
     assert!(started["response_bytes"].as_u64().unwrap() > 0);
+    assert!(started["request_bytes"].as_u64().unwrap() > 0);
     assert_eq!(started["rules_full"], 2);
     assert_eq!(started["rules_omitted"], 1);
 
@@ -523,7 +565,14 @@ fn activity_stats_aggregates_real_delivery_workloads_usage_and_cli_json() {
         .unwrap();
     assert_eq!(empty["totals"]["calls"], 0);
     assert_eq!(empty["workloads"]["short_single_session"]["tasks"], 0);
+    assert_eq!(empty["workloads"]["short_single_session"]["calls_p50"], 0);
+    assert_eq!(
+        empty["workloads"]["short_single_session"]["delivered_bytes_p90"],
+        0
+    );
     assert_eq!(empty["workloads"]["multi_session_relay"]["tasks"], 0);
+    assert_eq!(empty["coverage"]["total_sessions"], 0);
+    assert_eq!(empty["coverage"]["total_events"], 0);
     for bad in [
         json!({"project":"../alpha"}),
         json!({"project":"alpha","since_ms":null}),
@@ -552,4 +601,6 @@ fn activity_stats_aggregates_real_delivery_workloads_usage_and_cli_json() {
     assert_eq!(cli["project"], stats["project"]);
     assert_eq!(cli["totals"], stats["totals"]);
     assert_eq!(cli["workloads"], stats["workloads"]);
+    assert_eq!(cli["coverage"], stats["coverage"]);
+    assert_eq!(cli["avoidable_calls"], stats["avoidable_calls"]);
 }

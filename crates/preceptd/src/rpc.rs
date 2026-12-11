@@ -224,8 +224,8 @@ impl Service {
                         "client":b.client,"session":b.session,"outcome":b.outcome,
                         "duration_ms":b.duration_ms,"counts":b.counts,"rule":b.rule,"stamp":b.stamp,
                         "binding_source":b.binding_source,"method":b.method,
-                        "response_bytes":b.response_bytes,"task_id":b.task_id,
-                        "rules_full":b.rules_full,"rules_omitted":b.rules_omitted})
+                        "response_bytes":b.response_bytes,"request_bytes":b.request_bytes,
+                        "task_id":b.task_id,"rules_full":b.rules_full,"rules_omitted":b.rules_omitted})
                 })
                 .collect();
             if p.before.is_none() {
@@ -258,11 +258,12 @@ impl Service {
             let since_ms = p.since_ms.unwrap_or(0);
             let state = self.profiles.state_dir();
             let evidence = self.evidence.stats(state, &p.project, since_ms)?;
-            let workloads = self.sessions.activity_stats(
+            let session_activity = self.sessions.activity_stats(
                 state,
                 &p.project,
                 since_ms,
-                &evidence.delivered_by_task,
+                &evidence.activity_by_task,
+                &evidence.activity_by_session,
             )?;
             let error_rate_bps = if evidence.calls == 0 {
                 0
@@ -278,6 +279,7 @@ impl Service {
                     "errors": evidence.errors,
                     "error_rate_bps": error_rate_bps,
                     "response_bytes": evidence.response_bytes,
+                    "request_bytes": evidence.request_bytes,
                     "context_bytes": evidence.context_bytes,
                     "session_bytes": evidence.session_bytes,
                     "memory_bytes": evidence.memory_bytes,
@@ -286,7 +288,16 @@ impl Service {
                 },
                 "by_method": evidence.by_method,
                 "by_client": evidence.by_client,
-                "workloads": workloads,
+                "avoidable_calls": evidence.avoidable_calls,
+                "workloads": session_activity.workloads,
+                "coverage": {
+                    "total_sessions": session_activity.coverage.total_sessions,
+                    "sessions_with_client_usage": session_activity.coverage.sessions_with_client_usage,
+                    "sessions_linked_to_task": session_activity.coverage.sessions_linked_to_task,
+                    "total_events": evidence.calls,
+                    "events_with_response_bytes": evidence.events_with_response_bytes,
+                    "events_with_request_bytes": evidence.events_with_request_bytes,
+                },
             }));
         }
         // The AGENTS.md pointer and the Git exclude block of a served project:

@@ -511,10 +511,15 @@ pub struct ClientUsageTotals {
 pub struct WorkloadStats {
     pub tasks: u64,
     pub sessions: u64,
+    pub sessions_with_client_usage: u64,
     pub avg_rev_tenths: u64,
     pub total_claims: u64,
     pub total_constraints: u64,
+    pub calls_p50: u64,
+    pub calls_p90: u64,
     pub delivered_bytes: u64,
+    pub delivered_bytes_p50: u64,
+    pub delivered_bytes_p90: u64,
     pub client_usage_totals: ClientUsageTotals,
 }
 
@@ -522,6 +527,26 @@ pub struct WorkloadStats {
 pub struct Workloads {
     pub short_single_session: WorkloadStats,
     pub multi_session_relay: WorkloadStats,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SessionCoverage {
+    pub total_sessions: u64,
+    pub sessions_with_client_usage: u64,
+    pub sessions_linked_to_task: u64,
+}
+
+pub struct SessionActivityStats {
+    pub workloads: Workloads,
+    pub coverage: SessionCoverage,
+}
+
+fn nearest_rank(sorted: &[u64], percentile: usize) -> u64 {
+    if sorted.is_empty() {
+        0
+    } else {
+        sorted[(sorted.len() * percentile - 1) / 100]
+    }
 }
 
 pub struct Sessions {
@@ -645,17 +670,39 @@ impl Sessions {
         Ok(Self::load(state, project)?.tasks)
     }
 
-    /// Workload totals for retained v3 Tasks and sessions started in the window.
+    /// Workload totals and coverage for retained v3 Tasks and sessions started
+    /// in the window. Session-only evidence has no direct Task id, so an event
+    /// carrying both ids is counted only in `activity_by_task`.
     pub fn activity_stats(
         &self,
         state: &StateDir,
         project: &str,
         since_ms: u64,
-        delivered_by_task: &BTreeMap<String, u64>,
-    ) -> Result<Workloads, Error> {
+        activity_by_task: &BTreeMap<String, crate::evidence::TaskActivity>,
+        activity_by_session: &BTreeMap<String, crate::evidence::TaskActivity>,
+    ) -> Result<SessionActivityStats, Error> {
         let _held = self.lock.lock().unwrap();
         let file = Self::load(state, project)?;
-        let mut out = Workloads::default();
+        let mut workloads = Workloads::default();
+        let mut coverage = SessionCoverage::default();
+        let task_ids: HashSet<&str> = file.tasks.iter().map(|task| task.id.as_str()).collect();
+        for session in file
+            .sessions
+            .iter()
+            .filter(|session| session.started_ms >= since_ms)
+        {
+            coverage.total_sessions = coverage.total_sessions.saturating_add(1);
+            coverage.sessions_with_client_usage = coverage
+                .sessions_with_client_usage
+                .saturating_add(u64::from(session.client_usage.is_some()));
+            coverage.sessions_linked_to_task = coverage
+                .sessions_linked_to_task
+                .saturating_add(u64::from(task_ids.contains(session.task_id.as_str())));
+        }
+        let mut short_calls = Vec::new();
+        let mut short_bytes = Vec::new();
+        let mut relay_calls = Vec::new();
+        let mut relay_bytes = Vec::new();
         for task in &file.tasks {
             let sessions: Vec<&Session> = file
                 .sessions
@@ -678,16 +725,35 @@ impl Sessions {
                         || session.continued_by.is_some()
                         || !session.takeovers.is_empty()
                 });
-            let workload = if relay {
-                &mut out.multi_session_relay
+            let (workload, calls, bytes) = if relay {
+                (
+                    &mut workloads.multi_session_relay,
+                    &mut relay_calls,
+                    &mut relay_bytes,
+                )
             } else {
-                &mut out.short_single_session
+                (
+                    &mut workloads.short_single_session,
+                    &mut short_calls,
+                    &mut short_bytes,
+                )
             };
+            let mut task_activity = activity_by_task.get(&task.id).copied().unwrap_or_default();
+            for session in &all_sessions {
+                if let Some(activity) = activity_by_session.get(&session.id) {
+                    task_activity.calls = task_activity.calls.saturating_add(activity.calls);
+                    task_activity.response_bytes = task_activity
+                        .response_bytes
+                        .saturating_add(activity.response_bytes);
+                }
+            }
             workload.tasks = workload.tasks.saturating_add(1);
             workload.sessions = workload.sessions.saturating_add(sessions.len() as u64);
             workload.delivered_bytes = workload
                 .delivered_bytes
-                .saturating_add(delivered_by_task.get(&task.id).copied().unwrap_or(0));
+                .saturating_add(task_activity.response_bytes);
+            calls.push(task_activity.calls);
+            bytes.push(task_activity.response_bytes);
             for session in sessions {
                 workload.avg_rev_tenths = workload
                     .avg_rev_tenths
@@ -699,6 +765,8 @@ impl Sessions {
                     .total_constraints
                     .saturating_add(session.constraints.len() as u64);
                 if let Some(usage) = &session.client_usage {
+                    workload.sessions_with_client_usage =
+                        workload.sessions_with_client_usage.saturating_add(1);
                     let totals = &mut workload.client_usage_totals;
                     totals.input_tokens = totals
                         .input_tokens
@@ -715,13 +783,29 @@ impl Sessions {
                 }
             }
         }
-        for workload in [&mut out.short_single_session, &mut out.multi_session_relay] {
+        for (workload, mut calls, mut bytes) in [
+            (
+                &mut workloads.short_single_session,
+                short_calls,
+                short_bytes,
+            ),
+            (&mut workloads.multi_session_relay, relay_calls, relay_bytes),
+        ] {
             workload.avg_rev_tenths = workload
                 .avg_rev_tenths
                 .checked_div(workload.sessions)
                 .unwrap_or(0);
+            calls.sort_unstable();
+            bytes.sort_unstable();
+            workload.calls_p50 = nearest_rank(&calls, 50);
+            workload.calls_p90 = nearest_rank(&calls, 90);
+            workload.delivered_bytes_p50 = nearest_rank(&bytes, 50);
+            workload.delivered_bytes_p90 = nearest_rank(&bytes, 90);
         }
-        Ok(out)
+        Ok(SessionActivityStats {
+            workloads,
+            coverage,
+        })
     }
 
     pub fn task(&self, state: &StateDir, project: &str, id: &str) -> Result<Task, Error> {

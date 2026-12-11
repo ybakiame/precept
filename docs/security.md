@@ -131,8 +131,9 @@ separate design with its own threat model.
   private state (`evidence-<project>.jsonl`, 0600; at most 1500 entries, the
   oldest dropped with the last dropped hash kept as the base). Each entry holds
   the method kind, outcome, counts, the client's self-reported label and the work
-  session id `precept-mcp` attaches, the exact IPC method, successful serialized
-  response byte count, an optional eight-hex Task correlation id, full/omitted
+  session id `precept-mcp` attaches, the exact IPC method, serialized request
+  parameter and successful response byte counts, an optional eight-hex Task
+  correlation id, full/omitted
   preference-entry counts, for a gate denial the key of the
   committed rule that denied, a stamp (the daemon's release and the commit the
   verified checkout's HEAD names, read by the daemon, never supplied by the
@@ -247,10 +248,13 @@ separate design with its own threat model.
   agent-reported state transition inside an existing work-state or close batch:
   `acknowledged` remains level `reported`, never `verified`, and only independent
   evidence may support `supported_by_evidence`. Optional close-time `client_usage`
-  stores only a bounded model label and numeric token/cost fields, all explicitly
+  stores only a bounded model label, numeric token/cost fields, a bounded
+  printable-ASCII usage-source label and an estimated-cost flag, all explicitly
   client-reported and unverified. Operator `activity.stats` returns only aggregate
-  counts, byte volumes, error rates and workload/usage totals; it does not return
-  model labels, preference values, private paths, session bodies or transcripts.
+  counts, byte volumes, error rates, coverage, avoidable-call counts and
+  workload/usage totals and percentiles; it does not return model labels,
+  usage-source labels, preference values, private paths, session bodies or
+  transcripts.
 - Project memory follows the same boundary: agents' notes written only where
   the operator allows agent writes, bounded, kept in `memory-<project>.json`
   (0600) in the daemon's private state, never in the Profile or the repository,

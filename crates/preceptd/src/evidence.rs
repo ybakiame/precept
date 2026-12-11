@@ -61,6 +61,8 @@ pub struct Body {
     pub rules_full: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rules_omitted: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_bytes: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -129,6 +131,33 @@ pub struct CallStats {
     pub calls: u64,
     pub errors: u64,
     pub response_bytes: u64,
+    pub request_bytes: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TaskActivity {
+    pub calls: u64,
+    pub response_bytes: u64,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct AvoidableCalls {
+    pub duplicate_context_reads: u64,
+    pub update_before_close: u64,
+    pub retry_after_error: u64,
+}
+
+#[derive(Clone)]
+struct PreviousCall {
+    method: Option<String>,
+    kind: Kind,
+    outcome: String,
+}
+
+#[derive(Default)]
+struct ActorState {
+    last_context_head: Option<Option<String>>,
+    previous: Option<PreviousCall>,
 }
 
 #[derive(Default)]
@@ -137,14 +166,19 @@ pub struct Stats {
     pub ok: u64,
     pub errors: u64,
     pub response_bytes: u64,
+    pub request_bytes: u64,
     pub context_bytes: u64,
     pub session_bytes: u64,
     pub memory_bytes: u64,
     pub rules_full: u64,
     pub rules_omitted: u64,
+    pub events_with_response_bytes: u64,
+    pub events_with_request_bytes: u64,
     pub by_method: BTreeMap<String, CallStats>,
     pub by_client: BTreeMap<String, CallStats>,
-    pub delivered_by_task: BTreeMap<String, u64>,
+    pub activity_by_task: BTreeMap<String, TaskActivity>,
+    pub activity_by_session: BTreeMap<String, TaskActivity>,
+    pub avoidable_calls: AvoidableCalls,
 }
 
 /// Every project's chain, loaded on first use and kept in memory.
@@ -224,6 +258,7 @@ pub struct Entry {
     pub task_id: Option<String>,
     pub rules_full: Option<u32>,
     pub rules_omitted: Option<u32>,
+    pub request_bytes: Option<u64>,
 }
 
 /// How often one rule denied a tool call: its key, the count and the last
@@ -277,6 +312,7 @@ impl Evidence {
                 task_id: e.task_id,
                 rules_full: e.rules_full,
                 rules_omitted: e.rules_omitted,
+                request_bytes: e.request_bytes,
             };
             let line = Line {
                 hash: hash(&prev, &body),
@@ -329,10 +365,15 @@ impl Evidence {
             Ok((out, more))
         })
     }
-    /// Numeric delivery totals for retained entries at or after `since_ms`.
+    /// Numeric delivery totals and avoidable-call counts for retained entries
+    /// at or after `since_ms`.
     pub fn stats(&self, state: &StateDir, project: &str, since_ms: u64) -> Result<Stats, Error> {
         self.with(state, project, |chain| {
             let mut out = Stats::default();
+            let mut actors: BTreeMap<(Option<String>, Option<String>), ActorState> =
+                BTreeMap::new();
+            let mut previous_by_client: BTreeMap<Option<String>, PreviousCall> = BTreeMap::new();
+            let mut previous_by_session: BTreeMap<String, Option<String>> = BTreeMap::new();
             for line in &chain.lines {
                 let body = &line.body;
                 if body.at_ms < since_ms {
@@ -340,10 +381,18 @@ impl Evidence {
                 }
                 let failed = !matches!(body.outcome.as_str(), "ok" | "allow" | "deny");
                 let bytes = body.response_bytes.unwrap_or(0);
+                let request_bytes = body.request_bytes.unwrap_or(0);
                 out.calls = out.calls.saturating_add(1);
                 out.ok = out.ok.saturating_add(u64::from(!failed));
                 out.errors = out.errors.saturating_add(u64::from(failed));
                 out.response_bytes = out.response_bytes.saturating_add(bytes);
+                out.request_bytes = out.request_bytes.saturating_add(request_bytes);
+                out.events_with_response_bytes = out
+                    .events_with_response_bytes
+                    .saturating_add(u64::from(body.response_bytes.is_some()));
+                out.events_with_request_bytes = out
+                    .events_with_request_bytes
+                    .saturating_add(u64::from(body.request_bytes.is_some()));
                 out.rules_full = out
                     .rules_full
                     .saturating_add(u64::from(body.rules_full.unwrap_or(0)));
@@ -372,10 +421,86 @@ impl Evidence {
                     entry.calls = entry.calls.saturating_add(1);
                     entry.errors = entry.errors.saturating_add(u64::from(failed));
                     entry.response_bytes = entry.response_bytes.saturating_add(bytes);
+                    entry.request_bytes = entry.request_bytes.saturating_add(request_bytes);
                 }
-                if let Some(task) = &body.task_id {
-                    let delivered = out.delivered_by_task.entry(task.clone()).or_default();
-                    *delivered = delivered.saturating_add(bytes);
+
+                let actor = actors
+                    .entry((body.client.clone(), body.session.clone()))
+                    .or_default();
+                if method == "context.get" {
+                    let head = body.stamp.as_ref().and_then(|stamp| stamp.head.clone());
+                    if actor.last_context_head.as_ref() == Some(&head) {
+                        out.avoidable_calls.duplicate_context_reads = out
+                            .avoidable_calls
+                            .duplicate_context_reads
+                            .saturating_add(1);
+                    }
+                    actor.last_context_head = Some(head);
+                }
+                if let Some(previous) = &actor.previous
+                    && previous.outcome != "ok"
+                {
+                    let same_call = match (&previous.method, &body.method) {
+                        (Some(before), Some(now)) => before == now,
+                        _ => previous.kind == body.kind,
+                    };
+                    if same_call {
+                        out.avoidable_calls.retry_after_error =
+                            out.avoidable_calls.retry_after_error.saturating_add(1);
+                    }
+                }
+                actor.previous = Some(PreviousCall {
+                    method: body.method.clone(),
+                    kind: body.kind,
+                    outcome: body.outcome.clone(),
+                });
+                if method.starts_with("session.")
+                    || method.starts_with("memory.")
+                    || method.starts_with("preference.")
+                {
+                    actor.last_context_head = None;
+                }
+
+                let previous = previous_by_client.insert(
+                    body.client.clone(),
+                    PreviousCall {
+                        method: body.method.clone(),
+                        kind: body.kind,
+                        outcome: body.outcome.clone(),
+                    },
+                );
+                if method == "session.start"
+                    && previous
+                        .as_ref()
+                        .is_some_and(|previous| previous.method.as_deref() == Some("context.get"))
+                    && (body.rules_full.unwrap_or(0) > 0 || body.rules_omitted.unwrap_or(0) > 0)
+                {
+                    out.avoidable_calls.duplicate_context_reads = out
+                        .avoidable_calls
+                        .duplicate_context_reads
+                        .saturating_add(1);
+                }
+                if let Some(session) = &body.session {
+                    let previous = previous_by_session.insert(session.clone(), body.method.clone());
+                    if method == "session.close"
+                        && previous.flatten().as_deref() == Some("session.update")
+                    {
+                        out.avoidable_calls.update_before_close =
+                            out.avoidable_calls.update_before_close.saturating_add(1);
+                    }
+                }
+
+                let activity = if let Some(task) = &body.task_id {
+                    Some((&mut out.activity_by_task, task))
+                } else {
+                    body.session
+                        .as_ref()
+                        .map(|session| (&mut out.activity_by_session, session))
+                };
+                if let Some((activities, id)) = activity {
+                    let activity = activities.entry(id.clone()).or_default();
+                    activity.calls = activity.calls.saturating_add(1);
+                    activity.response_bytes = activity.response_bytes.saturating_add(bytes);
                 }
             }
             Ok(out)
@@ -515,6 +640,7 @@ mod tests {
             task_id: None,
             rules_full: None,
             rules_omitted: None,
+            request_bytes: None,
         }
     }
 
@@ -538,6 +664,7 @@ mod tests {
         current.task_id = Some("01234567".into());
         current.rules_full = Some(2);
         current.rules_omitted = Some(1);
+        current.request_bytes = Some(123);
         Evidence::new().append(&state, "alpha", current).unwrap();
 
         let fresh = Evidence::new();
@@ -548,11 +675,63 @@ mod tests {
         assert_eq!(bodies[1].task_id, None);
         assert_eq!(bodies[1].rules_full, None);
         assert_eq!(bodies[1].rules_omitted, None);
+        assert_eq!(bodies[1].request_bytes, None);
         assert_eq!(bodies[0].method.as_deref(), Some("session.start"));
         assert_eq!(bodies[0].response_bytes, Some(456));
         assert_eq!(bodies[0].task_id.as_deref(), Some("01234567"));
         assert_eq!(bodies[0].rules_full, Some(2));
         assert_eq!(bodies[0].rules_omitted, Some(1));
+        assert_eq!(bodies[0].request_bytes, Some(123));
+    }
+
+    #[test]
+    fn stats_count_avoidable_calls_bidirectional_bytes_and_task_links() {
+        let temp = precept_test_support::tempdir().unwrap();
+        let state = StateDir::open(&temp.path().join("state")).unwrap();
+        let ev = Evidence::new();
+        let call = |method: &str, session: &str, outcome: &str| {
+            let kind = if method.starts_with("context.") {
+                Kind::Context
+            } else if method.starts_with("session.") {
+                Kind::Session
+            } else if method.starts_with("memory.") {
+                Kind::Memory
+            } else {
+                Kind::Started
+            };
+            let mut entry = entry(kind, Some(session));
+            entry.method = Some(method.into());
+            entry.outcome = outcome.into();
+            entry.response_bytes = Some(20);
+            entry.request_bytes = Some(10);
+            if method == "session.start" {
+                entry.rules_full = Some(1);
+            }
+            ev.append(&state, "alpha", entry).unwrap();
+        };
+        call("context.get", "a", "ok");
+        call("daemon.health", "a", "ok");
+        call("context.get", "a", "ok");
+        call("memory.remember", "a", "ok");
+        call("context.get", "a", "ok");
+        call("session.start", "a", "ok");
+        call("session.update", "b", "ok");
+        call("session.close", "b", "ok");
+        call("memory.recall", "c", "NotFound");
+        call("memory.recall", "c", "ok");
+
+        let stats = ev.stats(&state, "alpha", 0).unwrap();
+        assert_eq!(stats.avoidable_calls.duplicate_context_reads, 2);
+        assert_eq!(stats.avoidable_calls.update_before_close, 1);
+        assert_eq!(stats.avoidable_calls.retry_after_error, 1);
+        assert_eq!(stats.response_bytes, 200);
+        assert_eq!(stats.request_bytes, 100);
+        assert_eq!(stats.events_with_response_bytes, 10);
+        assert_eq!(stats.events_with_request_bytes, 10);
+        assert_eq!(stats.by_method["context.get"].request_bytes, 30);
+        assert_eq!(stats.by_client["claude-code 2.1"].request_bytes, 100);
+        assert_eq!(stats.activity_by_session["a"].calls, 6);
+        assert!(stats.activity_by_task.is_empty());
     }
 
     #[test]
@@ -578,6 +757,7 @@ mod tests {
             task_id: None,
             rules_full: None,
             rules_omitted: None,
+            request_bytes: None,
         };
         let json = serde_json::to_string(&old).unwrap();
         assert!(!json.contains("stamp"), "{json}");

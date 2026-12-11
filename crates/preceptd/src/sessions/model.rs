@@ -507,6 +507,10 @@ pub struct ClientUsage {
     pub output_tokens: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cost_usd_micros: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_estimated: Option<bool>,
 }
 
 pub fn validate_client_usage(raw: &ClientUsage) -> Result<ClientUsage, Error> {
@@ -528,12 +532,32 @@ pub fn validate_client_usage(raw: &ClientUsage) -> Result<ClientUsage, Error> {
         })
         .transpose()?
         .flatten();
+    let source = raw
+        .source
+        .as_deref()
+        .map(|source| {
+            let source = source.trim();
+            if source.chars().count() > 48 {
+                return Err(invalid("client_usage.source", "at most 48 characters"));
+            }
+            if !source.bytes().all(|byte| (0x20..=0x7e).contains(&byte)) {
+                return Err(invalid(
+                    "client_usage.source",
+                    "printable ASCII characters only",
+                ));
+            }
+            Ok((!source.is_empty()).then(|| source.to_owned()))
+        })
+        .transpose()?
+        .flatten();
     Ok(ClientUsage {
         model,
         input_tokens: raw.input_tokens,
         cached_input_tokens: raw.cached_input_tokens,
         output_tokens: raw.output_tokens,
         cost_usd_micros: raw.cost_usd_micros,
+        source,
+        cost_estimated: raw.cost_estimated,
     })
 }
 

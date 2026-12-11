@@ -948,8 +948,12 @@ session state, including the correlation keys `id`, `task_id`, `conversation`,
 `started_ms`, `closed_ms` and `agent`. `close_session` also accepts an optional
 `client_usage` object with `model` (at most 80 characters, no controls),
 `input_tokens`, `cached_input_tokens`, `output_tokens` and `cost_usd_micros`
-(non-negative integers); it is client-reported, persisted on the session for
-offline correlation and never independently verified by Precept. A decision is the agent's report, level `reported`:
+(non-negative integers), optional `source` (at most 48 printable ASCII
+characters, naming client-side provenance such as `claude_otel`, `codex_json` or
+`self_reported`) and optional boolean `cost_estimated` (distinguishing an
+API-equivalent subscription estimate from billed cost); it is client-reported,
+persisted on the session for offline correlation and never independently
+verified by Precept. A decision is the agent's report, level `reported`:
 it records a choice and authorizes nothing; the contract files it names are
 where the decision actually lands. At close (either outcome) the
 daemon attaches `attached {at_ms, on, observed, enforced, verified}`: the
@@ -1299,9 +1303,10 @@ The daemon keeps an in-memory log of agent requests for the operator (the newest
 project, arrival (`mcp`), duration and outcome code, plus refused handshakes
 without a project. A context read records only counts (preferences, contracts, documents)
 and the contract-resolution status. Successful replies also record the exact IPC
-`method`, serialized `response_bytes`, an associated eight-hex `task_id`, and the
-numbers of full and `body_omitted` preference entries (`rules_full` and
-`rules_omitted`); refused replies omit `response_bytes`. Never values, selectors,
+`method`, serialized `request_bytes` (the request parameters) and `response_bytes`,
+an associated eight-hex `task_id`, and the numbers of full and `body_omitted`
+preference entries (`rules_full` and `rules_omitted`); refused replies omit
+`response_bytes` but retain `request_bytes`. Never values, selectors,
 paths, tokens or response bodies. `precept-mcp` sends an optional `client` label on agent
 requests (bounded to 64 characters, printable, never authentication):
 `<agent> · <clientInfo>` when both `--agent` and `clientInfo` are known (truncating
@@ -1318,16 +1323,35 @@ the daemon started. `precept activity` prints it.
 Operator-only read-only `activity.stats {project, since_ms?}` refuses Agent
 credentials and aggregates the project's retained evidence plus v3 Tasks and
 sessions started in the optional window. It returns `project`, `since_ms`, numeric
-`totals` (`calls`, `ok`, `errors`, integer `error_rate_bps`, `response_bytes`,
-`context_bytes`, `session_bytes`, `memory_bytes`, `rules_full`, `rules_omitted`),
-`by_method` and `by_client` call/error/byte maps, and `workloads` split into
-`short_single_session` (an implicit one-session Task without a handover or
-takeover) and `multi_session_relay`. Each workload reports tasks, sessions,
-integer `avg_rev_tenths`, claims, constraints, evidence bytes correlated by Task,
-and numeric sums of optional client-reported token/cost usage. Model names and
-session content are not included. `precept stats --project NAME [--since-hours N]
-[--json]` calls this method; without `--json` it prints concise workload and
-per-client summaries with delivered KB and full/omitted rule counts.
+`totals` (`calls`, `ok`, `errors`, integer `error_rate_bps`, `request_bytes`,
+`response_bytes`, `context_bytes`, `session_bytes`, `memory_bytes`, `rules_full`,
+`rules_omitted`), `by_method` and `by_client` call/error/request-byte/response-byte
+maps, and `workloads` split into `short_single_session` (an implicit one-session
+Task without a handover or takeover) and `multi_session_relay`. Each workload
+reports tasks, sessions, sessions with client usage, integer `avg_rev_tenths`,
+claims, constraints, evidence calls and response bytes correlated by direct Task
+id or by a session belonging to that Task, and numeric sums of optional
+client-reported token/cost usage. `calls_p50`/`calls_p90` and
+`delivered_bytes_p50`/`delivered_bytes_p90` are nearest-rank percentiles of the
+per-Task call and response-byte totals in that bucket (zero for an empty bucket).
+
+`avoidable_calls` counts retained evidence patterns: `duplicate_context_reads`
+for consecutive same-HEAD `context.get` calls by one client/session without an
+intervening session/memory/preference call, plus a `context.get` immediately
+followed by a `session.start` that also delivered rules;
+`update_before_close` for a session's `session.update` immediately before its
+`session.close`; and `retry_after_error` for a non-`ok` call immediately followed
+by the same client/session's call with the same method (or kind on older entries
+without methods). `coverage` reports `total_sessions`,
+`sessions_with_client_usage`, `sessions_linked_to_task`, `total_events`,
+`events_with_response_bytes` and `events_with_request_bytes`. Missing optional
+telemetry is therefore distinguishable from zero. Model names, usage-provenance
+labels and session content are not included. `precept stats --project NAME
+[--since-hours N] [--json]` calls this method; without `--json` it prints concise
+workload and per-client summaries with request/delivered KB, percentiles,
+avoidable calls and full/omitted rule counts. Its Coverage line names usage and
+byte coverage; overall and per-workload client usage displays `unknown` when no
+sessions reported usage instead of displaying zero tokens.
 
 `precept-mcp` writes one sanitized line per failure to stderr (refused arguments,
 calls before initialization, daemon errors by code), which MCP clients show in
