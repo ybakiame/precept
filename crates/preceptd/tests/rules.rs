@@ -80,7 +80,7 @@ fn context(f: &Fixture, selector: Value) -> Vec<Value> {
 fn values(prefs: &[Value]) -> Vec<String> {
     prefs
         .iter()
-        .map(|p| p["value"].as_str().unwrap().to_owned())
+        .filter_map(|p| p["value"].as_str().map(str::to_owned))
         .collect()
 }
 
@@ -136,8 +136,13 @@ fn applies_to_priority_and_the_switch_shape_what_agents_receive() {
     assert_eq!(fmt["applies_to"]["languages"], json!(["rust"]));
     assert_eq!(all[1]["priority"], 10);
     assert_eq!(all[1]["enforcement"], "verify");
-    // A definite mismatch drops the rule; a match keeps it.
-    assert_eq!(values(&context(&f, json!({"language":"python"}))), ["high"]);
+    // A definite mismatch omits the rule body (compact index); a match keeps it.
+    let py = context(&f, json!({"language":"python"}));
+    assert_eq!(values(&py), ["high"]);
+    assert!(
+        py.iter()
+            .any(|p| p["key"] == "fmt" && p["body_omitted"] == true && p.get("value").is_none())
+    );
     assert_eq!(
         values(&context(&f, json!({"language":"rust"})))[0],
         "rustfmt"

@@ -17,6 +17,17 @@ pub struct SelectorQuery {
     pub task_tags: Option<Vec<String>>,
 }
 impl SelectorQuery {
+    pub fn is_empty(&self) -> bool {
+        self.agent_id.is_none()
+            && self.path.is_none()
+            && self.language.is_none()
+            && self.task_tags.is_none()
+    }
+
+    pub fn has_cost_selector(&self) -> bool {
+        self.path.is_some() || self.language.is_some() || self.task_tags.is_some()
+    }
+
     pub(super) fn input(&self, project: &str, rules: Vec<typed::Rule>) -> typed::ResolutionInputV1 {
         typed::ResolutionInputV1 {
             schema_version: 1,

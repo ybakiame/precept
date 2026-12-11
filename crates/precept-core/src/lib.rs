@@ -159,6 +159,81 @@ pub const WARNINGS: [&str; 3] = [
     "This context does not authorize filesystem edits or external actions.",
 ];
 
+fn preference_json(p: Preference) -> Value {
+    let mut value = json!({
+        "id":p.id,"key":p.key,"value":p.value,"scope":p.scope,"status":p.status,"tags":p.tags
+    });
+    if !p.rule.applies_to.is_empty() {
+        value["applies_to"] = json!(p.rule.applies_to);
+    }
+    if p.rule.priority != 0 {
+        value["priority"] = json!(p.rule.priority);
+    }
+    if p.rule.enforcement != operator::Enforcement::Advisory {
+        value["enforcement"] = json!(p.rule.enforcement);
+    }
+    value
+}
+
+fn compact_preference(p: Preference) -> Value {
+    json!({
+        "id": p.id,
+        "key": p.key,
+        "scope": p.scope,
+        "enforcement": p.rule.enforcement,
+        "tags": p.tags,
+        "applies_to": p.rule.applies_to,
+        "body_omitted": true,
+    })
+}
+
+fn compact_rule(rule: &Value) -> Value {
+    json!({
+        "id": rule.get("id").cloned().unwrap_or(Value::Null),
+        "key": rule.get("key").cloned().unwrap_or(Value::Null),
+        "scope": rule.get("scope").cloned().unwrap_or(json!("project")),
+        "enforcement": rule.get("enforcement").cloned().unwrap_or(json!("advisory")),
+        "tags": rule.get("tags").cloned().unwrap_or(json!([])),
+        "applies_to": rule.get("applies_to").cloned().unwrap_or(json!({})),
+        "body_omitted": true,
+    })
+}
+
+fn merge_rule_index(scoped: Vec<Value>, full: Vec<Value>) -> Vec<Value> {
+    let mut scoped: std::collections::BTreeMap<String, Value> = scoped
+        .into_iter()
+        .filter_map(|rule| {
+            let id = rule.get("id")?.as_str()?.to_owned();
+            Some((id, rule))
+        })
+        .collect();
+    let mut merged = Vec::with_capacity(full.len());
+    for rule in full {
+        let id = rule.get("id").and_then(Value::as_str).unwrap_or_default();
+        merged.push(scoped.remove(id).unwrap_or_else(|| compact_rule(&rule)));
+    }
+    merged.extend(scoped.into_values());
+    merged
+}
+
+fn merge_preference_index(scoped: Vec<Preference>, full: Vec<Preference>) -> Vec<Value> {
+    let mut scoped: std::collections::BTreeMap<u64, Value> = scoped
+        .into_iter()
+        .map(|preference| (preference.id, preference_json(preference)))
+        .collect();
+    let mut merged = Vec::with_capacity(full.len());
+    for preference in full {
+        let id = preference.id;
+        merged.push(
+            scoped
+                .remove(&id)
+                .unwrap_or_else(|| compact_preference(preference)),
+        );
+    }
+    merged.extend(scoped.into_values());
+    merged
+}
+
 /// Immutable project binding. Every lookup revalidates the registry and record scope.
 /// Trustworthy adapters are required; this is not a hostile same-user sandbox.
 pub struct ContextResolver<'a> {
@@ -243,35 +318,62 @@ impl<'a> ContextResolver<'a> {
         include_documents: bool,
         selector: &contracts::SelectorQuery,
     ) -> Result<PreparedContext> {
+        self.prepare_context_compact(include_documents, selector, false)
+    }
+
+    pub fn prepare_context_compact(
+        &self,
+        include_documents: bool,
+        selector: &contracts::SelectorQuery,
+        compact: bool,
+    ) -> Result<PreparedContext> {
         selector.validate()?;
         let project = self.bound_project()?;
         let snapshot = self.snapshot(&project);
+        let preferences = self.preferences.preferences(&self.project)?;
         let projection = contracts::project(
             &self.project,
-            self.preferences.preferences(&self.project)?,
+            preferences.clone(),
             &snapshot,
             selector,
             &self.builtins,
         )?;
-        let preferences: Vec<_> = projection
-            .preferences
-            .into_iter()
-            .map(|p| {
-                let mut v = json!({
-                    "id":p.id,"key":p.key,"value":p.value,"scope":p.scope,"status":p.status,"tags":p.tags
-                });
-                if !p.rule.applies_to.is_empty() {
-                    v["applies_to"] = json!(p.rule.applies_to);
-                }
-                if p.rule.priority != 0 {
-                    v["priority"] = json!(p.rule.priority);
-                }
-                if p.rule.enforcement != operator::Enforcement::Advisory {
-                    v["enforcement"] = json!(p.rule.enforcement);
-                }
-                v
+        let compact = compact || selector.has_cost_selector();
+        let full = compact
+            .then(|| {
+                contracts::project(
+                    &self.project,
+                    preferences,
+                    &snapshot,
+                    &contracts::SelectorQuery::default(),
+                    &self.builtins,
+                )
             })
-            .collect();
+            .transpose()?;
+        let preferences = match &full {
+            Some(full) => {
+                merge_preference_index(projection.preferences.clone(), full.preferences.clone())
+            }
+            None => projection
+                .preferences
+                .iter()
+                .cloned()
+                .map(preference_json)
+                .collect(),
+        };
+        let repository_rules = match &full {
+            Some(full) => merge_rule_index(
+                projection.repository_rules.clone(),
+                full.repository_rules.clone(),
+            ),
+            None => projection.repository_rules.clone(),
+        };
+        let builtin_rules = match &full {
+            Some(full) => {
+                merge_rule_index(projection.builtin_rules.clone(), full.builtin_rules.clone())
+            }
+            None => projection.builtin_rules.clone(),
+        };
         let mut repository = serde_json::to_value(self.worktree.inspect(&project, false)?)
             .map_err(|_| Error::InvalidRecord)?;
         repository
@@ -283,8 +385,8 @@ impl<'a> ContextResolver<'a> {
             response: json!({"project":self.project,"authority":AUTHORITY,"preferences":preferences,
             "documents":self.documents.metadata(&project, include_documents)?,
             "repository":repository,"warnings":WARNINGS,
-            "contract_resolution":projection.contract_resolution,"repository_rules":projection.repository_rules,
-            "builtin_rules":projection.builtin_rules,
+            "contract_resolution":projection.contract_resolution,"repository_rules":repository_rules,
+            "builtin_rules":builtin_rules,
             "pending_rules":projection.pending_rules}),
         })
     }

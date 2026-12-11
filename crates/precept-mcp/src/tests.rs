@@ -26,10 +26,12 @@ fn initialize_instructions_cover_current_writes_within_a_static_byte_budget() {
         INSTRUCTIONS.len()
     );
     for required in [
-        "normally stays suggested",
-        "agent-maintained advisory rules",
+        "start_session(goal, items, include_context: true, selector: ...)",
+        "do not also call get_effective_context for startup",
+        "get_effective_context(selector: ...) directly",
+        "body_omitted index entries",
+        "ack_constraint (reported, never verified)",
         "close_session operations",
-        "instead of a separate update_work_state call",
     ] {
         assert!(INSTRUCTIONS.contains(required), "missing {required:?}");
     }

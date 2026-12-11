@@ -65,7 +65,8 @@ fn operation_schema() -> Value {
         {"type":"object","properties":{"op":{"const":"decide"},"decision":decision_schema()},"required":["op","decision"],"additionalProperties":false},
         {"type":"object","properties":{"op":{"const":"land"},"id":id,"files":{"type":"array","maxItems":8,"items":{"type":"string","minLength":1,"maxLength":200},"description":"Repository-relative contract files it landed in, added to the ones the decision named; at least one in total"}},"required":["op","id"],"additionalProperties":false},
         {"type":"object","properties":{"op":{"const":"constrain"},"text":{"type":"string","minLength":1,"maxLength":200}},"required":["op","text"],"additionalProperties":false},
-        {"type":"object","properties":{"op":{"const":"unconstrain"},"text":{"type":"string","minLength":1,"maxLength":200}},"required":["op","text"],"additionalProperties":false}
+        {"type":"object","properties":{"op":{"const":"unconstrain"},"text":{"type":"string","minLength":1,"maxLength":200}},"required":["op","text"],"additionalProperties":false},
+        {"type":"object","properties":{"op":{"const":"ack_constraint"},"text":{"type":"string","minLength":1,"maxLength":200}},"required":["op","text"],"additionalProperties":false}
     ]})
 }
 
@@ -77,9 +78,12 @@ pub(super) fn tools() -> [Value; 4] {
     let write_annotations = crate::protocol::annotations(false, true, false);
     let read_annotations = crate::protocol::annotations(true, false, true);
     [
-        json!({"name":"start_session","description":"Open or resume a session before multi-step work. Reuse an open session for this conversation_id. To pick up a handover, use resume_session_id and expected_rev. At the cap or after compaction, use continues_session and expected_rev to carry open items, constraints and active decisions to a new session. Include existing constraints at start and record new ones immediately with update_work_state. Reply includes full state. Recall relevant_notes before relying on them.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
-            "goal":{"type":"string","minLength":1,"maxLength":500,"description":"Required unless continues_session is supplied (defaults to the continued session's goal)"},
+        json!({"name":"start_session","description":"Start multi-step work and, with include_context true, receive its scoped context in this same reply. Reuse an open session for this conversation_id. Use task_id to join an open Task, resume_session_id for a handover, or continues_session after compaction or at the cap. Record new constraints immediately with update_work_state. Recall relevant_notes before relying on them.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
+            "goal":{"type":"string","minLength":1,"maxLength":500,"description":"Required unless continues_session or task_id is supplied (defaults to the continued Task's goal)"},
             "conversation_id":{"type":"string","maxLength":128},
+            "task_id":{"type":"string","minLength":8,"maxLength":8,"description":"Id of an existing open Task to join"},
+            "include_context":{"type":"boolean","default":false,"description":"Return the scoped applicable context slice in this reply"},
+            "selector":{"type":"object","properties":{"agent_id":{"type":"string"},"path":{"type":"string"},"language":{"type":"string"},"task_tags":{"type":"array","items":{"type":"string"},"maxItems":64}},"additionalProperties":false},
             "resume_session_id":{"type":"string","maxLength":32,"description":"Id of an open or waiting handover to resume (requires expected_rev); conversation_id also rebinds it to that conversation"},
             "continues_session":{"type":"string","maxLength":32,"description":"Id of an open or handed-over session to continue into a new session (requires expected_rev)"},
             "expected_rev":{"type":"integer","minimum":0,"description":"Required when resume_session_id or continues_session is supplied"},
@@ -303,7 +307,7 @@ fn operation(value: &Value, field: &str) -> Result<(), String> {
         "claim" => &["op", "claim"],
         "decide" => &["op", "decision"],
         "land" => &["op", "id", "files"],
-        "constrain" | "unconstrain" => &["op", "text"],
+        "constrain" | "unconstrain" | "ack_constraint" => &["op", "text"],
         _ => return Err(format!("{field}.op is invalid")),
     };
     if object.keys().any(|key| !allowed.contains(&key.as_str())) {
@@ -337,7 +341,7 @@ fn operation(value: &Value, field: &str) -> Result<(), String> {
             string(file, 200, &format!("{field}.files[{index}]"))?;
         }
     }
-    if op == "constrain" || op == "unconstrain" {
+    if op == "constrain" || op == "unconstrain" || op == "ack_constraint" {
         return string(
             object.get("text").unwrap_or(&Value::Null),
             200,
@@ -409,6 +413,9 @@ pub(super) fn request(
             "conversation_id",
             "resume_session_id",
             "continues_session",
+            "task_id",
+            "include_context",
+            "selector",
             "expected_rev",
             "items",
             "constraints",
@@ -434,6 +441,7 @@ pub(super) fn request(
         ("conversation_id", 128),
         ("resume_session_id", 32),
         ("continues_session", 32),
+        ("task_id", 8),
         ("session_id", 32),
         ("summary", 1000),
     ] {
@@ -445,6 +453,21 @@ pub(super) fn request(
         && value.as_u64().is_none()
     {
         return Err("expected_rev must be a non-negative integer".into());
+    }
+    if let Some(value) = args.get("include_context")
+        && !value.is_boolean()
+    {
+        return Err("include_context must be boolean".into());
+    }
+    if let Some(selector) = args.get("selector") {
+        if args.get("include_context").and_then(Value::as_bool) != Some(true) {
+            return Err("selector requires include_context: true".into());
+        }
+        if !serde_json::from_value::<precept_core::contracts::SelectorQuery>(selector.clone())
+            .is_ok_and(|query| query.validate().is_ok())
+        {
+            return Err("selector is invalid".into());
+        }
     }
     if let Some(value) = args.get("items") {
         items(value, "items")?;
@@ -495,8 +518,13 @@ pub(super) fn request(
             if args.contains_key("resume_session_id") && args.contains_key("continues_session") {
                 return Err("cannot specify both resume_session_id and continues_session".into());
             }
-            if !args.contains_key("goal") && !args.contains_key("continues_session") {
-                return Err("goal is required unless continues_session is supplied".into());
+            if !args.contains_key("goal")
+                && !args.contains_key("continues_session")
+                && !args.contains_key("task_id")
+            {
+                return Err(
+                    "goal is required unless continues_session or task_id is supplied".into(),
+                );
             }
             if args.contains_key("resume_session_id") && !args.contains_key("expected_rev") {
                 return Err("expected_rev is required with resume_session_id".into());
@@ -774,5 +802,40 @@ mod tests {
             bad["content"][0]["text"],
             "Invalid work state at operations[0].id: item not found."
         );
+    }
+}
+
+#[cfg(test)]
+mod task_continuity_tests {
+    use super::*;
+
+    #[test]
+    fn task_startup_and_constraint_acknowledgement_pass_through() {
+        let start = serde_json::from_value(json!({
+            "task_id":"01234567",
+            "include_context":true,
+            "selector":{"path":"src/lib.rs","task_tags":["relay"]}
+        }))
+        .unwrap();
+        let (method, params) = request("start_session", &start).unwrap();
+        assert_eq!(method, "session.start");
+        assert_eq!(params["task_id"], "01234567");
+        assert_eq!(params["include_context"], true);
+        assert_eq!(params["selector"]["path"], "src/lib.rs");
+
+        let update = serde_json::from_value(json!({
+            "session_id":"0123456789abcdef","expected_rev":2,
+            "operations":[{"op":"ack_constraint","text":"do not push"}]
+        }))
+        .unwrap();
+        let (_, params) = request("update_work_state", &update).unwrap();
+        assert_eq!(params["operations"][0]["op"], "ack_constraint");
+        assert!(request("close_session", &update).is_ok());
+
+        let invalid = serde_json::from_value(json!({
+            "goal":"Missing context flag","selector":{"language":"rust"}
+        }))
+        .unwrap();
+        assert!(request("start_session", &invalid).is_err());
     }
 }

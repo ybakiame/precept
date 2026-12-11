@@ -592,8 +592,9 @@ fn real_selectors_unknown_match_nonmatch_and_malformed_never_change_authority() 
         assert_eq!(ipc, bridged);
         assert_safe(&ipc);
         if args["selector"]["path"] == "Src/lib.rs" {
-            // A definite mismatch: the rule does not apply.
-            assert_eq!(ipc["repository_rules"], json!([]));
+            // A definite mismatch keeps a compact pointer, not the rule body.
+            assert_eq!(ipc["repository_rules"][0]["body_omitted"], true);
+            assert!(ipc["repository_rules"][0].get("text").is_none());
             assert_eq!(ipc["preferences"][0]["value"], "personal");
         } else {
             // Matching, or a dimension the request leaves open.

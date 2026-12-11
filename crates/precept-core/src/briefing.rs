@@ -14,6 +14,7 @@ pub const MEMORY_BYTES: usize = 3 * 1024;
 const MAX_VALUE: usize = 1200;
 /// The longest rule title shown in an index entry before it is marked cut.
 const MAX_RULE_TITLE: usize = 48;
+const MAX_TASK_CONSTRAINTS_BYTES: usize = 3 * 1024;
 
 fn cut(s: &str, max: usize) -> (&str, bool) {
     if s.len() <= max {
@@ -97,6 +98,63 @@ fn when(ms: u64) -> String {
         (ms / 3_600_000) % 24,
         (ms / 60_000) % 60
     )
+}
+
+/// Standing constraints of active Tasks, ahead of general rules and preferences.
+fn task_constraints(context: &Value) -> String {
+    let mut out = String::new();
+    for task in context
+        .get("tasks")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let constraints = task
+            .get("constraints")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>();
+        if constraints.is_empty() {
+            continue;
+        }
+        if out.is_empty() {
+            out.push_str(
+                "\n## Active Task constraints\n\nTask-level coordination records carried across sessions. Acknowledged means reported by an agent, not independently verified.\n",
+            );
+        }
+        out.push_str(&format!(
+            "\n- **{}** (Task `{}`)\n",
+            one_line(task.get("goal").and_then(Value::as_str).unwrap_or(""), 200),
+            one_line(task.get("id").and_then(Value::as_str).unwrap_or("?"), 8)
+        ));
+        for constraint in constraints {
+            let state = constraint
+                .get("state")
+                .and_then(Value::as_str)
+                .unwrap_or("recorded");
+            let level = constraint
+                .get("level")
+                .and_then(Value::as_str)
+                .unwrap_or("reported");
+            out.push_str(&format!(
+                "  - {}: {} ({})\n",
+                one_line(state, 32),
+                one_line(
+                    constraint.get("text").and_then(Value::as_str).unwrap_or(""),
+                    200
+                ),
+                one_line(level, 16)
+            ));
+            if out.len() >= MAX_TASK_CONSTRAINTS_BYTES {
+                out.push_str(
+                    "  - _Task constraint list cut; read the current context for the rest._\n",
+                );
+                return out;
+            }
+        }
+    }
+    out
 }
 
 /// The project's work sessions (agents' own notes, not rules): where the
@@ -516,6 +574,7 @@ pub fn render(project: &str, context: &Value, moment: Moment) -> String {
              `get_effective_context` to re-read their full text before continuing.\n\n",
         );
     }
+    out.push_str(&task_constraints(context));
     out.push_str(
         "Confirmed by the developer through Precept. Current repository files and \
          contracts outrank these preferences; if they disagree, say so instead of \
@@ -873,5 +932,30 @@ mod tests {
         ));
         assert!(!b.contains("PRIVATE-BUILTIN-BODY"));
         assert!(!render("alpha", &json!({}), Moment::Start).contains("Work in progress"));
+    }
+}
+
+#[cfg(test)]
+mod task_constraint_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn active_task_constraints_render_before_general_preferences() {
+        let context = json!({
+            "tasks":[{
+                "id":"01234567","goal":"Relay","status":"open",
+                "constraints":[{
+                    "text":"do not push","state":"acknowledged","level":"reported"
+                }]
+            }],
+            "preferences":[{"key":"style","scope":"global","tags":[],"value":"Short."}]
+        });
+        let rendered = render("alpha", &context, Moment::Start);
+        let constraints = rendered.find("## Active Task constraints").unwrap();
+        let preferences = rendered.find("## Preferences").unwrap();
+        assert!(constraints < preferences);
+        assert!(rendered.contains("acknowledged: do not push (reported)"));
+        assert!(!rendered.contains("acknowledged: do not push (verified)"));
     }
 }

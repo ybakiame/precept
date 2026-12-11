@@ -234,7 +234,7 @@ impl Bridge {
     fn value(response: &Value) -> Value {
         assert_ne!(
             response["result"]["isError"], true,
-            "expected successful read"
+            "expected successful read: {response}"
         );
         serde_json::from_str(
             response["result"]["content"][0]["text"]

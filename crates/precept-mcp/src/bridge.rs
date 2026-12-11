@@ -102,16 +102,22 @@ impl Bridge {
             Some("get_effective_context") => {
                 if args
                     .keys()
-                    .any(|k| k != "include_documents" && k != "selector")
+                    .any(|k| !["include_documents", "compact", "selector"].contains(&k.as_str()))
                     || !args
                         .get("include_documents")
                         .unwrap_or(&Value::Bool(false))
                         .is_boolean()
+                    || !args
+                        .get("compact")
+                        .unwrap_or(&Value::Bool(false))
+                        .is_boolean()
                 {
                     diagnose("get_effective_context refused: invalid arguments");
-                    return Err(Ok(tool_error("include_documents must be boolean")));
+                    return Err(Ok(tool_error(
+                        "include_documents and compact must be boolean",
+                    )));
                 }
-                let mut params = json!({"include_documents":args.get("include_documents").unwrap_or(&Value::Bool(false))});
+                let mut params = json!({"include_documents":args.get("include_documents").unwrap_or(&Value::Bool(false)),"compact":args.get("compact").unwrap_or(&Value::Bool(false))});
                 if let Some(selector) = args.get("selector") {
                     let valid = serde_json::from_value::<precept_core::contracts::SelectorQuery>(
                         selector.clone(),
