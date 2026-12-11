@@ -220,9 +220,16 @@ separate design with its own threat model.
   daemon-enforced hard upper bounds and configurable only through the
   authenticated Operator capability (`settings.session_caps`), never by agents or
   MCP tools; lowering a cap keeps existing sessions readable while refusing new
-  additions past the lower cap. Format 1
-  coordination lists normalize into item states on read; Profile data is never
-  migrated. Sessions are read back by the project's agents as context, never as
+  additions past the lower cap. `max_sessions` also bounds active open Tasks and
+  hot sessions. When every active Task slot is occupied, a fresh start is refused
+  explicitly; routine retention never evicts an open Task or its sessions.
+  Completed and abandoned Tasks compact into at most 100 `archived_tasks` summaries,
+  oldest close first, and the serialized format 3 session file has a hard 4 MiB
+  ceiling. Format 2 upgrades atomically to format 3 after complete in-memory
+  validation, preserving a non-overwritten owner-only `.v2.bak` sibling; a failure
+  before atomic rename leaves the original untouched. Other formats, including the
+  retired format 1 reader, are not accepted. Profile data is never migrated by this
+  path and Profile export does not back up Tasks or sessions. Sessions are read back by the project's agents as context, never as
   rules, and grant nothing. Validation errors name the field and reason.
   Work-state transition errors may also name stored item ids and states.
   Continuation uses the predecessor's revision and persists both session
@@ -232,7 +239,12 @@ separate design with its own threat model.
   when unfinished items remain and done otherwise, records operator, time and
   reason, and preserves every item, claim and decision; agent capabilities are
   refused and continued sessions cannot be abandoned. Evidence records the error
-  code alone.
+  code alone. A Task `external_ref` is only an opaque bounded runtime reference
+  (`acp`, `herdr` or `other` plus an id); Precept never mirrors runtime chat
+  history or raw transcripts into it. Task constraint acknowledgement is an
+  agent-reported state transition inside an existing work-state or close batch:
+  `acknowledged` remains level `reported`, never `verified`, and only independent
+  evidence may support `supported_by_evidence`.
 - Project memory follows the same boundary: agents' notes written only where
   the operator allows agent writes, bounded, kept in `memory-<project>.json`
   (0600) in the daemon's private state, never in the Profile or the repository,

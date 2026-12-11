@@ -119,13 +119,29 @@ or move existing data automatically.
 | Built-in rule activation | Daemon-private `projects.json` | Operator `builtins.defaults` and `project.builtins` set personal defaults and project overrides |
 | Personal sync identity, trust, clocks, tombstones and apply recovery | Daemon-private per-Profile sidecar (`personal-sync-<profile_id>.json`, format 1) | Explicit operator pairing/trust/export; preference changes go through the daemon-owned writer |
 | Project contracts | Repository-owned AGENTS/docs and reviewed engineering configuration | Bounded live reads; no automatic prose interpretation or file creation |
-| Work sessions | Daemon-private state (`sessions-<project>.json`, format 2) | Agent `session.*` with flat structured items, single-item operations and required CAS; open, handover (waiting for pickup) and closed, with explicit takeover and session continuation (`continues_session` carrying open items as `continues` links, constraints and up to the configured active-decision cap (default 24) of recent active decisions as `carried`, outside the new session's cap, with mutual links); compact update replies (`rev`, changes, warnings); superseded decisions and decisions landed in their contract files stay readable without counting toward the active cap; claims keep the latest per check with `runs`; agents' claims and reported developer decisions stay reported and daemon-stamped, while observed, enforced and verified levels are attached by the daemon at close; open sessions idle for more than 24 hours are stale only as a label, never continued ones, and operator-only `sessions.abandon` closes them as handover when unfinished items remain or done otherwise, recording operator, time, revision and reason while keeping every item, claim and decision readable; operator `sessions.delete` and `assess.get`; format 1 coordination lists normalize on read |
+| Tasks and work sessions | Daemon-private state (`sessions-<project>.json`, format 3) | A project-scoped `Task` outlives its sessions and owns standing constraints with `recorded`, agent-`acknowledged` or `supported_by_evidence` states, timestamps and provenance; every session names its `task_id`. A fresh `start_session` creates an implicit open Task, continuation or `task_id` attaches to the existing Task, handover keeps it open, the last done session completes an implicit Task, and operator abandonment abandons an implicit Task with its only open session. Completed and abandoned Tasks compact into bounded `archived_tasks` summaries; active Tasks and their sessions are never routinely evicted. Sessions retain flat structured items, single-item operations and required CAS; open, handover (waiting for pickup) and closed, with explicit takeover and continuation (`continues_session` carrying open items as `continues` links, constraints and recent active decisions as `carried`); compact update replies (`rev`, changes, warnings); claims and decisions stay reported and daemon-stamped, while observed, enforced and verified levels are attached at close; stale-session operator abandonment, `sessions.delete` and `assess.get` remain available |
 | Project memory (environment, cautions, lessons, attempts) | Daemon-private state (`memory-<project>.json`); agents' notes, unreviewed, below rules and code | Agent `memory.*` where the operator allows agent writes, with `mine`/`since_ms`/`upkeep` recall filters, a 14-day recoverable agent `forget`, and a read-only `memory.index` for correction hooks; operator `memories.*` edits, restores, pins, deletes, clears and manages recently forgotten notes (`memories.forgotten.*`); confirmed environment notes move in by one operator write |
 | Project registration | User-local Profile plus daemon-private project state | Operator `project.add` / `project.remove` after checking one chosen path; `project.register` records a listed project in a newly selected Profile at its pinned root, or moves a record that Profile kept at a project's old root (listed `moved`); `project.relocate` moves a listed project to another checked root, keeping its name and everything scoped to it; the operator's display name (`project.label`) is daemon-private presentation, never an identity |
 | Suggestions and reviews | User-local SQLite proposal/review records | Approval binds exact content, revision and scope; repository changes still need repository review |
 | Effective context | Derived from current sources and review state | Any cache requires source versions and invalidation; never outranks sources |
 | Session constraints and claims | Historical local records | Frozen references/content versions describe history, not live policy or execution authority |
 | Provenance/evidence | Minimal local records with reporter/observer/verifier attribution | No raw transcript or credential store; export requires explicit selection |
+
+Tasks and sessions are not Profile records. Profile export does not back them up.
+On the first load or write of a format 2 session file, the daemon parses and
+validates the complete file in memory, follows `continues_session` / `continued_by`
+links to group each chain into one Task (using the root goal, union of constraints
+and latest acknowledgement state), and gives every unlinked session an implicit
+Task. It then creates a non-overwriting owner-only `sessions-<project>.v2.bak`
+sibling (adding a timestamp when needed), writes and fsyncs format 3 to a sibling
+temporary file, and atomically renames it over the original. A parse, validation,
+backup or pre-rename write failure leaves the original format 2 file untouched;
+temporary files are removed. Format 1 and all other session formats are refused.
+
+The daemon bounds active Tasks by `max_sessions`, hot sessions by `max_sessions`,
+archived Task summaries by 100 and the serialized file by 4 MiB. It compacts only
+completed or abandoned Tasks during routine retention, never silently evicting an
+open Task or one of its sessions.
 
 The daemon's private state contains the registered project set and its Profile
 (`profile.sqlite3`). Each project entry stores its canonical root and persistent filesystem

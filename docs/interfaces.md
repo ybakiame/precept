@@ -214,7 +214,13 @@ repository contract.
 Effective context keeps a confirmed, enabled rule unless the request's selector
 definitely mismatches its `applies_to` (a dimension the request does not name
 keeps it); each projected preference carries `applies_to`, `priority` and
-`enforcement` when they are not the defaults. The session-start briefing is
+`enforcement` when they are not the defaults. With an empty selector and without
+`compact`, output remains the full backward-compatible projection. With a non-empty
+`path`, `language` or `task_tags` selector (or `compact: true`), matching rules and
+unconditional standing constraints keep their full `value`; non-matching general
+rules become compact index entries carrying `id`, `key`, `scope`, `enforcement`,
+`tags`, `applies_to` and `body_omitted: true`, readable on demand through
+`explain_rule`. The session-start briefing is
 index-first for repository rules: within its 12 KiB budget it lists every
 applicable rule with its key, title, enforcement, check state and an explicit
 full-text pointer. Rule bodies are omitted from the briefing and remain available
@@ -743,9 +749,9 @@ each rule worded as `context.explain` words it but without its `value`, plus
 2000 rules). It is read-only and operator-only; an agent credential gets
 `Unsupported`, and any other field is `InvalidRequest`.
 
-Work sessions: `start_session {goal?, conversation_id?, resume_session_id?,
-continues_session?, expected_rev?, items?, constraints?}`, `update_work_state
-{session_id, expected_rev, goal?, operations?}`, `close_session {session_id,
+Work sessions: `start_session {goal?, conversation_id?, task_id?, resume_session_id?,
+continues_session?, expected_rev?, items?, constraints?, include_context?, selector?}`,
+`update_work_state {session_id, expected_rev, goal?, operations?}`, `close_session {session_id,
 expected_rev, outcome?, summary?, claims?, operations?, carry_open_items?}` and `get_work_session {session_id}`
 call agent `session.start` / `session.update` / `session.close` / `session.get`.
 They are accepted only where the operator allows the project's agents to write
@@ -767,7 +773,23 @@ superseded and landed ones stay readable in the old session), and sets mutual `c
 `continued_by` pointers on the two sessions. Carried decisions stay active and
 can be superseded but do not count toward the new session's active cap. A stale `expected_rev` returns `Conflict`.
 An already-continued session stays readable and cannot be resumed or continued
-again. Each
+again. A fresh start without `task_id`, `resume_session_id` or `continues_session` creates
+an implicit open Task with the session goal and initial constraints, attaches the
+session to it and returns its `task_id`. `task_id` attaches a new session to an
+existing open Task; continuation and in-place resume stay on the owning Task and
+surface its constraints first. Closing the only remaining open session of an
+implicit Task as `done` completes that Task in the same write; `handover` keeps it
+open. Operator stale-session abandonment abandons an implicit Task when the closed
+session was its only open session. Tasks are coordination records, not dispatcher
+objects: 0.8.0 has no task creation, delegation or task lookup tool.
+
+`include_context: true` adds the scoped applicable context slice to the start reply:
+matching full rule bodies, compact indices for other rules, active Task constraints
+and the memory index. Its optional `selector` has the same meaning as on
+`get_effective_context`. This is the single-call startup path for multi-step work;
+read-only work without a session calls `get_effective_context(selector)` directly.
+
+Each
 start replies with `relevant_notes`, up to
 three `{id, kind, title}` entries matched against the goal and item text using
 lowercase ASCII words and overlapping CJK character pairs. Matching titles
@@ -797,7 +819,11 @@ requires a reason; other states reject one.
 `update_work_state` and optional `close_session` `operations` apply ordered single-item operations atomically instead of
 replacing whole lists: `add {item}`, `update {id, text?, kind?, depends_on?,
 owner?, blocked_reason?}`, `start {id}`, `complete {id}`, `defer {id}`,
-`block {id, reason}`, `reopen {id}` and `remove {id}`. Repeating a transition
+`block {id, reason}`, `reopen {id}`, `remove {id}` and `ack_constraint {text}`.
+`ack_constraint` records the calling agent and time on the matching Task constraint,
+is idempotent once acknowledged, and never promotes it beyond agent-reported
+`acknowledged`; `constrain {text}` also acknowledges an identical existing Task
+constraint. Neither operation asserts independent verification. Repeating a transition
 when the item is already in the requested state is an idempotent no-op with a
 change note and warning: this covers `complete` on done, `start` on doing,
 `defer` on deferred, `reopen` on todo, and `block` on blocked with the same
@@ -851,11 +877,19 @@ closed or handed-over session takes no updates (`InvalidTransition`). The
 MCP error explains how to resume a handed-over session or start a new one.
 An unknown id is
 `NotFound`. The daemon-private
-`sessions-<project>.json` store uses format 2; format 1 coordination lists are
-normalized into states on read, with duplicate cross-list ids renamed
-deterministically, invalid legacy started dependencies deferred, duplicate
-dependency entries removed, missing legacy references dropped and cycle-closing
-edges removed deterministically. This is not a Profile schema migration.
+`sessions-<project>.json` store uses format 3 with `tasks`, `sessions` and
+`archived_tasks`. A format 2 file is completely parsed and validated in memory,
+then upgraded once: continuation chains become one Task each, unlinked sessions
+become implicit Tasks, a non-overwritten owner-only `.v2.bak` sibling is created,
+and fsynced format 3 output atomically replaces the original. Any failure before
+rename leaves the original format 2 untouched. Format 1 and other formats are
+refused. Active open Tasks are capped by `max_sessions`; a fresh Task/Session is
+refused when all active slots are occupied. Hot sessions are also capped by
+`max_sessions`, with closed or continued sessions evicted oldest-first and their
+completed or abandoned Tasks compacted into `archived_tasks` (at most 100, oldest
+`closed_ms` dropped first). Active open Tasks and their sessions are never silently
+evicted. The serialized file is capped at 4 MiB. This is not a Profile schema
+migration, and Profile export does not back up Tasks or sessions.
 
 **Handover, constraints and claims.** A conversation works in one session at a
 time; a session spans conversations and clients only by explicit takeover.
@@ -931,7 +965,9 @@ waiting for pickup. Each listed work session adds `levels`: reported counts by
 status, `historical` when a claim was made on another commit than HEAD, the
 verified rule count and passes at close, and enforced denials. The briefing
 renders both: one instruction to start, keep or take over a session, and each
-session's constraints and levels named separately.
+session's constraints and levels named separately. When an open or handover Task
+exists, its standing constraints render first, above general rules and preferences;
+acknowledged constraints remain agent-reported, not verified.
 
 Operator `assess.get {project}` aggregates, read-only: the evidence chain's
 integrity, `coverage` (MCP connections started and sessions kept), and per
@@ -1074,9 +1110,11 @@ change its own configuration only with the developer's approval, to use hooks
 only where its harness documents Claude Code's hook format, and otherwise to
 connect MCP only. Precept does not report or manage such connections.
 
-`initialize` returns `instructions` telling the agent to call
-`get_effective_context` before planning or editing and again after compaction,
-and that repository files and contracts outrank preferences.
+`initialize` returns `instructions` telling the agent to start multi-step work with
+one `start_session(include_context: true, selector: ...)` call (adding `task_id` when
+continuing a Task), to use `get_effective_context(selector: ...)` for read-only work,
+to re-read context after compaction, and that repository files and contracts outrank
+preferences.
 
 `precept-hook --vendor claude|codex|kimi|antigravity|qoder|qoder_cn|workbuddy|workbuddy_ai|codebuddy --project NAME --capability-file FILE
 [--root DIR] [--client NAME]` takes the same `--runtime-dir` and `--endpoint`
@@ -1158,10 +1196,10 @@ persists them.
 
 | Tool | Inputs | Outputs | Side effects |
 | --- | --- | --- | --- |
-| `get_effective_context` | optional boolean `include_documents`; optional `selector` object | compatible confirmed preferences, effective repository contracts, explicit resolution status, work-session summaries, memory index and opt-in allowlisted documents | Read-only |
+| `get_effective_context` | optional booleans `include_documents`, `compact`; optional `selector` object | compatible confirmed preferences, effective repository contracts, explicit resolution status, work-session summaries, memory index and opt-in allowlisted documents; scoped calls return matching full bodies and `body_omitted` indices for other rules | Read-only |
 | `explain_rule` | string `key`; optional `selector` | every rule of the key with outcome and reason | Read-only |
 | `suggest_rule` | `scope`, `key`, `value`, optional `tags`, `applies_to`, `enforcement`, `replaces` | the rule's id and status (`suggested`, or `confirmed` when the matching opt-in maintain switch is on) | A `suggested` record, or a new `confirmed` advisory rule with provenance when the matching add-only switch is enabled |
-| `start_session`, `update_work_state`, `close_session`, `get_work_session` | goal (optional with `continues_session`), structured `items` (with `continues`) and `constraints`; `resume_session_id` or `continues_session` with `expected_rev`; ordered single-item `operations` including `claim` (latest per check with `runs`), `decide` (with optional `supersedes`), `constrain` and `unconstrain`; required `expected_rev` for update/close/resume/continue; close `outcome` (`done`/`handover`), `summary`, final `claims`, optional final `operations` and handover-only `carry_open_items`; session id | `start_session`, `close_session` and `get_work_session` return full session state including `rev`, claims with `level`, `runs` and `currency`, active/superseded decisions, `continues_session`/`continued_by`, `attached`, takeovers; `update_work_state` replies compactly with only `rev`, one line per change and warnings | Daemon-private session record, where allowed; a stale `expected_rev` is `Conflict` |
+| `start_session`, `update_work_state`, `close_session`, `get_work_session` | goal (optional with `continues_session`), optional `task_id`, `include_context` and `selector`; structured `items` (with `continues`) and `constraints`; `resume_session_id` or `continues_session` with `expected_rev`; ordered single-item `operations` including `claim`, `decide`, `constrain`, `unconstrain` and `ack_constraint`; required `expected_rev` for update/close/resume/continue; close `outcome` (`done`/`handover`), `summary`, final `claims`, optional final `operations` and handover-only `carry_open_items`; session id | `start_session`, `close_session` and `get_work_session` return full session state including `task_id`, `rev`, claims with `level`, `runs` and `currency`, active/superseded decisions, `continues_session`/`continued_by`, `attached`, takeovers; requested starts also return scoped context; `update_work_state` replies compactly with only `rev`, one line per change and warnings | Daemon-private Task/session record, where allowed; a stale `expected_rev` is `Conflict` |
 | `remember`, `recall`, `reaffirm`, `dispute`, `forget` | kind, title, body and optional ids of the note replaced or attempt resolved; query/kind/`mine`/`since_ms`/`upkeep` or note id alone; note id and optional basis or reason as appropriate | the note(s), index lines, upkeep index (id + reason) or status | Daemon-private project memory, where allowed (`recall` counts recalls; fetch by id and `upkeep` do not; agent `forget` is recoverable for 14 days) |
 
 The optional `selector` contains only `agent_id`, `path`, `language`, `task_tags`.
