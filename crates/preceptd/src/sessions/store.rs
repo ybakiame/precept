@@ -1,37 +1,36 @@
 use super::model::{
-    self, Attached, Claim, ClaimStatus, Decision, IN_CONTEXT, Item, ItemState, LegacySession,
-    MAX_CANDIDATES, MAX_CHECK, MAX_DECISION_FILES, MAX_GOAL, MAX_ITEM, MAX_SUMMARY, NewClaim,
-    NewDecision, Operation, Session, Takeover, Update, invalid, required_text, valid_item_id,
+    self, ArchivedTask, Attached, Claim, ClaimStatus, ConstraintState, Decision, FileV3,
+    IN_CONTEXT, Item, ItemState, MAX_CANDIDATES, MAX_CHECK, MAX_DECISION_FILES, MAX_GOAL, MAX_ITEM,
+    MAX_SUMMARY, NewClaim, NewDecision, Operation, Session, Takeover, Task, TaskConstraint,
+    TaskStatus, Update, invalid, required_text, valid_item_id,
 };
 use crate::stamp::Stamp;
 use crate::state::StateDir;
 use precept_core::operator::SessionCaps;
-use precept_ipc::Error;
-use serde::{Deserialize, Serialize};
+use precept_ipc::{Error, transport::new_private};
+use serde::Deserialize;
+use std::io::Write;
 use std::time::{SystemTime, UNIX_EPOCH};
-use std::{collections::HashMap, sync::Mutex};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    sync::Mutex,
+};
 
 #[derive(Deserialize)]
 struct Version {
     format: u32,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FileV2 {
     format: u32,
     sessions: Vec<Session>,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct FileV1 {
-    #[serde(rename = "format")]
-    _format: u32,
-    sessions: Vec<LegacySession>,
-}
-
-const MAX_SESSION_FILE: u64 = 4 * 1024 * 1024;
+pub const MAX_ARCHIVED_TASKS: usize = 100;
+pub const MAX_SESSION_FILE: u64 = 4 * 1024 * 1024;
 
 fn continuation_texts(sessions: &[Session]) -> HashMap<String, String> {
     sessions
@@ -102,6 +101,401 @@ fn file_name(project: &str) -> String {
     format!("sessions-{project}.json")
 }
 
+fn valid_task_id(id: &str) -> bool {
+    id.len() == 8
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn unique_task_id(tasks: &[Task]) -> Result<String, Error> {
+    for _ in 0..32 {
+        let id = generated_id()?;
+        if !tasks.iter().any(|task| task.id == id) {
+            return Ok(id);
+        }
+    }
+    Err(Error::Unavailable)
+}
+
+fn validate_sessions(sessions: &mut [Session]) -> Result<(), Error> {
+    if sessions.len() > SessionCaps::MAX_SESSIONS {
+        return Err(Error::Unavailable);
+    }
+    resolve_continuation_text(sessions)?;
+    let mut ids = HashSet::new();
+    for session in sessions {
+        if session.id.is_empty()
+            || session.id.len() > 32
+            || !ids.insert(session.id.clone())
+            || !matches!(session.status.as_str(), "open" | "handover" | "closed")
+            || session.constraints.len() > SessionCaps::MAX_CONSTRAINTS
+            || session.claims.len() > SessionCaps::MAX_CLAIMS
+            || session.takeovers.len() > SessionCaps::MAX_TAKEOVERS
+            || session.decisions.len() > SessionCaps::MAX_DECISIONS * 2
+        {
+            return Err(Error::Unavailable);
+        }
+        required_text(&session.goal, MAX_GOAL, "goal").map_err(|_| Error::Unavailable)?;
+        if let Some(summary) = &session.summary {
+            model::text(summary, MAX_SUMMARY, "summary").map_err(|_| Error::Unavailable)?;
+        }
+        for (index, constraint) in session.constraints.iter().enumerate() {
+            required_text(constraint, MAX_ITEM, &format!("constraints[{index}]"))
+                .map_err(|_| Error::Unavailable)?;
+        }
+        for (index, item) in session.items.iter_mut().enumerate() {
+            if let Some(owner) = &item.owner {
+                item.owner = model::owner(owner, &format!("items[{index}].owner"))
+                    .map_err(|_| Error::Unavailable)?;
+            }
+        }
+        model::validate_items_bounded(&session.items, SessionCaps::MAX_ITEMS)
+            .map_err(|_| Error::Unavailable)?;
+    }
+    Ok(())
+}
+
+fn validate_v3(file: &mut FileV3) -> Result<(), Error> {
+    if file.format != 3
+        || file.tasks.len() > SessionCaps::MAX_SESSIONS
+        || file.archived_tasks.len() > MAX_ARCHIVED_TASKS
+    {
+        return Err(Error::Unavailable);
+    }
+    validate_sessions(&mut file.sessions)?;
+    let mut ids = HashSet::new();
+    for task in &file.tasks {
+        if !valid_task_id(&task.id)
+            || !ids.insert(task.id.clone())
+            || task.constraints.len() > SessionCaps::MAX_CONSTRAINTS
+            || task.parent_task_id.is_some()
+            || task.external_ref.as_ref().is_some_and(|reference| {
+                reference.id.is_empty()
+                    || reference.id.chars().count() > 128
+                    || reference.id.chars().any(char::is_control)
+            })
+        {
+            return Err(Error::Unavailable);
+        }
+        required_text(&task.goal, MAX_GOAL, "goal").map_err(|_| Error::Unavailable)?;
+        for constraint in &task.constraints {
+            required_text(&constraint.text, MAX_ITEM, "constraint")
+                .map_err(|_| Error::Unavailable)?;
+            if constraint.state == ConstraintState::Recorded
+                && (constraint.acknowledged_by.is_some() || constraint.acknowledged_at_ms.is_some())
+            {
+                return Err(Error::Unavailable);
+            }
+        }
+    }
+    if file.sessions.iter().any(|session| {
+        !valid_task_id(&session.task_id)
+            || !file.tasks.iter().any(|task| task.id == session.task_id)
+    }) {
+        return Err(Error::Unavailable);
+    }
+    Ok(())
+}
+
+pub(super) fn migrate_v2(mut sessions: Vec<Session>) -> Result<FileV3, Error> {
+    validate_sessions(&mut sessions)?;
+    let count = sessions.len();
+    let by_id: HashMap<&str, usize> = sessions
+        .iter()
+        .enumerate()
+        .map(|(index, session)| (session.id.as_str(), index))
+        .collect();
+    let mut parents: Vec<usize> = (0..count).collect();
+    fn root(parents: &mut [usize], mut index: usize) -> usize {
+        while parents[index] != index {
+            let parent = parents[index];
+            parents[index] = parents[parent];
+            index = parents[index];
+        }
+        index
+    }
+    for (index, session) in sessions.iter().enumerate() {
+        for target in [
+            session.continues_session.as_deref(),
+            session.continued_by.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if let Some(&other) = by_id.get(target) {
+                let a = root(&mut parents, index);
+                let b = root(&mut parents, other);
+                if a != b {
+                    parents[b] = a;
+                }
+            }
+        }
+    }
+    let mut groups: HashMap<usize, Vec<usize>> = HashMap::new();
+    for index in 0..count {
+        let root = root(&mut parents, index);
+        groups.entry(root).or_default().push(index);
+    }
+    let mut groups: Vec<Vec<usize>> = groups.into_values().collect();
+    groups.sort_by_key(|group| {
+        group
+            .iter()
+            .map(|&index| sessions[index].started_ms)
+            .min()
+            .unwrap_or(0)
+    });
+    let mut tasks = Vec::with_capacity(groups.len());
+    for mut group in groups {
+        group.sort_by_key(|&index| (sessions[index].started_ms, sessions[index].id.clone()));
+        let root = group
+            .iter()
+            .copied()
+            .find(|&index| sessions[index].continues_session.is_none())
+            .unwrap_or(group[0]);
+        let open = group.iter().any(|&index| {
+            sessions[index].status == "open"
+                || (sessions[index].status == "handover" && sessions[index].continued_by.is_none())
+        });
+        let abandoned = group
+            .iter()
+            .any(|&index| sessions[index].abandoned.is_some());
+        let status = if open {
+            TaskStatus::Open
+        } else if abandoned {
+            TaskStatus::Abandoned
+        } else {
+            TaskStatus::Done
+        };
+        let mut constraints: Vec<TaskConstraint> = Vec::new();
+        let mut ordered = group.clone();
+        ordered.sort_by_key(|&index| {
+            (
+                sessions[index].updated_ms,
+                sessions[index].started_ms,
+                sessions[index].id.clone(),
+            )
+        });
+        for index in ordered {
+            let session = &sessions[index];
+            for text in &session.constraints {
+                if let Some(existing) = constraints.iter_mut().find(|c| &c.text == text) {
+                    if session.updated_ms >= existing.added_at_ms {
+                        existing.added_by = session.agent.clone();
+                        existing.added_at_ms = session.updated_ms;
+                    }
+                } else {
+                    constraints.push(TaskConstraint {
+                        text: text.clone(),
+                        state: ConstraintState::Recorded,
+                        added_by: session.agent.clone(),
+                        added_at_ms: session.updated_ms,
+                        acknowledged_by: None,
+                        acknowledged_at_ms: None,
+                    });
+                }
+            }
+        }
+        if constraints.len() > SessionCaps::MAX_CONSTRAINTS {
+            return Err(Error::Unavailable);
+        }
+        let updated_ms = group
+            .iter()
+            .map(|&index| sessions[index].updated_ms)
+            .max()
+            .unwrap_or(0);
+        let closed_ms = (status != TaskStatus::Open).then(|| {
+            group
+                .iter()
+                .map(|&index| {
+                    sessions[index]
+                        .closed_ms
+                        .unwrap_or(sessions[index].updated_ms)
+                })
+                .max()
+                .unwrap_or(updated_ms)
+        });
+        let closed_reason = group
+            .iter()
+            .filter_map(|&index| {
+                sessions[index]
+                    .abandoned
+                    .as_ref()
+                    .map(|a| (a.at_ms, a.reason.clone()))
+            })
+            .max_by_key(|(at_ms, _)| *at_ms)
+            .map(|(_, reason)| reason)
+            .or_else(|| {
+                group
+                    .iter()
+                    .filter_map(|&index| {
+                        sessions[index]
+                            .summary
+                            .as_ref()
+                            .map(|summary| (sessions[index].updated_ms, summary.clone()))
+                    })
+                    .max_by_key(|(at_ms, _)| *at_ms)
+                    .map(|(_, summary)| summary)
+            });
+        let task = Task {
+            id: unique_task_id(&tasks)?,
+            goal: sessions[root].goal.clone(),
+            status,
+            implicit: true,
+            parent_task_id: None,
+            constraints,
+            external_ref: None,
+            created_ms: sessions[root].started_ms,
+            updated_ms,
+            closed_ms,
+            closed_reason,
+            rev: group
+                .iter()
+                .map(|&index| sessions[index].rev)
+                .max()
+                .unwrap_or(1),
+        };
+        for index in group {
+            sessions[index].task_id = task.id.clone();
+        }
+        tasks.push(task);
+    }
+    let mut file = FileV3 {
+        format: 3,
+        tasks,
+        sessions,
+        archived_tasks: vec![],
+    };
+    validate_v3(&mut file)?;
+    Ok(file)
+}
+
+fn backup_path(state: &StateDir, project: &str) -> PathBuf {
+    let base = file_name(project).replace(".json", ".v2.bak");
+    let first = state.path().join(&base);
+    if !first.exists() {
+        return first;
+    }
+    let stamped = state.path().join(format!("{base}-{}", now_ms()));
+    if !stamped.exists() {
+        return stamped;
+    }
+    for suffix in 2..=100 {
+        let candidate = state.path().join(format!("{base}-{}-{suffix}", now_ms()));
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    stamped
+}
+
+pub(super) fn persist_migration(
+    state: &StateDir,
+    project: &str,
+    original: &str,
+    file: &FileV3,
+    before_rename: impl FnOnce() -> Result<(), Error>,
+) -> Result<(), Error> {
+    let body = serde_json::to_vec(file).map_err(|_| Error::Unavailable)?;
+    if body.len() as u64 > MAX_SESSION_FILE {
+        return Err(Error::TooLarge);
+    }
+    let backup = backup_path(state, project);
+    let mut backup_file = new_private(&backup)?;
+    if let Err(error) = backup_file
+        .write_all(original.as_bytes())
+        .and_then(|_| backup_file.sync_all())
+        .map_err(|_| Error::Unavailable)
+    {
+        let _ = std::fs::remove_file(backup);
+        return Err(error);
+    }
+    let name = file_name(project);
+    let temporary = state
+        .path()
+        .join(format!(".{name}.v3.{}.tmp", std::process::id()));
+    let _ = std::fs::remove_file(&temporary);
+    let written = new_private(&temporary).and_then(|mut output| {
+        output
+            .write_all(&body)
+            .and_then(|_| output.sync_all())
+            .map_err(|_| Error::Unavailable)
+    });
+    if let Err(error) = written.and_then(|_| before_rename()).and_then(|_| {
+        std::fs::rename(&temporary, state.path().join(name)).map_err(|_| Error::Unavailable)
+    }) {
+        let _ = std::fs::remove_file(temporary);
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn evict_session(file: &mut FileV3, keep: Option<&str>) -> bool {
+    let Some(at) = file.sessions.iter().rposition(|session| {
+        Some(session.id.as_str()) != keep
+            && (session.status == "closed" || session.continued_by.is_some())
+            && file
+                .tasks
+                .iter()
+                .any(|task| task.id == session.task_id && task.status != TaskStatus::Open)
+    }) else {
+        return false;
+    };
+    file.sessions.remove(at);
+    true
+}
+
+fn compact_tasks(file: &mut FileV3, session_counts: &HashMap<String, usize>) {
+    let mut archived = Vec::new();
+    file.tasks.retain(|task| {
+        let has_sessions = file
+            .sessions
+            .iter()
+            .any(|session| session.task_id == task.id);
+        if has_sessions {
+            return true;
+        }
+        if task.status != TaskStatus::Open {
+            archived.push(ArchivedTask {
+                id: task.id.clone(),
+                goal: task.goal.clone(),
+                status: task.status,
+                constraint_count: task.constraints.len(),
+                session_count: session_counts.get(&task.id).copied().unwrap_or(0),
+                created_ms: task.created_ms,
+                closed_ms: task.closed_ms,
+                closed_reason: task.closed_reason.clone(),
+            });
+        }
+        false
+    });
+    file.archived_tasks.extend(archived);
+    file.archived_tasks
+        .sort_by(|a, b| b.closed_ms.cmp(&a.closed_ms).then_with(|| b.id.cmp(&a.id)));
+    if file.archived_tasks.len() > MAX_ARCHIVED_TASKS {
+        file.archived_tasks.truncate(MAX_ARCHIVED_TASKS);
+    }
+}
+
+fn prepare_sessions_for_save(sessions: &mut [Session]) {
+    let texts = continuation_texts(sessions);
+    for session in sessions {
+        let Some(parent) = session.continues_session.as_deref() else {
+            continue;
+        };
+        for item in &mut session.items {
+            if let Some(link) = &item.continues
+                && link
+                    .split_once('/')
+                    .is_some_and(|(source, _)| source == parent)
+                && texts.get(link) == Some(&item.text)
+            {
+                item.text.clear();
+            }
+        }
+    }
+}
+
 pub struct Sessions {
     lock: Mutex<()>,
 }
@@ -113,60 +507,66 @@ impl Sessions {
         }
     }
 
-    fn load(state: &StateDir, project: &str) -> Result<Vec<Session>, Error> {
+    fn load(state: &StateDir, project: &str) -> Result<FileV3, Error> {
         let Some(text) = state.read_bounded(&file_name(project), MAX_SESSION_FILE)? else {
-            return Ok(Vec::new());
+            return Ok(FileV3::empty());
         };
         let version: Version = serde_json::from_str(&text).map_err(|_| Error::Unavailable)?;
-        let mut sessions = match version.format {
-            1 => {
-                let file: FileV1 = serde_json::from_str(&text).map_err(|_| Error::Unavailable)?;
-                file.sessions
-                    .into_iter()
-                    .map(LegacySession::into_session)
-                    .collect()
-            }
+        match version.format {
             2 => {
                 let file: FileV2 = serde_json::from_str(&text).map_err(|_| Error::Unavailable)?;
-                file.sessions
-            }
-            _ => return Err(Error::Unavailable),
-        };
-        if sessions.len() > SessionCaps::MAX_SESSIONS {
-            return Err(Error::Unavailable);
-        }
-        resolve_continuation_text(&mut sessions)?;
-        for session in &mut sessions {
-            for (index, item) in session.items.iter_mut().enumerate() {
-                if let Some(owner) = &item.owner {
-                    item.owner = model::owner(owner, &format!("items[{index}].owner"))?;
+                if file.format != 2 {
+                    return Err(Error::Unavailable);
                 }
+                let migrated = migrate_v2(file.sessions)?;
+                persist_migration(state, project, &text, &migrated, || Ok(()))?;
+                Ok(migrated)
             }
-            model::validate_items_bounded(&session.items, SessionCaps::MAX_ITEMS)?;
+            3 => {
+                let mut file: FileV3 =
+                    serde_json::from_str(&text).map_err(|_| Error::Unavailable)?;
+                validate_v3(&mut file)?;
+                Ok(file)
+            }
+            _ => Err(Error::Unavailable),
         }
-        Ok(sessions)
     }
 
     fn ensure_new_session_capacity(
-        sessions: &[Session],
+        file: &FileV3,
         max_sessions: usize,
-        continued: Option<&str>,
+        new_task: bool,
     ) -> Result<(), Error> {
-        if sessions.len() < max_sessions {
+        let active = file
+            .tasks
+            .iter()
+            .filter(|task| task.status == TaskStatus::Open)
+            .count();
+        if new_task && active >= max_sessions {
+            return Err(invalid(
+                "max_sessions",
+                format!(
+                    "all {max_sessions} active Task slots are occupied; close a stale session or abandon stale work before starting a fresh Task"
+                ),
+            ));
+        }
+        if file.sessions.len() < max_sessions {
             return Ok(());
         }
-        let frees_slot = sessions.iter().any(|session| {
-            session.status == "closed"
-                || session.continued_by.is_some()
-                || Some(session.id.as_str()) == continued
+        let frees_slot = file.sessions.iter().any(|session| {
+            (session.status == "closed" || session.continued_by.is_some())
+                && file
+                    .tasks
+                    .iter()
+                    .any(|task| task.id == session.task_id && task.status != TaskStatus::Open)
         });
-        if sessions.len() == max_sessions && frees_slot {
+        if file.sessions.len() == max_sessions && frees_slot {
             return Ok(());
         }
         Err(invalid(
             "max_sessions",
             format!(
-                "all {max_sessions} session slots contain open sessions or handovers waiting for pickup; close a stale session or continue one with start_session continues_session"
+                "all {max_sessions} hot session slots belong to open Tasks; close or abandon stale work before starting another session"
             ),
         ))
     }
@@ -174,60 +574,62 @@ impl Sessions {
     fn save(
         state: &StateDir,
         project: &str,
-        mut sessions: Vec<Session>,
+        mut file: FileV3,
         keep: Option<&str>,
         max_sessions: usize,
     ) -> Result<(), Error> {
-        sessions.sort_by(|a, b| {
+        let session_counts = file
+            .sessions
+            .iter()
+            .fold(HashMap::new(), |mut counts, session| {
+                *counts.entry(session.task_id.clone()).or_insert(0) += 1;
+                counts
+            });
+        file.sessions.sort_by(|a, b| {
             b.updated_ms
                 .cmp(&a.updated_ms)
                 .then_with(|| a.id.cmp(&b.id))
         });
-        while sessions.len() > max_sessions {
-            let Some(at) = sessions.iter().rposition(|s| {
-                Some(s.id.as_str()) != keep && (s.status == "closed" || s.continued_by.is_some())
-            }) else {
-                break;
-            };
-            sessions.remove(at);
-        }
-        // Keep the inherited text at its source while that session exists.
-        // Persist local edits and materialize the text if retention or deletion
-        // removed the source.
-        let texts = continuation_texts(&sessions);
-        for session in &mut sessions {
-            let Some(parent) = session.continues_session.as_deref() else {
-                continue;
-            };
-            for item in &mut session.items {
-                if let Some(link) = &item.continues
-                    && link
-                        .split_once('/')
-                        .is_some_and(|(source, _)| source == parent)
-                    && texts.get(link) == Some(&item.text)
-                {
-                    item.text.clear();
-                }
+        loop {
+            while file.sessions.len() > max_sessions && evict_session(&mut file, keep) {}
+            compact_tasks(&mut file, &session_counts);
+            prepare_sessions_for_save(&mut file.sessions);
+            let body = serde_json::to_vec(&file).map_err(|_| Error::Unavailable)?;
+            if body.len() as u64 <= MAX_SESSION_FILE {
+                return state.write_bounded(&file_name(project), &body, MAX_SESSION_FILE);
+            }
+            if !evict_session(&mut file, keep) {
+                return Err(Error::TooLarge);
             }
         }
-        let body = serde_json::to_vec(&FileV2 {
-            format: 2,
-            sessions,
-        })
-        .map_err(|_| Error::Unavailable)?;
-        state.write_bounded(&file_name(project), &body, MAX_SESSION_FILE)
     }
 
     pub fn list(&self, state: &StateDir, project: &str) -> Result<Vec<Session>, Error> {
         let _held = self.lock.lock().unwrap();
-        let mut sessions = Self::load(state, project)?;
-        sessions.sort_by_key(|s| std::cmp::Reverse(s.updated_ms));
-        Ok(sessions)
+        let mut file = Self::load(state, project)?;
+        file.sessions
+            .sort_by_key(|s| std::cmp::Reverse(s.updated_ms));
+        Ok(file.sessions)
+    }
+
+    pub fn tasks(&self, state: &StateDir, project: &str) -> Result<Vec<Task>, Error> {
+        let _held = self.lock.lock().unwrap();
+        Ok(Self::load(state, project)?.tasks)
+    }
+
+    pub fn task(&self, state: &StateDir, project: &str, id: &str) -> Result<Task, Error> {
+        let _held = self.lock.lock().unwrap();
+        Self::load(state, project)?
+            .tasks
+            .into_iter()
+            .find(|task| task.id == id)
+            .ok_or(Error::NotFound)
     }
 
     pub fn get(&self, state: &StateDir, project: &str, id: &str) -> Result<Session, Error> {
         let _held = self.lock.lock().unwrap();
         Self::load(state, project)?
+            .sessions
             .into_iter()
             .find(|session| session.id == id)
             .ok_or(Error::NotFound)
@@ -308,6 +710,16 @@ impl Sessions {
                 "cannot be combined with resume_session_id",
             ));
         }
+        if update.task_id.is_some() && (update.id.is_some() || update.continues_session.is_some()) {
+            return Err(invalid(
+                "task_id",
+                "cannot be combined with resume_session_id or continues_session",
+            ));
+        }
+        update
+            .selector
+            .validate()
+            .map_err(|_| invalid("selector", "invalid applicability labels"))?;
         let constraints = constraints(
             update.constraints.as_deref().unwrap_or_default(),
             caps.max_constraints,
@@ -336,19 +748,21 @@ impl Sessions {
                 .expected_rev
                 .ok_or_else(|| invalid("expected_rev", "required when continuing a session"))?;
             let old_index = all
+                .sessions
                 .iter()
                 .position(|s| s.id == old_id)
                 .ok_or(Error::NotFound)?;
-            if expected != all[old_index].rev {
+            if expected != all.sessions[old_index].rev {
                 return Err(Error::Conflict);
             }
-            if !matches!(all[old_index].status.as_str(), "open" | "handover")
-                || all[old_index].continued_by.is_some()
+            if !matches!(all.sessions[old_index].status.as_str(), "open" | "handover")
+                || all.sessions[old_index].continued_by.is_some()
             {
                 return Err(Error::InvalidTransition);
             }
             if conversation.is_some()
                 && all
+                    .sessions
                     .iter()
                     .any(|s| s.id != old_id && s.status == "open" && s.conversation == conversation)
             {
@@ -359,9 +773,9 @@ impl Sessions {
             }
             let goal = match update.goal.as_deref() {
                 Some(raw) => required_text(raw, MAX_GOAL, "goal")?,
-                None => all[old_index].goal.clone(),
+                None => all.sessions[old_index].goal.clone(),
             };
-            let old_items = &all[old_index].items;
+            let old_items = &all.sessions[old_index].items;
             let mut pending: Vec<&Item> = old_items
                 .iter()
                 .filter(|item| {
@@ -404,7 +818,7 @@ impl Sessions {
                     continues: Some(format!("{old_id}/{}", item.id)),
                 })
                 .collect();
-            let known = continuable(&all, None);
+            let known = continuable(&all.sessions, None);
             if items.len() + initial.len() > caps.max_items {
                 return Err(invalid(
                     "items",
@@ -432,11 +846,26 @@ impl Sessions {
             }
             model::validate_items_bounded(&items, caps.max_items)?;
 
-            let mut merged_constraints = all[old_index].constraints.clone();
+            let task_id = all.sessions[old_index].task_id.clone();
+            let task_index = all
+                .tasks
+                .iter()
+                .position(|task| task.id == task_id)
+                .ok_or(Error::Unavailable)?;
+            let mut merged_constraints = all.tasks[task_index]
+                .constraints
+                .iter()
+                .map(|constraint| constraint.text.clone())
+                .collect::<Vec<_>>();
+            for constraint in &all.sessions[old_index].constraints {
+                if !merged_constraints.contains(constraint) {
+                    merged_constraints.push(constraint.clone());
+                }
+            }
             let mut added_constraints = false;
-            for text in constraints {
-                if !merged_constraints.contains(&text) {
-                    merged_constraints.push(text);
+            for text in &constraints {
+                if !merged_constraints.contains(text) {
+                    merged_constraints.push(text.clone());
                     added_constraints = true;
                 }
             }
@@ -455,7 +884,7 @@ impl Sessions {
             // Carry the most recent active decisions (at most caps.max_decisions,
             // so a chain of continuations stays bounded); older ones stay
             // readable in the continued session.
-            let mut active: Vec<&Decision> = all[old_index]
+            let mut active: Vec<&Decision> = all.sessions[old_index]
                 .decisions
                 .iter()
                 .filter(|d| d.is_active())
@@ -490,10 +919,13 @@ impl Sessions {
             getrandom::fill(&mut nonce).map_err(|_| Error::Unavailable)?;
             let new_id: String = nonce.iter().map(|b| format!("{b:02x}")).collect();
 
-            Self::ensure_new_session_capacity(&all, caps.max_sessions, Some(old_id))?;
+            Self::ensure_new_session_capacity(&all, caps.max_sessions, false)?;
+            add_task_constraints(&mut all.tasks[task_index], &constraints, agent.clone(), now);
+            all.tasks[task_index].updated_ms = now;
+            all.tasks[task_index].rev += 1;
 
             // Mutate old session: close as handover and point to the new one.
-            let old = &mut all[old_index];
+            let old = &mut all.sessions[old_index];
             let was_open = old.status == "open";
             old.status = "handover".into();
             old.continued_by = Some(new_id.clone());
@@ -513,6 +945,7 @@ impl Sessions {
 
             let session = Session {
                 id: new_id,
+                task_id,
                 agent,
                 conversation,
                 status: "open".into(),
@@ -535,12 +968,32 @@ impl Sessions {
                 continues_session: Some(old_id.to_owned()),
                 continued_by: None,
             };
-            all.push(session.clone());
+            all.sessions.push(session.clone());
             Self::save(state, project, all, Some(&session.id), caps.max_sessions)?;
             return Ok(session);
         }
 
-        let goal = required_text(update.goal.as_deref().unwrap_or(""), MAX_GOAL, "goal")?;
+        let attached_task = match update.task_id.as_deref() {
+            Some(id) => {
+                let index = all
+                    .tasks
+                    .iter()
+                    .position(|task| task.id == id)
+                    .ok_or(Error::NotFound)?;
+                if all.tasks[index].status != TaskStatus::Open {
+                    return Err(Error::InvalidTransition);
+                }
+                Some(index)
+            }
+            None => None,
+        };
+        let goal = match update.goal.as_deref() {
+            Some(raw) => required_text(raw, MAX_GOAL, "goal")?,
+            None => match attached_task {
+                Some(index) => all.tasks[index].goal.clone(),
+                None => required_text("", MAX_GOAL, "goal")?,
+            },
+        };
         if let Some(id) = update.id.as_deref() {
             if has_items {
                 return Err(invalid(
@@ -554,6 +1007,7 @@ impl Sessions {
             // A conversation works in one session at a time.
             if conversation.is_some()
                 && all
+                    .sessions
                     .iter()
                     .any(|s| s.id != id && s.status == "open" && s.conversation == conversation)
             {
@@ -563,6 +1017,7 @@ impl Sessions {
                 ));
             }
             let session = all
+                .sessions
                 .iter_mut()
                 .find(|session| session.id == id)
                 .ok_or(Error::NotFound)?;
@@ -597,9 +1052,9 @@ impl Sessions {
             }
             session.goal = goal;
             let mut added_constraints = false;
-            for text in constraints {
-                if !session.constraints.contains(&text) {
-                    session.constraints.push(text);
+            for text in &constraints {
+                if !session.constraints.contains(text) {
+                    session.constraints.push(text.clone());
                     added_constraints = true;
                 }
             }
@@ -615,17 +1070,47 @@ impl Sessions {
             session.updated_ms = now;
             session.updated_on = Some(stamp.clone());
             session.rev += 1;
-            let found = session.clone();
+            let mut found = session.clone();
+            let task_index = all
+                .tasks
+                .iter()
+                .position(|task| task.id == found.task_id)
+                .ok_or(Error::Unavailable)?;
+            add_task_constraints(&mut all.tasks[task_index], &constraints, agent.clone(), now);
+            all.tasks[task_index].updated_ms = now;
+            all.tasks[task_index].rev += 1;
+            found.constraints = all.tasks[task_index]
+                .constraints
+                .iter()
+                .map(|constraint| constraint.text.clone())
+                .collect();
+            if let Some(stored) = all
+                .sessions
+                .iter_mut()
+                .find(|session| session.id == found.id)
+            {
+                stored.constraints = found.constraints.clone();
+            }
             Self::save(state, project, all, Some(&found.id), caps.max_sessions)?;
             return Ok(found);
         }
         if conversation.is_some()
-            && let Some(session) = all.iter_mut().find(|session| {
+            && let Some(session) = all.sessions.iter_mut().find(|session| {
                 session.status == "open"
                     && session.conversation == conversation
                     && session.agent == agent
             })
         {
+            if update
+                .task_id
+                .as_deref()
+                .is_some_and(|task_id| task_id != session.task_id)
+            {
+                return Err(invalid(
+                    "task_id",
+                    "this conversation already records an open session for another Task",
+                ));
+            }
             if has_items {
                 return Err(invalid(
                     "items",
@@ -646,6 +1131,13 @@ impl Sessions {
             session.updated_on = Some(stamp.clone());
             session.rev += 1;
             let found = session.clone();
+            let task_index = all
+                .tasks
+                .iter()
+                .position(|task| task.id == found.task_id)
+                .ok_or(Error::Unavailable)?;
+            all.tasks[task_index].updated_ms = now;
+            all.tasks[task_index].rev += 1;
             Self::save(state, project, all, Some(&found.id), caps.max_sessions)?;
             return Ok(found);
         }
@@ -664,7 +1156,7 @@ impl Sessions {
                 ),
             ));
         }
-        let known = continuable(&all, None);
+        let known = continuable(&all.sessions, None);
         let mut items = Vec::with_capacity(initial.len());
         for (index, new) in initial.into_iter().enumerate() {
             check_continues(new.continues.as_deref(), &known, &format!("items[{index}]"))?;
@@ -683,10 +1175,49 @@ impl Sessions {
             items.push(item);
         }
         model::validate_items_bounded(&items, caps.max_items)?;
+        let task_id = match attached_task {
+            Some(index) => {
+                Self::ensure_new_session_capacity(&all, caps.max_sessions, false)?;
+                add_task_constraints(&mut all.tasks[index], &constraints, agent.clone(), now);
+                all.tasks[index].updated_ms = now;
+                all.tasks[index].rev += 1;
+                all.tasks[index].id.clone()
+            }
+            None => {
+                Self::ensure_new_session_capacity(&all, caps.max_sessions, true)?;
+                let mut task = Task {
+                    id: unique_task_id(&all.tasks)?,
+                    goal: goal.clone(),
+                    status: TaskStatus::Open,
+                    implicit: true,
+                    parent_task_id: None,
+                    constraints: vec![],
+                    external_ref: None,
+                    created_ms: now,
+                    updated_ms: now,
+                    closed_ms: None,
+                    closed_reason: None,
+                    rev: 1,
+                };
+                add_task_constraints(&mut task, &constraints, agent.clone(), now);
+                let id = task.id.clone();
+                all.tasks.push(task);
+                id
+            }
+        };
+        let constraints = match attached_task {
+            Some(index) => all.tasks[index]
+                .constraints
+                .iter()
+                .map(|constraint| constraint.text.clone())
+                .collect(),
+            None => constraints,
+        };
         let mut nonce = [0_u8; 8];
         getrandom::fill(&mut nonce).map_err(|_| Error::Unavailable)?;
         let session = Session {
             id: nonce.iter().map(|b| format!("{b:02x}")).collect(),
+            task_id,
             agent,
             conversation,
             status: "open".into(),
@@ -709,8 +1240,7 @@ impl Sessions {
             continues_session: None,
             continued_by: None,
         };
-        Self::ensure_new_session_capacity(&all, caps.max_sessions, None)?;
-        all.push(session.clone());
+        all.sessions.push(session.clone());
         Self::save(state, project, all, Some(&session.id), caps.max_sessions)?;
         Ok(session)
     }
@@ -775,6 +1305,15 @@ impl Sessions {
                 "only allowed when starting a session",
             ));
         }
+        if update.task_id.is_some() || update.include_context.is_some() {
+            return Err(invalid(
+                "request",
+                "task_id and include_context are only allowed when starting a session",
+            ));
+        }
+        if !update.selector.is_empty() {
+            return Err(invalid("selector", "only allowed when starting a session"));
+        }
         if update.items.is_some() {
             return Err(invalid(
                 "items",
@@ -821,11 +1360,19 @@ impl Sessions {
         }
         let _held = self.lock.lock().unwrap();
         let mut all = Self::load(state, project)?;
-        let known = continuable(&all, Some(id));
-        let session = all
-            .iter_mut()
-            .find(|session| session.id == id)
+        let known = continuable(&all.sessions, Some(id));
+        let session_index = all
+            .sessions
+            .iter()
+            .position(|session| session.id == id)
             .ok_or(Error::NotFound)?;
+        let task_index = all
+            .tasks
+            .iter()
+            .position(|task| task.id == all.sessions[session_index].task_id)
+            .ok_or(Error::Unavailable)?;
+        let session = &mut all.sessions[session_index];
+        let task = &mut all.tasks[task_index];
         if session.status != "open" {
             return Err(Error::InvalidTransition);
         }
@@ -903,8 +1450,8 @@ impl Sessions {
                     }
                     Operation::Constrain { text } => {
                         let text = required_text(text, MAX_ITEM, &format!("{field}.text"))?;
-                        if !session.constraints.contains(&text) {
-                            if session.constraints.len() >= caps.max_constraints {
+                        if !task.constraints.iter().any(|c| c.text == text) {
+                            if task.constraints.len() >= caps.max_constraints {
                                 return Err(invalid(
                                     field,
                                     format!(
@@ -913,16 +1460,25 @@ impl Sessions {
                                     ),
                                 ));
                             }
-                            session.constraints.push(text.clone());
+                            add_task_constraints(
+                                task,
+                                std::slice::from_ref(&text),
+                                agent.clone(),
+                                now_ms(),
+                            );
+                            if !session.constraints.contains(&text) {
+                                session.constraints.push(text.clone());
+                            }
                             (format!("added constraint: {text}"), None)
                         } else {
-                            (
-                                format!("kept constraint: {text}"),
-                                Some(format!(
-                                    "constraint is already active; no change applied: {text}"
-                                )),
-                            )
+                            if !session.constraints.contains(&text) {
+                                session.constraints.push(text.clone());
+                            }
+                            acknowledge_constraint(task, &text, agent.clone(), now_ms(), &field)?
                         }
+                    }
+                    Operation::AckConstraint { text } => {
+                        acknowledge_constraint(task, text, agent.clone(), now_ms(), &field)?
                     }
                     Operation::Unconstrain { text } => {
                         let at = session
@@ -933,6 +1489,8 @@ impl Sessions {
                                 invalid(format!("{field}.text"), "constraint not found")
                             })?;
                         let removed = session.constraints.remove(at);
+                        task.constraints
+                            .retain(|constraint| constraint.text != removed);
                         (format!("removed constraint: {removed}"), None)
                     }
                     _ => apply_operation(
@@ -1043,6 +1601,32 @@ impl Sessions {
         }
         session.updated_on = Some(stamp);
         let out = session.clone();
+        task.updated_ms = now;
+        task.rev += 1;
+        if close && !handover && task.implicit {
+            let another_active = all.sessions.iter().any(|other| {
+                other.id != out.id && other.task_id == out.task_id && other.status == "open"
+            });
+            if !another_active {
+                task.status = TaskStatus::Done;
+                task.closed_ms = Some(now);
+                task.closed_reason = out.summary.clone();
+            }
+        }
+        let active_constraints: HashSet<&str> = task
+            .constraints
+            .iter()
+            .map(|constraint| constraint.text.as_str())
+            .collect();
+        for other in all
+            .sessions
+            .iter_mut()
+            .filter(|other| other.task_id == out.task_id)
+        {
+            other
+                .constraints
+                .retain(|constraint| active_constraints.contains(constraint.as_str()));
+        }
         Self::save(state, project, all, Some(&out.id), caps.max_sessions)?;
         Ok((out, changes, warnings))
     }
@@ -1059,6 +1643,7 @@ impl Sessions {
         let _held = self.lock.lock().unwrap();
         let mut all = Self::load(state, project)?;
         let session = all
+            .sessions
             .iter_mut()
             .find(|session| session.id == request.id)
             .ok_or(Error::NotFound)?;
@@ -1102,6 +1687,22 @@ impl Sessions {
             session.closed_on = Some(stamp.clone());
         }
         let out = session.clone();
+        let task_index = all
+            .tasks
+            .iter()
+            .position(|task| task.id == out.task_id)
+            .ok_or(Error::Unavailable)?;
+        let another_open = all.sessions.iter().any(|other| {
+            other.id != out.id && other.task_id == out.task_id && other.status == "open"
+        });
+        let task = &mut all.tasks[task_index];
+        task.updated_ms = now;
+        task.rev += 1;
+        if task.implicit && !another_open {
+            task.status = TaskStatus::Abandoned;
+            task.closed_ms = Some(now);
+            task.closed_reason = out.abandoned.as_ref().map(|a| a.reason.clone());
+        }
         Self::save(
             state,
             project,
@@ -1114,13 +1715,13 @@ impl Sessions {
 
     pub fn delete(&self, state: &StateDir, project: &str, id: &str) -> Result<(), Error> {
         let _held = self.lock.lock().unwrap();
-        let mut sessions = Self::load(state, project)?;
-        let before = sessions.len();
-        sessions.retain(|session| session.id != id);
-        if sessions.len() == before {
+        let mut file = Self::load(state, project)?;
+        let before = file.sessions.len();
+        file.sessions.retain(|session| session.id != id);
+        if file.sessions.len() == before {
             return Err(Error::NotFound);
         }
-        Self::save(state, project, sessions, None, SessionCaps::MAX_SESSIONS)
+        Self::save(state, project, file, None, SessionCaps::MAX_SESSIONS)
     }
 }
 
@@ -1145,6 +1746,54 @@ fn rank(session: &Session) -> u8 {
         "open" => 1,
         _ => 2,
     }
+}
+
+fn add_task_constraints(
+    task: &mut Task,
+    constraints: &[String],
+    added_by: Option<String>,
+    added_at_ms: u64,
+) {
+    for text in constraints {
+        if !task.constraints.iter().any(|c| &c.text == text) {
+            task.constraints.push(TaskConstraint {
+                text: text.clone(),
+                state: ConstraintState::Recorded,
+                added_by: added_by.clone(),
+                added_at_ms,
+                acknowledged_by: None,
+                acknowledged_at_ms: None,
+            });
+        }
+    }
+}
+
+fn acknowledge_constraint(
+    task: &mut Task,
+    text: &str,
+    agent: Option<String>,
+    at_ms: u64,
+    field: &str,
+) -> Result<(String, Option<String>), Error> {
+    let text = required_text(text, MAX_ITEM, &format!("{field}.text"))?;
+    let constraint = task
+        .constraints
+        .iter_mut()
+        .find(|constraint| constraint.text == text)
+        .ok_or_else(|| invalid(format!("{field}.text"), "Task constraint not found"))?;
+    if constraint.state != ConstraintState::Recorded {
+        return Ok((
+            format!("kept Task constraint {:?}: {text}", constraint.state),
+            Some(format!(
+                "Task constraint is already {:?}; no acknowledgement change applied: {text}",
+                constraint.state
+            )),
+        ));
+    }
+    constraint.state = ConstraintState::Acknowledged;
+    constraint.acknowledged_by = agent;
+    constraint.acknowledged_at_ms = Some(at_ms);
+    Ok((format!("acknowledged Task constraint: {text}"), None))
 }
 
 /// Start constraints: trimmed, distinct, bounded.
@@ -1648,7 +2297,8 @@ fn apply_operation(
         | Operation::Decide { .. }
         | Operation::Land { .. }
         | Operation::Constrain { .. }
-        | Operation::Unconstrain { .. } => {
+        | Operation::Unconstrain { .. }
+        | Operation::AckConstraint { .. } => {
             return Err(Error::Unavailable);
         }
         Operation::Add { item } => {

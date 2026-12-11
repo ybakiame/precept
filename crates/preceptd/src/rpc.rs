@@ -1165,11 +1165,18 @@ impl Service {
             .map_err(|_| Error::Unavailable);
         }
         let explaining = request.method == "context.explain";
-        let (project, include, selector, key, conversation) =
+        let (project, include, compact, selector, key, conversation) =
             match (request.method.as_str(), access) {
                 ("context.get" | "context.explain", Access::Operator) => {
                     let p: OperatorContext = decode(params)?;
-                    (p.project, p.include_documents, p.selector, p.key, None)
+                    (
+                        p.project,
+                        p.include_documents,
+                        p.compact,
+                        p.selector,
+                        p.key,
+                        None,
+                    )
                 }
                 ("context.get" | "context.explain", Access::Agent { project }) => {
                     let p: AgentContext = decode(params)?;
@@ -1182,6 +1189,7 @@ impl Service {
                     (
                         project,
                         p.include_documents,
+                        p.compact,
                         p.selector,
                         p.key,
                         p.conversation,
@@ -1193,7 +1201,7 @@ impl Service {
             return Err(Error::Unauthorized);
         }
         selector.validate().map_err(|_| Error::InvalidRequest)?;
-        if explaining != key.is_some() || (explaining && include) {
+        if explaining != key.is_some() || (explaining && (include || compact)) {
             return Err(Error::InvalidRequest);
         }
         let root = store
@@ -1220,7 +1228,7 @@ impl Service {
             });
         } else {
             let prepared = resolver
-                .prepare_context(include, &selector)
+                .prepare_context_compact(include, &selector, compact)
                 .map_err(|_| Error::Unavailable)?;
             #[cfg(test)]
             process_tests::before_context_finish();
@@ -1263,6 +1271,15 @@ impl Service {
             }
             let state = self.profiles.state_dir();
             let open = self.sessions.list(state, &project).unwrap_or_default();
+            let mut tasks: Vec<_> = self
+                .sessions
+                .tasks(state, &project)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|task| task.status == sessions::TaskStatus::Open)
+                .collect();
+            tasks.sort_by_key(|task| std::cmp::Reverse(task.updated_ms));
+            result["tasks"] = tasks.iter().map(sessions::api::task_view).collect();
             let mine = conversation.as_ref().and_then(|c| {
                 open.iter()
                     .find(|s| s.status == "open" && s.conversation.as_ref() == Some(c))

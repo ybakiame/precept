@@ -78,6 +78,8 @@ struct OperatorContext {
     project: String,
     #[serde(default)]
     include_documents: bool,
+    #[serde(default)]
+    compact: bool,
     /// `context.explain`: the key whose rules to explain.
     #[serde(default)]
     key: Option<String>,
@@ -119,6 +121,8 @@ struct AgentSuggest {
 struct AgentContext {
     #[serde(default)]
     include_documents: bool,
+    #[serde(default)]
+    compact: bool,
     /// `context.explain`: the key whose rules to explain.
     #[serde(default)]
     key: Option<String>,

@@ -7,4 +7,5 @@ mod store;
 #[cfg(test)]
 mod tests;
 
+pub use model::TaskStatus;
 pub use store::{Sessions, for_context};

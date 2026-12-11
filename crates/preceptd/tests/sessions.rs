@@ -1077,11 +1077,22 @@ fn repeat_operations_are_idempotent_and_resume_rebinds_conversation() {
             .as_str()
             .is_some_and(|text| text.contains("item `task` is already done"))
     }));
-    assert!(warnings.iter().any(|warning| {
+    assert!(warnings.iter().all(|warning| {
         warning
             .as_str()
-            .is_some_and(|text| text.contains("constraint is already active"))
+            .is_none_or(|text| !text.contains("constraint is already active"))
     }));
+    assert!(
+        repeated["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|change| {
+                change
+                    .as_str()
+                    .is_some_and(|text| text.contains("acknowledged Task constraint"))
+            })
+    );
     assert_eq!(
         f.daemon.call(
             &agent,
@@ -1200,4 +1211,83 @@ fn close_session_rejects_invalid_operations_without_closing() {
     assert_eq!(current["items"][0]["state"], "todo");
     assert!(current["claims"].as_array().is_none_or(Vec::is_empty));
     assert!(current["attached"].is_null());
+}
+
+#[test]
+fn scoped_context_and_start_session_slice_avoid_a_second_full_read() {
+    let f = Fixture::created();
+    let binding = f.daemon.binding();
+    f.register(&binding, "alpha");
+    f.daemon
+        .control("project.propose", json!({"name":"alpha","enabled":true}))
+        .unwrap();
+    for (operation, key, value, language) in [
+        ("standing", "standing-rule", "U".repeat(1200), None),
+        ("rust", "rust-rule", "R".repeat(1800), Some("rust")),
+        ("python", "python-rule", "P".repeat(3500), Some("python")),
+    ] {
+        let mut rule = precept_core::operator::RuleOptions::default();
+        rule.applies_to.languages = language.into_iter().map(str::to_owned).collect();
+        f.daemon
+            .mutate(
+                &binding,
+                operation,
+                precept_write::Command::AuthorPreference {
+                    scope: precept_write::Scope::Global,
+                    key: key.into(),
+                    value,
+                    tags: vec!["test".into()],
+                    rule,
+                    channel: precept_core::operator::Channel::Cli,
+                    note: None,
+                },
+            )
+            .unwrap();
+    }
+    let agent = f.daemon.credential("agent-alpha.cap");
+    let full = f.daemon.call(&agent, "context.get", json!({})).unwrap();
+    let selector = json!({"language":"rust"});
+    let scoped = f
+        .daemon
+        .call(&agent, "context.get", json!({"selector":selector.clone()}))
+        .unwrap();
+    let by_key = |context: &Value, key: &str| {
+        context["preferences"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|preference| preference["key"] == key)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(by_key(&scoped, "standing-rule")["value"], "U".repeat(1200));
+    assert_eq!(by_key(&scoped, "rust-rule")["value"], "R".repeat(1800));
+    let omitted = by_key(&scoped, "python-rule");
+    assert_eq!(omitted["body_omitted"], true);
+    assert!(omitted.get("value").is_none());
+    assert_eq!(omitted["applies_to"]["languages"], json!(["python"]));
+    assert!(serde_json::to_vec(&scoped).unwrap().len() < serde_json::to_vec(&full).unwrap().len());
+
+    let started = f
+        .daemon
+        .call(
+            &agent,
+            "session.start",
+            json!({
+                "goal":"Scoped startup",
+                "constraints":["do not push"],
+                "include_context":true,
+                "selector":selector,
+            }),
+        )
+        .unwrap();
+    assert_eq!(started["task"]["status"], "open");
+    assert_eq!(started["task"]["constraints"][0]["text"], "do not push");
+    assert_eq!(started["task"]["constraints"][0]["level"], "reported");
+    assert_eq!(started["context"]["preferences"], scoped["preferences"]);
+    assert_eq!(started["context"]["tasks"][0]["id"], started["task"]["id"]);
+    assert!(
+        serde_json::to_vec(&started["context"]).unwrap().len()
+            < serde_json::to_vec(&full).unwrap().len()
+    );
 }

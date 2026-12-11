@@ -1,4 +1,7 @@
-use super::{model::*, store::Sessions};
+use super::{
+    model::*,
+    store::{Sessions, migrate_v2, persist_migration},
+};
 use precept_core::operator::SessionCaps;
 use precept_ipc::Error;
 use serde_json::{Value, json};
@@ -222,20 +225,21 @@ fn harmless_repeat_operations_warn_without_mutating_items_or_constraints() {
     assert_eq!(changed.items, started.items);
     assert_eq!(changed.constraints, ["keep scope"]);
     assert_eq!(changes.len(), 6);
-    assert_eq!(warnings.len(), 6);
+    assert_eq!(warnings.len(), 5);
     for expected in [
         "item `done` is already done",
         "item `doing` is already doing",
         "item `deferred` is already deferred",
         "item `blocked` is already blocked",
         "item `todo` is already todo",
-        "constraint is already active",
     ] {
         assert!(
             warnings.iter().any(|warning| warning.contains(expected)),
             "missing {expected:?} in {warnings:?}"
         );
     }
+    let task = sessions.task(&state, "alpha", &changed.task_id).unwrap();
+    assert_eq!(task.constraints[0].state, ConstraintState::Acknowledged);
 
     let mut stale = update(&started.id, started.rev);
     stale.operations = Some(vec![Operation::Complete { id: "done".into() }]);
@@ -454,50 +458,28 @@ fn capacity_refuses_a_new_session_when_every_slot_is_active() {
 }
 
 #[test]
-fn legacy_duplicate_ids_and_started_dependencies_normalize_without_blocking_reads() {
+fn format_one_is_refused_without_rewriting_the_original() {
     let (_dir, state) = state();
     let legacy = json!({
         "format": 1,
         "sessions": [{
             "id": "old", "agent": null, "conversation": null, "status": "open",
             "started_ms": 1, "updated_ms": 2, "closed_ms": null, "goal": "Legacy",
-            "doing": [
-                {"id":"shared","text":"Doing shared","depends_on":["dep"]},
-                {"id":"dep","text":"Dependency","depends_on":["shared"]}
-            ],
-            "todo": [
-                {"id":"shared","text":"Todo shared"},
-                {"id":"child","text":"Child","depends_on":["shared","shared","missing"]}
-            ],
-            "done": [{"id":"shared","text":"Done shared"}],
-            "summary": null, "rev": 4
+            "doing": [{"id":"shared","text":"Doing","depends_on":[]}],
+            "todo": [], "done": [], "summary": null, "rev": 4
         }]
     });
-    state
-        .write("sessions-alpha.json", &serde_json::to_vec(&legacy).unwrap())
-        .unwrap();
-    let sessions = Sessions::new();
-    let listed = sessions.list(&state, "alpha").unwrap();
-    let items = &listed[0].items;
-    assert_eq!(items.len(), 5);
+    let body = serde_json::to_vec(&legacy).unwrap();
+    state.write("sessions-alpha.json", &body).unwrap();
     assert_eq!(
-        items
-            .iter()
-            .map(|item| item.id.as_str())
-            .collect::<std::collections::HashSet<_>>()
-            .len(),
-        5
+        Sessions::new().list(&state, "alpha"),
+        Err(Error::Unavailable)
     );
     assert_eq!(
-        items[0].state,
-        ItemState::Todo,
-        "invalid legacy start is deferred"
+        state.read("sessions-alpha.json").unwrap().unwrap(),
+        String::from_utf8(body).unwrap()
     );
-    assert_eq!(items[0].depends_on, ["dep"]);
-    assert!(items[1].depends_on.is_empty(), "legacy cycle is broken");
-    assert_eq!(items[2].id, "shared-todo");
-    assert_eq!(items[3].depends_on, ["shared-todo"]);
-    assert_eq!(items[4].id, "shared-done");
+    assert!(!state.path().join("sessions-alpha.v2.bak").exists());
 }
 
 #[test]
@@ -620,6 +602,7 @@ fn persisted_blank_owners_normalize_to_none() {
     let (_dir, state) = state();
     let session = Session {
         id: "blank-owner".into(),
+        task_id: "01234567".into(),
         agent: None,
         conversation: None,
         status: "open".into(),
@@ -661,42 +644,6 @@ fn persisted_blank_owners_normalize_to_none() {
         .unwrap();
     let listed = Sessions::new().list(&state, "alpha").unwrap();
     assert_eq!(listed[0].items[0].owner, None);
-}
-
-#[test]
-fn legacy_lists_normalize_to_structured_items_on_read() {
-    let (_dir, state) = state();
-    let legacy = json!({
-        "format": 1,
-        "sessions": [{
-            "id": "old",
-            "agent": null,
-            "conversation": null,
-            "status": "open",
-            "started_ms": 1,
-            "updated_ms": 2,
-            "closed_ms": null,
-            "goal": "Legacy",
-            "done": [{"id":"done","text":"Done"}],
-            "doing": [{"id":"doing","text":"Doing"}],
-            "todo": [{"id":"todo","text":"Todo","depends_on":["doing"]}],
-            "summary": null,
-            "rev": 4
-        }]
-    });
-    state
-        .write("sessions-alpha.json", &serde_json::to_vec(&legacy).unwrap())
-        .unwrap();
-    let sessions = Sessions::new();
-    let listed = sessions.list(&state, "alpha").unwrap();
-    assert_eq!(listed[0].items.len(), 3);
-    assert_eq!(listed[0].rev, 4);
-    assert!(
-        listed[0]
-            .items
-            .iter()
-            .any(|item| item.id == "todo" && item.state == ItemState::Todo)
-    );
 }
 
 #[test]
@@ -1996,7 +1943,7 @@ fn handover_requires_reconciling_or_carrying_untouched_open_items_after_each_tak
 }
 
 #[test]
-fn continuing_with_max_sessions_one_evicts_predecessor_and_materializes_item_text() {
+fn continuing_with_max_sessions_one_refuses_without_evicting_open_task_sessions() {
     let (_dir, state) = state();
     let sessions = Sessions::new();
     let caps = SessionCaps {
@@ -2023,7 +1970,7 @@ fn continuing_with_max_sessions_one_evicts_predecessor_and_materializes_item_tex
             caps,
         )
         .unwrap();
-    let continued = sessions
+    let error = sessions
         .start_with_caps(
             &state,
             "alpha",
@@ -2037,10 +1984,14 @@ fn continuing_with_max_sessions_one_evicts_predecessor_and_materializes_item_tex
             None,
             caps,
         )
-        .unwrap();
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        Error::InvalidWorkState { field, .. } if field == "max_sessions"
+    ));
     let listed = sessions.list(&state, "alpha").unwrap();
     assert_eq!(listed.len(), 1);
-    assert_eq!(listed[0].id, continued.id);
+    assert_eq!(listed[0].id, first.id);
     assert_eq!(listed[0].items.len(), 1);
     assert_eq!(listed[0].items[0].text, "Inherited item text");
 }
@@ -2146,6 +2097,12 @@ fn operator_abandon_uses_daemon_outcome_and_preserves_the_record() {
     assert!(abandoned.attached.is_some());
     let reread = sessions.get(&state, "alpha", &started.id).unwrap();
     assert_eq!(reread, abandoned);
+    let abandoned_task = sessions.task(&state, "alpha", &abandoned.task_id).unwrap();
+    assert_eq!(abandoned_task.status, TaskStatus::Abandoned);
+    assert_eq!(
+        abandoned_task.closed_reason.as_deref(),
+        Some("Agent left without handing over")
+    );
 
     let finished = sessions
         .start(
@@ -2200,5 +2157,458 @@ fn operator_abandon_uses_daemon_outcome_and_preserves_the_record() {
             None
         ),
         Err(Error::InvalidTransition)
+    );
+}
+
+fn v2_session(id: &str, goal: &str, status: &str, started_ms: u64, updated_ms: u64) -> Session {
+    Session {
+        id: id.into(),
+        task_id: String::new(),
+        agent: Some("agent-a".into()),
+        conversation: None,
+        status: status.into(),
+        started_ms,
+        updated_ms,
+        closed_ms: (status == "closed").then_some(updated_ms),
+        goal: goal.into(),
+        items: vec![],
+        summary: None,
+        rev: 1,
+        constraints: vec![],
+        claims: vec![],
+        takeovers: vec![],
+        attached: None,
+        decisions: vec![],
+        started_on: None,
+        updated_on: None,
+        closed_on: None,
+        abandoned: None,
+        continues_session: None,
+        continued_by: None,
+    }
+}
+
+#[test]
+fn v2_migration_groups_chains_and_preserves_a_private_exact_backup() {
+    let (_dir, state) = state();
+    let mut root = v2_session("root", "Root goal", "handover", 1, 2);
+    root.constraints = vec!["root constraint".into(), "shared".into()];
+    root.continued_by = Some("next".into());
+    let mut next = v2_session("next", "Next goal", "open", 3, 4);
+    next.constraints = vec!["next constraint".into(), "shared".into()];
+    next.continues_session = Some("root".into());
+    let unlinked = v2_session("single", "Single goal", "closed", 5, 6);
+    let original = serde_json::to_vec(&json!({
+        "format": 2,
+        "sessions": [root, next, unlinked]
+    }))
+    .unwrap();
+    state.write("sessions-alpha.json", &original).unwrap();
+
+    let listed = Sessions::new().list(&state, "alpha").unwrap();
+    let tasks = Sessions::new().tasks(&state, "alpha").unwrap();
+    assert_eq!(listed.len(), 3);
+    assert_eq!(tasks.len(), 2);
+    let chain = tasks.iter().find(|task| task.goal == "Root goal").unwrap();
+    assert_eq!(chain.status, TaskStatus::Open);
+    assert!(chain.implicit);
+    assert_eq!(
+        chain
+            .constraints
+            .iter()
+            .map(|constraint| constraint.text.as_str())
+            .collect::<std::collections::HashSet<_>>(),
+        std::collections::HashSet::from(["root constraint", "next constraint", "shared"])
+    );
+    let chain_task = listed
+        .iter()
+        .find(|session| session.id == "root")
+        .unwrap()
+        .task_id
+        .clone();
+    assert_eq!(chain_task, chain.id);
+    assert!(
+        listed
+            .iter()
+            .find(|session| session.id == "next")
+            .is_some_and(|session| session.task_id == chain_task)
+    );
+    assert!(
+        listed
+            .iter()
+            .find(|session| session.id == "single")
+            .is_some_and(|session| session.task_id != chain_task)
+    );
+    let migrated: Value =
+        serde_json::from_str(&state.read("sessions-alpha.json").unwrap().unwrap()).unwrap();
+    assert_eq!(migrated["format"], 3);
+    assert!(migrated["tasks"].is_array());
+    assert!(migrated["archived_tasks"].is_array());
+    assert_eq!(
+        std::fs::read(state.path().join("sessions-alpha.v2.bak")).unwrap(),
+        original
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(state.path().join("sessions-alpha.v2.bak"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+}
+
+#[test]
+fn v2_migration_never_overwrites_an_existing_backup() {
+    let (_dir, state) = state();
+    state.write("sessions-alpha.v2.bak", b"keep me").unwrap();
+    let original = serde_json::to_vec(&json!({
+        "format": 2,
+        "sessions": [v2_session("only", "Only", "open", 1, 1)]
+    }))
+    .unwrap();
+    state.write("sessions-alpha.json", &original).unwrap();
+    Sessions::new().list(&state, "alpha").unwrap();
+    assert_eq!(
+        std::fs::read(state.path().join("sessions-alpha.v2.bak")).unwrap(),
+        b"keep me"
+    );
+    let stamped = std::fs::read_dir(state.path())
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .find(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("sessions-alpha.v2.bak-"))
+        })
+        .expect("a timestamped backup");
+    assert_eq!(std::fs::read(stamped).unwrap(), original);
+}
+
+#[test]
+fn migration_fault_before_rename_leaves_original_v2_untouched() {
+    let (_dir, state) = state();
+    let source = v2_session("only", "Only", "open", 1, 1);
+    let original = serde_json::to_vec(&json!({"format":2,"sessions":[source.clone()]})).unwrap();
+    state.write("sessions-alpha.json", &original).unwrap();
+    let migrated = migrate_v2(vec![source]).unwrap();
+    assert_eq!(
+        persist_migration(
+            &state,
+            "alpha",
+            std::str::from_utf8(&original).unwrap(),
+            &migrated,
+            || Err(Error::Unavailable),
+        ),
+        Err(Error::Unavailable)
+    );
+    assert_eq!(
+        std::fs::read(state.path().join("sessions-alpha.json")).unwrap(),
+        original
+    );
+    assert!(
+        !std::fs::read_dir(state.path())
+            .unwrap()
+            .filter_map(Result::ok)
+            .any(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+    );
+}
+
+#[test]
+fn invalid_v2_is_not_migrated_or_backed_up() {
+    let (_dir, state) = state();
+    let mut invalid = v2_session("bad", "", "open", 1, 1);
+    invalid.goal.clear();
+    let original = serde_json::to_vec(&json!({"format":2,"sessions":[invalid]})).unwrap();
+    state.write("sessions-alpha.json", &original).unwrap();
+    assert_eq!(
+        Sessions::new().list(&state, "alpha"),
+        Err(Error::Unavailable)
+    );
+    assert_eq!(
+        std::fs::read(state.path().join("sessions-alpha.json")).unwrap(),
+        original
+    );
+    assert!(!state.path().join("sessions-alpha.v2.bak").exists());
+}
+
+#[test]
+fn implicit_task_finishes_in_start_and_one_close_with_acknowledgement() {
+    let (_dir, state) = state();
+    let sessions = Sessions::new();
+    let started = sessions
+        .start(
+            &state,
+            "alpha",
+            Update {
+                goal: Some("Two call task".into()),
+                constraints: Some(vec!["do not push".into()]),
+                ..Default::default()
+            },
+            stamp(),
+        )
+        .unwrap();
+    let task = sessions.task(&state, "alpha", &started.task_id).unwrap();
+    assert!(task.implicit);
+    assert_eq!(task.status, TaskStatus::Open);
+    assert_eq!(task.constraints[0].state, ConstraintState::Recorded);
+
+    let mut close = update(&started.id, started.rev);
+    close.operations = Some(vec![Operation::AckConstraint {
+        text: "do not push".into(),
+    }]);
+    let closed = sessions
+        .update(&state, "alpha", close, true, stamp(), None)
+        .unwrap();
+    assert_eq!(closed.status, "closed");
+    let task = sessions.task(&state, "alpha", &started.task_id).unwrap();
+    assert_eq!(task.status, TaskStatus::Done);
+    assert!(task.closed_ms.is_some());
+    assert_eq!(task.constraints[0].state, ConstraintState::Acknowledged);
+    assert_eq!(
+        super::api::task_view(&task)["constraints"][0]["level"],
+        "reported"
+    );
+}
+
+#[test]
+fn task_id_relays_constraints_and_handover_keeps_the_task_open() {
+    let (_dir, state) = state();
+    let sessions = Sessions::new();
+    let first = sessions
+        .start(
+            &state,
+            "alpha",
+            Update {
+                goal: Some("Relay work".into()),
+                constraints: Some(vec!["keep scope".into()]),
+                ..Default::default()
+            },
+            stamp(),
+        )
+        .unwrap();
+    let handed = handed_over(&sessions, &state, &first);
+    assert_eq!(
+        sessions
+            .task(&state, "alpha", &first.task_id)
+            .unwrap()
+            .status,
+        TaskStatus::Open
+    );
+    let relay = sessions
+        .start(
+            &state,
+            "alpha",
+            Update {
+                task_id: Some(first.task_id.clone()),
+                ..Default::default()
+            },
+            stamp(),
+        )
+        .unwrap();
+    assert_eq!(relay.task_id, first.task_id);
+    assert_eq!(relay.goal, "Relay work");
+    assert_eq!(relay.constraints, ["keep scope"]);
+    sessions
+        .update(
+            &state,
+            "alpha",
+            update(&relay.id, relay.rev),
+            true,
+            stamp(),
+            None,
+        )
+        .unwrap();
+    assert_eq!(
+        sessions
+            .task(&state, "alpha", &first.task_id)
+            .unwrap()
+            .status,
+        TaskStatus::Done
+    );
+    assert_eq!(handed.status, "handover");
+}
+
+#[test]
+fn acknowledgement_is_idempotent_and_never_becomes_supported_evidence() {
+    let (_dir, state) = state();
+    let sessions = Sessions::new();
+    let started = sessions
+        .start(
+            &state,
+            "alpha",
+            Update {
+                goal: Some("Acknowledge".into()),
+                constraints: Some(vec!["keep CAS".into()]),
+                ..Default::default()
+            },
+            stamp(),
+        )
+        .unwrap();
+    let mut change = update(&started.id, started.rev);
+    change.client = Some("agent-a 1.0".into());
+    change.operations = Some(vec![
+        Operation::AckConstraint {
+            text: "keep CAS".into(),
+        },
+        Operation::AckConstraint {
+            text: "keep CAS".into(),
+        },
+    ]);
+    let (_, changes, warnings) = sessions
+        .update_detailed(&state, "alpha", change, false, stamp(), None)
+        .unwrap();
+    assert_eq!(changes.len(), 2);
+    assert_eq!(warnings.len(), 1);
+    let task = sessions.task(&state, "alpha", &started.task_id).unwrap();
+    assert_eq!(task.constraints[0].state, ConstraintState::Acknowledged);
+    assert_eq!(
+        task.constraints[0].acknowledged_by.as_deref(),
+        Some("agent-a 1.0")
+    );
+    assert!(task.constraints[0].acknowledged_at_ms.is_some());
+
+    let mut close = update(&started.id, started.rev + 1);
+    close.operations = Some(vec![Operation::AckConstraint {
+        text: "keep CAS".into(),
+    }]);
+    sessions
+        .update(&state, "alpha", close, true, stamp(), None)
+        .unwrap();
+    let task = sessions.task(&state, "alpha", &started.task_id).unwrap();
+    assert_eq!(task.constraints[0].state, ConstraintState::Acknowledged);
+    assert_ne!(
+        task.constraints[0].state,
+        ConstraintState::SupportedByEvidence
+    );
+    assert_eq!(
+        super::api::task_view(&task)["constraints"][0]["level"],
+        "reported"
+    );
+}
+
+#[test]
+fn multiple_open_sessions_delay_implicit_task_completion() {
+    let (_dir, state) = state();
+    let sessions = Sessions::new();
+    let first = sessions
+        .start(
+            &state,
+            "alpha",
+            Update {
+                goal: Some("Parallel relay".into()),
+                ..Default::default()
+            },
+            stamp(),
+        )
+        .unwrap();
+    let second = sessions
+        .start(
+            &state,
+            "alpha",
+            Update {
+                task_id: Some(first.task_id.clone()),
+                ..Default::default()
+            },
+            stamp(),
+        )
+        .unwrap();
+    sessions
+        .update(
+            &state,
+            "alpha",
+            update(&first.id, first.rev),
+            true,
+            stamp(),
+            None,
+        )
+        .unwrap();
+    assert_eq!(
+        sessions
+            .task(&state, "alpha", &first.task_id)
+            .unwrap()
+            .status,
+        TaskStatus::Open
+    );
+    sessions
+        .update(
+            &state,
+            "alpha",
+            update(&second.id, second.rev),
+            true,
+            stamp(),
+            None,
+        )
+        .unwrap();
+    assert_eq!(
+        sessions
+            .task(&state, "alpha", &first.task_id)
+            .unwrap()
+            .status,
+        TaskStatus::Done
+    );
+}
+
+#[test]
+fn completed_tasks_compact_into_a_bounded_archive() {
+    let (_dir, state) = state();
+    let sessions = Sessions::new();
+    let caps = SessionCaps {
+        max_sessions: 1,
+        ..Default::default()
+    };
+    for index in 0..105 {
+        let started = sessions
+            .start_with_caps(
+                &state,
+                "alpha",
+                Update {
+                    goal: Some(format!("Task {index}")),
+                    ..Default::default()
+                },
+                stamp(),
+                None,
+                caps,
+            )
+            .unwrap();
+        sessions
+            .update_detailed_with_caps(
+                &state,
+                "alpha",
+                update(&started.id, started.rev),
+                true,
+                stamp(),
+                || None,
+                caps,
+            )
+            .unwrap();
+    }
+    let current = sessions
+        .start_with_caps(
+            &state,
+            "alpha",
+            Update {
+                goal: Some("Active".into()),
+                ..Default::default()
+            },
+            stamp(),
+            None,
+            caps,
+        )
+        .unwrap();
+    let raw: Value =
+        serde_json::from_str(&state.read("sessions-alpha.json").unwrap().unwrap()).unwrap();
+    assert_eq!(raw["format"], 3);
+    assert_eq!(raw["archived_tasks"].as_array().unwrap().len(), 100);
+    assert_eq!(raw["sessions"].as_array().unwrap().len(), 1);
+    assert_eq!(raw["sessions"][0]["id"], current.id);
+    assert!(
+        raw["archived_tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|task| { task["session_count"] == 1 && task["status"] == "done" })
     );
 }

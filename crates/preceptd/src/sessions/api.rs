@@ -1,4 +1,4 @@
-use super::model::{Session, present};
+use super::model::{ConstraintState, Session, Task, present};
 use crate::{Error, Value, decode, json};
 use precept_core::git_head::LinkedWorktree;
 use precept_core::operator::SessionCaps;
@@ -38,6 +38,9 @@ pub fn handle(
         }
         "session.start" => {
             let update: super::model::Update = decode(params)?;
+            let include_context = update.include_context.unwrap_or(false);
+            let selector = update.selector.clone();
+            let conversation = update.conversation.clone();
             let stamp = Stamp::now_in(&service.profiles, &project, checkout);
             let attached = update.continues_session.as_deref().and_then(|old_id| {
                 let old = service.sessions.get(state, &project, old_id).ok()?;
@@ -48,6 +51,25 @@ pub fn handle(
                 .sessions
                 .start_with_caps(state, &project, update, stamp, attached, caps)?;
             let mut out = view_in(service, &project, &session, checkout);
+            let task = service.sessions.task(state, &project, &session.task_id)?;
+            out["task"] = task_view(&task);
+            if include_context {
+                out["context"] = service.query(
+                    authority,
+                    precept_ipc::Request {
+                        api_version: precept_ipc::API_VERSION,
+                        id: "session-start-context".into(),
+                        method: "context.get".into(),
+                        params: json!({
+                            "compact": true,
+                            "selector": selector,
+                            "conversation": conversation,
+                        }),
+                    },
+                    Some(&session.id),
+                    checkout,
+                )?;
+            }
             let mut work = session.goal.clone();
             for item in &session.items {
                 work.push('\n');
@@ -186,12 +208,28 @@ fn attach(
     }
 }
 
+pub(crate) fn task_view(task: &Task) -> Value {
+    let mut out = serde_json::to_value(task).unwrap_or(Value::Null);
+    if let Some(constraints) = out.get_mut("constraints").and_then(Value::as_array_mut) {
+        for (constraint, value) in task.constraints.iter().zip(constraints.iter_mut()) {
+            value["level"] = json!(
+                if constraint.state == ConstraintState::SupportedByEvidence {
+                    "verified"
+                } else {
+                    "reported"
+                }
+            );
+        }
+    }
+    out
+}
+
 /// A session summary for context and briefings. The full record is read by ID.
 pub(crate) fn context_summary(session: &Session, head: Option<&str>) -> Value {
     use super::model::ItemState;
 
     let mut out = json!({
-        "id": session.id, "rev": session.rev, "status": session.status,
+        "id": session.id, "task_id": session.task_id, "rev": session.rev, "status": session.status,
         "goal": session.goal, "agent": session.agent, "updated_ms": session.updated_ms,
     });
     if let Some(next) = &session.continued_by {

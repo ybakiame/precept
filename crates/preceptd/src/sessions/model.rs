@@ -385,12 +385,121 @@ pub enum Operation {
     Unconstrain {
         text: String,
     },
+    AckConstraint {
+        text: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TaskStatus {
+    #[default]
+    Open,
+    Done,
+    Abandoned,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConstraintState {
+    #[default]
+    Recorded,
+    Acknowledged,
+    SupportedByEvidence,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TaskConstraint {
+    pub text: String,
+    pub state: ConstraintState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added_by: Option<String>,
+    pub added_at_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acknowledged_by: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acknowledged_at_ms: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ExternalRefKind {
+    Acp,
+    Herdr,
+    Other,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExternalRef {
+    pub kind: ExternalRefKind,
+    pub id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Task {
+    pub id: String,
+    pub goal: String,
+    pub status: TaskStatus,
+    pub implicit: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_task_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub constraints: Vec<TaskConstraint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub external_ref: Option<ExternalRef>,
+    pub created_ms: u64,
+    pub updated_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed_reason: Option<String>,
+    pub rev: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArchivedTask {
+    pub id: String,
+    pub goal: String,
+    pub status: TaskStatus,
+    pub constraint_count: usize,
+    pub session_count: usize,
+    pub created_ms: u64,
+    pub closed_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed_reason: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileV3 {
+    pub format: u32,
+    #[serde(default)]
+    pub tasks: Vec<Task>,
+    #[serde(default)]
+    pub sessions: Vec<Session>,
+    #[serde(default)]
+    pub archived_tasks: Vec<ArchivedTask>,
+}
+
+impl FileV3 {
+    pub fn empty() -> Self {
+        Self {
+            format: 3,
+            ..Self::default()
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Session {
     pub id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub task_id: String,
     pub agent: Option<String>,
     pub conversation: Option<String>,
     pub status: String,
@@ -484,188 +593,18 @@ pub struct Update {
     /// Handover only: explicitly carry any untouched open items at expected_rev.
     #[serde(default, deserialize_with = "present")]
     pub carry_open_items: Option<bool>,
+    /// Start only: attach to an existing open Task.
+    #[serde(default, deserialize_with = "present")]
+    pub task_id: Option<String>,
+    /// Start only: include a scoped context slice in the reply.
+    #[serde(default, deserialize_with = "present")]
+    pub include_context: Option<bool>,
+    /// Start only: applicability labels for the included context slice.
+    #[serde(default)]
+    pub selector: precept_core::contracts::SelectorQuery,
     /// Start only: continue an open or handed-over session (requires `expected_rev`).
     #[serde(default, deserialize_with = "present")]
     pub continues_session: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LegacyItem {
-    pub id: String,
-    pub text: String,
-    #[serde(default)]
-    pub depends_on: Vec<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LegacySession {
-    pub id: String,
-    pub agent: Option<String>,
-    pub conversation: Option<String>,
-    pub status: String,
-    pub started_ms: u64,
-    pub updated_ms: u64,
-    pub closed_ms: Option<u64>,
-    pub goal: String,
-    pub done: Vec<LegacyItem>,
-    pub doing: Vec<LegacyItem>,
-    pub todo: Vec<LegacyItem>,
-    pub summary: Option<String>,
-    #[serde(default)]
-    pub rev: u64,
-}
-
-impl LegacySession {
-    pub fn into_session(self) -> Session {
-        let mut items = Vec::new();
-        let mut used = std::collections::HashSet::new();
-        convert_legacy(self.doing, ItemState::Doing, "doing", &mut items, &mut used);
-        convert_legacy(self.todo, ItemState::Todo, "todo", &mut items, &mut used);
-        convert_legacy(self.done, ItemState::Done, "done", &mut items, &mut used);
-        let mut session = Session {
-            id: self.id,
-            agent: self.agent,
-            conversation: self.conversation,
-            status: self.status,
-            started_ms: self.started_ms,
-            updated_ms: self.updated_ms,
-            closed_ms: self.closed_ms,
-            goal: self.goal,
-            items,
-            summary: self.summary,
-            rev: self.rev,
-            constraints: vec![],
-            claims: vec![],
-            takeovers: vec![],
-            attached: None,
-            decisions: vec![],
-            started_on: None,
-            updated_on: None,
-            closed_on: None,
-            abandoned: None,
-            continues_session: None,
-            continued_by: None,
-        };
-        normalize_legacy_dependencies(&mut session.items);
-        session
-    }
-}
-
-fn convert_legacy(
-    list: Vec<LegacyItem>,
-    state: ItemState,
-    suffix: &str,
-    out: &mut Vec<Item>,
-    used: &mut std::collections::HashSet<String>,
-) {
-    let mut ids = HashMap::new();
-    for item in &list {
-        let id = unique_legacy_id(&item.id, suffix, used);
-        used.insert(id.clone());
-        ids.insert(item.id.clone(), id);
-    }
-    for item in list {
-        // Format 1 allowed starting before same-list dependencies completed;
-        // defer those items instead of making the whole file unreadable.
-        let state = if state == ItemState::Doing && !item.depends_on.is_empty() {
-            ItemState::Todo
-        } else {
-            state
-        };
-        out.push(Item {
-            id: ids[&item.id].clone(),
-            text: item.text,
-            kind: ItemKind::Task,
-            state,
-            depends_on: item
-                .depends_on
-                .iter()
-                .map(|dep| ids.get(dep).cloned().unwrap_or_else(|| dep.clone()))
-                .collect(),
-            owner: None,
-            blocked_reason: None,
-            changed_on: None,
-            reconciled: false,
-            continues: None,
-        });
-    }
-}
-
-fn normalize_legacy_dependencies(items: &mut [Item]) {
-    let known: std::collections::HashSet<String> =
-        items.iter().map(|item| item.id.clone()).collect();
-    for item in items.iter_mut() {
-        let mut seen = std::collections::HashSet::new();
-        item.depends_on
-            .retain(|dep| dep != &item.id && known.contains(dep) && seen.insert(dep.clone()));
-    }
-    while let Some((from, dependency)) = legacy_cycle_edge(items) {
-        items[from].depends_on.remove(dependency);
-    }
-}
-
-fn legacy_cycle_edge(items: &[Item]) -> Option<(usize, usize)> {
-    let by_id: HashMap<String, usize> = items
-        .iter()
-        .enumerate()
-        .map(|(index, item)| (item.id.clone(), index))
-        .collect();
-    fn visit(
-        index: usize,
-        items: &[Item],
-        by_id: &HashMap<String, usize>,
-        colors: &mut [u8],
-    ) -> Option<(usize, usize)> {
-        colors[index] = 1;
-        for (position, dep) in items[index].depends_on.iter().enumerate() {
-            let next = by_id[dep];
-            match colors[next] {
-                1 => return Some((index, position)),
-                0 => {
-                    if let Some(edge) = visit(next, items, by_id, colors) {
-                        return Some(edge);
-                    }
-                }
-                _ => {}
-            }
-        }
-        colors[index] = 2;
-        None
-    }
-    let mut colors = vec![0_u8; items.len()];
-    for index in 0..items.len() {
-        if colors[index] == 0
-            && let Some(edge) = visit(index, items, &by_id, &mut colors)
-        {
-            return Some(edge);
-        }
-    }
-    None
-}
-
-fn unique_legacy_id(base: &str, suffix: &str, used: &std::collections::HashSet<String>) -> String {
-    if !used.contains(base) {
-        return base.to_owned();
-    }
-    let stem = base.trim_end_matches('-');
-    let room = MAX_ITEM_ID.saturating_sub(suffix.len() + 1);
-    let stem: String = stem.chars().take(room).collect();
-    let candidate = format!("{stem}-{suffix}");
-    if !used.contains(&candidate) {
-        return candidate;
-    }
-    for n in 2..=99 {
-        let tail = format!("-{suffix}-{n}");
-        let room = MAX_ITEM_ID.saturating_sub(tail.len());
-        let stem: String = stem.chars().take(room).collect();
-        let candidate = format!("{stem}{tail}");
-        if !used.contains(&candidate) {
-            return candidate;
-        }
-    }
-    base.to_owned()
 }
 
 pub fn invalid(field: impl Into<String>, reason: impl Into<String>) -> Error {
