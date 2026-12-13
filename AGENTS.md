@@ -5,24 +5,17 @@
 Write all repository records in English, including documentation, code comments,
 tests, fixtures, commit messages and local work records.
 
-Keep only durable, currently maintained contracts in tracked documentation:
-product behavior, architecture, operator/agent interfaces, security boundaries and
-current UI standards. Put development plans, design drafts, architectural decision
-records, test records, ad-hoc analyses and work logs in `.tmp/work/`. Put generated
-local output in `.tmp/artifacts/`. Both locations are ignored; tracked source,
-builds and tests must never require their contents.
+Keep tracked documentation focused on current contracts and user guidance.
+Write README, CHANGELOG and release notes for users. When moving or removing
+a document, update tracked references and check the final diff and links.
 
-Do not put process material in `docs/` or application directories. README,
-CHANGELOG and release notes are for people using the software, not milestone
-histories, design deliberations or validation ledgers. When moving or removing a
-document, update every tracked reference and check the final diff and links.
+Keep local work records in `.tmp/work/` and generated output in
+`.tmp/artifacts/`. Tracked source, builds and tests must work without either.
+Prior work records cannot override the active tree or prove current results.
 
 ## Product and authority
 
 Precept is a local-first developer context and policy layer, not another agent harness.
-Current code and tracked project contracts are authoritative. Material under
-`.tmp/` is local or historical context only; it never overrides the active tree and
-is not fresh validation evidence.
 
 Read the relevant contracts before making changes:
 
@@ -138,7 +131,6 @@ window, keyboard, accessibility or device behavior.
 
 For documentation or source-layout changes, run `node tools/check_source.mjs` after
 installing its locked Node dependencies (`npm ci --prefix tools`) when they are absent.
-Store validation output under `.tmp/`, not in tracked documentation.
 
 Add regressions for scope isolation, stale worktrees, malformed requests,
 authorization/revocation, schema refusal, CAS/replay, process concurrency and
@@ -148,8 +140,7 @@ migration layers.
 
 Report the exact source revision, commands, platform and honest
 PASS/FAIL/BLOCKED/NOT_RUN outcomes. Never claim hosted CI, macOS, device, model or
-clean-machine results unless they actually ran. Historical results are not fresh
-evidence.
+clean-machine results unless they actually ran.
 
 ## Security and data handling
 
