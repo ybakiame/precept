@@ -219,20 +219,24 @@ pub(super) fn custom_theme(model: Signal<Model>) -> impl IntoElement {
                 .children(Seed::ALL.map(|seed| seed_picker(model, colors, seed))),
         )
         .child(
-            button(model, "")
-                .test_id("custom-support-auto")
-                .label_fn(move || model.with(|m| m.word(Msg::AutoSupport)).into())
-                .selected(move || model.with(|m| m.custom_theme.support.is_none()))
-                .on_press(move || {
-                    model.update(|m| {
-                        m.custom_theme.support = if m.custom_theme.support.is_none() {
-                            Some(m.custom_theme.accent)
-                        } else {
-                            None
-                        };
-                        m.select_theme(ThemeId::Custom);
-                    })
-                }),
+            ui::setting_row(
+                model,
+                super::word(model, Msg::AutoSupport),
+                ui::switch_id(
+                    model,
+                    "custom-support-auto",
+                    super::word(model, Msg::AutoSupport),
+                    move || model.with(|m| m.custom_theme.support.is_none()),
+                    || false,
+                    move |linked| {
+                        model.update(|m| {
+                            m.custom_theme.support = (!linked).then_some(m.custom_theme.accent);
+                            m.select_theme(ThemeId::Custom);
+                        })
+                    },
+                ),
+            )
+            .divided(false),
         )
         .child(readability(model, colors))
         .child(
