@@ -25,6 +25,17 @@ pub struct Palette {
     pub danger: AdaptiveColor,
     pub on_danger: AdaptiveColor,
 }
+impl Palette {
+    /// Let the sliding indicator paint the selection in every pointer state.
+    pub(super) fn segment_fill(self, selected: bool, pressed: bool) -> AdaptiveColor {
+        if selected {
+            self.panel.opacity(0.0)
+        } else {
+            mix(self.inset, self.panel, if pressed { 0.8 } else { 0.5 })
+        }
+    }
+}
+
 type ColorKey = (
     precept_ui_core::appearance::ThemeId,
     precept_ui_core::appearance::CustomTheme,
@@ -199,6 +210,26 @@ pub fn mix(a: AdaptiveColor, b: AdaptiveColor, t: f32) -> AdaptiveColor {
 mod tests {
     use super::*;
     use nsh_core::color::hsla;
+
+    #[test]
+    fn segment_fills_preserve_selection_and_label_contrast() {
+        use precept_ui_core::appearance::{CustomTheme, ThemeId};
+        for theme in ThemeId::ALL {
+            for dark in [false, true] {
+                for high in [false, true] {
+                    let p = palette_of(&theme.colors(&CustomTheme::default(), dark, high));
+                    for pressed in [false, true] {
+                        assert_eq!(p.segment_fill(true, pressed).light.a, 0.0);
+                        let fill = p.segment_fill(false, pressed).light;
+                        assert!(
+                            p.muted.light.contrast_ratio(fill) >= 4.5,
+                            "{theme:?}, dark={dark}, high={high}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn mix_moves_t_toward_b() {

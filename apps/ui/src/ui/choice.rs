@@ -24,7 +24,7 @@ pub(super) fn choice_button(
                 let p = palette(model);
                 if selected() { p.primary } else { p.hairline }
             })
-            .hover(move |s| s.bg(mix(canvas_panel(model), palette(model).text, 0.04)))
+            .hover(move |s| s.bg(move || mix(canvas_panel(model), palette(model).text, 0.04)))
             .active(move |s| s.scale(motion::press()))
             .focus_visible(move |s| {
                 s.ring(px(2.0))

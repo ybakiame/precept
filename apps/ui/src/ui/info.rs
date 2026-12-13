@@ -114,7 +114,10 @@ pub fn info(
                 .text_color(move || palette(model).muted)
                 .transition_colors()
                 .duration(motion::ms(motion::INSTANT))
-                .hover(move |s| s.bg(palette(model).inset).text_color(palette(model).text))
+                .hover(move |s| {
+                    s.bg(move || palette(model).inset)
+                        .text_color(move || palette(model).text)
+                })
                 .focus_visible(move |s| s.border_1().border_color(palette(model).primary))
                 .child(icon::glyph(INFO, scale::icon::MD)),
         )

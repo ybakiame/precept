@@ -299,7 +299,7 @@ pub fn color_picker<T: IntoElement>(
                                     .border_2()
                                     .border_color(move || palette(model).raised)
                                     .selected_style(move |s| s.border_color(palette(model).text))
-                                    .hover(move |s| s.border_color(palette(model).border))
+                                    .hover(move |s| s.border_color(move || palette(model).border))
                                     .active(move |s| s.scale(motion::press()))
                                     .focus_visible(move |s| {
                                         s.ring(px(2.0)).ring_color(palette(model).primary)

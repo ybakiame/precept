@@ -39,7 +39,7 @@ pub fn disclosure(
         .rounded(px(scale::radius::CONTROL))
         .transition_colors()
         .duration(motion::ms(motion::FAST))
-        .hover(move |s| s.bg(mix(palette(model).background, palette(model).text, 0.05)))
+        .hover(move |s| s.bg(move || mix(palette(model).background, palette(model).text, 0.05)))
         .focus(move |s| {
             s.ring(px(2.0))
                 .ring_color(palette(model).primary.opacity(0.55))

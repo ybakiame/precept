@@ -268,23 +268,27 @@ impl IntoElement for Menu {
             .transition_colors()
             .duration(motion::ms(motion::INSTANT))
             .hover(move |s| {
-                s.bg(if quiet {
-                    palette(model).text.opacity(wash::HOVER)
-                } else {
-                    palette(model).inset
+                s.bg(move || {
+                    if quiet {
+                        palette(model).text.opacity(wash::HOVER)
+                    } else {
+                        palette(model).inset
+                    }
                 })
             })
             .active(move |s| {
-                s.bg(if quiet {
-                    palette(model).text.opacity(wash::PRESS)
-                } else {
-                    mix(palette(model).inset, palette(model).text, wash::PRESS)
+                s.bg(move || {
+                    if quiet {
+                        palette(model).text.opacity(wash::PRESS)
+                    } else {
+                        mix(palette(model).inset, palette(model).text, wash::PRESS)
+                    }
                 })
             })
             .focus_visible(move |s| {
-                s.border_color(palette(model).primary)
+                s.border_color(move || palette(model).primary)
                     .ring(px(2.0))
-                    .ring_color(palette(model).primary.opacity(0.55))
+                    .ring_color(move || palette(model).primary.opacity(0.55))
             });
         if let Some(spoken) = spoken {
             trigger = trigger.label(move || spoken());
@@ -341,9 +345,11 @@ impl IntoElement for Menu {
                             palette(model).text
                         }
                     })
-                    .hover(move |s| s.bg(palette(model).inset))
-                    .active(move |s| s.bg(mix(palette(model).inset, palette(model).text, 0.07)))
-                    .focus(move |s| s.bg(palette(model).inset));
+                    .hover(move |s| s.bg(move || palette(model).inset))
+                    .active(move |s| {
+                        s.bg(move || mix(palette(model).inset, palette(model).text, 0.07))
+                    })
+                    .focus(move |s| s.bg(move || palette(model).inset));
                 if let Some(id) = item.test_id {
                     row = row.test_id(id);
                 }

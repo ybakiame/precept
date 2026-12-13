@@ -122,7 +122,8 @@ impl Tabs {
         let model = self.model;
         let selected: StateFn = Rc::new(selected);
         let on_press: PressFn = Rc::new(on_press);
-        let color_sel = selected.clone();
+        let hover_sel = selected.clone();
+        let press_sel = selected.clone();
         let label_sel = selected.clone();
         // The label carries its own color binding instead of inheriting the
         // tab's: inherited text color did not reach labels inside a revealed
@@ -136,6 +137,8 @@ impl Tabs {
         let a11y_count = count.clone();
         let compact = self.compact;
         let mut tab = base_tab()
+            .items_center()
+            .justify_center()
             .selected(move || selected())
             .accessibility_label(move || {
                 let name = a11y_label();
@@ -165,16 +168,10 @@ impl Tabs {
             .rounded(px(scale::radius::SMALL))
             .transition_colors()
             .duration(motion::ms(motion::INSTANT))
-            .text_color(move || {
-                let p = palette(model);
-                if color_sel() { p.text } else { p.muted }
-            })
-            .style_when(
-                move || compact && weight_sel(),
-                |s| s.font_weight(FontWeight::MEDIUM),
-            )
-            // The label colors itself, so hover is a wash on the tab.
-            .hover(move |s| s.bg(mix(palette(model).background, palette(model).text, 0.05)));
+            .style_when(move || weight_sel(), |s| s.font_weight(FontWeight::MEDIUM))
+            .hover(move |s| s.bg(move || palette(model).segment_fill(hover_sel(), false)))
+            .active(move |s| s.bg(move || palette(model).segment_fill(press_sel(), true)))
+            .focus_visible(move |s| s.ring(px(2.0)).ring_color(move || palette(model).primary));
         tab = if let Some(count) = count {
             let count_vis = count.clone();
             tab.child(
@@ -211,7 +208,6 @@ impl IntoElement for Tabs {
     fn into_element(self) -> AnyElement {
         let model = self.model;
         let dimmed = self.disabled.clone();
-        let compact = self.compact;
         // One silhouette: a segmented container, its inner radius concentric
         // (CONTROL − 2 ≈ SMALL), and one selection background sliding to
         // the chosen tab natively.
@@ -225,10 +221,7 @@ impl IntoElement for Tabs {
             .rounded(px(scale::radius::CONTROL))
             .border_1()
             .border_color(move || palette(model).hairline)
-            .bg(move || {
-                let p = palette(model);
-                if compact { p.inset } else { p.panel }
-            })
+            .bg(move || palette(model).inset)
             .style_when(
                 move || dimmed.as_ref().is_some_and(|d| d()),
                 |s| s.opacity(DISABLED_OPACITY),
@@ -237,10 +230,7 @@ impl IntoElement for Tabs {
                 s.top_0p5()
                     .bottom_0p5()
                     .rounded(px(scale::radius::SMALL))
-                    .bg(move || {
-                        let p = palette(model);
-                        if compact { p.panel } else { p.inset }
-                    })
+                    .bg(move || palette(model).panel)
                     .shadow_xs()
             })
             .children(self.items)

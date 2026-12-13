@@ -1616,6 +1616,19 @@ fn memory_state_tabs_one_line_gists_and_keyboard_detail() {
     cfg.environment.idiom = nsh_core::platform::Idiom::Desktop;
     let mut app = nsh_testing::Headless::start(cfg).unwrap();
     app.wait_for("Current 2").unwrap();
+    let tab = app
+        .screen()
+        .layout("id:memory.state.all")
+        .unwrap()
+        .unwrap()
+        .bounds;
+    let label = app.screen().layout("Current 2").unwrap().unwrap().bounds;
+    assert!(
+        (tab.origin.y.0 + tab.size.height.0 / 2.0 - label.origin.y.0 - label.size.height.0 / 2.0)
+            .abs()
+            <= 1.0,
+        "tab {tab:?} label {label:?}"
+    );
     assert!(app.screen().shows("Cautions · 1"));
     assert!(app.screen().shows("— Read the schema first."));
     assert!(app.screen().shows("— Build with cached crates."));
@@ -1860,8 +1873,20 @@ fn ActivityRedesignWorkbench() -> impl IntoElement {
 fn activity_pages_sessions_sheet_assess_dedup_agent_and_chinese() {
     let mut cfg = EngineConfig::new(Root::of::<ActivityRedesignWorkbench>());
     cfg.viewport = Size::new(px(1180.0), px(780.0));
+    cfg.environment.os = nsh_core::platform::Os::Linux;
+    cfg.environment.idiom = nsh_core::platform::Idiom::Desktop;
     let mut app = nsh_testing::Headless::start(cfg).unwrap();
     app.wait_for("Implement desktop matrix view").unwrap();
+    app.hover("id:activity.sessions").unwrap();
+    let selected = app
+        .screen()
+        .view_style("id:activity.sessions")
+        .unwrap()
+        .unwrap();
+    assert!(
+        selected.background_color.is_none_or(|rgba| rgba & 255 == 0),
+        "hover must leave the sliding selection visible: {selected:?}"
+    );
     assert_eq!(app.screen().count("id:sessions.list").unwrap(), 1);
     assert_eq!(app.screen().count("id:activity.list").unwrap(), 1);
     assert!(app.screen().shows("1 open · 0 closed"));

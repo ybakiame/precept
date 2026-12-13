@@ -252,7 +252,7 @@ impl IntoElement for QuickTile {
             })
             .transition_colors()
             .duration(motion::ms(motion::FAST))
-            .hover(move |s| s.bg(mix(palette(model).panel, palette(model).text, 0.04)))
+            .hover(move |s| s.bg(move || mix(palette(model).panel, palette(model).text, 0.04)))
             .active(move |s| s.scale(motion::press()))
             .focus(move |s| {
                 s.ring(px(2.0))
