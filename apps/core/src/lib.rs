@@ -497,9 +497,11 @@ pub struct Model {
     pub shortcut_recording: Option<&'static str>,
     /// Why the last applied connection could not be saved for the next launch.
     pub save_failure: Option<&'static str>,
+    pub follow_style: bool,
     pub theme: appearance::ThemeId,
     pub visual_style: appearance::VisualStyle,
     pub color_mode: appearance::ColorMode,
+    pub system_language: bool,
     pub locale: i18n::Locale,
     pub last_duration_ms: Option<u64>,
     pub project_names: Vec<String>,

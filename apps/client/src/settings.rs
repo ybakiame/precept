@@ -176,6 +176,7 @@ mod tests {
                 language: Some("zh-CN".into()),
                 sidebar_collapsed: Some(true),
                 custom: Some(CustomSeeds {
+                    support: None,
                     accent: "#d0457a".into(),
                     background: "#10141c".into(),
                     text: "#e6e9f0".into(),

@@ -1,4 +1,4 @@
-//! Settings: the custom theme's three seed tiles, their anchored OKLCH
+//! Settings: the custom theme's seed tiles, their anchored OKLCH
 //! pickers, the colors they become in the current mode, and the lowest
 //! contrast the derived theme reaches. Dragging previews the whole window;
 //! a finished change saves once and chooses the custom theme.
@@ -13,14 +13,16 @@ use ui::{ButtonSize, ButtonVariant, button, color::ColorEdit, scale};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Seed {
     Accent,
+    Support,
     Background,
     Text,
 }
 impl Seed {
-    const ALL: [Self; 3] = [Self::Accent, Self::Background, Self::Text];
+    const ALL: [Self; 4] = [Self::Accent, Self::Support, Self::Background, Self::Text];
     fn word(self) -> Msg {
         match self {
             Self::Accent => Msg::SeedAccent,
+            Self::Support => Msg::SeedSupport,
             Self::Background => Msg::SeedBackground,
             Self::Text => Msg::SeedText,
         }
@@ -28,6 +30,7 @@ impl Seed {
     fn id(self) -> &'static str {
         match self {
             Self::Accent => "custom-seed-accent",
+            Self::Support => "custom-seed-support",
             Self::Background => "custom-seed-background",
             Self::Text => "custom-seed-text",
         }
@@ -35,6 +38,7 @@ impl Seed {
     fn get(self, t: &CustomTheme) -> u32 {
         match self {
             Self::Accent => t.accent,
+            Self::Support => t.support.unwrap_or(t.accent),
             Self::Background => t.background,
             Self::Text => t.text,
         }
@@ -42,6 +46,7 @@ impl Seed {
     fn set(self, t: &mut CustomTheme, rgb: u32) {
         match self {
             Self::Accent => t.accent = rgb,
+            Self::Support => t.support = Some(rgb),
             Self::Background => t.background = rgb,
             Self::Text => t.text = rgb,
         }
@@ -50,6 +55,7 @@ impl Seed {
     fn shown(self, c: &Colors) -> u32 {
         match self {
             Self::Accent => c.accent,
+            Self::Support => c.inset,
             Self::Background => c.background,
             Self::Text => c.text,
         }
@@ -119,7 +125,7 @@ fn seed_picker(model: Signal<Model>, colors: Memo<Colors>, seed: Seed) -> impl I
                 preview(None);
                 model.update(|m| {
                     seed.set(&mut m.custom_theme, ui::color::seed_rgb(color));
-                    m.theme = ThemeId::Custom;
+                    m.select_theme(ThemeId::Custom);
                 });
                 tokens::set_custom_preview(None);
             }
@@ -153,6 +159,7 @@ fn preset_seeds(m: &Model, preset: ThemeId) -> CustomTheme {
     let c = preset.colors(&m.custom_theme, tokens::is_dark(m), false);
     CustomTheme {
         accent: c.accent,
+        support: None,
         background: c.background,
         text: c.text,
     }
@@ -185,7 +192,7 @@ pub(super) fn custom_theme(model: Signal<Model>) -> impl IntoElement {
                     tokens::set_custom_preview(None);
                     model.update(|m| {
                         m.custom_theme = preset_seeds(m, preset);
-                        m.theme = ThemeId::Custom;
+                        m.select_theme(ThemeId::Custom);
                     });
                 })
         }));
@@ -206,10 +213,26 @@ pub(super) fn custom_theme(model: Signal<Model>) -> impl IntoElement {
         )
         .child(
             view()
-                .flex_row()
-                .items_stretch()
+                .grid()
+                .grid_cols(|| if window().width.0 < 800. { 2u16 } else { 4 })
                 .gap_2()
                 .children(Seed::ALL.map(|seed| seed_picker(model, colors, seed))),
+        )
+        .child(
+            button(model, "")
+                .test_id("custom-support-auto")
+                .label_fn(move || model.with(|m| m.word(Msg::AutoSupport)).into())
+                .selected(move || model.with(|m| m.custom_theme.support.is_none()))
+                .on_press(move || {
+                    model.update(|m| {
+                        m.custom_theme.support = if m.custom_theme.support.is_none() {
+                            Some(m.custom_theme.accent)
+                        } else {
+                            None
+                        };
+                        m.select_theme(ThemeId::Custom);
+                    })
+                }),
         )
         .child(readability(model, colors))
         .child(

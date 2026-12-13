@@ -67,6 +67,8 @@ pub struct Appearance {
 #[serde(deny_unknown_fields)]
 pub struct CustomSeeds {
     pub accent: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub support: Option<String>,
     pub background: String,
     pub text: String,
 }
@@ -87,14 +89,18 @@ impl Settings {
         Self {
             format: Self::FORMAT,
             appearance: Appearance {
-                theme: Some(m.theme.id().into()),
+                theme: Some(if m.follow_style { "auto" } else { m.theme.id() }.into()),
                 style: Some(m.visual_style.id().into()),
                 mode: Some(m.color_mode.id().into()),
                 high_contrast: Some(m.high_contrast),
                 language: Some(
-                    match m.locale {
-                        Locale::En => "en",
-                        Locale::ZhCn => "zh-CN",
+                    if m.system_language {
+                        "system"
+                    } else {
+                        match m.locale {
+                            Locale::En => "en",
+                            Locale::ZhCn => "zh-CN",
+                        }
                     }
                     .into(),
                 ),
@@ -102,6 +108,7 @@ impl Settings {
                 custom: {
                     let [accent, background, text] = m.custom_theme.to_hex();
                     Some(CustomSeeds {
+                        support: m.custom_theme.support.map(crate::appearance::oklch::hex),
                         accent,
                         background,
                         text,
@@ -130,9 +137,13 @@ impl Settings {
             m.visual_style = style;
         }
         if !explicit.theme
-            && let Some(theme) = a.theme.as_deref().and_then(ThemeId::from_id)
+            && let Some(id) = a.theme.as_deref()
         {
-            m.theme = theme;
+            if id == "auto" {
+                m.follow_style_palette()
+            } else if let Some(theme) = ThemeId::from_id(id) {
+                m.select_theme(theme)
+            }
         }
         if !explicit.mode
             && let Some(mode) = a.mode.as_deref().and_then(ColorMode::from_id)
@@ -144,6 +155,10 @@ impl Settings {
         }
         if let Some(c) = &a.custom {
             m.custom_theme = CustomTheme::from_hex(&c.accent, &c.background, &c.text);
+            m.custom_theme.support = c
+                .support
+                .as_deref()
+                .and_then(crate::appearance::oklch::parse_hex);
         }
         if let Some(material) = a.material.as_deref().and_then(Material::from_id) {
             m.material = material;
@@ -160,6 +175,7 @@ impl Settings {
         if !explicit.language
             && let Some(locale) = a.language.as_deref().and_then(Locale::parse)
         {
+            m.system_language = false;
             m.locale = locale;
         }
         m.keymap = Keymap::from_overrides(self.shortcuts.clone());
@@ -181,10 +197,11 @@ mod tests {
     #[test]
     fn a_model_round_trips_and_explicit_arguments_win() {
         let mut m = Model::loading();
-        m.theme = ThemeId::Ledger;
+        m.select_theme(ThemeId::Ledger);
         m.visual_style = VisualStyle::from_id("minimal").unwrap();
         m.color_mode = ColorMode::Light;
         m.high_contrast = true;
+        m.system_language = false;
         m.locale = Locale::ZhCn;
         m.keymap.set("reconnect", "mod+e");
         m.set_tag_color("git", "oklch(60% 0.2 30)");
@@ -192,6 +209,7 @@ mod tests {
         m.upgrade_summary_dismissed = Some("1700000000000".into());
         m.update_export_dismissed = Some("profile-export-0.7.0-20261209T120000Z.json".into());
         m.custom_theme = CustomTheme {
+            support: Some(0x00ccaa),
             accent: 0xd0457a,
             background: 0x10141c,
             text: 0xe6e9f0,
@@ -260,5 +278,30 @@ mod tests {
         let mut other = Model::loading();
         s.apply(&mut other, Explicit::default());
         assert_eq!(other.color_mode, ColorMode::default());
+    }
+
+    #[test]
+    fn system_language_falls_back_to_english_and_manual_choices_round_trip() {
+        for tag in ["zh_CN.UTF-8", "zh-Hans-CN", "zh-SG", "zh"] {
+            assert_eq!(Locale::system(tag), Locale::ZhCn);
+        }
+        for tag in ["", "fr-FR", "en-US", "zh-Hant-TW", "C"] {
+            assert_eq!(Locale::system(tag), Locale::En);
+        }
+        let mut m = Model::loading();
+        let settings = Settings::of(&m);
+        assert_eq!(settings.appearance.language.as_deref(), Some("system"));
+        assert_eq!(settings.appearance.theme.as_deref(), Some("auto"));
+        let base = m.colors(false);
+        m.visual_style = VisualStyle::from_id("midnight").unwrap();
+        assert_ne!(m.colors(false), base);
+        let mut next = Model::loading();
+        Settings::of(&m).apply(&mut next, Explicit::default());
+        assert!(next.follow_style && next.system_language);
+        assert_eq!(next.colors(false), m.colors(false));
+        m.select_theme(ThemeId::Graphite);
+        assert_eq!(m.colors(false), base);
+        m.visual_style = VisualStyle::from_id("minimal").unwrap();
+        assert_eq!(m.colors(false), base);
     }
 }

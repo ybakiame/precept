@@ -17,6 +17,7 @@ pub fn App() -> impl IntoElement {
     #[cfg(feature = "ipc")]
     let inputs = INPUTS.get().cloned().unwrap_or_default();
     let mut initial = Model::loading();
+    initial.locale = crate::system_language();
     // This computer's daemon is started at launch (see below); never in
     // unit tests or for explicit launch arguments.
     #[cfg_attr(any(test, not(feature = "ipc")), allow(unused_mut))]
@@ -43,6 +44,7 @@ pub fn App() -> impl IntoElement {
             .as_deref()
             .and_then(precept_ui_core::i18n::Locale::parse)
         {
+            initial.system_language = false;
             initial.locale = locale;
         }
         if let Some(theme) = inputs
@@ -50,7 +52,7 @@ pub fn App() -> impl IntoElement {
             .as_deref()
             .and_then(precept_ui_core::appearance::ThemeId::from_id)
         {
-            initial.theme = theme;
+            initial.select_theme(theme);
         }
         if let Some(mode) = inputs
             .appearance

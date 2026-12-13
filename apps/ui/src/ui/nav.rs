@@ -1,6 +1,6 @@
 //! The app's `NavItem`: one sidebar destination. A ghost button that fills
 //! the sidebar's width, with its icon in a fixed lane and one persistent
-//! selected fill (never a leading bar). Keyboard, focus ring and press
+//! selected fill and style-specific marker. Keyboard, focus ring and press
 //! feedback are the button's.
 use super::prelude::*;
 use super::{ButtonVariant, button};

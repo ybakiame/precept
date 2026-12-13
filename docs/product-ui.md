@@ -27,11 +27,15 @@ with a small, explicit set of writes, not a web dashboard.
 - Surfaces step by role (floor, sidebar, panel, raised, inset); hairlines separate
   regions, and strong boundaries are reserved for controls the operator types into
   and for focus. Shadows explain floating layers only.
-- Visual style controls corner radii independently of color. Default, Lanpath,
+- Visual style controls corner radii and active navigation marks. Default, Lanpath,
   Midnight and Minimal keep spacing, text sizes, hit targets and data unchanged.
-  Selecting a style preserves the color theme, mode and custom seeds.
-- Graphite (default), Harbor, Ledger, Instrument, Lanpath, Ocean, Teal and a custom theme derived from
-  three operator-chosen seed colors each have light, dark and high-contrast modes,
+  Midnight marks the active sidebar row with a leading rail and Minimal with an underline.
+  Colors follow the style by default. Selecting a palette pins it across style changes.
+  Follow style restores automatic colors. Mode and custom seeds remain independent.
+- Desktop reads the system language at launch and on selecting System. Unsupported
+  languages fall back to English. Explicit English or Simplified Chinese wins.
+- Graphite, Harbor, Ledger, Instrument, Lanpath, Ocean, Teal and a custom theme derived from
+  primary, optional supporting color, background and text each have light, dark and high-contrast modes,
   and every text role meets 4.5:1 on the opaque theme surfaces, whatever the seeds.
 - Switching between Solid, Mica, Mica Alt and Acrylic takes effect immediately on
   Windows 11, with native rounded corners and shadow. Over a material, the floor
@@ -44,8 +48,10 @@ with a small, explicit set of writes, not a web dashboard.
 - **Text size** (Settings → Appearance) sets the body size, 12–16 points (default
   14); headings, captions and control labels scale with it at once, and the choice is
   saved with the other appearance settings.
-- Custom theme tiles show the accent, background and text seeds and their resolved
+- Custom theme tiles show the primary, supporting, background and text seeds and their resolved
   colors for the current light or dark mode. A tile opens an anchored color picker.
+  Hovering over a palette previews it until the pointer leaves or the window loses focus.
+  The supporting color follows primary until edited and can be linked again.
   Dragging previews the window. A finished change saves the seed and selects Custom.
 - Status and meaning always include text, never color, shape or motion alone.
 - Spacing, radii, type and control sizes come from the shared scales.

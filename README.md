@@ -14,9 +14,10 @@ an MCP server, harness hooks and an NSH desktop operator app.
 ## A look at the Desktop
 
 These Windows screenshots show a demo project (`orbit-notes`). Desktop supports
-light and dark modes, English and Simplified Chinese. In Settings, choose one of
-seven color themes or create your own. Four visual styles let you adjust corner
-rounding independently of your colors.
+light and dark modes, English and Simplified Chinese. It follows your system
+language and falls back to English. In Settings, choose one of four visual
+styles. Colors follow the style until you select one of seven palettes or
+create your own. Choose **Follow style** to restore automatic colors.
 
 | | |
 | --- | --- |

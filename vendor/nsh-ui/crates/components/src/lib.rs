@@ -91,3 +91,5 @@ pub struct SliderStyle<C, D> {
     pub duration: D,
 }
 pub mod picker;
+
+pub mod appearance;

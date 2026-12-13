@@ -62,9 +62,11 @@ impl Model {
             shortcut_recording: None,
             save_failure: None,
             theme: Default::default(),
+            follow_style: true,
             visual_style: Default::default(),
             color_mode: appearance::ColorMode::System,
             locale: Default::default(),
+            system_language: true,
             last_duration_ms: None,
             project_names: Vec::new(),
             last_read_ms: None,
@@ -121,11 +123,22 @@ impl Model {
             connection::Target::Wsl => i18n::Msg::WslTarget,
         })
     }
+    pub fn follow_style_palette(&mut self) {
+        self.follow_style = true;
+        self.theme = appearance::ThemeId::Graphite;
+    }
+    pub fn select_theme(&mut self, theme: appearance::ThemeId) {
+        self.follow_style = false;
+        self.theme = theme;
+    }
     pub fn word(&self, key: i18n::Msg) -> &'static str {
         i18n::tr(self.locale, key)
     }
     /// The chosen theme's colors in `dark` or light, with contrast applied.
     pub fn colors(&self, dark: bool) -> appearance::Colors {
+        if self.follow_style && !self.high_contrast {
+            return nsh_ui_palette::operator::recommended(self.visual_style, dark);
+        }
         self.theme
             .colors(&self.custom_theme, dark, self.high_contrast)
     }

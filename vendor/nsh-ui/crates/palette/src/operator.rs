@@ -14,7 +14,7 @@ pub enum ThemeId {
     Lanpath,
     Ocean,
     Teal,
-    /// The operator's own: every role derived from three seed colors.
+    /// The operator's own: every role derived from primary, optional supporting color, background and text.
     Custom,
 }
 impl ThemeId {
@@ -284,7 +284,18 @@ fn imported(id: crate::ThemeId, dark: bool) -> Colors {
 }
 
 fn derive_imported(id: crate::ThemeId, dark: bool) -> Colors {
-    let spec = crate::presets::preset_spec(id, dark);
+    from_spec(crate::presets::preset_spec(id, dark), dark)
+}
+
+pub fn recommended(style: crate::VisualStyle, dark: bool) -> Colors {
+    match style {
+        crate::VisualStyle::Precept => ThemeId::Graphite.colors(&Default::default(), dark, false),
+        crate::VisualStyle::Styled(style) => {
+            from_spec(crate::style::recommended(style, dark), dark)
+        }
+    }
+}
+fn from_spec(spec: crate::assemble::PaletteSpec, dark: bool) -> Colors {
     let rgb = |c: crate::Color| oklch::pack([c.r, c.g, c.b].map(f64::from));
     let background = rgb(spec.background);
     let sidebar = rgb(spec.sidebar);

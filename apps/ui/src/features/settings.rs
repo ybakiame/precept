@@ -46,78 +46,72 @@ fn set_mode(model: Signal<Model>, mode: ColorMode) {
     });
 }
 
-/// One theme: a card previewing the theme's own floor, text, accent and
-/// status colors (data, in the current light or dark mode), and its name.
-fn theme_choice(model: Signal<Model>, theme: ThemeId) -> impl IntoElement {
-    // Only what the preview shows: the mode and (for Custom) the seeds.
-    let shown = computed(move || {
-        let live_custom = if theme == ThemeId::Custom {
-            tokens::custom_preview()
-        } else {
-            None
-        };
+/// The preview is presentation-only. Leaving, losing focus or closing the page restores the saved choice.
+fn theme_choice(model: Signal<Model>, choice: Option<ThemeId>) -> impl IntoElement {
+    let (id, label) = match choice {
+        None => ("settings.theme.auto", Msg::FollowStyle),
+        Some(theme) => (
+            match theme {
+                ThemeId::Graphite => "settings.theme.graphite",
+                ThemeId::Harbor => "settings.theme.harbor",
+                ThemeId::Ledger => "settings.theme.ledger",
+                ThemeId::Instrument => "settings.theme.instrument",
+                ThemeId::Lanpath => "settings.theme.lanpath",
+                ThemeId::Ocean => "settings.theme.ocean",
+                ThemeId::Teal => "settings.theme.teal",
+                ThemeId::Custom => "settings.theme.custom",
+            },
+            theme_name(theme),
+        ),
+    };
+    let key = computed(move || {
         model.with(|m| {
-            let custom = live_custom.unwrap_or(m.custom_theme);
-            theme.colors(&custom, tokens::is_dark(m), false)
+            (
+                tokens::is_dark(m),
+                choice.is_none().then_some(m.visual_style),
+                (choice == Some(ThemeId::Custom))
+                    .then(|| tokens::custom_preview().unwrap_or(m.custom_theme)),
+            )
         })
+    });
+    let shown = computed(move || {
+        let (dark, style, seeds) = key.get();
+        match choice {
+            Some(theme) => theme.colors(&seeds.unwrap_or_default(), dark, false),
+            None => precept_ui_core::appearance::recommended(style.unwrap_or_default(), dark),
+        }
     });
     let preview = dynamic(move || {
         let p = shown.get();
-        let c = |v: u32| AdaptiveColor::rgb(v, v);
-        let dot = move |v: u32| {
-            view()
-                .size(px(scale::disc::DOT))
-                .rounded(px(scale::radius::PILL))
-                .bg(c(v))
-        };
-        view()
-            .w_full()
-            .h(px(64.0))
-            .p_2()
-            .gap_2()
-            .justify_between()
-            .bg(c(p.background))
-            .child(
-                text("Aa")
-                    .font_family(crate::ui::fonts::UI_MONO)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(scale::text::sized(scale::text::BODY))
-                    .text_color(c(p.text)),
-            )
-            .child(
-                view()
-                    .flex_row()
-                    .gap_1p5()
-                    .child(dot(p.accent))
-                    .child(dot(p.success))
-                    .child(dot(p.warning))
-                    .child(dot(p.error))
-                    .child(dot(p.muted)),
-            )
-            .into_element()
+        let c = |v| AdaptiveColor::rgb(v, v);
+        shared_ui::appearance::palette_card(
+            c(p.background),
+            c(p.text),
+            [p.accent, p.success, p.warning, p.error, p.muted].map(c),
+        )
     });
-    let name = model.with_untracked(|m| m.word(theme_name(theme)));
-    ui::choice_card(
-        match theme {
-            ThemeId::Graphite => "settings.theme.graphite",
-            ThemeId::Harbor => "settings.theme.harbor",
-            ThemeId::Ledger => "settings.theme.ledger",
-            ThemeId::Instrument => "settings.theme.instrument",
-            ThemeId::Lanpath => "settings.theme.lanpath",
-            ThemeId::Ocean => "settings.theme.ocean",
-            ThemeId::Teal => "settings.theme.teal",
-            ThemeId::Custom => "settings.theme.custom",
-        },
+    let card = ui::choice_card(
+        id,
         model,
-        name,
+        word(model, label),
         preview,
-        move || model.get().theme == theme,
-        move || model.update(|m| m.theme = theme),
-    )
+        move || model.with(|m| (!m.follow_style).then_some(m.theme) == choice),
+        move || {
+            tokens::end_palette_preview();
+            model.update(|m| match choice {
+                Some(theme) => m.select_theme(theme),
+                None => m.follow_style_palette(),
+            })
+        },
+    );
+    view()
+        .on_mouse_enter(move |_: &MouseEvent| tokens::preview_palette(choice))
+        .on_mouse_leave(move |_: &MouseEvent| tokens::leave_palette(choice))
+        .child(card)
 }
 
 fn style_choice(model: Signal<Model>) -> impl IntoElement {
-    let tabs = VisualStyle::ALL
+    let styles = VisualStyle::ALL
         .into_iter()
         .zip([
             ("settings.style.default", Msg::StyleDefault),
@@ -125,32 +119,33 @@ fn style_choice(model: Signal<Model>) -> impl IntoElement {
             ("settings.style.midnight", Msg::StyleMidnight),
             ("settings.style.minimal", Msg::StyleMinimal),
         ])
-        .fold(
-            tabs(model).spoken(word(model, Msg::VisualStyle)),
-            |list, (style, (id, label))| {
-                list.add_fn_id(
-                    id,
-                    word(model, label),
-                    move || model.with(|m| m.visual_style == style),
-                    move || model.update(|m| m.visual_style = style),
-                )
-            },
-        );
+        .map(move |(style, (id, label))| {
+            let preview = dynamic(move || {
+                let p = palette(model);
+                shared_ui::appearance::miniature(style, [p.background, p.inset, p.primary, p.muted])
+            });
+            ui::choice_card(
+                id,
+                model,
+                word(model, label),
+                preview,
+                move || model.with(|m| m.visual_style == style),
+                move || model.update(|m| m.visual_style = style),
+            )
+        });
     view()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .justify_between()
         .gap_2()
-        .child(
-            text(word(model, Msg::VisualStyle))
-                .text_color(move || palette(model).text)
-                .text_size(scale::text::sized(scale::text::BODY)),
-        )
-        .child(tabs)
+        .child(text(word(model, Msg::VisualStyle)).text_color(move || palette(model).text))
+        .child(view().flex_row().flex_wrap().gap_2().children(styles))
 }
 
 pub(crate) fn appearance(model: Signal<Model>) -> impl IntoElement {
+    cleanup(tokens::end_palette_preview);
+    nsh_core::element::desktop::current_window().on_focus_change(|focused| {
+        if !focused {
+            tokens::end_palette_preview()
+        }
+    });
     let modes = tabs(model)
         .add_fn(
             word(model, Msg::System),
@@ -187,15 +182,38 @@ pub(crate) fn appearance(model: Signal<Model>) -> impl IntoElement {
         );
     // Each language names itself, as language pickers do.
     let languages = tabs(model)
-        .add(
-            "English",
-            move || model.get().locale == Locale::En,
-            move || model.update(|m| m.locale = Locale::En),
+        .add_fn_id(
+            "settings.language.system",
+            word(model, Msg::System),
+            move || model.with(|m| m.system_language),
+            move || {
+                model.update(|m| {
+                    m.system_language = true;
+                    m.locale = crate::system_language();
+                })
+            },
         )
-        .add(
-            "简体中文",
-            move || model.get().locale == Locale::ZhCn,
-            move || model.update(|m| m.locale = Locale::ZhCn),
+        .add_fn_id(
+            "settings.language.en",
+            || "English".into(),
+            move || model.with(|m| !m.system_language && m.locale == Locale::En),
+            move || {
+                model.update(|m| {
+                    m.system_language = false;
+                    m.locale = Locale::En;
+                })
+            },
+        )
+        .add_fn_id(
+            "settings.language.zh-cn",
+            || "简体中文".into(),
+            move || model.with(|m| !m.system_language && m.locale == Locale::ZhCn),
+            move || {
+                model.update(|m| {
+                    m.system_language = false;
+                    m.locale = Locale::ZhCn;
+                })
+            },
         );
     view()
         .gap_4()
@@ -206,11 +224,16 @@ pub(crate) fn appearance(model: Signal<Model>) -> impl IntoElement {
                 .child(style_choice(model))
                 .child(note(model, Msg::ThemeHelp))
                 .child(
-                    view().flex_row().flex_wrap().gap_2().children(
-                        ThemeId::ALL
-                            .into_iter()
-                            .map(move |t| theme_choice(model, t)),
-                    ),
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap_2()
+                        .child(theme_choice(model, None))
+                        .children(
+                            ThemeId::ALL
+                                .into_iter()
+                                .map(move |t| theme_choice(model, Some(t))),
+                        ),
                 )
                 .child(custom_theme::custom_theme(model)),
         )

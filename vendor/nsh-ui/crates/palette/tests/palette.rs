@@ -148,3 +148,22 @@ fn styles_and_operator_palettes_have_independent_stable_ids() {
         }
     }
 }
+
+#[test]
+fn automatic_support_tracks_primary_and_survives_storage() {
+    use nsh_ui_palette::{CustomPalette, oklch::rgb_hex, operator::CustomTheme};
+    let mut seed = CustomPalette::default();
+    assert_eq!(seed.accent, None);
+    assert_eq!(CustomPalette::deserialize(&seed.serialize()), seed);
+    seed.accent = Some(rgb_hex(0x14b8a6));
+    assert_eq!(CustomPalette::deserialize(&seed.serialize()), seed);
+    let mut custom = CustomTheme::default();
+    for dark in [true, false] {
+        custom.support = None;
+        let auto = custom.supporting_surface(dark);
+        let base = custom.colors(dark);
+        custom.support = Some(0x14b8a6);
+        assert_ne!(auto, custom.supporting_surface(dark));
+        assert_ne!(base.inset, custom.colors(dark).inset);
+    }
+}

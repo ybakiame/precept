@@ -7,6 +7,18 @@ pub enum Locale {
     ZhCn,
 }
 impl Locale {
+    pub fn system(tag: &str) -> Self {
+        let normalized = tag
+            .split(['.', '@'])
+            .next()
+            .unwrap_or("")
+            .replace('_', "-")
+            .to_ascii_lowercase();
+        match normalized.as_str() {
+            "zh" | "zh-cn" | "zh-sg" | "zh-hans" | "zh-hans-cn" | "zh-hans-sg" => Self::ZhCn,
+            _ => Self::En,
+        }
+    }
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "en" => Some(Self::En),
@@ -152,7 +164,7 @@ msg_keys! {
     ReviewErrorBusy, ReviewErrorCapacity, ReviewErrorUnavailable, ReviewErrorGeneric,
     Preview, PreviewNote, Dashboard, Projects,
     Diagnostics, Appearance,
-    Settings, ThemeCollection, ThemeHelp, Selected,
+    Settings, ThemeCollection, FollowStyle, SeedSupport, AutoSupport, ThemeHelp, Selected,
     Sample, ColorMode, System, Light,
     Dark, HighContrast, KeySidebar, SidebarHide,
     SidebarShow, VersionLabel, ContrastOn, ContrastOff,

@@ -34,7 +34,30 @@ impl Palette {
     }
 }
 
+use precept_ui_core::appearance::ThemeId;
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum PalettePreview {
+    #[default]
+    Off,
+    Card(Option<ThemeId>),
+}
+pub(crate) fn preview_palette(choice: Option<ThemeId>) {
+    global::<PalettePreview>().set(PalettePreview::Card(choice));
+}
+pub(crate) fn leave_palette(choice: Option<ThemeId>) {
+    if global::<PalettePreview>().get_untracked() == PalettePreview::Card(choice) {
+        end_palette_preview();
+    }
+}
+pub(crate) fn end_palette_preview() {
+    let preview = global::<PalettePreview>();
+    if preview.get_untracked() != PalettePreview::Off {
+        preview.set(PalettePreview::Off);
+    }
+}
+
 type ColorKey = (
+    Option<precept_ui_core::appearance::VisualStyle>,
     precept_ui_core::appearance::ThemeId,
     precept_ui_core::appearance::CustomTheme,
     Option<precept_ui_core::appearance::CustomTheme>,
@@ -108,8 +131,14 @@ fn resolve_colors(model: Signal<Model>) -> precept_ui_core::appearance::Colors {
     let live_custom = custom_preview();
     model.with(|m| {
         let dark_mode = is_dark(m);
+        let hovered = global::<PalettePreview>().get();
+        let choice = match hovered {
+            PalettePreview::Off => (!m.follow_style).then_some(m.theme),
+            PalettePreview::Card(choice) => choice,
+        };
         let key = (
-            m.theme,
+            choice.is_none().then_some(m.visual_style),
+            choice.unwrap_or_default(),
             m.custom_theme,
             live_custom,
             dark_mode,
@@ -126,6 +155,13 @@ fn resolve_colors(model: Signal<Model>) -> precept_ui_core::appearance::Colors {
                 dark_mode,
                 m.high_contrast,
             )
+        } else if let PalettePreview::Card(choice) = hovered
+            && !m.high_contrast
+        {
+            match choice {
+                None => precept_ui_core::appearance::recommended(m.visual_style, dark_mode),
+                Some(theme) => theme.colors(&m.custom_theme, dark_mode, false),
+            }
         } else {
             m.colors(dark_mode)
         };

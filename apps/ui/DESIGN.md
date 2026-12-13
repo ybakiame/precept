@@ -126,8 +126,7 @@ nothing ever shows "0" for "not counted". Its spoken name carries the count
 ("Review, 3 waiting"). One `inset` indicator behind the rows marks
 the current destination and slides to it, with the active row's icon in `primary`
 and label in medium weight; hover is a lighter wash. Pointer clicks leave no
-focus outline; keyboard focus shows the visible focus ring (`focus-visible`). No
-leading bars. Group toggles are `CAPTION` semibold `muted`, never uppercased,
+focus outline; keyboard focus shows the visible focus ring (`focus-visible`). Midnight adds a 3 px leading rail. Minimal adds a short underline. Group toggles are `CAPTION` semibold `muted`, never uppercased,
 and **Set up** collapses to one row carrying its `✓` when setup is complete.
 
 **Resize grip.** A small grip in the window's bottom-right corner, drawn over the
@@ -175,7 +174,7 @@ Visual style sets corner radii independently of color. Pills stay round.
 Type, spacing and hit targets stay fixed. See the [radius scale](#6-space-radius-elevation).
 
 Every theme has
-light, dark and high-contrast forms. **Graphite** is the default. The style, the chosen theme, the
+light, dark and high-contrast forms. Colors follow the selected style by default. Default style uses Graphite. Manual palette choices persist across style changes. Language defaults to the system setting with English fallback. The style, the chosen theme, the
 custom theme's seeds, color mode, contrast, window material, text size and language are saved on this computer in `settings.toml`
 (owner-only, beside the saved connection), with the shortcut overrides; `--theme`,
 `--appearance` and `--locale` at launch win for that launch.
@@ -189,18 +188,17 @@ custom theme's seeds, color mode, contrast, window material, text size and langu
 | Lanpath | Indigo accents and softly tinted surfaces |
 | Ocean | Clear blue accents and cool surfaces |
 | Teal | Deep teal accents and green-tinted surfaces |
-| Custom | The operator's own, derived from three seed colors (below) |
+| Custom | The operator's own, derived from the seed colors below |
 
 ### Custom theme
 
-The operator picks three seeds in Settings: **accent**, **background** and
-**text**. A seed gives its role a hue and character, not an exact value; every
+The operator picks **primary**, **background** and **text**. The **supporting color** follows primary until edited and can be linked again. A seed gives its role a hue and character, not an exact value; every
 role is derived in OKLCH (`operator/custom.rs`) for light and dark:
 
 - The floor keeps the background seed's hue and at most 0.03 of its chroma, at a
   lightness fit for the mode (0.93–0.985 light, 0.13–0.26 dark; a seed of the
-  wrong lightness for the mode gives a fixed one). `sidebar`, `panel`, `raised`,
-  `inset` and `hairline` step from it by role.
+  wrong lightness for the mode gives a fixed one). The supporting hue tints `inset`.
+  The other surfaces step from the floor.
 - Text, muted, border, accent and the status colors keep their hue (status hues
   are fixed, never taken from a seed) and move along the lightness axis until they
   reach their ratio over every surface: text 7:1, muted 4.6:1, accent and status
@@ -211,7 +209,7 @@ role is derived in OKLCH (`operator/custom.rs`) for light and dark:
   over extreme and pseudo-random seeds. High contrast replaces the custom theme as
   it replaces every theme.
 
-Three tiles show the seed name, its `oklch()` value, and a swatch and hex value for
+Four tiles show the seed name, its `oklch()` value, and a swatch and hex value for
 the color it becomes in the current mode. Each tile opens an anchored color picker
 with a color area, labeled OKLCH sliders, a CSS color field, and swatches from the
 preset themes for that seed. Escape closes the popover and restores focus to the

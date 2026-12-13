@@ -107,7 +107,12 @@ fn CustomThemeSettings() -> impl IntoElement {
                     )
                 }))
                 .child(text(move || {
-                    model.with(|m| format!("Selected theme: {}", m.theme.id()))
+                    model.with(|m| {
+                        format!(
+                            "Selected theme: {}",
+                            if m.follow_style { "auto" } else { m.theme.id() }
+                        )
+                    })
                 }))
                 .child(text(move || {
                     format!(
@@ -126,14 +131,64 @@ fn CustomThemeSettings() -> impl IntoElement {
 }
 
 #[test]
+fn midnight_marks_only_the_active_destination_and_language_can_return_to_system() {
+    let mut cfg = EngineConfig::new(Root::of::<App>());
+    cfg.viewport = Size::new(px(1180.), px(800.));
+    let mut app = nsh_testing::Headless::start(cfg).unwrap();
+    app.wait_for("id:nav.settings").unwrap();
+    app.press("id:nav.settings").unwrap();
+    app.press("id:settings.style.midnight").unwrap();
+    let rail = "id:nav.settings >> id:nav-active-rail";
+    app.wait_for(rail).unwrap();
+    assert_eq!(
+        app.screen()
+            .layout(rail)
+            .unwrap()
+            .unwrap()
+            .bounds
+            .size
+            .width
+            .0,
+        3.
+    );
+    app.press("id:settings.style.minimal").unwrap();
+    app.wait_for("id:nav.settings >> id:nav-active-underline")
+        .unwrap();
+    assert!(!app.screen().matches(rail).unwrap());
+    app.press("id:settings.language.zh-cn").unwrap();
+    app.wait_for("跟随风格").unwrap();
+    app.press("id:settings.language.system").unwrap();
+    app.wait_for(precept_ui_core::i18n::tr(
+        crate::system_language(),
+        precept_ui_core::i18n::Msg::FollowStyle,
+    ))
+    .unwrap();
+}
+#[test]
 fn style_and_color_choices_are_independent() {
     let mut cfg = EngineConfig::new(Root::of::<CustomThemeSettings>());
     cfg.viewport = Size::new(px(960.0), px(800.0));
+    cfg.environment.idiom = nsh_core::platform::Idiom::Desktop;
+    cfg.environment.os = nsh_core::platform::Os::Linux;
     let mut app = nsh_testing::Headless::start(cfg).unwrap();
     app.wait_for("Container radius: 10").unwrap();
+    let accent = |app: &nsh_testing::Headless| {
+        app.screen()
+            .texts()
+            .into_iter()
+            .find(|s| s.starts_with("Window accent:"))
+            .unwrap()
+            .to_owned()
+    };
+    let initial = accent(&app);
+    app.hover("id:settings.theme.ocean").unwrap();
+    assert_ne!(accent(&app), initial);
+    assert!(app.screen().shows("Settings changes: 0"));
+    app.hover("id:settings.style.default").unwrap();
+    assert_eq!(accent(&app), initial);
     app.press("id:settings.style.lanpath").unwrap();
     app.wait_for("Container radius: 16").unwrap();
-    assert!(app.screen().shows("Selected theme: graphite"));
+    assert!(app.screen().shows("Selected theme: auto"));
     app.press("id:settings.theme.ocean").unwrap();
     app.wait_for("Selected theme: ocean").unwrap();
     assert!(app.screen().shows("Container radius: 16"));
@@ -144,6 +199,8 @@ fn style_and_color_choices_are_independent() {
     for id in [
         "id:settings.style.default",
         "id:settings.style.minimal",
+        "id:settings.language.system",
+        "id:settings.language.zh-cn",
         "id:settings.theme.teal",
         "id:settings.theme.custom",
     ] {
@@ -155,6 +212,9 @@ fn style_and_color_choices_are_independent() {
     }
     app.press("id:settings.style.midnight").unwrap();
     app.wait_for("Container radius: 14").unwrap();
+    app.press("id:settings.theme.auto").unwrap();
+    app.wait_for("Selected theme: auto").unwrap();
+    assert_ne!(accent(&app), initial);
 }
 
 #[test]
@@ -174,7 +234,7 @@ fn custom_color_tile_previews_saves_once_and_restores_focus() {
             .into_iter()
             .filter(|line| line.starts_with("Shown as #"))
             .count(),
-        3
+        4
     );
     let initial_accent = app
         .screen()
@@ -205,7 +265,7 @@ fn custom_color_tile_previews_saves_once_and_restores_focus() {
     })
     .unwrap();
     assert!(app.screen().shows("Settings changes: 0"));
-    assert!(app.screen().shows("Selected theme: graphite"));
+    assert!(app.screen().shows("Selected theme: auto"));
     app.drop_held().unwrap();
     app.wait_for("Settings changes: 1").unwrap();
     app.wait_for("Selected theme: custom").unwrap();

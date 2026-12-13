@@ -1,6 +1,6 @@
 //! Operator appearance and independent platform settings.
 pub use nsh_ui_palette::VisualStyle;
-pub use nsh_ui_palette::operator::{Colors, CustomTheme, ThemeId, oklch};
+pub use nsh_ui_palette::operator::{Colors, CustomTheme, ThemeId, oklch, recommended};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ColorMode {
@@ -172,6 +172,7 @@ mod tests {
                     .into_iter()
                     .flat_map(move |b| {
                         [0, 0xffffff, 0x808080].map(|t| CustomTheme {
+                            support: None,
                             accent: a,
                             background: b,
                             text: t,
@@ -180,6 +181,7 @@ mod tests {
             })
             .collect();
         seeds.extend((0..600).map(|_| CustomTheme {
+            support: Some(next()),
             accent: next(),
             background: next(),
             text: next(),
@@ -201,6 +203,7 @@ mod tests {
     #[test]
     fn custom_seeds_keep_their_hue() {
         let seed = CustomTheme {
+            support: None,
             accent: 0xd0457a,
             background: 0xf2f6ee,
             text: 0x1d2a44,

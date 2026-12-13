@@ -9,19 +9,19 @@ pub fn preset_seed(id: ThemeId) -> CustomPalette {
     match id {
         ThemeId::Lanpath | ThemeId::Custom => CustomPalette {
             primary: rgb_hex(0x292d63),
-            accent: rgb_hex(0xb8c1ec),
+            accent: Some(rgb_hex(0xb8c1ec)),
             background: rgb_hex(0xf4f5fb),
             foreground: rgb_hex(0x232946),
         },
         ThemeId::Ocean => CustomPalette {
             primary: rgb_hex(0x245db5),
-            accent: rgb_hex(0xe3edfc),
+            accent: Some(rgb_hex(0xe3edfc)),
             background: rgb_hex(0xf4f6f8),
             foreground: rgb_hex(0x202936),
         },
         ThemeId::Teal => CustomPalette {
             primary: rgb_hex(0x0f766e),
-            accent: rgb_hex(0xd6f0ec),
+            accent: Some(rgb_hex(0xd6f0ec)),
             background: rgb_hex(0xf3f8f8),
             foreground: rgb_hex(0x162b2b),
         },

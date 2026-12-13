@@ -590,6 +590,17 @@ impl IntoElement for Button {
                     .child(trailing),
             );
         }
+        let b = if accent_selected_icon {
+            let marked = computed(move || selected().then(|| model.with(|m| m.visual_style)));
+            b.child(dynamic(move || match marked.get() {
+                Some(style) => {
+                    shared_ui::appearance::navigation_mark(style, palette(model).primary)
+                }
+                None => view().absolute().size(px(0.)).into_element(),
+            }))
+        } else {
+            b
+        };
         b.child(content).into_element()
     }
 }

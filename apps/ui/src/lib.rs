@@ -255,6 +255,7 @@ fn console(model: Signal<Model>) -> impl IntoElement {
         auto,
         Box::new(move || {
             model.update(|m| {
+                m.system_language = false;
                 m.locale = match m.locale {
                     precept_ui_core::i18n::Locale::En => precept_ui_core::i18n::Locale::ZhCn,
                     _ => precept_ui_core::i18n::Locale::En,
@@ -277,7 +278,7 @@ fn console(model: Signal<Model>) -> impl IntoElement {
         bind(
             id,
             auto,
-            Box::new(move || model.update(|m| m.theme = theme)),
+            Box::new(move || model.update(|m| m.select_theme(theme))),
         );
     }
     bind(
@@ -447,6 +448,10 @@ fn console(model: Signal<Model>) -> impl IntoElement {
         }
     });
     shell::shell(model, filter_ref)
+}
+
+fn system_language() -> precept_ui_core::i18n::Locale {
+    precept_ui_core::i18n::Locale::system(&sys_locale::get_locale().unwrap_or_default())
 }
 
 #[cfg(test)]

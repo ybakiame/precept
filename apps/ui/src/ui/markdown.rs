@@ -226,7 +226,14 @@ pub(super) fn edit_markdown(
     let link = signal(false);
     let look = computed(move || {
         let m = model.get();
-        (m.theme, m.color_mode, m.high_contrast, m.dark)
+        (
+            m.theme,
+            m.follow_style.then_some(m.visual_style),
+            m.custom_theme,
+            m.color_mode,
+            m.high_contrast,
+            m.dark,
+        )
     });
     let has_selection = {
         let editor = editor.clone();

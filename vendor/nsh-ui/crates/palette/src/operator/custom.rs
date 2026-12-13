@@ -1,11 +1,11 @@
-//! The operator's own theme: three seed colors (accent, floor, text) from
+//! The operator's own theme: primary, optional supporting color, floor and text from
 //! which every role is derived in OKLCH, in light and dark.
 //!
 //! A seed gives a role its hue and character, not its exact value: the floor
 //! keeps its hue and a little of its chroma at a lightness fit for the mode,
 //! surfaces step from it by role, and text, muted, border, accent and status
 //! colors move along the lightness axis until they read on every surface. So
-//! any three colors give a theme that passes the same contrast test as the
+//! any seeds give a theme that passes the same contrast test as the
 //! presets (4.5:1 text, 3:1 border, 4.5:1 on accent and on danger).
 use super::Colors;
 use super::oklch::{hex, ink_on, legible, oklch, parse_hex, rgb};
@@ -14,6 +14,7 @@ use super::oklch::{hex, ink_on, legible, oklch, parse_hex, rgb};
 pub struct CustomTheme {
     /// The one emphasized color: primary action, focus, selection.
     pub accent: u32,
+    pub support: Option<u32>,
     /// The floor whose hue and tint the surfaces take.
     pub background: u32,
     /// Body text's hue and tint.
@@ -25,6 +26,7 @@ impl Default for CustomTheme {
     fn default() -> Self {
         Self {
             accent: 0x4446c9,
+            support: None,
             background: 0xf6f6f7,
             text: 0x18181c,
         }
@@ -38,6 +40,15 @@ const TEXT_RATIO: f64 = 7.0;
 const MUTED_RATIO: f64 = 4.6;
 
 impl CustomTheme {
+    pub fn supporting_surface(&self, dark: bool) -> u32 {
+        let a = oklch(self.support.unwrap_or(self.accent));
+        rgb(
+            if dark { 0.31 } else { 0.93 },
+            (a.c * 0.40).clamp(0.0, 0.055),
+            a.h,
+        )
+    }
+
     pub fn colors(&self, dark: bool) -> Colors {
         let floor = oklch(self.background);
         let ink = oklch(self.text);
@@ -58,13 +69,12 @@ impl CustomTheme {
             0.965
         };
         // Surfaces step by role: up toward the viewer in dark, toward white in light.
-        let (background, sidebar, panel, raised, inset, hairline) = if dark {
+        let (background, sidebar, panel, raised, hairline) = if dark {
             (
                 surface(base, sc),
                 surface(base + 0.02, sc),
                 surface(base + 0.04, sc),
                 surface(base + 0.065, sc),
-                surface(base + 0.09, sc * 1.1),
                 surface(base + 0.11, sc * 1.1),
             )
         } else {
@@ -73,10 +83,10 @@ impl CustomTheme {
                 surface(base - 0.025, sc * 1.1),
                 surface((base + 0.03).min(1.0), sc * 0.4),
                 surface((base + 0.03).min(1.0), sc * 0.4),
-                surface(base - 0.045, sc * 1.1),
                 surface(base - 0.09, sc * 1.2),
             )
         };
+        let inset = self.supporting_surface(dark);
         let surfaces = [background, sidebar, panel, raised, inset];
         let lighter = dark;
         let fit = |color: u32, minimum: f64| legible(color, &surfaces, minimum, lighter);
@@ -141,6 +151,7 @@ impl CustomTheme {
     pub fn from_hex(accent: &str, background: &str, text: &str) -> Self {
         let d = Self::default();
         Self {
+            support: None,
             accent: parse_hex(accent).unwrap_or(d.accent),
             background: parse_hex(background).unwrap_or(d.background),
             text: parse_hex(text).unwrap_or(d.text),

@@ -7,14 +7,14 @@ use std::path::PathBuf;
 #[derive(Clone, Parser, Default)]
 pub struct Inputs {
     /// UI locale only; never translates stored values or protocol evidence.
-    /// Explicit wins over the saved language; absent: saved, else English.
-    #[arg(long, value_parser=["en","zh-CN"])]
+    /// Explicit wins over the saved language; absent: saved, else system with English fallback.
+    #[arg(long, value_parser=["system","en","zh-CN"])]
     pub locale: Option<String>,
     /// Explicit wins over the saved appearance; absent: saved, else dark.
     #[arg(long, value_parser=["system","light","dark"])]
     pub appearance: Option<String>,
-    /// Explicit wins over the saved appearance; absent: saved, else graphite.
-    #[arg(long, value_parser=["graphite","instrument","ledger","harbor","lanpath","ocean","teal","custom"])]
+    /// Explicit wins over the saved appearance; absent: saved, else follow style.
+    #[arg(long, value_parser=["auto","graphite","instrument","ledger","harbor","lanpath","ocean","teal","custom"])]
     pub theme: Option<String>,
     #[arg(long, value_parser=["dashboard","projects","preferences","diagnostics"], default_value="dashboard")]
     pub section: String,

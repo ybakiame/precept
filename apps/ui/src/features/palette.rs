@@ -78,6 +78,7 @@ fn execute_action(model: Signal<Model>, action: PaletteAction) {
         PaletteAction::Reconnect => crate::reconnect(model),
         PaletteAction::ToggleTheme => crate::toggle_theme(model),
         PaletteAction::ToggleLanguage => model.update(|m| {
+            m.system_language = false;
             m.locale = match m.locale {
                 precept_ui_core::i18n::Locale::En => precept_ui_core::i18n::Locale::ZhCn,
                 _ => precept_ui_core::i18n::Locale::En,

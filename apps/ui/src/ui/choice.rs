@@ -37,19 +37,19 @@ pub(super) fn choice_button(
 pub fn choice_card(
     id: &'static str,
     model: Signal<Model>,
-    label: impl Into<SharedString>,
+    label: impl Fn() -> SharedString + 'static,
     preview: impl IntoElement,
     selected: impl Fn() -> bool + 'static,
     on_press: impl Fn() + 'static,
 ) -> impl IntoElement {
-    let label: SharedString = label.into();
+    let label = computed(label);
     let selected: Rc<dyn Fn() -> bool> = Rc::new(selected);
     let (edge, a11y, check) = (selected.clone(), selected.clone(), selected.clone());
-    let spoken = label.clone();
+
     let checked = computed(move || check());
     let card = choice_button(model, move || edge())
         .test_id(id)
-        .accessibility_label(move || Some(spoken.clone()))
+        .accessibility_label(move || Some(label.get()))
         .selected(move || a11y())
         .on_press(on_press)
         .w(px(CARD));
@@ -67,7 +67,7 @@ pub fn choice_card(
             .gap_1()
             .px_1()
             .child(
-                text(label)
+                text(move || label.get())
                     .flex_1()
                     .min_w_0()
                     .text_size(scale::text::sized(scale::text::CAPTION))

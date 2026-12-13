@@ -47,7 +47,7 @@ impl Style {
     }
 }
 
-fn recommended(style: Style, dark: bool) -> PaletteSpec {
+pub(super) fn recommended(style: Style, dark: bool) -> PaletteSpec {
     let mut s = preset_spec(ThemeId::Lanpath, dark);
     let [
         bg,

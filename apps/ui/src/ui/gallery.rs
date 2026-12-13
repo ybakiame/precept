@@ -61,7 +61,7 @@ pub fn Gallery() -> impl IntoElement {
                 .on_press(move || model.update(|m| m.high_contrast = !m.high_contrast)),
         )
         .children(ThemeId::ALL.into_iter().map(move |theme| {
-            button(model, theme.name()).on_press(move || model.update(|m| m.theme = theme))
+            button(model, theme.name()).on_press(move || model.update(|m| m.select_theme(theme)))
         }));
 
     let buttons = row(
