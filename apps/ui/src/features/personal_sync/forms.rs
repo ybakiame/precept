@@ -7,7 +7,7 @@ use precept_ui_core::{
 use ui::{ButtonVariant, button, field, input, surface};
 
 fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
-    move || model.get().word(key).into()
+    move || model.with(|m| m.word(key)).into()
 }
 
 fn busy(model: Signal<Model>) -> bool {
@@ -96,7 +96,7 @@ pub(super) fn export_form(model: Signal<Model>) -> impl IntoElement {
         .child(
             view()
                 .gap_3()
-                .child(text(move || model.get().word(Msg::SyncExportHelp)))
+                .child(text(move || model.with(|m| m.word(Msg::SyncExportHelp))))
                 .child(field(
                     model,
                     word(model, Msg::SyncExportPassword),
@@ -111,7 +111,7 @@ pub(super) fn export_form(model: Signal<Model>) -> impl IntoElement {
                             model.update(|m| m.sync.export.passphrase = value.to_owned().into())
                         }),
                 ))
-                .child(text(move || model.get().word(Msg::SyncPasswordHelp)))
+                .child(text(move || model.with(|m| m.word(Msg::SyncPasswordHelp))))
                 .child(file_field(
                     model,
                     Msg::SyncOutputFile,
@@ -200,7 +200,7 @@ pub(super) fn import_form(model: Signal<Model>) -> impl IntoElement {
         .child(
             view()
                 .gap_3()
-                .child(text(move || model.get().word(Msg::SyncImportHelp)))
+                .child(text(move || model.with(|m| m.word(Msg::SyncImportHelp))))
                 .child(file_field(
                     model,
                     Msg::SyncEnvelopeFile,

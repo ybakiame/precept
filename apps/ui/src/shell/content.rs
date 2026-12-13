@@ -16,48 +16,43 @@ fn activity_tabs(model: Signal<Model>) -> impl IntoElement {
     ui::tabs(model)
         .add_fn_id(
             "activity.sessions",
-            move || model.get().word(Msg::ActivityTabSessions).into(),
-            move || current(&model.get()) == Destination::Sessions,
+            move || model.with(|m| m.word(Msg::ActivityTabSessions)).into(),
+            move || model.with(current) == Destination::Sessions,
             move || go(model, Destination::Sessions),
         )
         .add_fn_id(
             "activity.assess",
-            move || model.get().word(Msg::ActivityTabAssess).into(),
-            move || current(&model.get()) == Destination::Assess,
+            move || model.with(|m| m.word(Msg::ActivityTabAssess)).into(),
+            move || model.with(current) == Destination::Assess,
             move || go(model, Destination::Assess),
         )
 }
 
 pub(crate) fn shell(model: Signal<Model>, filter_ref: ElementRef) -> impl IntoElement {
-    let blocked = move || {
-        let m = model.get();
-        features::upgrade::blocking_loading(&m) || features::upgrade::blocking_failure(&m)
-    };
+    let loading = computed(move || model.with(features::upgrade::blocking_loading));
+    let failed = computed(move || model.with(features::upgrade::blocking_failure));
+    let onboarding = computed(move || model.with(|m| m.onboarding_open));
+    let blocked = move || loading.get() || failed.get();
+    let hidden = move || blocked() || onboarding.get();
     view()
         .flex_1()
         .child(
             view()
                 .flex_1()
-                .style_when(
-                    move || blocked() || model.get().onboarding_open,
-                    |s| s.hidden(),
-                )
-                .accessibility_elements_hidden(move || blocked() || model.get().onboarding_open)
+                .style_when(hidden, |s| s.hidden())
+                .accessibility_elements_hidden(hidden)
                 .child(workspace_shell(model, filter_ref)),
         )
         .child(when(
-            move || !blocked() && model.get().onboarding_open,
+            move || !blocked() && onboarding.get(),
             move || features::onboarding::page(model),
         ))
         .child(when(
-            move || features::upgrade::blocking_loading(&model.get()),
+            move || loading.get(),
             move || features::upgrade::loading_page(model),
         ))
         .child(when(
-            move || {
-                let m = model.get();
-                !features::upgrade::blocking_loading(&m) && features::upgrade::blocking_failure(&m)
-            },
+            move || !loading.get() && failed.get(),
             move || features::upgrade::failure_page(model),
         ))
 }
@@ -78,17 +73,17 @@ fn workspace_shell(model: Signal<Model>, filter_ref: ElementRef) -> impl IntoEle
     // Only the active page is mounted inside the scroll viewport so hidden tabs
     // never consume layout, reactive signals, or accessibility work.
     // The Rules page's Effective view (the record views draw their own tabs).
-    let effective_off = move || {
-        let m = model.get();
-        current(&m) != Destination::Rules || m.operator.open
-    };
+    let destination = computed(move || model.with(current));
+    let operator_open = computed(move || model.with(|m| m.operator.open));
+    let effective_off = move || destination.get() != Destination::Rules || operator_open.get();
     let activity_off = move || {
-        let m = model.get();
-        !matches!(current(&m), Destination::Sessions | Destination::Assess)
+        !matches!(
+            destination.get(),
+            Destination::Sessions | Destination::Assess
+        )
     };
     let page_rise = animated_value(0.0);
     let page_scroll = element_ref();
-    let destination = computed(move || current(&model.get()));
     effect(move || {
         let _ = destination.get();
         page_scroll.scroll_to_offset(Points(0.0), false);
@@ -117,7 +112,7 @@ fn workspace_shell(model: Signal<Model>, filter_ref: ElementRef) -> impl IntoEle
                         .style_when(move || !compact(), |s| s.border_r_1())
                         .style_when(compact, |s| s.border_b_1())
                         .style_when(
-                            move || !compact() && model.get().sidebar_collapsed,
+                            move || !compact() && model.with(|m| m.sidebar_collapsed),
                             |s| s.hidden(),
                         )
                         .child(brand_bar(model))
@@ -196,13 +191,8 @@ fn workspace_shell(model: Signal<Model>, filter_ref: ElementRef) -> impl IntoEle
                                     scroll()
                                         .flex_1()
                                         .element_ref(&page_scroll)
-                                        .style_when(
-                                            move || model.get().operator.open,
-                                            |s| s.hidden(),
-                                        )
-                                        .accessibility_elements_hidden(move || {
-                                            model.get().operator.open
-                                        })
+                                        .style_when(move || operator_open.get(), |s| s.hidden())
+                                        .accessibility_elements_hidden(move || operator_open.get())
                                         .child(
                                             view()
                                                 .bind_translate_y(&page_rise)

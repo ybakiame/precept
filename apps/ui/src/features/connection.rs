@@ -284,7 +284,7 @@ pub(crate) fn opened(model: Signal<Model>) {
 }
 
 fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
-    move || model.get().word(key).into()
+    move || model.with(|m| m.word(key)).into()
 }
 
 /// Work in flight, said and shown: a turning spinner beside "Checking…".
@@ -366,7 +366,7 @@ pub(crate) fn connection(model: Signal<Model>, show_next: bool) -> impl IntoElem
                 .child(
                     text(move || {
                         if model.get().connection_invalid {
-                            model.get().word(Msg::ConnectionInvalid)
+                            model.with(|m| m.word(Msg::ConnectionInvalid))
                         } else {
                             ""
                         }
@@ -378,7 +378,7 @@ pub(crate) fn connection(model: Signal<Model>, show_next: bool) -> impl IntoElem
                 .child(
                     text(move || {
                         if model.get().save_failure.is_some() {
-                            model.get().word(Msg::SaveFailed)
+                            model.with(|m| m.word(Msg::SaveFailed))
                         } else {
                             ""
                         }
@@ -576,7 +576,7 @@ fn labeled_row(
         BadgeVariant::Neutral | BadgeVariant::Info => palette(model).muted,
     };
     let mut label = view().flex_1().min_w_0().gap_0p5().child(
-        text(move || model.get().word(name))
+        text(move || model.with(|m| m.word(name)))
             .text_size(scale::text::sized(scale::text::BODY))
             .text_color(move || palette(model).text),
     );

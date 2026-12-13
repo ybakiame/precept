@@ -4,7 +4,7 @@ use tokens::palette;
 use ui::{DialogSize, dialog};
 
 fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
-    move || model.get().word(key).into()
+    move || model.with(|m| m.word(key)).into()
 }
 
 fn apply_dialog(model: Signal<Model>) -> impl IntoElement {
@@ -34,10 +34,11 @@ fn apply_dialog(model: Signal<Model>) -> impl IntoElement {
                         };
                         text(format!("{} · {}", selection.key, m.word(choice)))
                     }))
-                    .child(text(model.get().word(Msg::SyncSelectedCount).replace(
-                        "{n}",
-                        &apply.submission.selections.len().to_string(),
-                    )))
+                    .child(text(
+                        model
+                            .with(|m| m.word(Msg::SyncSelectedCount))
+                            .replace("{n}", &apply.submission.selections.len().to_string()),
+                    ))
                     .child(dynamic(move || {
                         let m = model.get();
                         let Some(apply) = &m.sync.apply else {

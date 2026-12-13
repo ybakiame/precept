@@ -337,7 +337,7 @@ pub(super) fn block_handle(
 ) -> AnyElement {
     let m = model.get();
     let mut menu = crate::ui::menu(model, move || {
-        model.get().word(Msg::RuleBlockActions).into()
+        model.with(|m| m.word(Msg::RuleBlockActions)).into()
     })
     .test_id("rule-document.block.actions")
     .quiet()
@@ -489,7 +489,7 @@ pub(super) fn slash_menu(
                         view()
                             .test_id("rule-document.slash")
                             .role(AccessibilityRole::Menu)
-                            .label(move || model.get().word(Msg::RuleBlockInsert))
+                            .label(move || model.with(|m| m.word(Msg::RuleBlockInsert)))
                             .p_1()
                             .gap_0p5()
                             .min_w(px(scale::layout::POPUP))

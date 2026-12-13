@@ -13,7 +13,7 @@ use tokens::palette;
 use ui::{BadgeVariant, ButtonSize, ButtonVariant, badge, button, list, list_row, scale, section};
 
 fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
-    move || model.get().word(key).into()
+    move || model.with(|m| m.word(key)).into()
 }
 
 fn localized_title(m: &Model, rule: &BuiltinRule) -> String {

@@ -19,9 +19,9 @@ pub(super) fn delete_dialog(
                 None => String::new().into(),
             }
         })
-        .description_fn(move || model.get().word(Msg::ReviewDeleteBody).into())
-        .cancel_fn(move || model.get().word(Msg::Cancel).into())
-        .confirm_fn(move || model.get().word(Msg::ReviewDeleteConfirm).into())
+        .description_fn(move || model.with(|m| m.word(Msg::ReviewDeleteBody)).into())
+        .cancel_fn(move || model.with(|m| m.word(Msg::Cancel)).into())
+        .confirm_fn(move || model.with(|m| m.word(Msg::ReviewDeleteConfirm)).into())
         .confirm_disabled(move || !delete_armed(model))
         .open(move || {
             delete_open.get() && model.with(|m| m.operator.open && m.operator.delete_arm.is_some())
@@ -50,8 +50,8 @@ pub(super) fn delete_dialog(
                         .child(
                             ui::copy_button(
                                 model,
-                                move || model.get().word(Msg::ReviewCopyId).into(),
-                                move || model.get().word(Msg::CopiedShort).into(),
+                                move || model.with(|m| m.word(Msg::ReviewCopyId)).into(),
+                                move || model.with(|m| m.word(Msg::CopiedShort)).into(),
                                 move || {
                                     let id = model
                                         .get()
@@ -71,9 +71,9 @@ pub(super) fn delete_dialog(
                 )
                 .child(ui::field(
                     model,
-                    move || model.get().word(Msg::ReviewDeleteRetype).into(),
+                    move || model.with(|m| m.word(Msg::ReviewDeleteRetype)).into(),
                     ui::input(model, "")
-                        .label_fn(move || model.get().word(Msg::ReviewDeleteRetype).into())
+                        .label_fn(move || model.with(|m| m.word(Msg::ReviewDeleteRetype)).into())
                         .element_ref(&retype_ref)
                         .value(move || {
                             model
@@ -84,7 +84,7 @@ pub(super) fn delete_dialog(
                                 .map(|a| a.retype.clone())
                                 .unwrap_or_default()
                         })
-                        .placeholder(model.get().word(Msg::ReviewDeleteRetypeHint))
+                        .placeholder(model.with(|m| m.word(Msg::ReviewDeleteRetypeHint)))
                         .max_length(20)
                         .invalid(move || retype_mismatch(model))
                         .on_change(move |v| {

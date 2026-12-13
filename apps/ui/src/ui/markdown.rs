@@ -373,7 +373,7 @@ pub(super) fn edit_markdown(
         .editor(editor)
         .test_id(id)
         .accessibility_label(move || Some(label()))
-        .placeholder(move || Some(model.get().word(Msg::RuleDocumentBodyHint).into()))
+        .placeholder(move || Some(model.with(|m| m.word(Msg::RuleDocumentBodyHint)).into()))
         .editable(editable)
         .on_focus(move || focused.set(true))
         .on_blur(move || focused.set(false))

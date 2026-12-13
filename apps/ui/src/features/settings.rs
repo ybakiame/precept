@@ -14,12 +14,12 @@ use tokens::palette;
 use ui::{button, scale, setting_row, surface, tabs};
 
 fn note(model: Signal<Model>, key: Msg) -> impl IntoElement {
-    text(move || model.get().word(key))
+    text(move || model.with(|m| m.word(key)))
         .text_size(scale::text::sized(scale::text::CAPTION))
         .text_color(move || palette(model).muted)
 }
 fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
-    move || model.get().word(key).into()
+    move || model.with(|m| m.word(key)).into()
 }
 
 fn theme_name(theme: ThemeId) -> Msg {

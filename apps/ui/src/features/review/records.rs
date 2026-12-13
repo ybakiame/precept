@@ -20,13 +20,13 @@ pub(crate) fn rules_tabs(model: Signal<Model>) -> impl IntoElement {
     ui::tabs(model)
         .add_fn_id(
             "rules.effective",
-            move || model.get().word(Msg::RulesTabEffective).into(),
+            move || model.with(|m| m.word(Msg::RulesTabEffective)).into(),
             move || !model.get().operator.open && !model.get().rules_builtin_open,
             move || shell::go(model, shell::Destination::Rules),
         )
         .add_fn_id(
             "rules.builtin",
-            move || model.get().word(Msg::RulesTabBuiltIn).into(),
+            move || model.with(|m| m.word(Msg::RulesTabBuiltIn)).into(),
             move || !model.get().operator.open && model.get().rules_builtin_open,
             move || {
                 shell::go(model, shell::Destination::Rules);
@@ -35,7 +35,7 @@ pub(crate) fn rules_tabs(model: Signal<Model>) -> impl IntoElement {
         )
         .add_fn_id(
             "rules.personal",
-            move || model.get().word(Msg::ReviewTabPersonal).into(),
+            move || model.with(|m| m.word(Msg::ReviewTabPersonal)).into(),
             records(ReviewMode::Personal),
             move || open_mode(model, ReviewMode::Personal),
         )
@@ -92,7 +92,7 @@ pub(super) fn writes_notice(model: Signal<Model>) -> impl IntoElement {
             .child(ui::badge(model, m.word(key)).variant(ui::BadgeVariant::Warning))
             .child(
                 ui::button(model, "")
-                    .label_fn(move || model.get().word(Msg::OpenProfileStep).into())
+                    .label_fn(move || model.with(|m| m.word(Msg::OpenProfileStep)).into())
                     .size(ui::ButtonSize::Small)
                     .on_press(move || shell::go_setup(model, precept_ui_core::SetupTab::Profile)),
             )
@@ -135,14 +135,14 @@ pub(super) fn page_toolbar(model: Signal<Model>) -> impl IntoElement {
     let inbox_tabs = ui::tabs(model)
         .add_fn_id_count(
             "review.scope.project",
-            move || model.get().word(Msg::ScopeThisProject).into(),
+            move || model.with(|m| m.word(Msg::ScopeThisProject)).into(),
             move || scope_count(&model.get(), false),
             move || !model.get().operator.global,
             move || set_scope(false),
         )
         .add_fn_id_count(
             "review.scope.personal",
-            move || model.get().word(Msg::ScopePersonal).into(),
+            move || model.with(|m| m.word(Msg::ScopePersonal)).into(),
             move || scope_count(&model.get(), true),
             move || model.get().operator.global,
             move || set_scope(true),
@@ -150,8 +150,8 @@ pub(super) fn page_toolbar(model: Signal<Model>) -> impl IntoElement {
     let filter_input = view().w(px(240.0)).min_w(px(180.0)).child(
         ui::input(model, "")
             .test_id("review.filter")
-            .label_fn(move || model.get().word(Msg::Filter).into())
-            .placeholder_fn(move || model.get().word(Msg::ReviewFilterPlaceholder).into())
+            .label_fn(move || model.with(|m| m.word(Msg::Filter)).into())
+            .placeholder_fn(move || model.with(|m| m.word(Msg::ReviewFilterPlaceholder)).into())
             .value(move || model.get().operator.filter.clone())
             .on_change(move |v: &str| {
                 model.update(|m| m.operator.filter = v.chars().take(120).collect());
@@ -186,7 +186,7 @@ pub(super) fn page_toolbar(model: Signal<Model>) -> impl IntoElement {
                         )
                         .child(ui::labeled_switch(
                             model,
-                            move || model.get().word(Msg::ShowDeprecated).into(),
+                            move || model.with(|m| m.word(Msg::ShowDeprecated)).into(),
                             move || model.get().operator.show_deprecated,
                             || false,
                             move |show| {
@@ -218,7 +218,7 @@ pub(super) fn page_toolbar(model: Signal<Model>) -> impl IntoElement {
                 .child(
                     ui::button(model, "")
                         .test_id("review.import")
-                        .label_fn(move || model.get().word(Msg::ImportOpen).into())
+                        .label_fn(move || model.with(|m| m.word(Msg::ImportOpen)).into())
                         .variant(ui::ButtonVariant::Ghost)
                         .size(ui::ButtonSize::Small)
                         .disabled(move || {
@@ -262,7 +262,7 @@ pub(super) fn page_toolbar(model: Signal<Model>) -> impl IntoElement {
                 .child(
                     ui::button(model, "")
                         .test_id("review.refresh")
-                        .label_fn(move || model.get().word(Msg::RefreshList).into())
+                        .label_fn(move || model.with(|m| m.word(Msg::RefreshList)).into())
                         .size(ui::ButtonSize::Small)
                         .variant(ui::ButtonVariant::Ghost)
                         .icon(icons::REFRESH)
@@ -510,18 +510,18 @@ pub(super) fn delivered_switch(model: Signal<Model>) -> impl IntoElement {
                 .flex_1()
                 .gap_0p5()
                 .child(
-                    text(move || model.get().word(Msg::DeliveredSwitch))
+                    text(move || model.with(|m| m.word(Msg::DeliveredSwitch)))
                         .font_weight(FontWeight::MEDIUM),
                 )
                 .child(
-                    text(move || model.get().word(Msg::DeliveredHelp))
+                    text(move || model.with(|m| m.word(Msg::DeliveredHelp)))
                         .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                         .text_color(move || palette(model).muted),
                 ),
         )
         .child(ui::switch(
             model,
-            move || model.get().word(Msg::DeliveredSwitch).into(),
+            move || model.with(|m| m.word(Msg::DeliveredSwitch)).into(),
             move || record().is_some_and(|r| r.enabled),
             move || {
                 let m = model.get();
@@ -550,9 +550,9 @@ pub(super) fn decision_note(model: Signal<Model>) -> impl IntoElement {
         .gap_1()
         .child(ui::field(
             model,
-            move || model.get().word(Msg::DecisionNote).into(),
+            move || model.with(|m| m.word(Msg::DecisionNote)).into(),
             ui::input(model, "")
-                .label_fn(move || model.get().word(Msg::DecisionNote).into())
+                .label_fn(move || model.with(|m| m.word(Msg::DecisionNote)).into())
                 .value(move || model.get().operator.note.clone())
                 .disabled(move || model.get().operator.busy || model.get().operator.outcome_unknown)
                 .on_change(move |v: &str| {
@@ -563,7 +563,7 @@ pub(super) fn decision_note(model: Signal<Model>) -> impl IntoElement {
                 }),
         ))
         .child(
-            text(move || model.get().word(Msg::DecisionNoteHelp))
+            text(move || model.with(|m| m.word(Msg::DecisionNoteHelp)))
                 .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         )
@@ -595,7 +595,7 @@ pub(super) fn record_sheet(model: Signal<Model>, delete_open: Signal<bool>) -> i
                 .unwrap_or_default()
                 .into()
         })
-        .close_fn(move || model.get().word(Msg::CloseDetail).into())
+        .close_fn(move || model.with(|m| m.word(Msg::CloseDetail)).into())
         .open(move || {
             let m = model.get();
             m.operator.open && m.operator.selected_id.is_some() && m.operator.record().is_some()

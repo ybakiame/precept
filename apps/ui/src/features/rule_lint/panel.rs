@@ -11,7 +11,7 @@ const MAX_VISIBLE_FILES: usize = 20;
 const MAX_VISIBLE_DIAGNOSTICS: usize = 40;
 
 fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
-    move || model.get().word(key).into()
+    move || model.with(|m| m.word(key)).into()
 }
 
 fn caption(model: Signal<Model>, value: SharedString) -> impl IntoElement {
@@ -236,7 +236,10 @@ fn report_view(model: Signal<Model>, report: &LintReport) -> AnyElement {
                     let report = report.clone();
                     move || {
                         drop(set_clipboard(report.plain_text()));
-                        ui::notify(ui::Tone::Success, model.get().word(Msg::RuleLintCopied));
+                        ui::notify(
+                            ui::Tone::Success,
+                            model.with(|m| m.word(Msg::RuleLintCopied)),
+                        );
                     }
                 }),
         ),

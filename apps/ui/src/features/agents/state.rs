@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
-    move || model.get().word(key).into()
+    move || model.with(|m| m.word(key)).into()
 }
 pub(crate) use precept_ui_core::projects::active_entry;
 

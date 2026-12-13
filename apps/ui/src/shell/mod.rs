@@ -24,7 +24,7 @@ pub(crate) fn word_action(
     callback: impl Fn() + 'static,
 ) -> impl IntoElement {
     ui::button(model, "")
-        .label_fn(move || model.get().word(key).into())
+        .label_fn(move || model.with(|m| m.word(key)).into())
         .probe_key(move || format!("{key:?}"))
         .disabled(move || !enabled())
         .on_press(move || {

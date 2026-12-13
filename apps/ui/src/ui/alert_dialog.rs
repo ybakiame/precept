@@ -531,7 +531,9 @@ mod tests {
                                 super::super::input::input(model, "Retained field")
                                     .element_ref(&field)
                                     .placeholder(
-                                        model.get().word(precept_ui_core::i18n::Msg::OperatorKey),
+                                        model.with(|m| {
+                                            m.word(precept_ui_core::i18n::Msg::OperatorKey)
+                                        }),
                                     )
                                     .value(move || model.get().rule_document.draft.key)
                                     .on_change(move |value| {

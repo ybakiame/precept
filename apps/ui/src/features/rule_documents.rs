@@ -9,7 +9,7 @@ use precept_ui_core::{
 use ui::{BadgeVariant, ButtonSize, ButtonVariant, badge, button, scale};
 
 fn word(model: Signal<Model>, message: Msg) -> impl Fn() -> SharedString + 'static {
-    move || model.get().word(message).into()
+    move || model.with(|m| m.word(message)).into()
 }
 
 pub(crate) fn open(model: Signal<Model>, destination: Destination) {

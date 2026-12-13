@@ -15,7 +15,7 @@ use precept_ui_core::{
 use std::rc::Rc;
 
 fn word(model: Signal<Model>, message: Msg) -> impl Fn() -> SharedString + 'static {
-    move || model.get().word(message).into()
+    move || model.with(|m| m.word(message)).into()
 }
 
 fn destination_label(destination: Destination) -> Msg {
@@ -681,7 +681,7 @@ fn priority_row_value(
         .into_iter()
         .map(move |(label, value)| {
             super::button(model, "")
-                .label_fn(move || format!("{} · {value}", model.get().word(label)).into())
+                .label_fn(move || format!("{} · {value}", model.with(|m| m.word(label))).into())
                 .size(super::ButtonSize::Small)
                 .variant(super::ButtonVariant::Ghost)
                 .selected(move || model.with(|m| m.rule_document.draft.priority() == Some(value)))

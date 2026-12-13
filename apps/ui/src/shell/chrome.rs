@@ -52,7 +52,7 @@ fn caption(
     );
     button()
         .test_id(id)
-        .accessibility_label(move || Some(model.get().word(key).into()))
+        .accessibility_label(move || Some(model.with(|m| m.word(key)).into()))
         .w(px(46.0))
         .h(px(ui::scale::layout::TITLE_BAR))
         .p_0()
@@ -159,7 +159,7 @@ pub(crate) fn grip(model: Signal<Model>) -> AnyElement {
                 .window_resize(ResizeEdge::BottomRight)
                 .test_id("window.resize")
                 .accessible(true)
-                .label(move || model.get().word(Msg::Resize))
+                .label(move || model.with(|m| m.word(Msg::Resize)))
                 .child(
                     text("◢")
                         .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))

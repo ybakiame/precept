@@ -178,7 +178,7 @@ fn action(model: Signal<Model>, state: Signal<Phase>) -> impl IntoElement {
                 Phase::Ready(_) | Phase::Installing(_) => Msg::InstallRestart,
                 _ => Msg::CheckForUpdates,
             };
-            model.get().word(key).into()
+            model.with(|m| m.word(key)).into()
         })
         .variant(ButtonVariant::Primary)
         .loading(move || busy(&state))
@@ -286,7 +286,7 @@ pub(crate) fn row(model: Signal<Model>, divided: bool) -> impl IntoElement {
     });
     setting_row(
         model,
-        move || model.get().word(Msg::SoftwareUpdates).into(),
+        move || model.with(|m| m.word(Msg::SoftwareUpdates)).into(),
         controls,
     )
     .extra(meta)
@@ -441,7 +441,9 @@ pub(crate) fn offer_card(model: Signal<Model>) -> impl IntoElement {
                         .child(
                             button(model, "")
                                 .test_id("update-export.dismiss")
-                                .label_fn(move || model.get().word(Msg::UpdateExportNotNow).into())
+                                .label_fn(move || {
+                                    model.with(|m| m.word(Msg::UpdateExportNotNow)).into()
+                                })
                                 .on_press(move || model.update(|m| m.dismiss_update_export())),
                         ),
                 ),
@@ -609,7 +611,7 @@ pub(crate) fn import_preview_dialog(model: Signal<Model>) -> impl IntoElement {
                 .replace("{version}", &version)
                 .into()
         })
-        .description_fn(move || model.get().word(Msg::UpdateExportDialogBody).into())
+        .description_fn(move || model.with(|m| m.word(Msg::UpdateExportDialogBody)).into())
         .content_fn(move || {
             view()
                 .w_full()
@@ -675,7 +677,7 @@ pub(crate) fn import_preview_dialog(model: Signal<Model>) -> impl IntoElement {
                 }))
                 .into_element()
         })
-        .cancel_fn(move || model.get().word(Msg::Cancel).into())
+        .cancel_fn(move || model.with(|m| m.word(Msg::Cancel)).into())
         .confirm_fn(move || {
             let m = model.get();
             let picked = count();

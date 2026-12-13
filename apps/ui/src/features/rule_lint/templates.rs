@@ -4,7 +4,7 @@ use tokens::palette;
 use ui::{ButtonSize, dialog, scale, tabs};
 
 fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
-    move || model.get().word(key).into()
+    move || model.with(|m| m.word(key)).into()
 }
 
 fn template_choices(model: Signal<Model>) -> impl IntoElement {
@@ -31,7 +31,7 @@ fn preview(model: Signal<Model>) -> impl IntoElement {
                     .gap_1()
                     .child(
                         text(move || -> SharedString {
-                            model.get().word(Msg::TemplatePath).into()
+                            model.with(|m| m.word(Msg::TemplatePath)).into()
                         })
                         .text_size(scale::text::sized(scale::text::CAPTION))
                         .font_weight(FontWeight::SEMIBOLD)
@@ -53,7 +53,7 @@ fn preview(model: Signal<Model>) -> impl IntoElement {
                     .gap_1()
                     .child(
                         text(move || -> SharedString {
-                            model.get().word(Msg::TemplatePreview).into()
+                            model.with(|m| m.word(Msg::TemplatePreview)).into()
                         })
                         .text_size(scale::text::sized(scale::text::CAPTION))
                         .font_weight(FontWeight::SEMIBOLD)
@@ -79,7 +79,10 @@ fn preview(model: Signal<Model>) -> impl IntoElement {
                         .size(ButtonSize::Small)
                         .on_press(move || {
                             drop(set_clipboard(template.text()));
-                            ui::notify(ui::Tone::Success, model.get().word(Msg::TemplateCopied));
+                            ui::notify(
+                                ui::Tone::Success,
+                                model.with(|m| m.word(Msg::TemplateCopied)),
+                            );
                         }),
                 ),
             )

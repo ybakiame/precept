@@ -209,7 +209,7 @@ pub(super) fn custom_theme(model: Signal<Model>) -> impl IntoElement {
     let body = view()
         .gap_3()
         .child(
-            text(move || model.get().word(Msg::CustomThemeHelp))
+            text(move || model.with(|m| m.word(Msg::CustomThemeHelp)))
                 .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         )
@@ -231,7 +231,7 @@ pub(super) fn custom_theme(model: Signal<Model>) -> impl IntoElement {
                 .child(presets)
                 .child(
                     button(model, "")
-                        .label_fn(move || model.get().word(Msg::CustomReset).into())
+                        .label_fn(move || model.with(|m| m.word(Msg::CustomReset)).into())
                         .size(ButtonSize::Small)
                         .variant(ButtonVariant::Ghost)
                         .icon(ui::icons::RESET)

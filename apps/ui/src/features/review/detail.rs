@@ -290,7 +290,7 @@ pub(super) fn detail_tab(model: Signal<Model>) -> AnyElement {
                     )
                     .child(ui::info(
                         model,
-                        move || model.get().word(Msg::ReviewNotesTitle).into(),
+                        move || model.with(|m| m.word(Msg::ReviewNotesTitle)).into(),
                         move || {
                             let m = model.get();
                             format!(
@@ -347,7 +347,7 @@ pub(super) fn detail_footer(model: Signal<Model>, delete_open: Signal<bool>) -> 
             left = left.child(
                 ui::button(model, "")
                     .test_id("review.edit")
-                    .label_fn(move || model.get().word(Msg::EditSuggestion).into())
+                    .label_fn(move || model.with(|m| m.word(Msg::EditSuggestion)).into())
                     .variant(ui::ButtonVariant::Ghost)
                     .size(ui::ButtonSize::Small)
                     .disabled(move || {
@@ -366,7 +366,7 @@ pub(super) fn detail_footer(model: Signal<Model>, delete_open: Signal<bool>) -> 
             left = left.child(
                 ui::button(model, "")
                     .test_id("review.export")
-                    .label_fn(move || model.get().word(Msg::ExportRule).into())
+                    .label_fn(move || model.with(|m| m.word(Msg::ExportRule)).into())
                     .variant(ui::ButtonVariant::Ghost)
                     .size(ui::ButtonSize::Small)
                     .disabled(move || {
@@ -387,7 +387,7 @@ pub(super) fn detail_footer(model: Signal<Model>, delete_open: Signal<bool>) -> 
         left = left.child(
             ui::button(model, "")
                 .test_id("review.delete")
-                .label_fn(move || model.get().word(Msg::ReviewDelete).into())
+                .label_fn(move || model.with(|m| m.word(Msg::ReviewDelete)).into())
                 .variant(if status == "suggested" {
                     ui::ButtonVariant::Ghost
                 } else {
@@ -408,7 +408,7 @@ pub(super) fn detail_footer(model: Signal<Model>, delete_open: Signal<bool>) -> 
                 .child(
                     ui::button(model, "")
                         .test_id("review.reject")
-                        .label_fn(move || model.get().word(Msg::OperatorReject).into())
+                        .label_fn(move || model.with(|m| m.word(Msg::OperatorReject)).into())
                         .variant(ui::ButtonVariant::Default)
                         .disabled(move || {
                             !(available(model) && writable(model) && status_is(model, "suggested"))
@@ -418,7 +418,7 @@ pub(super) fn detail_footer(model: Signal<Model>, delete_open: Signal<bool>) -> 
                 .child(
                     ui::button(model, "")
                         .test_id("review.confirm")
-                        .label_fn(move || model.get().word(Msg::OperatorConfirm).into())
+                        .label_fn(move || model.with(|m| m.word(Msg::OperatorConfirm)).into())
                         .variant(ui::ButtonVariant::Primary)
                         .disabled(move || {
                             !(available(model) && writable(model) && status_is(model, "suggested"))
@@ -430,7 +430,7 @@ pub(super) fn detail_footer(model: Signal<Model>, delete_open: Signal<bool>) -> 
                 right = right.child(
                     ui::button(model, "")
                         .test_id("review.revoke")
-                        .label_fn(move || model.get().word(Msg::AgentConfirmedRevoke).into())
+                        .label_fn(move || model.with(|m| m.word(Msg::AgentConfirmedRevoke)).into())
                         .variant(ui::ButtonVariant::Danger)
                         .disabled(move || {
                             !(available(model) && writable(model) && status_is(model, "confirmed"))
@@ -445,7 +445,7 @@ pub(super) fn detail_footer(model: Signal<Model>, delete_open: Signal<bool>) -> 
                 right = right.child(
                     ui::button(model, "")
                         .test_id("review.deprecate")
-                        .label_fn(move || model.get().word(Msg::ReviewDeprecate).into())
+                        .label_fn(move || model.with(|m| m.word(Msg::ReviewDeprecate)).into())
                         .variant(ui::ButtonVariant::Default)
                         .disabled(move || {
                             !(available(model) && writable(model) && status_is(model, "confirmed"))
@@ -580,7 +580,7 @@ pub(crate) fn export_dialog(model: Signal<Model>) -> impl IntoElement {
     let preview = move || model.get().operator.export.clone().map(|(_, p)| p);
     ui::dialog(model, "")
         .size(ui::DialogSize::Large)
-        .title_fn(move || model.get().word(Msg::ExportTitle).into())
+        .title_fn(move || model.with(|m| m.word(Msg::ExportTitle)).into())
         .description_fn(move || {
             preview()
                 .map(|p| sanitize(&p.path, 160))
@@ -635,7 +635,7 @@ pub(crate) fn export_dialog(model: Signal<Model>) -> impl IntoElement {
             )
             .into_element()
         })
-        .cancel_fn(move || model.get().word(Msg::CloseDialog).into())
+        .cancel_fn(move || model.with(|m| m.word(Msg::CloseDialog)).into())
         .confirm_fn(move || {
             let m = model.get();
             m.word(if preview().is_some_and(|p| p.state == "different") {

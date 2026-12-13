@@ -652,7 +652,11 @@ pub fn Gallery() -> impl IntoElement {
                 },
             )
         })
-        .cancel_fn(move || model.get().word(precept_ui_core::i18n::Msg::Cancel).into())
+        .cancel_fn(move || {
+            model
+                .with(|m| m.word(precept_ui_core::i18n::Msg::Cancel))
+                .into()
+        })
         .confirm_fn(move || {
             model
                 .get()

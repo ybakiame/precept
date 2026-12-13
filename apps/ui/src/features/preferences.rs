@@ -146,7 +146,7 @@ pub(crate) fn detail_dialog(model: Signal<Model>) -> impl IntoElement {
     ui::dialog(model, "")
         .size(ui::DialogSize::Document)
         .title_in_content()
-        .title_fn(move || model.get().word(Msg::RuleDocumentTitle).into())
+        .title_fn(move || model.with(|m| m.word(Msg::RuleDocumentTitle)).into())
         .description_fn(move || {
             selected()
                 .and_then(|(_, source)| source)
@@ -160,8 +160,8 @@ pub(crate) fn detail_dialog(model: Signal<Model>) -> impl IntoElement {
                 })
                 .unwrap_or_else(|| view().into_element())
         })
-        .cancel_fn(move || model.get().word(Msg::CloseDialog).into())
-        .confirm_fn(move || model.get().word(Msg::CopyRule).into())
+        .cancel_fn(move || model.with(|m| m.word(Msg::CloseDialog)).into())
+        .confirm_fn(move || model.with(|m| m.word(Msg::CopyRule)).into())
         .open(move || selected().is_some())
         .on_cancel(move || {
             model.update(|m| {
@@ -173,7 +173,7 @@ pub(crate) fn detail_dialog(model: Signal<Model>) -> impl IntoElement {
         .on_confirm(move || {
             if let Some((rule, _)) = selected() {
                 drop(set_clipboard(rule.body));
-                ui::notify(ui::Tone::Success, model.get().word(Msg::CopiedShort));
+                ui::notify(ui::Tone::Success, model.with(|m| m.word(Msg::CopiedShort)));
             }
         })
 }
@@ -975,7 +975,7 @@ pub(crate) fn preferences(model: Signal<Model>) -> impl IntoElement {
             // 3. Built-in group (with trailing "Manage built-ins" link)
             let manage = button(model, "")
                 .test_id("rules.manage-builtins")
-                .label_fn(move || model.get().word(Msg::RulesManageBuiltins).into())
+                .label_fn(move || model.with(|m| m.word(Msg::RulesManageBuiltins)).into())
                 .variant(ButtonVariant::Ghost)
                 .size(ButtonSize::Small)
                 .on_press(move || {

@@ -398,7 +398,7 @@ fn context_strip_section(model: Signal<Model>, p: &precept_ui_core::Project) -> 
     section(model, heading)
         .action_id(
             "dashboard.open-rules",
-            move || model.get().word(Msg::OpenPreferences).into(),
+            move || model.with(|m| m.word(Msg::OpenPreferences)).into(),
             move || shell::go(model, Destination::Rules),
         )
         .child(strip)
@@ -520,7 +520,7 @@ fn work_in_progress_section(
     section(model, m.word(Msg::DashboardWorkHeading))
         .action_id(
             "dashboard.open-activity",
-            move || model.get().word(Msg::DashboardAllActivity).into(),
+            move || model.with(|m| m.word(Msg::DashboardAllActivity)).into(),
             move || shell::go(model, Destination::Sessions),
         )
         .child(rows)
@@ -646,7 +646,7 @@ fn agents_section(model: Signal<Model>, p: &precept_ui_core::Project) -> impl In
     section(model, m.word(Msg::AgentsDestination))
         .action_id(
             "dashboard.open-agents",
-            move || model.get().word(Msg::DashboardAgentsManage).into(),
+            move || model.with(|m| m.word(Msg::DashboardAgentsManage)).into(),
             move || shell::go(model, Destination::Agents),
         )
         .child(rows)
@@ -734,7 +734,7 @@ pub(crate) fn first_project_card(model: Signal<Model>) -> impl IntoElement {
                             ui::button(model, "")
                                 .test_id("dashboard.add-first-project")
                                 .label_fn(move || {
-                                    model.get().word(Msg::DashboardAddFirstProject).into()
+                                    model.with(|m| m.word(Msg::DashboardAddFirstProject)).into()
                                 })
                                 .variant(ui::ButtonVariant::Primary)
                                 .on_press(move || model.update(|m| m.project_add.open = true)),
@@ -743,7 +743,7 @@ pub(crate) fn first_project_card(model: Signal<Model>) -> impl IntoElement {
                             ui::button(model, "")
                                 .test_id("dashboard.open-launch-guide")
                                 .label_fn(move || {
-                                    model.get().word(Msg::DashboardOpenLaunchGuide).into()
+                                    model.with(|m| m.word(Msg::DashboardOpenLaunchGuide)).into()
                                 })
                                 .on_press(move || shell::reopen_onboarding(model)),
                         ),

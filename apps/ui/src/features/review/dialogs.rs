@@ -24,8 +24,8 @@ pub(super) fn apply_dialog(model: Signal<Model>, destructive: bool) -> impl Into
     };
     dialog
         .size(ui::DialogSize::Medium)
-        .title_fn(move || model.get().word(Msg::OperatorReview).into())
-        .description_fn(move || model.get().word(Msg::OperatorPending).into())
+        .title_fn(move || model.with(|m| m.word(Msg::OperatorReview)).into())
+        .description_fn(move || model.with(|m| m.word(Msg::OperatorPending)).into())
         .content_fn(move || {
             view()
                 .gap_2()
@@ -187,8 +187,8 @@ pub(super) fn apply_dialog(model: Signal<Model>, destructive: bool) -> impl Into
                 )
                 .into_element()
         })
-        .cancel_fn(move || model.get().word(Msg::OperatorCancel).into())
-        .confirm_fn(move || model.get().word(Msg::OperatorCommit).into())
+        .cancel_fn(move || model.with(|m| m.word(Msg::OperatorCancel)).into())
+        .confirm_fn(move || model.with(|m| m.word(Msg::OperatorCommit)).into())
         .confirm_disabled(move || !available(model) || model.get().operator.busy)
         .open(move || {
             let m = model.get();
@@ -217,7 +217,7 @@ pub(super) fn unknown_banner(model: Signal<Model>) -> impl IntoElement {
             |s| s.hidden(),
         )
         .child(
-            text(move || model.get().word(Msg::OperatorUnknown))
+            text(move || model.with(|m| m.word(Msg::OperatorUnknown)))
                 .text_color(move || palette(model).warning),
         )
         .child(

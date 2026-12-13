@@ -10,7 +10,7 @@ use tokens::palette;
 use ui::{ButtonSize, ButtonVariant, button, scale};
 
 fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
-    move || model.get().word(key).into()
+    move || model.with(|m| m.word(key)).into()
 }
 fn caption(model: Signal<Model>, f: impl Fn(&Model) -> Option<Msg> + 'static) -> impl IntoElement {
     text(move || {
@@ -294,7 +294,7 @@ pub(crate) fn section(model: Signal<Model>, show_next: bool) -> impl IntoElement
                         .size(ButtonSize::Small)
                         .on_press(move || {
                             drop(set_clipboard(path(&model.get())));
-                            ui::notify(ui::Tone::Success, model.get().word(Msg::CopiedShort));
+                            ui::notify(ui::Tone::Success, model.with(|m| m.word(Msg::CopiedShort)));
                         }),
                 ),
         )

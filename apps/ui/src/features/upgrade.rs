@@ -435,14 +435,14 @@ pub(crate) fn failure_page(model: Signal<Model>) -> impl IntoElement {
                             button(model, "")
                                 .test_id("upgrade.copy-original")
                                 .label_fn(move || {
-                                    model.get().word(Msg::UpgradeSummaryCopyBackup).into()
+                                    model.with(|m| m.word(Msg::UpgradeSummaryCopyBackup)).into()
                                 })
                                 .size(ButtonSize::Small)
                                 .on_press(move || {
                                     drop(set_clipboard(copy_path()));
                                     ui::notify(
                                         ui::Tone::Success,
-                                        model.get().word(Msg::CopiedShort),
+                                        model.with(|m| m.word(Msg::CopiedShort)),
                                     );
                                 }),
                         ),
@@ -476,7 +476,9 @@ pub(crate) fn failure_page(model: Signal<Model>) -> impl IntoElement {
                     button(model, "")
                         .test_id("upgrade.open-diagnostics")
                         .label_fn(move || {
-                            model.get().word(Msg::UpgradeFailureOpenDiagnostics).into()
+                            model
+                                .with(|m| m.word(Msg::UpgradeFailureOpenDiagnostics))
+                                .into()
                         })
                         .on_press(move || {
                             model.update(|m| m.upgrade_failure_dismissed = true);
@@ -579,12 +581,15 @@ fn summary_content(model: Signal<Model>, m: &Model, s: &UpgradeSummary) -> AnyEl
                         button(model, "")
                             .test_id("upgrade.copy-backup")
                             .label_fn(move || {
-                                model.get().word(Msg::UpgradeSummaryCopyBackup).into()
+                                model.with(|m| m.word(Msg::UpgradeSummaryCopyBackup)).into()
                             })
                             .size(ButtonSize::Small)
                             .on_press(move || {
                                 drop(set_clipboard(copy_path.clone()));
-                                ui::notify(ui::Tone::Success, model.get().word(Msg::CopiedShort));
+                                ui::notify(
+                                    ui::Tone::Success,
+                                    model.with(|m| m.word(Msg::CopiedShort)),
+                                );
                             }),
                     ),
             ),
@@ -608,7 +613,7 @@ pub(crate) fn summary_dialog(model: Signal<Model>) -> impl IntoElement {
                 .replace("{from}", from)
                 .into()
         })
-        .description_fn(move || model.get().word(Msg::UpgradeSummaryBody).into())
+        .description_fn(move || model.with(|m| m.word(Msg::UpgradeSummaryBody)).into())
         .content_fn(move || {
             let m = model.get();
             match m.upgrade_summary() {
@@ -616,8 +621,8 @@ pub(crate) fn summary_dialog(model: Signal<Model>) -> impl IntoElement {
                 None => ui::nothing(),
             }
         })
-        .cancel_fn(move || model.get().word(Msg::CloseDialog).into())
-        .confirm_fn(move || model.get().word(Msg::UpgradeSummaryDismiss).into())
+        .cancel_fn(move || model.with(|m| m.word(Msg::CloseDialog)).into())
+        .confirm_fn(move || model.with(|m| m.word(Msg::UpgradeSummaryDismiss)).into())
         .action_ids("upgrade.summary.close", "upgrade.summary.dismiss")
         .open(move || {
             let m = model.get();

@@ -153,7 +153,7 @@ fn not_supported_cell(model: Signal<Model>) -> AnyElement {
         .items_center()
         .justify_center()
         .accessible(true)
-        .label(move || model.get().word(Msg::AgentsMatrixNotSupported))
+        .label(move || model.with(|m| m.word(Msg::AgentsMatrixNotSupported)))
         .child(
             text("—")
                 .text_size(scale::text::sized(scale::text::CAPTION))
@@ -450,7 +450,7 @@ pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
                 .items_center()
                 .gap_1p5()
                 .child(
-                    text(move || model.get().word(Msg::OtherAgentsShort))
+                    text(move || model.with(|m| m.word(Msg::OtherAgentsShort)))
                         .text_size(scale::text::sized(scale::text::CAPTION))
                         .text_color(move || palette(model).muted),
                 )

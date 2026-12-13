@@ -36,7 +36,7 @@ pub(crate) fn onboarding(model: Signal<Model>) -> impl IntoElement {
     view()
         .gap_4()
         .child(
-            text(move || model.get().word(Msg::LaunchGuideAgentsBody))
+            text(move || model.with(|m| m.word(Msg::LaunchGuideAgentsBody)))
                 .text_size(scale::text::sized(scale::text::BODY))
                 .text_color(move || palette(model).muted),
         )

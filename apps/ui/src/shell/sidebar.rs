@@ -34,10 +34,10 @@ fn short_target(m: &Model) -> String {
 /// stays in its tooltip and accessible name; pressing it opens Runtime checks →
 /// Connection.
 fn status_row(model: Signal<Model>) -> impl IntoElement {
-    let state = computed(move || status_of(&model.get()).0);
+    let state = computed(move || model.with(status_of).0);
     ui::button(model, "")
         .test_id("daemon.status")
-        .label_fn(move || short_target(&model.get()).into())
+        .label_fn(move || model.with(short_target).into())
         .truncate_label()
         .spoken(move || {
             let m = model.get();
@@ -112,11 +112,11 @@ fn destination(model: Signal<Model>, item: Destination, path: &'static str) -> A
     };
     if item == Destination::Review {
         // Work waiting: an exact count from the daemon, or nothing.
-        let count = computed(move || model.get().review_count.filter(|n| *n > 0));
+        let count = computed(move || model.with(|m| m.review_count).filter(|n| *n > 0));
         return ui::nav_item_counted(
             model,
             ui::NavIdentity::new(item.test_id(), path),
-            move || model.get().word(label_msg).into(),
+            move || model.with(|m| m.word(label_msg)).into(),
             move || count.get(),
             move || {
                 let m = model.get();
@@ -130,13 +130,13 @@ fn destination(model: Signal<Model>, item: Destination, path: &'static str) -> A
                     None => m.word(label_msg).into(),
                 }
             },
-            move || sidebar_key(current(&model.get())) == item,
+            move || sidebar_key(model.with(current)) == item,
             move || go(model, item),
         )
         .into_element();
     }
     if item == Destination::RuntimeChecks {
-        let done = computed(move || setup::completed_count(&model.get()));
+        let done = computed(move || model.with(setup::completed_count));
         let trailing = dynamic(move || {
             let n = done.get();
             if n == 2 {
@@ -156,9 +156,9 @@ fn destination(model: Signal<Model>, item: Destination, path: &'static str) -> A
         return ui::nav_item_trailing(
             model,
             ui::NavIdentity::new(item.test_id(), path),
-            move || model.get().word(label_msg).into(),
+            move || model.with(|m| m.word(label_msg)).into(),
             trailing,
-            move || sidebar_key(current(&model.get())) == item,
+            move || sidebar_key(model.with(current)) == item,
             move || go(model, item),
         )
         .into_element();
@@ -181,9 +181,9 @@ fn destination(model: Signal<Model>, item: Destination, path: &'static str) -> A
         return ui::nav_item_trailing(
             model,
             ui::NavIdentity::new(item.test_id(), path),
-            move || model.get().word(label_msg).into(),
+            move || model.with(|m| m.word(label_msg)).into(),
             trailing,
-            move || sidebar_key(current(&model.get())) == item,
+            move || sidebar_key(model.with(current)) == item,
             move || go(model, item),
         )
         .into_element();
@@ -191,8 +191,8 @@ fn destination(model: Signal<Model>, item: Destination, path: &'static str) -> A
     ui::nav_item(
         model,
         ui::NavIdentity::new(item.test_id(), path),
-        move || model.get().word(label_msg).into(),
-        move || sidebar_key(current(&model.get())) == item,
+        move || model.with(|m| m.word(label_msg)).into(),
+        move || sidebar_key(model.with(current)) == item,
         move || go(model, item),
     )
     .into_element()
@@ -241,7 +241,7 @@ fn workspace_switcher(model: Signal<Model>) -> impl IntoElement {
         if names.is_empty() {
             return ui::button(model, "")
                 .test_id("workspace.add")
-                .label_fn(move || model.get().word(Msg::AddWorkspaceCta).into())
+                .label_fn(move || model.with(|m| m.word(Msg::AddWorkspaceCta)).into())
                 .icon(icons::PLUS)
                 .variant(ui::ButtonVariant::Default)
                 .size(ui::ButtonSize::Small)
@@ -274,7 +274,7 @@ fn workspace_switcher(model: Signal<Model>) -> impl IntoElement {
                     .test_id("workspace.switcher")
                     .quiet()
                     .leading(avatar)
-                    .subtitle(move || workspace_branch_line(&model.get()).into())
+                    .subtitle(move || model.with(workspace_branch_line).into())
                     .spoken(move || {
                         let m = model.get();
                         m.word(Msg::WorkspaceSwitchSpoken)
@@ -285,7 +285,7 @@ fn workspace_switcher(model: Signal<Model>) -> impl IntoElement {
                 |menu, (index, name)| {
                     menu.item(
                         name,
-                        move || model.get().selected == index,
+                        move || model.with(|m| m.selected == index),
                         move || switch_project(model, index),
                     )
                 },
@@ -362,7 +362,7 @@ pub(super) fn sidebar(model: Signal<Model>) -> impl IntoElement {
     };
     let setup_hidden = computed(setup_collapsed);
     let container = element_ref();
-    let indicator = slide.indicator(model, container, move || sidebar_key(current(&model.get())));
+    let indicator = slide.indicator(model, container, move || sidebar_key(model.with(current)));
     let slide_for_collapse = slide.clone();
     effect(move || {
         let _ = setup_hidden.get();
@@ -371,8 +371,8 @@ pub(super) fn sidebar(model: Signal<Model>) -> impl IntoElement {
     let setup_header = view().style_when(compact, |s| s.hidden()).child(
         ui::button(model, "")
             .test_id("sidebar.setup-toggle")
-            .label_fn(move || model.get().word(Msg::SetupGroup).into())
-            .spoken(move || model.get().word(Msg::SetupGroupToggle).into())
+            .label_fn(move || model.with(|m| m.word(Msg::SetupGroup)).into())
+            .spoken(move || model.with(|m| m.word(Msg::SetupGroupToggle)).into())
             .expanded(move || Some(!setup_collapsed()))
             .font_weight(FontWeight::SEMIBOLD)
             .variant(ui::ButtonVariant::Ghost)
@@ -459,7 +459,7 @@ pub(super) fn sidebar(model: Signal<Model>) -> impl IntoElement {
                 .child(view().flex_1().min_w_0().child(status_row(model)))
                 .child(
                     ui::icon_button(model, icons::SEARCH, move || {
-                        model.get().word(Msg::KeyPaletteOpen).into()
+                        model.with(|m| m.word(Msg::KeyPaletteOpen)).into()
                     })
                     .test_id("palette.open")
                     .variant(ui::ButtonVariant::Ghost)
@@ -480,12 +480,12 @@ pub(super) fn sidebar(model: Signal<Model>) -> impl IntoElement {
                 )
                 .child(
                     ui::icon_button(model, icons::KEYBOARD, move || {
-                        model.get().word(Msg::KeysTitle).into()
+                        model.with(|m| m.word(Msg::KeysTitle)).into()
                     })
                     .test_id("shortcuts.open")
                     .variant(ui::ButtonVariant::Ghost)
                     .size(ui::ButtonSize::Small)
-                    .selected(move || model.get().shortcuts_open)
+                    .selected(move || model.with(|m| m.shortcuts_open))
                     .on_press(move || crate::shortcuts::open(model)),
                 ),
         )

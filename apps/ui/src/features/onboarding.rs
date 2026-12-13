@@ -123,7 +123,7 @@ fn rail_step(
         ui::guide_step(
             model,
             number,
-            move || model.get().word(label).into(),
+            move || model.with(|m| m.word(label)).into(),
             move || model.get().word(state_word(model, step)).into(),
         )
         .selected(move || model.get().onboarding_step == step)
@@ -173,7 +173,7 @@ fn rail(model: Signal<Model>) -> impl IntoElement {
             view()
                 .gap_1()
                 .child(
-                    text(move || model.get().word(Msg::LaunchGuide))
+                    text(move || model.with(|m| m.word(Msg::LaunchGuide)))
                         .role(AccessibilityRole::Header)
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_size(scale::text::sized(scale::text::SUBTITLE)),
@@ -270,7 +270,9 @@ fn top_bar(model: Signal<Model>) -> impl IntoElement {
                 .child(
                     ui::button(model, "")
                         .test_id("guide.dont-show-again")
-                        .label_fn(move || model.get().word(Msg::LaunchGuideDontShowAgain).into())
+                        .label_fn(move || {
+                            model.with(|m| m.word(Msg::LaunchGuideDontShowAgain)).into()
+                        })
                         .variant(ButtonVariant::Ghost)
                         .size(ButtonSize::Small)
                         .on_press(move || shell::dismiss_onboarding(model)),
@@ -278,7 +280,7 @@ fn top_bar(model: Signal<Model>) -> impl IntoElement {
                 .child(
                     ui::button(model, "")
                         .test_id("guide.skip")
-                        .label_fn(move || model.get().word(Msg::LaunchGuideSkip).into())
+                        .label_fn(move || model.with(|m| m.word(Msg::LaunchGuideSkip)).into())
                         .variant(ButtonVariant::Ghost)
                         .size(ButtonSize::Small)
                         .on_press(move || shell::close_onboarding(model)),
@@ -419,7 +421,7 @@ fn footer(model: Signal<Model>) -> impl IntoElement {
                 .child(
                     ui::button(model, "")
                         .test_id("guide.back")
-                        .label_fn(move || model.get().word(Msg::LaunchGuideBack).into())
+                        .label_fn(move || model.with(|m| m.word(Msg::LaunchGuideBack)).into())
                         .variant(ButtonVariant::Ghost)
                         .on_press(move || {
                             if let Some(step) = back.get() {
@@ -524,10 +526,12 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                                     .accessibility_elements_hidden(move || !compact())
                                     .child(
                                         text(move || {
-                                            model.get().word(Msg::LaunchGuideProgress).replace(
-                                                "{done}",
-                                                &required_complete(model).to_string(),
-                                            )
+                                            model
+                                                .with(|m| m.word(Msg::LaunchGuideProgress))
+                                                .replace(
+                                                    "{done}",
+                                                    &required_complete(model).to_string(),
+                                                )
                                         })
                                         .text_size(scale::text::sized(scale::text::CAPTION))
                                         .text_color(move || palette(model).muted),

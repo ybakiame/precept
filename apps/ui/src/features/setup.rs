@@ -112,7 +112,7 @@ fn heading(model: Signal<Model>) -> impl IntoElement {
         .child(
             ui::button(model, "")
                 .test_id("setup.guide.reopen")
-                .label_fn(move || model.get().word(Msg::LaunchGuideReopen).into())
+                .label_fn(move || model.with(|m| m.word(Msg::LaunchGuideReopen)).into())
                 .icon(icons::BRAND)
                 .variant(ui::ButtonVariant::Ghost)
                 .size(ui::ButtonSize::Small)

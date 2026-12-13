@@ -137,14 +137,14 @@ pub fn tag_filter_popover(
         });
 
     let toggles: AnyElement = if counts.is_empty() {
-        text(move || model.get().word(Msg::RulesNoTags))
+        text(move || model.with(|m| m.word(Msg::RulesNoTags)))
             .text_size(scale::text::sized(scale::text::CAPTION))
             .text_color(move || palette(model).muted)
             .into_element()
     } else {
         let mut row = view().flex_row().flex_wrap().items_center().gap_1().child(
             super::button(model, "")
-                .label_fn(move || model.get().word(Msg::TagsAll).into())
+                .label_fn(move || model.with(|m| m.word(Msg::TagsAll)).into())
                 .size(super::ButtonSize::Small)
                 .variant(super::ButtonVariant::Ghost)
                 .selected(move || model.get().tag_filter.is_empty())
@@ -164,7 +164,7 @@ pub fn tag_filter_popover(
             .gap_1p5()
             .child(row)
             .child(
-                text(move || model.get().word(Msg::TagFilterHelp))
+                text(move || model.with(|m| m.word(Msg::TagFilterHelp)))
                     .style_when(move || model.get().tag_filter.len() <= 1, |s| s.hidden())
                     .text_size(scale::text::sized(scale::text::CAPTION))
                     .text_color(move || palette(model).muted),
@@ -174,7 +174,7 @@ pub fn tag_filter_popover(
 
     let colors_btn = super::button(model, "")
         .test_id("rules.tag-colors")
-        .label_fn(move || model.get().word(Msg::TagColorsOpen).into())
+        .label_fn(move || model.with(|m| m.word(Msg::TagColorsOpen)).into())
         .size(super::ButtonSize::Small)
         .variant(super::ButtonVariant::Ghost)
         .icon(super::icons::TAG)
@@ -387,7 +387,7 @@ impl IntoElement for TagEditor {
             })
         };
         let mut add_trigger = super::button(model, "")
-            .label_fn(move || model.get().word(Msg::RuleDocumentTagsAdd).into())
+            .label_fn(move || model.with(|m| m.word(Msg::RuleDocumentTagsAdd)).into())
             .size(super::ButtonSize::Small)
             .variant(super::ButtonVariant::Ghost)
             .icon(super::icons::PLUS)
@@ -430,8 +430,8 @@ impl IntoElement for TagEditor {
             }
         };
         let mut input = super::input(model, "")
-            .label_fn(move || model.get().word(Msg::OperatorTags).into())
-            .placeholder_fn(move || model.get().word(Msg::TagPlaceholder).into())
+            .label_fn(move || model.with(|m| m.word(Msg::OperatorTags)).into())
+            .placeholder_fn(move || model.with(|m| m.word(Msg::TagPlaceholder)).into())
             .value({
                 let draft = draft.clone();
                 move || draft()
@@ -488,7 +488,7 @@ impl IntoElement for TagEditor {
                 view()
                     .gap_1()
                     .child(
-                        text(move || model.get().word(Msg::TagSuggestions))
+                        text(move || model.with(|m| m.word(Msg::TagSuggestions)))
                             .text_size(scale::text::sized(scale::text::CAPTION))
                             .text_color(move || palette(model).muted),
                     )

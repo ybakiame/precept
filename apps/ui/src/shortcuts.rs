@@ -224,7 +224,7 @@ fn recorder(
         .focusable(true)
         .accessible(true)
         .role(AccessibilityRole::Button)
-        .label(move || model.get().word(Msg::KeysRecording))
+        .label(move || model.with(|m| m.word(Msg::KeysRecording)))
         .capture_keys(KeyCapture::All)
         .on_key_down(move |e: &KeyEvent| {
             if e.repeat {
@@ -266,7 +266,7 @@ fn recorder(
         .border_color(move || palette(model).primary)
         .bg(move || palette(model).primary.opacity(ui::tokens::tint::REST))
         .child(
-            text(move || model.get().word(Msg::KeysRecording))
+            text(move || model.with(|m| m.word(Msg::KeysRecording)))
                 .text_size(scale::text::sized(scale::text::CAPTION))
                 .text_color(move || palette(model).text),
         )
@@ -316,7 +316,7 @@ fn row(
     let mut actions = view().flex_row().items_center().gap_1();
     actions = actions.child(
         button(model, "")
-            .label_fn(move || model.get().word(Msg::KeysChange).into())
+            .label_fn(move || model.with(|m| m.word(Msg::KeysChange)).into())
             .spoken(move || {
                 let m = model.get();
                 format!("{} {}", m.word(Msg::KeysChange), m.word(shortcut.label)).into()
@@ -459,8 +459,8 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
     let problem: Signal<Option<(&'static str, Problem)>> = signal(None);
     ui::sheet(model)
         .width(scale::layout::SHEET_WIDE)
-        .title_fn(move || model.get().word(Msg::KeysTitle).into())
-        .close_fn(move || model.get().word(Msg::KeysClose).into())
+        .title_fn(move || model.with(|m| m.word(Msg::KeysTitle)).into())
+        .close_fn(move || model.with(|m| m.word(Msg::KeysClose)).into())
         .open(move || model.get().shortcuts_open)
         .on_close(move || {
             if model.get().shortcut_recording.is_some() {
@@ -473,13 +473,13 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
             view()
                 .gap_4()
                 .child(
-                    text(move || model.get().word(Msg::KeysHelp))
+                    text(move || model.with(|m| m.word(Msg::KeysHelp)))
                         .text_size(scale::text::sized(scale::text::CAPTION))
                         .text_color(move || palette(model).muted),
                 )
                 .child(
                     ui::input(model, "")
-                        .label_fn(move || model.get().word(Msg::KeysFilter).into())
+                        .label_fn(move || model.with(|m| m.word(Msg::KeysFilter)).into())
                         .placeholder(model.get_untracked().word(Msg::KeysFilter))
                         .value(move || filter.get())
                         .on_change(move |v| filter.set(v.to_owned())),
@@ -494,7 +494,7 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
                 .gap_2()
                 .child(
                     button(model, "")
-                        .label_fn(move || model.get().word(Msg::KeysResetAll).into())
+                        .label_fn(move || model.with(|m| m.word(Msg::KeysResetAll)).into())
                         .icon(ui::icons::RESET)
                         .variant(ButtonVariant::Ghost)
                         .size(ButtonSize::Small)

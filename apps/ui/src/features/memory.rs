@@ -15,7 +15,7 @@ use ui::{
 };
 
 fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
-    move || model.get().word(key).into()
+    move || model.with(|m| m.word(key)).into()
 }
 
 /// Reads the project's memory.
@@ -65,16 +65,17 @@ pub(crate) fn load(model: Signal<Model>, project: String) {
 /// (disputed notes & repeated attempts) and Diagnostics (disputed-notes check).
 pub(crate) fn watch(model: Signal<Model>) {
     let ready = computed(move || {
-        let m = model.get();
-        let dest = shell::current(&m);
-        let diagnostics = dest == shell::Destination::Diagnostics;
-        let active = m.memory_page || diagnostics || dest == shell::Destination::Dashboard;
-        (
-            active && m.live && m.data.is_some(),
-            diagnostics,
-            m.epoch,
-            m.selected_project.clone(),
-        )
+        model.with(|m| {
+            let dest = shell::current(m);
+            let diagnostics = dest == shell::Destination::Diagnostics;
+            let active = m.memory_page || diagnostics || dest == shell::Destination::Dashboard;
+            (
+                active && m.live && m.data.is_some(),
+                diagnostics,
+                m.epoch,
+                m.selected_project.clone(),
+            )
+        })
     });
     effect(move || {
         let (shown, diagnostics, epoch, project) = ready.get();
@@ -376,8 +377,7 @@ enum Item {
 }
 
 /// The note's button and any independent row controls are siblings.
-fn row(model: Signal<Model>, e: &Entry, show_checks: bool, divided: bool) -> AnyElement {
-    let m = model.get_untracked();
+fn row(model: Signal<Model>, m: &Model, e: &Entry, show_checks: bool, divided: bool) -> AnyElement {
     let id = e.id.clone();
     let disputed = e.disputed.is_some();
     let title = e.title.clone();
@@ -390,7 +390,7 @@ fn row(model: Signal<Model>, e: &Entry, show_checks: bool, divided: bool) -> Any
         }
         by => author(m.locale, by),
     };
-    let use_label = row_usage(&m, e);
+    let use_label = row_usage(m, e);
     let spoken = m.word(Msg::MemoryOpenNamed).replace("{title}", &title);
 
     let content = list_row(model)
@@ -452,8 +452,8 @@ fn row(model: Signal<Model>, e: &Entry, show_checks: bool, divided: bool) -> Any
             row = row.child(ui::checkbox(
                 model,
                 move || label.clone().into(),
-                move || model.get().memory.selected.contains(&check_id),
-                move || model.get().memory.busy,
+                move || model.with(|m| m.memory.selected.contains(&check_id)),
+                move || model.with(|m| m.memory.busy),
                 move |on| {
                     model.update(|m| {
                         if on {
@@ -477,7 +477,7 @@ fn row(model: Signal<Model>, e: &Entry, show_checks: bool, divided: bool) -> Any
                         .test_id("memory.row.keep")
                         .label_fn(word(model, Msg::MemoryKeep))
                         .size(ButtonSize::Small)
-                        .disabled(move || model.get().memory.busy)
+                        .disabled(move || model.with(|m| m.memory.busy))
                         .on_press(move || restore(model, keep_id.clone(), None)),
                 )
                 .trailing(
@@ -486,7 +486,7 @@ fn row(model: Signal<Model>, e: &Entry, show_checks: bool, divided: bool) -> Any
                         .label_fn(word(model, Msg::MemoryForget))
                         .size(ButtonSize::Small)
                         .variant(ButtonVariant::Ghost)
-                        .disabled(move || model.get().memory.busy)
+                        .disabled(move || model.with(|m| m.memory.busy))
                         .on_press(move || {
                             model.update(|m| m.memory.delete = Some(forget_id.clone()))
                         }),
@@ -506,10 +506,7 @@ fn row(model: Signal<Model>, e: &Entry, show_checks: bool, divided: bool) -> Any
 
 /// Pinned action footer for the open memory note sheet.
 fn detail_footer(model: Signal<Model>) -> impl IntoElement {
-    let shown = computed(move || {
-        let m = model.get();
-        (m.memory.opened().cloned(), m.locale)
-    });
+    let shown = computed(move || model.with(|m| (m.memory.opened().cloned(), m.locale)));
     dynamic(move || {
         let _ = shown.get();
         let m = model.get_untracked();
@@ -541,7 +538,7 @@ fn detail_footer(model: Signal<Model>) -> impl IntoElement {
                             .label_fn(word(model, Msg::MemoryEdit))
                             .size(ButtonSize::Small)
                             .variant(ButtonVariant::Default)
-                            .disabled(move || model.get().memory.busy)
+                            .disabled(move || model.with(|m| m.memory.busy))
                             .on_press(move || {
                                 let e = edit.clone();
                                 model.update(|m| {
@@ -558,7 +555,7 @@ fn detail_footer(model: Signal<Model>) -> impl IntoElement {
                             .label_fn(word(model, Msg::MemoryPropose))
                             .size(ButtonSize::Small)
                             .variant(ButtonVariant::Ghost)
-                            .disabled(move || model.get().memory.busy)
+                            .disabled(move || model.with(|m| m.memory.busy))
                             .on_press(move || propose_rule(model, &propose)),
                     ),
             )
@@ -574,7 +571,7 @@ fn detail_footer(model: Signal<Model>) -> impl IntoElement {
                             .label_fn(word(model, Msg::MemoryKeep))
                             .variant(ButtonVariant::Primary)
                             .size(ButtonSize::Small)
-                            .disabled(move || model.get().memory.busy)
+                            .disabled(move || model.with(|m| m.memory.busy))
                             .on_press(move || restore(model, keep_id.clone(), None))
                     }))
                     .child(
@@ -594,7 +591,7 @@ fn detail_footer(model: Signal<Model>) -> impl IntoElement {
                             ))
                             .variant(ButtonVariant::Danger)
                             .size(ButtonSize::Small)
-                            .disabled(move || model.get().memory.busy)
+                            .disabled(move || model.with(|m| m.memory.busy))
                             .on_press(move || {
                                 model.update(|m| m.memory.delete = Some(delete_id.clone()))
                             }),
@@ -634,7 +631,7 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
                 .unwrap_or_default()
                 .into()
         })
-        .close_fn(move || model.get().word(Msg::CloseDetail).into())
+        .close_fn(move || model.with(|m| m.word(Msg::CloseDetail)).into())
         .open(move || {
             let m = model.get();
             m.memory_page && m.memory.opened().is_some()
@@ -642,10 +639,7 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
         .on_close(move || model.update(|m| m.memory.open = None))
         .body(move || {
             // Rebuilt when the open note or the language changes only.
-            let shown = computed(move || {
-                let m = model.get();
-                (m.memory.opened().cloned(), m.locale)
-            });
+            let shown = computed(move || model.with(|m| (m.memory.opened().cloned(), m.locale)));
             dynamic(move || {
                 let _ = shown.get();
                 let m = model.get_untracked();
@@ -742,8 +736,8 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
                             .child(ui::switch(
                                 model,
                                 word(model, Msg::MemoryPin),
-                                move || model.get().memory.opened().is_some_and(|e| e.pinned),
-                                move || model.get().memory.busy,
+                                move || model.with(|m| m.memory.opened().is_some_and(|e| e.pinned)),
+                                move || model.with(|m| m.memory.busy),
                                 move |on| set_pin(model, pin_id.clone(), on),
                             )),
                     );
@@ -787,7 +781,7 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
                                             .size(ButtonSize::Small)
                                             .variant(ButtonVariant::Ghost)
                                             .icon(ui::icons::UNDO)
-                                            .disabled(move || model.get().memory.busy)
+                                            .disabled(move || model.with(|m| m.memory.busy))
                                             .on_press(move || restore(model, id.clone(), Some(i))),
                                     ),
                                 ),
@@ -817,7 +811,7 @@ fn edit_dialog(model: Signal<Model>) -> impl IntoElement {
                     word(model, Msg::MemoryTitleField),
                     ui::input(model, "")
                         .label_fn(word(model, Msg::MemoryTitleField))
-                        .value(move || model.get().memory.title.clone())
+                        .value(move || model.with(|m| m.memory.title.clone()))
                         .on_change(move |v: &str| {
                             model.update(|m| m.memory.title = v.chars().take(120).collect())
                         }),
@@ -828,7 +822,7 @@ fn edit_dialog(model: Signal<Model>) -> impl IntoElement {
                     ui::input(model, "")
                         .label_fn(word(model, Msg::MemoryBodyField))
                         .multiline(8)
-                        .value(move || model.get().memory.body.clone())
+                        .value(move || model.with(|m| m.memory.body.clone()))
                         .on_change(move |v: &str| {
                             model.update(|m| m.memory.body = v.chars().take(2000).collect())
                         }),
@@ -853,7 +847,7 @@ fn edit_dialog(model: Signal<Model>) -> impl IntoElement {
             let m = model.get();
             m.memory.busy || m.memory.title.trim().is_empty() || m.memory.body.trim().is_empty()
         })
-        .open(move || model.get().memory.edit.is_some())
+        .open(move || model.with(|m| m.memory.edit.is_some()))
         .on_cancel(move || {
             model.update(|m| {
                 m.memory.edit = None;
@@ -870,8 +864,8 @@ fn delete_dialog(model: Signal<Model>) -> impl IntoElement {
         .description_fn(word(model, Msg::MemoryDeleteBody))
         .cancel_fn(word(model, Msg::Cancel))
         .confirm_fn(word(model, Msg::MemoryDeleteConfirm))
-        .confirm_disabled(move || model.get().memory.busy)
-        .open(move || model.get().memory.delete.is_some())
+        .confirm_disabled(move || model.with(|m| m.memory.busy))
+        .open(move || model.with(|m| m.memory.delete.is_some()))
         .on_cancel(move || model.update(|m| m.memory.delete = None))
         .on_confirm(move || delete(model))
 }
@@ -883,8 +877,8 @@ fn clear_dialog(model: Signal<Model>) -> impl IntoElement {
         .description_fn(word(model, Msg::MemoryClearBody))
         .cancel_fn(word(model, Msg::Cancel))
         .confirm_fn(word(model, Msg::MemoryClearConfirm))
-        .confirm_disabled(move || model.get().memory.busy)
-        .open(move || model.get().memory.clear)
+        .confirm_disabled(move || model.with(|m| m.memory.busy))
+        .open(move || model.with(|m| m.memory.clear))
         .on_cancel(move || model.update(|m| m.memory.clear = false))
         .on_confirm(move || clear(model))
 }
@@ -930,7 +924,7 @@ fn delete_batch_dialog(model: Signal<Model>) -> impl IntoElement {
             let m = model.get();
             m.memory.busy || m.memory.selected.is_empty()
         })
-        .open(move || model.get().memory.delete_batch_open)
+        .open(move || model.with(|m| m.memory.delete_batch_open))
         .on_cancel(move || model.update(|m| m.memory.delete_batch_open = false))
         .on_confirm(move || delete_batch(model))
 }
@@ -969,15 +963,22 @@ const FILTERS: [(StateFilter, Msg, &str); 6] = [
 ];
 
 fn filter_controls(model: Signal<Model>) -> impl IntoElement {
-    let optional = computed(move || {
+    // Share the totals between visible labels, accessible names and visibility.
+    let totals = computed(move || {
         model.with(|m| {
-            [StateFilter::Unstable, StateFilter::Pinned].map(|state| {
-                m.memory
-                    .list
-                    .iter()
-                    .flatten()
-                    .any(|e| matches_filter(e, "", state))
-            })
+            let mut totals = [0usize; FILTERS.len()];
+            for entry in m.memory.list.iter().flatten() {
+                for (count, (state, _, _)) in totals.iter_mut().zip(FILTERS) {
+                    *count += usize::from(matches_filter(entry, "", state));
+                }
+            }
+            totals
+        })
+    });
+    let visible = computed(move || {
+        let counts = totals.get();
+        std::array::from_fn::<_, { FILTERS.len() }, _>(|i| {
+            !matches!(FILTERS[i].0, StateFilter::Pinned | StateFilter::Unstable) || counts[i] > 0
         })
     });
     let menu = ui::menu(model, word(model, Msg::MemoryActions))
@@ -1032,34 +1033,26 @@ fn filter_controls(model: Signal<Model>) -> impl IntoElement {
         .justify_between()
         .gap_3()
         .child(dynamic(move || {
-            let [unstable, pinned] = optional.get();
+            let visible = visible.get();
             let mut tabs = tabs(model)
                 .compact()
                 .spoken(word(model, Msg::MemoryStateTabs));
-            for (state, msg, id) in FILTERS {
-                if (state == StateFilter::Unstable && !unstable)
-                    || (state == StateFilter::Pinned && !pinned)
-                {
+            for (i, (state, msg, id)) in FILTERS.into_iter().enumerate() {
+                if !visible[i] {
                     continue;
                 }
                 tabs = tabs.add_fn_id(
                     id,
                     move || {
                         model.with(|m| {
-                            let count = m
-                                .memory
-                                .list
-                                .iter()
-                                .flatten()
-                                .filter(|e| matches_filter(e, "", state))
-                                .count();
+                            let count = totals.get()[i];
                             m.word(Msg::MemoryStateCount)
                                 .replace("{state}", m.word(msg))
                                 .replace("{n}", &count.to_string())
                                 .into()
                         })
                     },
-                    move || model.get().memory.state_filter == state,
+                    move || model.with(|m| m.memory.state_filter == state),
                     move || model.update(|m| m.memory.state_filter = state),
                 );
             }
@@ -1083,7 +1076,7 @@ fn filter_controls(model: Signal<Model>) -> impl IntoElement {
                                 .test_id("memory.filter")
                                 .label_fn(word(model, Msg::MemoryFilterPlaceholder))
                                 .placeholder_fn(word(model, Msg::MemoryFilterPlaceholder))
-                                .value(move || model.get().memory.filter)
+                                .value(move || model.with(|m| m.memory.filter.clone()))
                                 .on_change(move |v: &str| {
                                     model.update(|m| {
                                         m.memory.filter = v.chars().take(120).collect()
@@ -1120,7 +1113,7 @@ fn filter_controls(model: Signal<Model>) -> impl IntoElement {
 
 fn batch_toolbar(model: Signal<Model>) -> impl IntoElement {
     when(
-        move || !model.get().memory.selected.is_empty(),
+        move || !model.with(|m| m.memory.selected.is_empty()),
         move || {
             surface(model)
                 .child(
@@ -1164,7 +1157,7 @@ fn batch_toolbar(model: Signal<Model>) -> impl IntoElement {
                                         .label_fn(word(model, Msg::MemoryDeleteSelected))
                                         .variant(ButtonVariant::Danger)
                                         .size(ButtonSize::Small)
-                                        .disabled(move || model.get().memory.busy)
+                                        .disabled(move || model.with(|m| m.memory.busy))
                                         .on_press(move || {
                                             model.update(|m| m.memory.delete_batch_open = true)
                                         }),
@@ -1214,15 +1207,16 @@ fn build_items(m: &Model, list: &[Entry], filter: &str, state: StateFilter) -> V
 /// The Memory page (mounted by the shell, outside the per-change rebuild).
 pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
     let state = computed(move || {
-        let m = model.get();
-        (
-            m.memory.list.clone(),
-            m.memory.error.clone(),
-            m.memory.filter.clone(),
-            m.memory.state_filter,
-            m.memory.select_mode || !m.memory.selected.is_empty(),
-            m.locale,
-        )
+        model.with(|m| {
+            (
+                m.memory.list.clone(),
+                m.memory.error.clone(),
+                m.memory.filter.clone(),
+                m.memory.state_filter,
+                m.memory.select_mode || !m.memory.selected.is_empty(),
+                m.locale,
+            )
+        })
     });
     view()
         .w_full()
@@ -1305,7 +1299,9 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                                         header
                                     }
                                 }
-                                Some(Item::Note(e)) => row(model, e, show_checks, at.index() > 0),
+                                Some(Item::Note(e)) => model.with_untracked(|m| {
+                                    row(model, m, e, show_checks, at.index() > 0)
+                                }),
                                 None => ui::nothing(),
                             })
                         })

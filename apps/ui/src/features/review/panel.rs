@@ -191,7 +191,9 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
                         .description(m.word(Msg::ReviewOfflineBody))
                         .action(
                             ui::button(model, "")
-                                .label_fn(move || model.get().word(Msg::GoToRuntimeChecks).into())
+                                .label_fn(move || {
+                                    model.with(|m| m.word(Msg::GoToRuntimeChecks)).into()
+                                })
                                 .variant(ui::ButtonVariant::Primary)
                                 .on_press(move || {
                                     shell::go_setup(model, precept_ui_core::SetupTab::Connection)
@@ -249,7 +251,9 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
                                         .action(
                                             ui::button(model, "")
                                                 .label_fn(move || {
-                                                    model.get().word(Msg::GoToWorkspaces).into()
+                                                    model
+                                                        .with(|m| m.word(Msg::GoToWorkspaces))
+                                                        .into()
                                                 })
                                                 .variant(ui::ButtonVariant::Primary)
                                                 .on_press(move || {

@@ -167,7 +167,7 @@ pub(super) fn import_dialog(model: Signal<Model>) -> impl IntoElement {
                 )
                 .into()
         })
-        .description_fn(move || model.get().word(Msg::ImportHelp).into())
+        .description_fn(move || model.with(|m| m.word(Msg::ImportHelp)).into())
         .content_fn(move || {
             view()
                 .w_full()
@@ -214,7 +214,7 @@ pub(super) fn import_dialog(model: Signal<Model>) -> impl IntoElement {
                 }))
                 .into_element()
         })
-        .cancel_fn(move || model.get().word(Msg::Cancel).into())
+        .cancel_fn(move || model.with(|m| m.word(Msg::Cancel)).into())
         .confirm_fn(move || {
             model
                 .get()

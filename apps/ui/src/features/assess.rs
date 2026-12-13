@@ -15,7 +15,7 @@ use ui::{
 };
 
 fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
-    move || model.get().word(key).into()
+    move || model.with(|m| m.word(key)).into()
 }
 
 /// Reads the project's Assess aggregate.
@@ -58,12 +58,13 @@ pub(crate) fn load(model: Signal<Model>, project: String) {
 /// Keeps the page aligned with the sidebar's current project while shown.
 pub(crate) fn watch(model: Signal<Model>) {
     let ready = computed(move || {
-        let m = model.get();
-        (
-            m.assess_page && m.live && m.data.is_some(),
-            m.epoch,
-            m.selected_project.clone(),
-        )
+        model.with(|m| {
+            (
+                m.assess_page && m.live && m.data.is_some(),
+                m.epoch,
+                m.selected_project.clone(),
+            )
+        })
     });
     effect(move || {
         let (shown, epoch, project) = ready.get();
@@ -266,10 +267,8 @@ fn revision(model: Signal<Model>, m: &Model, r: &Revision, index: usize) -> AnyE
 /// The Assess page (mounted by the shell, outside the per-change rebuild).
 pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
     let show_all_unknown = signal(false);
-    let state = computed(move || {
-        let m = model.get();
-        (m.assess.data.clone(), m.assess.error.clone(), m.locale)
-    });
+    let state =
+        computed(move || model.with(|m| (m.assess.data.clone(), m.assess.error.clone(), m.locale)));
     let body = dynamic(move || {
         let (data, error, _) = state.get();
         let m = model.get_untracked();
@@ -450,7 +449,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
 
 /// Top-bar Assess refresh button, mounted alongside the Activity segmented bar.
 pub(crate) fn refresh_button(model: Signal<Model>) -> impl IntoElement {
-    let hidden = move || shell::current(&model.get()) != shell::Destination::Assess;
+    let hidden = move || model.with(shell::current) != shell::Destination::Assess;
     view()
         .style_when(hidden, |s| s.hidden())
         .accessibility_elements_hidden(hidden)
@@ -461,7 +460,7 @@ pub(crate) fn refresh_button(model: Signal<Model>) -> impl IntoElement {
                 .label_fn(word(model, Msg::AssessRefresh))
                 .icon(ui::icons::REFRESH)
                 .size(ButtonSize::Small)
-                .loading(move || model.get().assess.busy)
+                .loading(move || model.with(|m| m.assess.busy))
                 .on_press(move || {
                     if let Some(p) = model.get().selected_project.clone() {
                         load(model, p);

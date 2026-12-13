@@ -49,11 +49,11 @@ fn title_cluster(model: Signal<Model>) -> impl IntoElement {
         .child({
             // The title arrives with each destination (a short
             // rise), so a page change reads as one.
-            let destination = computed(move || current(&model.get()));
+            let destination = computed(move || model.with(current));
             dynamic(move || {
                 let _ = destination.get();
                 let arrive = ui::motion::page();
-                text(move || model.get().word(title_key(current(&model.get()))))
+                text(move || model.with(|m| m.word(title_key(current(m)))))
                     .role(AccessibilityRole::Header)
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(ui::scale::text::sized(ui::scale::text::HEADER))
@@ -64,11 +64,11 @@ fn title_cluster(model: Signal<Model>) -> impl IntoElement {
         // A page's longer explanation, behind an info button.
         .child(
             view()
-                .style_when(move || page_help(&model.get()).is_none(), |s| s.hidden())
+                .style_when(move || model.with(page_help).is_none(), |s| s.hidden())
                 .child(ui::info(
                     model,
-                    move || model.get().word(Msg::AboutThisPage).into(),
-                    move || page_help(&model.get()).unwrap_or_default().into(),
+                    move || model.with(|m| m.word(Msg::AboutThisPage)).into(),
+                    move || model.with(page_help).unwrap_or_default().into(),
                 )),
         )
 }
@@ -78,7 +78,7 @@ fn title_cluster(model: Signal<Model>) -> impl IntoElement {
 /// buttons. Its empty space moves the window. With the sidebar hidden, the
 /// brand mark leads it.
 pub(super) fn top_bar(model: Signal<Model>) -> impl IntoElement {
-    let collapsed = move || model.get().sidebar_collapsed;
+    let collapsed = move || model.with(|m| m.sidebar_collapsed);
     view()
         .flex_row()
         .items_center()
@@ -87,7 +87,7 @@ pub(super) fn top_bar(model: Signal<Model>) -> impl IntoElement {
         .pl_3()
         // Leading the window (sidebar hidden): after macOS's traffic lights.
         .pl(move || {
-            let leads = model.get().sidebar_collapsed || tokens::compact();
+            let leads = model.with(|m| m.sidebar_collapsed) || tokens::compact();
             px(12.0
                 + if leads {
                     super::chrome::controls_inset()
@@ -104,13 +104,15 @@ pub(super) fn top_bar(model: Signal<Model>) -> impl IntoElement {
         )
         .child(
             ui::icon_button(model, icons::SIDEBAR, move || {
-                let m = model.get();
-                m.word(if m.sidebar_collapsed {
-                    Msg::SidebarShow
-                } else {
-                    Msg::SidebarHide
-                })
-                .into()
+                model
+                    .with(|m| {
+                        m.word(if m.sidebar_collapsed {
+                            Msg::SidebarShow
+                        } else {
+                            Msg::SidebarHide
+                        })
+                    })
+                    .into()
             })
             .test_id("sidebar.toggle")
             .variant(ui::ButtonVariant::Ghost)
@@ -137,7 +139,7 @@ fn page_actions(model: Signal<Model>) -> impl IntoElement {
     view().flex_row().items_center().gap_2().pr_1().child(
         ui::button(model, "")
             .test_id("page.reconnect")
-            .label_fn(move || model.get().word(Msg::Reconnect).into())
+            .label_fn(move || model.with(|m| m.word(Msg::Reconnect)).into())
             .icon(icons::REFRESH)
             .variant(ui::ButtonVariant::Ghost)
             .size(ui::ButtonSize::Small)
@@ -147,8 +149,7 @@ fn page_actions(model: Signal<Model>) -> impl IntoElement {
 
 pub(super) fn preference_input(model: Signal<Model>, filter_ref: ElementRef) -> impl IntoElement {
     let hidden = move || {
-        let m = model.get();
-        current(&m) != Destination::Rules || m.operator.open || m.rules_builtin_open
+        model.with(|m| current(m) != Destination::Rules || m.operator.open || m.rules_builtin_open)
     };
     view()
         .w(px(240.0))
@@ -157,10 +158,10 @@ pub(super) fn preference_input(model: Signal<Model>, filter_ref: ElementRef) -> 
         .accessibility_elements_hidden(hidden)
         .child(
             ui::input(model, "")
-                .label_fn(move || model.get().word(Msg::Filter).into())
-                .placeholder_fn(move || model.get().word(Msg::FilterPlaceholder).into())
+                .label_fn(move || model.with(|m| m.word(Msg::Filter)).into())
+                .placeholder_fn(move || model.with(|m| m.word(Msg::FilterPlaceholder)).into())
                 .element_ref(&filter_ref)
-                .value(move || model.get().filter)
+                .value(move || model.with(|m| m.filter.clone()))
                 .on_change(move |v| model.update(|m| m.set_filter(v))),
         )
 }

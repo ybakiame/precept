@@ -15,7 +15,7 @@ use ui::{
 };
 
 fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
-    move || model.get().word(key).into()
+    move || model.with(|m| m.word(key)).into()
 }
 
 /// Reads the project's sessions.
@@ -149,15 +149,16 @@ fn abandon(model: Signal<Model>) {
 /// Keeps work sessions aligned with the active workspace on Sessions and Dashboard.
 pub(crate) fn watch(model: Signal<Model>) {
     let ready = computed(move || {
-        let m = model.get();
-        let dest = shell::current(&m);
-        let active = m.sessions_page || dest == shell::Destination::Dashboard;
-        (
-            active && m.live && m.data.is_some(),
-            m.sessions_page,
-            m.epoch,
-            m.selected_project.clone(),
-        )
+        model.with(|m| {
+            let dest = shell::current(m);
+            let active = m.sessions_page || dest == shell::Destination::Dashboard;
+            (
+                active && m.live && m.data.is_some(),
+                m.sessions_page,
+                m.epoch,
+                m.selected_project.clone(),
+            )
+        })
     });
     effect(move || {
         let (shown, on_sessions_page, epoch, project) = ready.get();
@@ -181,14 +182,15 @@ pub(crate) fn watch(model: Signal<Model>) {
 }
 
 fn status_badge(model: Signal<Model>, s: &WorkSession) -> AnyElement {
-    let m = model.get_untracked();
     let (key, variant) = match s.status.as_str() {
         "open" => (Msg::SessionOpen, BadgeVariant::Info),
         "handover" => (Msg::SessionHandover, BadgeVariant::Warning),
         precept_ui_core::work::CONTINUED => (Msg::SessionContinuedStatus, BadgeVariant::Neutral),
         _ => (Msg::SessionClosed, BadgeVariant::Neutral),
     };
-    badge(model, m.word(key)).variant(variant).into_element()
+    badge(model, model.with_untracked(|m| m.word(key)))
+        .variant(variant)
+        .into_element()
 }
 
 fn actor(m: &Model, label: Option<&str>) -> String {
@@ -224,12 +226,12 @@ fn item_counts(s: &WorkSession) -> (usize, usize, usize) {
 /// One session row: goal, shared progress bar, counts, agent + relative time,
 /// and concerns. Whole row opens the session detail sheet.
 fn row(
+    m: &Model,
     model: Signal<Model>,
     s: &WorkSession,
     concerns: &[Concern],
     conversation_pos: Option<(usize, usize)>,
 ) -> ui::ListRow {
-    let m = model.get_untracked();
     let id = s.id.clone();
     let (done, doing, todo) = item_counts(s);
     let todo_only = s
@@ -243,7 +245,7 @@ fn row(
         .replace("{todo}", &todo_only.to_string())
         .replace("{done}", &done.to_string());
     let updated = relative_ms(m.locale, s.updated_ms);
-    let who = actor(&m, s.agent.as_deref());
+    let who = actor(m, s.agent.as_deref());
 
     let mut meta_row = view()
         .flex_row()
@@ -833,7 +835,7 @@ fn detail_footer(model: Signal<Model>) -> impl IntoElement {
                     .label_fn(word(model, Msg::SessionCloseAbandoned))
                     .variant(ButtonVariant::Default)
                     .size(ButtonSize::Small)
-                    .disabled(move || model.get().sessions.busy)
+                    .disabled(move || model.with(|m| m.sessions.busy))
                     .on_press(move || model.update(|m| m.sessions.abandon = Some(draft.clone())))
                     .into_element()
             });
@@ -851,7 +853,7 @@ fn detail_footer(model: Signal<Model>) -> impl IntoElement {
                     .label_fn(word(model, Msg::SessionDelete))
                     .variant(ButtonVariant::Danger)
                     .size(ButtonSize::Small)
-                    .disabled(move || model.get().sessions.busy)
+                    .disabled(move || model.with(|m| m.sessions.busy))
                     .on_press(move || model.update(|m| m.sessions.delete = Some(id.clone()))),
             )
             .into_element()
@@ -885,7 +887,7 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
                 .unwrap_or_default()
                 .into()
         })
-        .close_fn(move || model.get().word(Msg::CloseDetail).into())
+        .close_fn(move || model.with(|m| m.word(Msg::CloseDetail)).into())
         .open(move || {
             let m = model.get();
             m.sessions_page && m.sessions.opened().is_some()
@@ -1071,8 +1073,8 @@ fn delete_dialog(model: Signal<Model>) -> impl IntoElement {
         .description_fn(word(model, Msg::SessionDeleteBody))
         .cancel_fn(word(model, Msg::Cancel))
         .confirm_fn(word(model, Msg::SessionDeleteConfirm))
-        .confirm_disabled(move || model.get().sessions.busy)
-        .open(move || model.get().sessions.delete.is_some())
+        .confirm_disabled(move || model.with(|m| m.sessions.busy))
+        .open(move || model.with(|m| m.sessions.delete.is_some()))
         .on_cancel(move || model.update(|m| m.sessions.delete = None))
         .on_confirm(move || delete(model))
 }
@@ -1123,7 +1125,7 @@ fn abandon_dialog(model: Signal<Model>) -> impl IntoElement {
                     .as_ref()
                     .is_none_or(|draft| draft.reason.trim().is_empty())
         })
-        .open(move || model.get().sessions.abandon.is_some())
+        .open(move || model.with(|m| m.sessions.abandon.is_some()))
         .on_cancel(move || model.update(|m| m.sessions.abandon = None))
         .on_confirm(move || abandon(model))
 }
@@ -1136,7 +1138,7 @@ pub(crate) fn controls(model: Signal<Model>) -> impl IntoElement {
             (list.len().saturating_sub(closed), closed)
         })
     };
-    let hidden = move || shell::current(&model.get()) != shell::Destination::Sessions;
+    let hidden = move || model.with(shell::current) != shell::Destination::Sessions;
     view()
         .flex_row()
         .flex_wrap()
@@ -1174,7 +1176,7 @@ pub(crate) fn controls(model: Signal<Model>) -> impl IntoElement {
                     })
                     .size(ButtonSize::Small)
                     .variant(ButtonVariant::Ghost)
-                    .selected(move || model.get().sessions.show_closed)
+                    .selected(move || model.with(|m| m.sessions.show_closed))
                     .on_press(move || {
                         model.update(|m| m.sessions.show_closed = !m.sessions.show_closed)
                     })
@@ -1185,13 +1187,14 @@ pub(crate) fn controls(model: Signal<Model>) -> impl IntoElement {
 /// The Sessions page and its detail sheet.
 pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
     let state = computed(move || {
-        let m = model.get();
-        (
-            m.sessions.list.clone(),
-            m.sessions.error.clone(),
-            m.sessions.show_closed,
-            m.locale,
-        )
+        model.with(|m| {
+            (
+                m.sessions.list.clone(),
+                m.sessions.error.clone(),
+                m.sessions.show_closed,
+                m.locale,
+            )
+        })
     });
     let session_list = dynamic(move || {
         let (items, error, show_closed, _) = state.get();
@@ -1236,6 +1239,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
         let mut l = list(model).test_id("sessions.list");
         for s in visible {
             l = l.row(row(
+                &m,
                 model,
                 s,
                 found.get(&s.id).map_or(&[], Vec::as_slice),

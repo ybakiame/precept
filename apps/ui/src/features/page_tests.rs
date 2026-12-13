@@ -1832,7 +1832,7 @@ fn ActivityRedesignWorkbench() -> impl IntoElement {
                             ui::tabs(model)
                                 .add_fn_id(
                                     "activity.sessions",
-                                    move || model.get().word(Msg::ActivityTabSessions).into(),
+                                    move || model.with(|m| m.word(Msg::ActivityTabSessions)).into(),
                                     move || {
                                         shell::current(&model.get()) == shell::Destination::Sessions
                                     },
@@ -1840,7 +1840,7 @@ fn ActivityRedesignWorkbench() -> impl IntoElement {
                                 )
                                 .add_fn_id(
                                     "activity.assess",
-                                    move || model.get().word(Msg::ActivityTabAssess).into(),
+                                    move || model.with(|m| m.word(Msg::ActivityTabAssess)).into(),
                                     move || {
                                         shell::current(&model.get()) == shell::Destination::Assess
                                     },

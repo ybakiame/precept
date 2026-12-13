@@ -5,7 +5,7 @@ use tokens::palette;
 use ui::{BadgeVariant, ButtonVariant, badge, button, scale, surface};
 
 fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
-    move || model.get().word(key).into()
+    move || model.with(|m| m.word(key)).into()
 }
 
 fn caption(model: Signal<Model>, value: impl Fn() -> String + 'static) -> impl IntoElement {
@@ -208,7 +208,7 @@ fn conflict_choice(model: Signal<Model>, key: &str) -> AnyElement {
         let checked_key = key.clone();
         group = group.option_fn_id(
             "sync.conflict.choice",
-            move || model.get().word(label).into(),
+            move || model.with(|m| m.word(label)).into(),
             move || {
                 model
                     .get()
@@ -356,7 +356,9 @@ fn preview(model: Signal<Model>) -> impl IntoElement {
     });
     surface(model)
         .title_fn(word(model, Msg::SyncPreviewTitle))
-        .child(text(move || model.get().word(Msg::SyncUnverifiedSource)))
+        .child(text(move || {
+            model.with(|m| m.word(Msg::SyncUnverifiedSource))
+        }))
         .child(
             view()
                 .bind_motion(&reveal)
@@ -486,7 +488,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
             view()
                 .gap_1()
                 .child(
-                    text(move || model.get().word(Msg::SyncStatusTitle))
+                    text(move || model.with(|m| m.word(Msg::SyncStatusTitle)))
                         .role(AccessibilityRole::Header)
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_size(scale::text::sized(scale::text::TITLE)),
@@ -508,7 +510,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                     .text_color(move || palette(model).muted),
                 )
                 .child(caption(model, move || {
-                    model.get().word(Msg::SyncIntro).into()
+                    model.with(|m| m.word(Msg::SyncIntro)).into()
                 })),
         )
         .child(

@@ -21,7 +21,7 @@ use ui::{
 };
 
 fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString + 'static {
-    move || model.get().word(key).into()
+    move || model.with(|m| m.word(key)).into()
 }
 fn note(
     model: Signal<Model>,
@@ -465,7 +465,7 @@ fn row_menu(model: Signal<Model>, entry: &ProjectEntry) -> AnyElement {
     let shown = entry.label.clone().unwrap_or_else(|| name.clone());
     let action_name = shown.clone();
     let mut menu = ui::menu(model, move || {
-        model.get().word(Msg::WorkspaceRowActions).into()
+        model.with(|m| m.word(Msg::WorkspaceRowActions)).into()
     })
     .test_id("workspace.row-actions")
     .quiet()
@@ -503,12 +503,24 @@ fn row_menu(model: Signal<Model>, entry: &ProjectEntry) -> AnyElement {
     let remove_name = name.clone();
     menu.command_fn_id(
         "workspace.edit",
-        move || format!("{} {edit_name}", model.get().word(Msg::EditProjectSpoken)).into(),
+        move || {
+            format!(
+                "{} {edit_name}",
+                model.with(|m| m.word(Msg::EditProjectSpoken))
+            )
+            .into()
+        },
         move || edit(model, &editing),
     )
     .destructive_command_fn_id(
         "workspace.remove",
-        move || format!("{} {remove_name}", model.get().word(Msg::RemoveConfirm)).into(),
+        move || {
+            format!(
+                "{} {remove_name}",
+                model.with(|m| m.word(Msg::RemoveConfirm))
+            )
+            .into()
+        },
         move || model.update(|m| m.project_remove = Some(name.clone())),
     )
     .into_element()
@@ -673,7 +685,7 @@ pub(crate) fn add_dialog(model: Signal<Model>) -> impl IntoElement {
                 .into_element()
         })
         .cancel_fn(word(model, Msg::Cancel))
-        .confirm_fn(move || model.get().word(Msg::AddConfirm).into())
+        .confirm_fn(move || model.with(|m| m.word(Msg::AddConfirm)).into())
         .confirm_disabled(move || {
             let m = model.get();
             !has_profile() || m.project_add.ready().is_none() || m.project_add.busy
@@ -695,7 +707,7 @@ fn page_content(model: Signal<Model>, guide: bool) -> impl IntoElement {
                 ui::list_row(model)
                     .child(ui::status_dot(model, || ui::Status::Attention))
                     .child(
-                        text(move || model.get().word(Msg::NeedsProfile))
+                        text(move || model.with(|m| m.word(Msg::NeedsProfile)))
                             .flex_1()
                             .min_w_0()
                             .text_color(move || palette(model).muted),
@@ -768,7 +780,7 @@ pub(crate) fn remove_dialog(model: Signal<Model>) -> impl IntoElement {
             .into()
         })
         .cancel_fn(word(model, Msg::Cancel))
-        .confirm_fn(move || model.get().word(Msg::RemoveConfirm).into())
+        .confirm_fn(move || model.with(|m| m.word(Msg::RemoveConfirm)).into())
         .confirm_disabled(move || model.get().project_add.busy)
         .action_ids("workspace.remove.cancel", "workspace.remove.confirm")
         .open(move || model.get().project_remove.is_some())
@@ -895,7 +907,7 @@ pub(crate) fn edit_dialog(model: Signal<Model>) -> impl IntoElement {
                 .into_element()
         })
         .cancel_fn(word(model, Msg::Cancel))
-        .confirm_fn(move || model.get().word(Msg::SaveProject).into())
+        .confirm_fn(move || model.with(|m| m.word(Msg::SaveProject)).into())
         .confirm_disabled(move || {
             let m = model.get();
             !m.project_edit.as_ref().is_some_and(EditDraft::ready)

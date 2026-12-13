@@ -26,7 +26,7 @@ pub(super) fn format_bar(
     let link_value = signal(String::new());
     let grow = popup_entrance();
     let mut bar = nsh_base::toolbar()
-        .accessibility_label(move || Some(model.get().word(Msg::RuleFormatToolbar).into()))
+        .accessibility_label(move || Some(model.with(|m| m.word(Msg::RuleFormatToolbar)).into()))
         .test_id("rule-document.format")
         .transform_origin(nsh_core::TransformOrigin::parse("center bottom").expect("format anchor"))
         .bind_motion(&grow)
@@ -60,7 +60,7 @@ pub(super) fn format_bar(
         ),
     ] {
         let (apply, active, available) = (editor.clone(), editor.clone(), editor.clone());
-        let mut button = icon_button(model, glyph, move || model.get().word(label).into())
+        let mut button = icon_button(model, glyph, move || model.with(|m| m.word(label)).into())
             .test_id(id)
             .size(ButtonSize::Small)
             .selected(move || {
@@ -87,7 +87,7 @@ pub(super) fn format_bar(
     let link_ref = element_ref();
     bar = bar.child(
         icon_button(model, icons::CONNECTION, move || {
-            model.get().word(Msg::RuleFormatLink).into()
+            model.with(|m| m.word(Msg::RuleFormatLink)).into()
         })
         .test_id("rule-document.format.link")
         .size(ButtonSize::Small)
@@ -135,8 +135,10 @@ pub(super) fn format_bar(
                 super::super::input(model, "")
                     .test_id("rule-document.format.address")
                     .element_ref(&link_ref)
-                    .label_fn(move || model.get().word(Msg::RuleFormatLinkAddress).into())
-                    .placeholder_fn(move || model.get().word(Msg::RuleFormatLinkAddress).into())
+                    .label_fn(move || model.with(|m| m.word(Msg::RuleFormatLinkAddress)).into())
+                    .placeholder_fn(move || {
+                        model.with(|m| m.word(Msg::RuleFormatLinkAddress)).into()
+                    })
                     .value(move || link_value.get())
                     .on_change(move |value| link_value.set(value.to_owned()))
                     .on_submit(submit),

@@ -223,7 +223,7 @@ fn agent_confirmed_row(
         )
         .child(
             ui::button(model, "")
-                .label_fn(move || model.get().word(Msg::AgentConfirmedRevoke).into())
+                .label_fn(move || model.with(|m| m.word(Msg::AgentConfirmedRevoke)).into())
                 .size(ui::ButtonSize::Small)
                 .variant(ui::ButtonVariant::Danger)
                 .disabled(move || !(available(model) && writable(model)))
@@ -530,7 +530,7 @@ pub(super) fn batch_bar(model: Signal<Model>) -> impl IntoElement {
                 )
                 .child(
                     ui::button(model, "")
-                        .label_fn(move || model.get().word(Msg::BatchClear).into())
+                        .label_fn(move || model.with(|m| m.word(Msg::BatchClear)).into())
                         .size(ui::ButtonSize::Small)
                         .variant(ui::ButtonVariant::Ghost)
                         .on_press(move || model.update(|m| m.operator.batch.clear())),
@@ -538,7 +538,7 @@ pub(super) fn batch_bar(model: Signal<Model>) -> impl IntoElement {
         )
         .child(
             ui::input(model, "")
-                .label_fn(move || model.get().word(Msg::DecisionNote).into())
+                .label_fn(move || model.with(|m| m.word(Msg::DecisionNote)).into())
                 .value(move || model.get().operator.note.clone())
                 .disabled(move || model.get().operator.busy || model.get().operator.outcome_unknown)
                 .on_change(move |v: &str| {
@@ -549,7 +549,7 @@ pub(super) fn batch_bar(model: Signal<Model>) -> impl IntoElement {
                 }),
         )
         .child(
-            text(move || model.get().word(Msg::BatchHelp))
+            text(move || model.with(|m| m.word(Msg::BatchHelp)))
                 .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
                 .text_color(move || palette(model).muted),
         )
@@ -615,7 +615,7 @@ pub(super) fn loaded_list(
     let footer = if more {
         let load = load.clone();
         ui::button(model, "")
-            .label_fn(move || model.get().word(Msg::LoadMore).into())
+            .label_fn(move || model.with(|m| m.word(Msg::LoadMore)).into())
             .size(ui::ButtonSize::Small)
             .variant(ui::ButtonVariant::Ghost)
             .icon(icons::REFRESH)
@@ -624,7 +624,7 @@ pub(super) fn loaded_list(
             .on_press(move || load())
             .into_element()
     } else {
-        text(model.get().word(Msg::AllLoaded))
+        text(model.with(|m| m.word(Msg::AllLoaded)))
             .text_size(ui::scale::text::sized(ui::scale::text::CAPTION))
             .text_color(move || palette(model).muted)
             .into_element()
