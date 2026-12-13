@@ -15,9 +15,9 @@ the illustrations under `design/`.
 
 The app consumes an Apache-2.0 NSH UI snapshot in `vendor/nsh-ui`. Its
 [revision](../../vendor/nsh-ui/REVISION) identifies the upstream commit.
-Update the snapshot as a unit and keep the NSH core override in
+Update the snapshot as a unit and keep the NSH core and base overrides in
 `apps/Cargo.toml` on the same revision as the Desktop. The shared crates
-provide OKLCH conversion, contrast, adaptive color mixing and segmented
+provide OKLCH conversion, contrast, adaptive color mixing, sliders and segmented
 control presentation. The app supplies its own palette, labels, motion and
 control semantics.
 

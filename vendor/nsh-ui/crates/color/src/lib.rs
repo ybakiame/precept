@@ -36,7 +36,8 @@ fn to_gamma(v: f64) -> f64 {
     }
 }
 
-fn channels(rgb: u32) -> [f64; 3] {
+/// Decode packed RGB into normalized sRGB channels.
+pub fn channels(rgb: u32) -> [f64; 3] {
     [16, 8, 0].map(|shift| f64::from((rgb >> shift) & 255) / 255.0)
 }
 
@@ -58,7 +59,12 @@ fn in_gamut(rgb: [f64; 3]) -> bool {
 
 /// The sRGB color nearest `l c h` at the same lightness and hue.
 pub fn rgb(l: f64, c: f64, h: f64) -> u32 {
-    srgb(l, c, h)
+    pack(srgb(l, c, h))
+}
+
+/// Round normalized sRGB to the nearest byte per channel.
+pub fn pack(channels: [f64; 3]) -> u32 {
+    channels
         .map(|v| (v * 255.0).round() as u32)
         .into_iter()
         .fold(0, |acc, v| (acc << 8) | v.min(255))
@@ -176,7 +182,11 @@ pub fn ink_on(fill: u32) -> u32 {
 }
 
 pub fn parse_hex(text: &str) -> Option<u32> {
-    let hex = text.trim().strip_prefix('#')?;
+    parse_digits(text.trim().strip_prefix('#')?)
+}
+
+/// Parse exactly six ASCII hex digits with no prefix or whitespace.
+pub fn parse_digits(hex: &str) -> Option<u32> {
     (hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
         .then(|| u32::from_str_radix(hex, 16).ok())
         .flatten()
@@ -216,6 +226,19 @@ mod tests {
         assert!(ratio(ink_on(0x4446c9), 0x4446c9) >= 4.5);
         assert!(ratio(ink_on(0x9ee6be), 0x9ee6be) >= 4.5);
         assert!(ratio(ink_on(0x767676), 0x767676) >= 4.5);
+    }
+
+    #[test]
+    fn channel_encoding_round_trips() {
+        for byte in 0..=255 {
+            let value = (byte << 16) | ((255 - byte) << 8) | byte;
+            assert_eq!(pack(channels(value)), value);
+        }
+        assert_eq!(pack([-1.0, 0.5, 1.5]), 0x0080ff);
+        assert_eq!(parse_digits("aB0123"), Some(0xab0123));
+        for invalid in ["+abcde", "#abcde", " abcd ", "1234567", "１２３"] {
+            assert_eq!(parse_digits(invalid), None);
+        }
     }
 
     #[test]

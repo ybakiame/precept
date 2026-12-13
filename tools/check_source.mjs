@@ -107,17 +107,20 @@ requireCheck(JSON.parse(readFileSync('apps/ui/nsh.json', 'utf8')).version === pr
 for (const manifest of files.filter(file => /^(crates|apps\/(core|client|ui))\/[^/]*\/?Cargo\.toml$|^apps\/(core|client|ui)\/Cargo\.toml$/.test(file))) {
   requireCheck(/^version\.workspace = true$/m.test(readFileSync(manifest, 'utf8')), `${manifest} takes the workspace version`);
 }
-const nshDependencies = [...readFileSync('apps/ui/Cargo.toml', 'utf8')
+const readNshPins = manifest => [...readFileSync(manifest, 'utf8')
   .matchAll(/^(nsh-[\w-]+)\s*=\s*\{([^\n]+)\}\s*$/gm)]
   .map(([, name, fields]) => ({ name, body:fields, revision:fields.match(/\brev\s*=\s*"([0-9a-f]{40})"/)?.[1] }));
+const nshDependencies = readNshPins('apps/ui/Cargo.toml');
 const nshPin = nshDependencies.find(dependency => dependency.name === 'nsh-core')?.revision;
 requireCheck(!!nshPin, 'Missing immutable NSH Cargo core pin');
 for (const dependency of nshDependencies) {
   requireCheck(!!nshPin && dependency.revision === nshPin, `NSH Cargo dependency pin mismatch: ${dependency.name}`);
 }
-const sharedCore = readFileSync('apps/Cargo.toml', 'utf8')
-  .match(/^nsh-core\s*=\s*\{[^\n]*\brev\s*=\s*"([0-9a-f]{40})"/m)?.[1];
-requireCheck(!!nshPin && sharedCore === nshPin, 'Shared UI and Desktop NSH core revisions differ');
+const patches = readNshPins('apps/Cargo.toml');
+for (const name of ['nsh-core', 'nsh-base']) {
+  const patch = patches.find(dependency => dependency.name === name);
+  requireCheck(!!nshPin && patch?.revision === nshPin, `Shared UI and Desktop ${name} revisions differ`);
+}
 // NSH gates SVG rendering behind the native platform crates' `svg` feature;
 // without it every icon silently draws nothing (test builds hide this:
 // dev-dependencies unify the feature in).

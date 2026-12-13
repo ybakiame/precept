@@ -4,7 +4,6 @@
 //! It reports while dragging (`on_preview`) and once per finished change
 //! (`on_commit`), so saving happens once, not on every frame.
 use super::prelude::*;
-use nsh_base::{SliderValue, slider as base_slider};
 use std::rc::Rc;
 
 /// A slider builder; create it with [`slider`].
@@ -63,49 +62,71 @@ impl Slider {
 impl IntoElement for Slider {
     fn into_element(self) -> AnyElement {
         let model = self.model;
-        let (min, max, step) = self.range;
-        let (value, label, disabled) = (self.value, self.label, self.disabled);
-        let (preview, commit) = (self.on_preview, self.on_commit);
-        let slider = base_slider()
-            .value(move || Some(SliderValue::Single(value())))
-            .min(min)
-            .max(max)
-            .step(step)
-            .disabled(move || disabled())
-            .accessibility_label(move || Some(label()))
-            .on_change(move |v: &SliderValue| preview(v.start()))
-            .on_change_end(move |v: &SliderValue| commit(v.start()))
-            .w_full()
-            .disabled_style(|s| s.opacity(0.45))
-            .track_style(|s| s.w_full().h(px(scale::control::SM)).justify_center())
-            .indicator_style(move |s| {
-                s.w_full()
-                    .h(px(4.0))
-                    .rounded(px(scale::radius::PILL))
-                    .bg(move || palette(model).inset)
-                    .border_1()
-                    .border_color(move || palette(model).border)
-            })
-            .range_style(move |s| {
-                s.h_full()
-                    .rounded(px(scale::radius::PILL))
-                    .bg(move || palette(model).primary)
-            })
-            .thumb_style(move |s| {
-                s.size(px(16.0))
-                    .rounded(px(scale::radius::PILL))
-                    .bg(move || palette(model).raised)
-                    .border_2()
-                    .border_color(move || palette(model).primary)
-                    .shadow_sm()
-                    // The ring's color here; its width only with the
-                    // keyboard focus (the class below).
-                    .ring_color(move || palette(model).primary.opacity(0.55))
-            })
-            .thumb_class("focus-visible:ring-2");
+        let slider = shared_ui::slider(
+            self.range,
+            move || (self.value)(),
+            move || (self.disabled)(),
+            move || (self.label)(),
+            move |v| (self.on_preview)(v),
+            move |v| (self.on_commit)(v),
+            shared_ui::SliderStyle {
+                colors: move || {
+                    let p = palette(model);
+                    shared_ui::SliderColors {
+                        track: p.inset,
+                        border: p.border,
+                        primary: p.primary,
+                        thumb: p.raised,
+                    }
+                },
+                thickness: 4.0,
+                duration: || 0.0,
+            },
+        )
+        .disabled_style(|s| s.opacity(0.45));
         match self.id {
             Some(id) => slider.test_id(id).into_element(),
             None => slider.into_element(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nsh_engine::EngineConfig;
+
+    #[component]
+    fn SliderExample() -> impl IntoElement {
+        let model = signal(Model::loading());
+        let value = signal(80.0);
+        let commits = signal(Vec::<f64>::new());
+        view()
+            .child(
+                slider(
+                    model,
+                    || "Opacity".into(),
+                    move || value.get(),
+                    (50.0, 100.0, 1.0),
+                )
+                .id("slider.opacity")
+                .on_preview(move |v| value.set(v))
+                .on_commit(move |v| commits.update(|items| items.push(v))),
+            )
+            .child(text(move || format!("{} {:?}", value.get(), commits.get())))
+    }
+
+    #[test]
+    fn slider_keys_preview_and_commit_once_per_change() {
+        let mut config = EngineConfig::new(nsh_testing::windowed_root::<SliderExample>());
+        config.environment.os = nsh_core::platform::Os::Windows;
+        config.environment.idiom = nsh_core::platform::Idiom::Desktop;
+        let mut app = nsh_testing::Headless::start(config).unwrap();
+        app.wait_for("id:slider.opacity").unwrap();
+        app.press_key("tab").unwrap();
+        app.press_key("home").unwrap();
+        app.wait_for("50 [50.0]").unwrap();
+        app.press_key("right").unwrap();
+        app.wait_for("51 [50.0, 51.0]").unwrap();
     }
 }

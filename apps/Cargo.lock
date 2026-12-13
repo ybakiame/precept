@@ -2578,19 +2578,20 @@ dependencies = [
 
 [[package]]
 name = "nsh-ui-color"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "nsh-ui-components"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
+ "nsh-base",
  "nsh-core",
  "nsh-ui-theme",
 ]
 
 [[package]]
 name = "nsh-ui-theme"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "nsh-core",
 ]

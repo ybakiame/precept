@@ -7,42 +7,32 @@
 //! with all motion off.
 use nsh_core::prelude::*;
 
-/// A hover wash, a color change.
-pub const INSTANT: f32 = 120.0;
-/// A press, a control's state feedback (desktop pointer feedback stays < 200ms).
-pub const FAST: f32 = 180.0;
-/// Moving into place: a selection sliding, a glyph swapping, a menu leaving.
-/// The review panel's error toast and changing status labels move on it.
-pub const BASE: f32 = 240.0;
-/// Reveals: a dialog or popup opening.
-pub const SLOW: f32 = 360.0;
+pub use shared_ui::motion::{
+    BASE_MS as BASE, DIALOG_RISE_PT as RISE, FAST_MS as FAST, ICON_PRESS, INSTANT_MS as INSTANT,
+    PRESS, SLOW_MS as SLOW,
+};
+use shared_ui::motion::{duration, press_scale};
 
 /// The soft settle curve for presses (`cubic-bezier(0.22, 1, 0.36, 1)`), an
 /// ease-out family that also suits a hover wash coming to rest.
 pub const SETTLE: (f32, f32, f32, f32) = (0.22, 1.0, 0.36, 1.0);
 
-/// Whole-control press scale.
-pub const PRESS: f32 = 0.97;
-/// Icon-button press scale.
-pub const ICON_PRESS: f32 = 0.95;
 /// A popup's entrance scale.
 pub const ENTER: f32 = 0.97;
-/// A popup's entrance rise (points).
-pub const RISE: f32 = 8.0;
 
 /// A transition duration that collapses to zero under reduced motion.
 pub fn ms(token: f32) -> impl Fn() -> f32 {
-    move || if reduce_motion() { 0.0 } else { token }
+    move || duration(token, reduce_motion())
 }
 
 /// A press scale that rests at 1 under reduced motion.
 pub fn press() -> impl Fn() -> f32 {
-    move || if reduce_motion() { 1.0 } else { PRESS }
+    move || press_scale(PRESS, true, reduce_motion())
 }
 
 /// An icon button's press scale; rests at 1 under reduced motion.
 pub fn icon_press() -> impl Fn() -> f32 {
-    move || if reduce_motion() { 1.0 } else { ICON_PRESS }
+    move || press_scale(ICON_PRESS, true, reduce_motion())
 }
 
 /// Layered pointer feedback for a control: its hover wash, press scale and

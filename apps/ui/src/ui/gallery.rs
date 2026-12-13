@@ -847,7 +847,7 @@ mod tests {
         // A toast reports, then leaves on its own.
         app.press("Success toast").unwrap();
         app.wait_for("Applied · commit 3").unwrap();
-        // A slider is there, named, and steps with the keyboard.
+        // The gallery exposes the slider by its stable ID.
         assert!(app.screen().count("id:gallery-slider").unwrap() >= 1);
         // The Markdown editor is there, named.
         assert!(app.screen().count("id:gallery-markdown").unwrap() >= 1);

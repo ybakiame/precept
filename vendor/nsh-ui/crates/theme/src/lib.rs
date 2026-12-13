@@ -1,4 +1,5 @@
 //! Adaptive interaction colors shared by segmented controls.
+pub mod motion;
 use nsh_core::prelude::AdaptiveColor;
 
 /// Interpolate toward the second color. NSH weights the first operand.
