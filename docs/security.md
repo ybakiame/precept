@@ -84,6 +84,12 @@ separate design with its own threat model.
   Restart affects the Desktop, not the WSL daemon, and gives no Profile or write
   authority. There is no automatic startup check, background install, downgrade or
   caller-selected update URL.
+- During an explicit Windows Setup upgrade, the installer checks the full
+  process image path against the selected installation's `bin/preceptd.exe`.
+  It keeps the process handle open, requires a console shared only with Setup,
+  and sends Ctrl+Break only to the matching nonzero process group. It never
+  broadcasts, forces termination, or invokes WSL to stop a daemon. An
+  unconfirmed stop or remaining lock blocks replacement.
 - Personal preference sync is manual encrypted file exchange, not a network
   service. Per-Profile identity secrets, trusted-device public keys, clocks,
   tombstones and recovery records live in an owner-only daemon sidecar capped at

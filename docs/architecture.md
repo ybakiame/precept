@@ -99,6 +99,12 @@ state, runtime and endpoint arguments. Linux Desktop releases ship a `.deb` pack
 and desktop integration in `/usr/share`) and a portable `.tar.gz` archive. The macOS
 app is an ad hoc signed preview built as a workflow artifact, not a release.
 
+Before replacing a busy `bin/preceptd.exe`, Windows Setup requests a graceful
+stop of the native daemon started by Desktop in that installation. Setup waits
+up to ten seconds for exit and checks the file again before managed cleanup.
+If it cannot confirm both exit and availability, installation stops for retry.
+The normal post-install Desktop launch remains optional.
+
 On Windows, Desktop configuration (`connection.json`, `settings.toml`) lives in
 `%LOCALAPPDATA%/precept/config` and daemon state (the project set and the
 Profile) in `%LOCALAPPDATA%/precept/state`; runtime coordinates and

@@ -59,6 +59,41 @@ test('generated Inno Setup script enforces per-user install, managed cleanup and
   assert.ok(script.includes(`Software\\Classes\\CLSID\\${nshNotificationClassKey('org.precept.operator')}`));
 });
 
+test('upgrade checks the exact native daemon before managed file replacement', () => {
+  const script = innoScript({
+    version: '0.8.0',
+    sourceDir: 'C:\\build\\Precept',
+    iconFile: 'C:\\repo\\precept.ico',
+    setupBaseName: 'setup',
+  });
+  const prepare = script.slice(script.indexOf('function PrepareToInstall('));
+  assert.match(prepare, /Target := ExpandConstant\('\{app\}\\bin\\preceptd\.exe'\)/);
+  assert.match(prepare, /if not FileExists\(Target\) then Exit;\s+if DaemonReplaceable\(Target\) then Exit;/);
+  assert.match(prepare, /if not RequestDaemonStop\(Target\) then begin\s+Result := '[^']+';\s+Exit;\s+end;\s+if not DaemonReplaceable\(Target\)/);
+
+  const stop = script.slice(script.indexOf('function RequestDaemonStop('), script.indexOf('function PrepareToInstall('));
+  const checks = [
+    'if Pid = 0 then Continue',
+    'SetupOpenProcess($101000, False, Pid)',
+    'if not SetupImage(Process, 0, Image, Size) then Continue',
+    'if Copy(Image, 1, Size) <> Target then Continue',
+    'if not SetupAttach(Pid) then Exit',
+    'if SetupConsoleMembers(First, 1) <> 2 then Exit',
+    'if SetupWait(Process, 0) <> 258 then Exit',
+    'if not SetupBreak(1, Pid) then Exit',
+    'finally\n        SetupDetach()',
+    'Result := SetupWait(Process, 10000) = 0',
+    'finally\n      SetupClose(Process)',
+  ];
+  let cursor = 0;
+  for (const check of checks) {
+    const found = stop.indexOf(check, cursor);
+    assert.ok(found >= cursor, check);
+    cursor = found + check.length;
+  }
+  assert.doesNotMatch(script, /TerminateProcess|taskkill|SetupBreak\(1, 0\)|wsl\.exe/i);
+});
+
 test('innoScript rejects invalid versions, output names and unsafe paths', () => {
   const base = {
     version: '0.7.0',

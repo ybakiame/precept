@@ -175,6 +175,99 @@ Type: dirifempty; Name: "{app}\\notices"
 Type: dirifempty; Name: "{app}"
 
 [Code]
+// The Desktop launches preceptd in its own console process group. Keep the
+// verified process handle open through notification and the bounded wait.
+function SetupEnumProcesses(Buffer: String; Bytes: DWORD; var Used: DWORD): BOOL;
+  external 'K32EnumProcesses@kernel32.dll stdcall';
+function SetupOpenProcess(Access: DWORD; Inherit: BOOL; Pid: DWORD): THandle;
+  external 'OpenProcess@kernel32.dll stdcall';
+function SetupImage(Process: THandle; Flags: DWORD; Buffer: String; var Size: DWORD): BOOL;
+  external 'QueryFullProcessImageNameW@kernel32.dll stdcall';
+function SetupAttach(Pid: DWORD): BOOL;
+  external 'AttachConsole@kernel32.dll stdcall';
+function SetupDetach(): BOOL;
+  external 'FreeConsole@kernel32.dll stdcall';
+function SetupConsoleMembers(var First: DWORD; Capacity: DWORD): DWORD;
+  external 'GetConsoleProcessList@kernel32.dll stdcall';
+function SetupBreak(Event, Group: DWORD): BOOL;
+  external 'GenerateConsoleCtrlEvent@kernel32.dll stdcall';
+function SetupWait(Process: THandle; Timeout: DWORD): DWORD;
+  external 'WaitForSingleObject@kernel32.dll stdcall';
+function SetupClose(Handle: THandle): BOOL;
+  external 'CloseHandle@kernel32.dll stdcall';
+function SetupOpenFile(Name: String; Access, Share: DWORD; Security: THandle;
+  Disposition, Flags: DWORD; Template: THandle): THandle;
+  external 'CreateFileW@kernel32.dll stdcall';
+
+function DaemonReplaceable(const Target: String): Boolean;
+var
+  Handle: THandle;
+begin
+  // OPEN_EXISTING with write access only probes for an active image mapping.
+  Handle := SetupOpenFile(Target, $40000000, 7, 0, 3, 0, 0);
+  Result := Handle <> THandle(-1);
+  if Result then
+    SetupClose(Handle);
+end;
+
+function RequestDaemonStop(const Target: String): Boolean;
+var
+  Pids, Image: String;
+  Used, Pid, Size, First: DWORD;
+  I: Integer;
+  Process: THandle;
+begin
+  Result := False;
+  // The native output buffer holds two UTF-16 code units per DWORD PID.
+  SetLength(Pids, 131072);
+  if not SetupEnumProcesses(Pids, Length(Pids) * 2, Used) then Exit;
+  if Used >= Length(Pids) * 2 then Exit;
+  SetLength(Image, 32768);
+  for I := 0 to Integer(Used div 4) - 1 do begin
+    Pid := Ord(Pids[2 * I + 1]) or (Ord(Pids[2 * I + 2]) shl 16);
+    if Pid = 0 then Continue;
+    // SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION
+    Process := SetupOpenProcess($101000, False, Pid);
+    if Process = 0 then Continue;
+    try
+      Size := Length(Image);
+      if not SetupImage(Process, 0, Image, Size) then Continue;
+      if Copy(Image, 1, Size) <> Target then Continue;
+      if not SetupAttach(Pid) then Exit;
+      try
+        // Only the daemon and Setup may be attached. Recheck the process
+        // handle after attaching in case the original process exited.
+        if SetupConsoleMembers(First, 1) <> 2 then Exit;
+        if SetupWait(Process, 0) <> 258 then Exit; // WAIT_TIMEOUT
+        // CTRL_BREAK_EVENT for this process group only. Never broadcast.
+        if not SetupBreak(1, Pid) then Exit;
+      finally
+        SetupDetach();
+      end;
+      Result := SetupWait(Process, 10000) = 0;
+      Exit;
+    finally
+      SetupClose(Process);
+    end;
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Target: String;
+begin
+  Result := '';
+  Target := ExpandConstant('{app}\\bin\\preceptd.exe');
+  if not FileExists(Target) then Exit;
+  if DaemonReplaceable(Target) then Exit;
+  if not RequestDaemonStop(Target) then begin
+    Result := 'Setup could not confirm that the Windows daemon stopped. Close Precept Desktop, stop the daemon for this installation and retry.';
+    Exit;
+  end;
+  if not DaemonReplaceable(Target) then
+    Result := 'Setup cannot replace preceptd.exe. Close applications using this installation and retry.';
+end;
+
 function NshExpandEnvironmentStrings(Source: String; Target: String; Size: DWORD): DWORD;
   external 'ExpandEnvironmentStringsW@kernel32.dll stdcall';
 
