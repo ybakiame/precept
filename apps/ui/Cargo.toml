@@ -13,20 +13,21 @@ ipc = []
 native = ["ipc", "dep:nsh-platform-linux", "dep:nsh-platform-macos", "dep:nsh-platform-windows"]
 
 [dependencies]
+shared-ui = { package = "nsh-ui-components", path = "../../vendor/nsh-ui/crates/components" }
 serde_json = "1"
 precept-ui-core = { path = "../core" }
 precept-ui-client = { path = "../client" }
-# NSH v0.8.0, immutable release revision. SVG rendering is gated behind the
+# NSH v0.9.0, immutable release revision. SVG rendering is gated behind the
 # native platform crates' `svg` feature; without it every icon draws nothing.
-nsh-core = { git = "https://github.com/longbridge/nsh", rev = "9a8afffa70042b74600217e0862ae7e364635e61" }
-nsh-base = { git = "https://github.com/longbridge/nsh", rev = "9a8afffa70042b74600217e0862ae7e364635e61", default-features = false, features = ["editor", "highlight", "rich-editor"] }
+nsh-core = { git = "https://github.com/longbridge/nsh", rev = "24aaed6cad66d4456cbaae5145694dd9c1aafae0" }
+nsh-base = { git = "https://github.com/longbridge/nsh", rev = "24aaed6cad66d4456cbaae5145694dd9c1aafae0", default-features = false, features = ["editor", "highlight", "rich-editor"] }
 
 [target.'cfg(target_os="linux")'.dependencies]
-nsh-platform-linux = { git = "https://github.com/longbridge/nsh", rev = "9a8afffa70042b74600217e0862ae7e364635e61", default-features = false, features = ["svg"], optional = true }
+nsh-platform-linux = { git = "https://github.com/longbridge/nsh", rev = "24aaed6cad66d4456cbaae5145694dd9c1aafae0", default-features = false, features = ["svg"], optional = true }
 [target.'cfg(target_os="macos")'.dependencies]
-nsh-platform-macos = { git = "https://github.com/longbridge/nsh", rev = "9a8afffa70042b74600217e0862ae7e364635e61", default-features = false, features = ["svg"], optional = true }
+nsh-platform-macos = { git = "https://github.com/longbridge/nsh", rev = "24aaed6cad66d4456cbaae5145694dd9c1aafae0", default-features = false, features = ["svg"], optional = true }
 [target.'cfg(target_os="windows")'.dependencies]
-nsh-platform-windows = { git = "https://github.com/longbridge/nsh", rev = "9a8afffa70042b74600217e0862ae7e364635e61", default-features = false, features = ["svg"], optional = true }
+nsh-platform-windows = { git = "https://github.com/longbridge/nsh", rev = "24aaed6cad66d4456cbaae5145694dd9c1aafae0", default-features = false, features = ["svg"], optional = true }
 
 
 [dev-dependencies]
@@ -34,8 +35,8 @@ tokio = { version = "1", features = ["rt","net","time"] }
 precept-ipc = { path = "../../crates/precept-ipc" }
 precept-core = { path = "../../crates/precept-core" }
 precept-test-support = { path = "../../crates/precept-test-support" }
-nsh-testing = { git = "https://github.com/longbridge/nsh", rev = "9a8afffa70042b74600217e0862ae7e364635e61", default-features = false }
-nsh-engine = { git = "https://github.com/longbridge/nsh", rev = "9a8afffa70042b74600217e0862ae7e364635e61", default-features = false }
+nsh-testing = { git = "https://github.com/longbridge/nsh", rev = "24aaed6cad66d4456cbaae5145694dd9c1aafae0", default-features = false }
+nsh-engine = { git = "https://github.com/longbridge/nsh", rev = "24aaed6cad66d4456cbaae5145694dd9c1aafae0", default-features = false }
 
 [[bin]]
 name = "precept-desktop"

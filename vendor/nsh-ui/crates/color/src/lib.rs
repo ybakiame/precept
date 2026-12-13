@@ -5,6 +5,12 @@
 //! chroma `c` is 0 and up, hue `h` is degrees. A color outside sRGB keeps its
 //! lightness and hue and loses chroma until it fits, so a derived role never
 //! shifts hue the way clipping would.
+//!
+//! ```
+//! use nsh_ui_color::{ink_on, ratio};
+//! let fill = 0x4446c9;
+//! assert!(ratio(ink_on(fill), fill) >= 4.5);
+//! ```
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Oklch {
@@ -52,6 +58,14 @@ fn in_gamut(rgb: [f64; 3]) -> bool {
 
 /// The sRGB color nearest `l c h` at the same lightness and hue.
 pub fn rgb(l: f64, c: f64, h: f64) -> u32 {
+    srgb(l, c, h)
+        .map(|v| (v * 255.0).round() as u32)
+        .into_iter()
+        .fold(0, |acc, v| (acc << 8) | v.min(255))
+}
+
+/// Gamut-mapped sRGB channels without 8-bit quantization.
+pub fn srgb(l: f64, c: f64, h: f64) -> [f64; 3] {
     let (l, c, h) = (l.clamp(0.0, 1.0), c.max(0.0), h.rem_euclid(360.0));
     let mut linear = linear_rgb(l, c, h);
     if !in_gamut(linear) {
@@ -66,14 +80,16 @@ pub fn rgb(l: f64, c: f64, h: f64) -> u32 {
         }
         linear = linear_rgb(l, lo, h);
     }
-    linear
-        .map(|v| (to_gamma(v) * 255.0).round() as u32)
-        .into_iter()
-        .fold(0, |acc, v| (acc << 8) | v.min(255))
+    linear.map(to_gamma)
 }
 
 pub fn oklch(rgb: u32) -> Oklch {
-    let [r, g, b] = channels(rgb).map(to_linear);
+    from_srgb(channels(rgb))
+}
+
+/// Convert normalized sRGB channels to OKLCH.
+pub fn from_srgb(channels: [f64; 3]) -> Oklch {
+    let [r, g, b] = channels.map(|v| to_linear(v.clamp(0.0, 1.0)));
     let l = (0.412_221_470_8 * r + 0.536_332_536_3 * g + 0.051_445_992_9 * b).cbrt();
     let m = (0.211_903_498_2 * r + 0.680_699_545_1 * g + 0.107_396_956_6 * b).cbrt();
     let s = (0.088_302_461_9 * r + 0.281_718_837_6 * g + 0.629_978_700_5 * b).cbrt();
@@ -94,13 +110,22 @@ pub fn oklch(rgb: u32) -> Oklch {
 
 /// WCAG 2.1 relative luminance.
 pub fn luminance(rgb: u32) -> f64 {
-    let [r, g, b] = channels(rgb).map(to_linear);
+    srgb_luminance(channels(rgb))
+}
+
+pub fn srgb_luminance(channels: [f64; 3]) -> f64 {
+    let [r, g, b] = channels.map(|v| to_linear(v.clamp(0.0, 1.0)));
     0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
 /// WCAG 2.1 contrast ratio, 1..=21.
 pub fn ratio(a: u32, b: u32) -> f64 {
-    let (a, b) = (luminance(a), luminance(b));
+    contrast(channels(a), channels(b))
+}
+
+/// WCAG contrast between two opaque, normalized sRGB colors.
+pub fn contrast(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let (a, b) = (srgb_luminance(a), srgb_luminance(b));
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 

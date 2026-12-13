@@ -256,7 +256,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                 .size(ButtonSize::Small)
                 .on_press(move || {
                     let m = model.get();
-                    drop(set_clipboard(doctor::report(&m, &checks.get().0)));
+                    drop(set_clipboard_text(doctor::report(&m, &checks.get().0)));
                     ui::notify(ui::Tone::Success, m.word(Msg::DoctorCopied));
                 }),
         );

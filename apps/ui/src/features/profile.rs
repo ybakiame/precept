@@ -293,7 +293,7 @@ pub(crate) fn section(model: Signal<Model>, show_next: bool) -> impl IntoElement
                         .label_fn(word(model, Msg::CopyProfilePath))
                         .size(ButtonSize::Small)
                         .on_press(move || {
-                            drop(set_clipboard(path(&model.get())));
+                            drop(set_clipboard_text(path(&model.get())));
                             ui::notify(ui::Tone::Success, model.with(|m| m.word(Msg::CopiedShort)));
                         }),
                 ),

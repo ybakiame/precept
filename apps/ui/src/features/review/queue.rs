@@ -631,7 +631,7 @@ pub(super) fn loaded_list(
     };
     let body = view().w_full().gap_2().flex_shrink_0();
     let row = std::rc::Rc::new(row);
-    let mut list = virtual_list(count, move |at: Position| {
+    let mut list = nsh_core::element::list(count, move |at: Position| {
         let row = row.clone();
         dynamic(move || {
             let index = at.index();

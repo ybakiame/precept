@@ -1,7 +1,7 @@
 //! Presentation-only theme collection. Geometry, typography and data never vary by theme.
 mod custom;
-pub mod oklch;
 pub use custom::CustomTheme;
+pub use nsh_ui_color as oklch;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ThemeId {

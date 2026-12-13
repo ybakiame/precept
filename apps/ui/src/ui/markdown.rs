@@ -117,7 +117,8 @@ fn styles(model: Signal<Model>) -> RichEditorStyles {
     };
     let mut s = RichEditorStyles::default();
     s.placeholder = part(StyleRefinement::default().text_color(p.muted));
-    s.list_marker = part(StyleRefinement::default().text_color(p.muted));
+    s.bullet_marker = part(StyleRefinement::default().text_color(p.muted));
+    s.ordered_marker = part(StyleRefinement::default().text_color(p.muted));
     s.caret = part(StyleRefinement::default().bg(p.primary));
     s.selection = part(StyleRefinement::default().bg(p.primary.opacity(0.28)));
     s.nodes = parts(vec![

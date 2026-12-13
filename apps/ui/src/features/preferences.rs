@@ -172,7 +172,7 @@ pub(crate) fn detail_dialog(model: Signal<Model>) -> impl IntoElement {
         })
         .on_confirm(move || {
             if let Some((rule, _)) = selected() {
-                drop(set_clipboard(rule.body));
+                drop(set_clipboard_text(rule.body));
                 ui::notify(ui::Tone::Success, model.with(|m| m.word(Msg::CopiedShort)));
             }
         })
@@ -946,7 +946,7 @@ pub(crate) fn preferences(model: Signal<Model>) -> impl IntoElement {
                 );
             } else {
                 table = table.child(hairline(model)).child(
-                    virtual_list(pref_rows.len(), {
+                    nsh_core::element::list(pref_rows.len(), {
                         let rows = Rc::new(pref_rows);
                         let snapshot = current.data.clone();
                         let project = current.selected;

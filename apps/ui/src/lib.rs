@@ -196,7 +196,7 @@ fn copy_page(model: Signal<Model>) -> bool {
         && !model.get().agents_page
         && !model.get().operator.open
     {
-        drop(set_clipboard(model.get().visible_lines().join("\n")));
+        drop(set_clipboard_text(model.get().visible_lines().join("\n")));
         model.update(|m| m.copied = true);
         return true;
     }
@@ -306,11 +306,13 @@ fn console(model: Signal<Model>) -> impl IntoElement {
         global,
         Box::new(move || model.update(|m| m.sidebar_collapsed = !m.sidebar_collapsed)),
     );
-    // Escape is not rebindable. It steps aside while the Shortcuts panel is
-    // open (the panel's sheet hears it) or a keystroke is being recorded.
+    // Let the active sheet or shortcut recorder handle Escape before page navigation.
     let escape_free = computed(move || {
         let m = model.get();
-        !m.shortcuts_open && m.shortcut_recording.is_none() && !m.rule_document.open
+        !m.shortcuts_open
+            && m.shortcut_recording.is_none()
+            && !m.rule_document.open
+            && !(m.sessions_page && m.sessions.opened().is_some())
     });
     effect(move || {
         if !escape_free.get() {

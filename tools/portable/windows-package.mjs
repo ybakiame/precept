@@ -16,7 +16,7 @@ import { noticeLedger, NoticeError } from './notices.mjs';
 
 export const binaries = ['preceptd.exe', 'precept.exe', 'precept-mcp.exe', 'precept-hook.exe', 'precept-desktop.exe'];
 export const product = 'Precept';
-export const pin = '9a8afffa70042b74600217e0862ae7e364635e61';
+export const pin = '24aaed6cad66d4456cbaae5145694dd9c1aafae0';
 export const target = 'x86_64-pc-windows-msvc';
 // SHA-256 of the canonical https://www.apache.org/licenses/LICENSE-2.0.txt (11,358 bytes).
 export const apacheLicenseSha256 = 'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30';

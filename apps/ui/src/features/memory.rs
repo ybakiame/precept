@@ -1271,7 +1271,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                 ui::list_surface(model)
                     .test_id("memory.list")
                     .child(
-                        virtual_list(count, move |at: Position| {
+                        nsh_core::element::list(count, move |at: Position| {
                             let items = items.clone();
                             dynamic(move || match items.get(at.index()) {
                                 Some(Item::Heading {

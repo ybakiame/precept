@@ -122,8 +122,7 @@ impl Tabs {
         let model = self.model;
         let selected: StateFn = Rc::new(selected);
         let on_press: PressFn = Rc::new(on_press);
-        let hover_sel = selected.clone();
-        let press_sel = selected.clone();
+        let fill_selected = selected.clone();
         let label_sel = selected.clone();
         // The label carries its own color binding instead of inheriting the
         // tab's: inherited text color did not reach labels inside a revealed
@@ -136,42 +135,42 @@ impl Tabs {
         let a11y_label = label.clone();
         let a11y_count = count.clone();
         let compact = self.compact;
-        let mut tab = base_tab()
-            .items_center()
-            .justify_center()
-            .selected(move || selected())
-            .accessibility_label(move || {
-                let name = a11y_label();
-                match a11y_count.as_ref().and_then(|c| c()) {
-                    Some(n) => Some(format!("{name}, {n}").into()),
-                    None => Some(name),
-                }
-            })
-            .on_press(move || on_press())
-            .style_when(
-                move || compact,
-                |s| {
-                    s.px_2p5()
-                        .py_0p5()
-                        .min_h(px(scale::control::SM))
-                        .text_size(scale::text::sized(scale::text::CAPTION))
-                },
-            )
-            .style_when(
-                move || !compact,
-                |s| {
-                    s.px_3()
-                        .py_1()
-                        .text_size(scale::text::sized(scale::text::BODY))
-                },
-            )
-            .rounded(px(scale::radius::SMALL))
-            .transition_colors()
-            .duration(motion::ms(motion::INSTANT))
-            .style_when(move || weight_sel(), |s| s.font_weight(FontWeight::MEDIUM))
-            .hover(move |s| s.bg(move || palette(model).segment_fill(hover_sel(), false)))
-            .active(move |s| s.bg(move || palette(model).segment_fill(press_sel(), true)))
-            .focus_visible(move |s| s.ring(px(2.0)).ring_color(move || palette(model).primary));
+        let mut tab = shared_ui::segment(
+            base_tab(),
+            shared_ui::Selection::Indicator,
+            move || fill_selected(),
+            move || palette(model).segment_colors(),
+        )
+        .selected(move || selected())
+        .accessibility_label(move || {
+            let name = a11y_label();
+            match a11y_count.as_ref().and_then(|c| c()) {
+                Some(n) => Some(format!("{name}, {n}").into()),
+                None => Some(name),
+            }
+        })
+        .on_press(move || on_press())
+        .style_when(
+            move || compact,
+            |s| {
+                s.px_2p5()
+                    .py_0p5()
+                    .min_h(px(scale::control::SM))
+                    .text_size(scale::text::sized(scale::text::CAPTION))
+            },
+        )
+        .style_when(
+            move || !compact,
+            |s| {
+                s.px_3()
+                    .py_1()
+                    .text_size(scale::text::sized(scale::text::BODY))
+            },
+        )
+        .rounded(px(scale::radius::SMALL))
+        .duration(motion::ms(motion::INSTANT))
+        .style_when(move || weight_sel(), |s| s.font_weight(FontWeight::MEDIUM))
+        .focus_visible(move |s| s.ring(px(2.0)).ring_color(move || palette(model).primary));
         tab = if let Some(count) = count {
             let count_vis = count.clone();
             tab.child(

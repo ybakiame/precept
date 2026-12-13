@@ -328,9 +328,9 @@ fn an_agents_work_session_is_shown_and_deleted() {
         )
     });
     app.presses("id:activity.sessions").unwrap();
-    // The last detail opened comes back with the page; close it first.
+    // Escape dismissed the detail, so returning shows the list directly.
     contains(&mut app, "Release the shell");
-    app.presses("Close detail").unwrap();
+    assert!(!app.screen().shows("Close detail"));
     app.presses("Release the shell").unwrap();
     contains(&mut app, &format!("continues {}/a11y", &first[..8]));
     contains(&mut app, "Developer decisions, as the agent reported them");

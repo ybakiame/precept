@@ -255,6 +255,9 @@ fn agents_notes_are_shown_restored_pinned_and_deleted() {
         assert!(start.elapsed() < patience::PATIENCE, "suggested");
         std::thread::sleep(Duration::from_millis(50));
     }
+    // Saving opens the confirmed record in a modal sheet.
+    app.sees("Delivered to agents").unwrap();
+    app.presses("Close detail").unwrap();
     app.presses("id:nav.memory").unwrap();
     app.presses("Open memory note Node").unwrap();
     app.presses("Delete…").unwrap();

@@ -115,6 +115,9 @@ requireCheck(!!nshPin, 'Missing immutable NSH Cargo core pin');
 for (const dependency of nshDependencies) {
   requireCheck(!!nshPin && dependency.revision === nshPin, `NSH Cargo dependency pin mismatch: ${dependency.name}`);
 }
+const sharedCore = readFileSync('apps/Cargo.toml', 'utf8')
+  .match(/^nsh-core\s*=\s*\{[^\n]*\brev\s*=\s*"([0-9a-f]{40})"/m)?.[1];
+requireCheck(!!nshPin && sharedCore === nshPin, 'Shared UI and Desktop NSH core revisions differ');
 // NSH gates SVG rendering behind the native platform crates' `svg` feature;
 // without it every icon silently draws nothing (test builds hide this:
 // dev-dependencies unify the feature in).

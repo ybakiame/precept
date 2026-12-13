@@ -13,6 +13,14 @@ semantic tokens, geometry from `ui::scale`, motion from `ui::motion`, icons from
 `ui::icons`. Raw color values exist only in `apps/core/src/appearance.rs` and in
 the illustrations under `design/`.
 
+The app consumes an Apache-2.0 NSH UI snapshot in `vendor/nsh-ui`. Its
+[revision](../../vendor/nsh-ui/REVISION) identifies the upstream commit.
+Update the snapshot as a unit and keep the NSH core override in
+`apps/Cargo.toml` on the same revision as the Desktop. The shared crates
+provide OKLCH conversion, contrast, adaptive color mixing and segmented
+control presentation. The app supplies its own palette, labels, motion and
+control semantics.
+
 ## 1. Promise and personality
 
 > **Open it, see where things stand, make the one decision that is waiting.**
@@ -713,7 +721,7 @@ shortcut lists.
 | Concern | File |
 | --- | --- |
 | Theme values and contrast test | `apps/core/src/appearance.rs` |
-| Custom theme derivation, OKLCH and contrast math | `apps/core/src/appearance/custom.rs`, `apps/core/src/appearance/oklch.rs` |
+| Custom theme derivation, OKLCH and contrast math | `apps/core/src/appearance/custom.rs`, `vendor/nsh-ui/crates/color/src/lib.rs` |
 | Window material (system backdrop) | `src/material.rs` |
 | Semantic palette and washes | `src/ui/tokens.rs` |
 | Radii, type, sizes, layout widths | `src/ui/scale.rs` |

@@ -26,12 +26,10 @@ pub struct Palette {
     pub on_danger: AdaptiveColor,
 }
 impl Palette {
-    /// Let the sliding indicator paint the selection in every pointer state.
-    pub(super) fn segment_fill(self, selected: bool, pressed: bool) -> AdaptiveColor {
-        if selected {
-            self.panel.opacity(0.0)
-        } else {
-            mix(self.inset, self.panel, if pressed { 0.8 } else { 0.5 })
+    pub(super) fn segment_colors(self) -> shared_ui::SegmentColors {
+        shared_ui::SegmentColors {
+            track: self.inset,
+            surface: self.panel,
         }
     }
 }
@@ -196,15 +194,7 @@ pub mod tint {
 pub fn compact() -> bool {
     window().width.0 < 900.0
 }
-/// Mix two semantic colors per appearance, moving `t` toward `b` (`0.0` = `a`,
-/// `1.0` = `b`). Derives hover and pressed washes from tokens without
-/// introducing a raw color value. NSH's `Hsla::mix(other, factor)` keeps
-/// `factor` of `self`, so the weight is inverted here; passing `t` through made
-/// a "7% wash" 93% text color (near-white hover fill with unreadable text).
-pub fn mix(a: AdaptiveColor, b: AdaptiveColor, t: f32) -> AdaptiveColor {
-    let keep = 1.0 - t.clamp(0.0, 1.0);
-    AdaptiveColor::new(a.light.mix(b.light, keep), a.dark.mix(b.dark, keep))
-}
+pub use shared_ui::mix;
 
 #[cfg(test)]
 mod tests {
@@ -219,8 +209,17 @@ mod tests {
                 for high in [false, true] {
                     let p = palette_of(&theme.colors(&CustomTheme::default(), dark, high));
                     for pressed in [false, true] {
-                        assert_eq!(p.segment_fill(true, pressed).light.a, 0.0);
-                        let fill = p.segment_fill(false, pressed).light;
+                        assert_eq!(
+                            p.segment_colors()
+                                .fill(shared_ui::Selection::Indicator, true, pressed)
+                                .light
+                                .a,
+                            0.0
+                        );
+                        let fill = p
+                            .segment_colors()
+                            .fill(shared_ui::Selection::Indicator, false, pressed)
+                            .light;
                         assert!(
                             p.muted.light.contrast_ratio(fill) >= 4.5,
                             "{theme:?}, dark={dark}, high={high}"

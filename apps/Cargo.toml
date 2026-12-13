@@ -11,3 +11,7 @@ version = "0.8.0"
 # previously [profile.dev] in the ui manifest, before the crates became members.
 [profile.dev]
 debug = 0
+
+# Use one NSH type identity for the shared components and the Desktop.
+[patch.crates-io]
+nsh-core = { git = "https://github.com/longbridge/nsh", rev = "24aaed6cad66d4456cbaae5145694dd9c1aafae0" }

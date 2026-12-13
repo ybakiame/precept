@@ -1,0 +1,14 @@
+[package]
+name = "nsh-ui-components"
+version.workspace = true
+edition.workspace = true
+rust-version = "1.97"
+license.workspace = true
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+nsh-core.workspace = true
+nsh-ui-theme = { path = "../theme" }

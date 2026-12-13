@@ -439,7 +439,7 @@ pub(crate) fn failure_page(model: Signal<Model>) -> impl IntoElement {
                                 })
                                 .size(ButtonSize::Small)
                                 .on_press(move || {
-                                    drop(set_clipboard(copy_path()));
+                                    drop(set_clipboard_text(copy_path()));
                                     ui::notify(
                                         ui::Tone::Success,
                                         model.with(|m| m.word(Msg::CopiedShort)),
@@ -585,7 +585,7 @@ fn summary_content(model: Signal<Model>, m: &Model, s: &UpgradeSummary) -> AnyEl
                             })
                             .size(ButtonSize::Small)
                             .on_press(move || {
-                                drop(set_clipboard(copy_path.clone()));
+                                drop(set_clipboard_text(copy_path.clone()));
                                 ui::notify(
                                     ui::Tone::Success,
                                     model.with(|m| m.word(Msg::CopiedShort)),
