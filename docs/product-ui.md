@@ -262,7 +262,8 @@ proposals), and the commit-scoped pre-tool gate (`project.gate`). Both
 agent-maintain switches (**Agents maintain my personal preferences** and **Agents
 maintain project conventions**) also appear in **Settings → Agent rule trust**
 with plain add-only advisory bounds, **Not recommended** badges and active
-agent-confirmed counts. **Settings → Work-session limits** edits the
+agent-confirmed counts. Explain that updates and hard or verify proposals
+still require review. **Settings → Work-session limits** edits the
 daemon-held work-session caps (`settings.session_caps`) with range validation,
 **Save limits**, and **Reset defaults**; the Desktop session parser reads what
 the daemon serves directly rather than mirroring hardcoded caps. **Harnesses on this computer** presents integrations as a single

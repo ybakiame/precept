@@ -92,7 +92,8 @@ project conventions** (per project) and **Agents maintain my personal
 preferences** (Profile-wide) — so `suggest_rule` creates new **advisory** rules
 directly as confirmed (never hard/verify rules, never replacing or modifying
 existing rules), with recorded agent/session/time provenance and one-action
-revocation in Review. Turning either switch off stops future auto-confirmation
+revocation in Review. Proposals for updates, hard rules and verification rules
+still go to Review. Turning either switch off stops future auto-confirmation
 while leaving existing agent-confirmed rules active until revoked. A rule the
 operator writes in Precept is saved confirmed in one step: writing it is the
 review.

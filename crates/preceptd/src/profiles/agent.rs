@@ -82,16 +82,16 @@ impl Profiles {
             .ok_or(Error::Unavailable)?
             .reader()
             .map_err(storage_error)?;
-        if let Some(switch) = maintain_switch {
-            if is_replace || rule.enforcement != precept_core::operator::Enforcement::Advisory {
-                return Err(Error::InvalidTransition);
-            }
-            let (duplicate, _) = reader
-                .agent_suggestion_state(&scope, &key, &value)
-                .map_err(|_| Error::Unavailable)?;
-            if duplicate {
-                return Err(Error::Conflict);
-            }
+        let (duplicate, _) = reader
+            .agent_suggestion_state(&scope, &key, &value)
+            .map_err(|_| Error::Unavailable)?;
+        if duplicate {
+            return Err(Error::Conflict);
+        }
+        if let Some(switch) = maintain_switch
+            && !is_replace
+            && rule.enforcement == precept_core::operator::Enforcement::Advisory
+        {
             let request = precept_write::Request {
                 version: 2,
                 binding: owner.binding(),
@@ -114,12 +114,6 @@ impl Profiles {
                 .map(|a| a.record_id.clone())
                 .unwrap_or_default();
             return Ok(json!({"status":"confirmed","id":id,"switch":switch.as_str()}));
-        }
-        let (duplicate, _) = reader
-            .agent_suggestion_state(&scope, &key, &value)
-            .map_err(|_| Error::Unavailable)?;
-        if duplicate {
-            return Err(Error::Conflict);
         }
         let request = precept_write::Request {
             version: 2,

@@ -202,7 +202,7 @@ fn suggestion_replies_say_it_is_not_active_and_whether_to_retry() {
         (Error::Unavailable, "propose access is off"),
         (Error::Conflict, "already"),
         (Error::Capacity, "limit"),
-        (Error::InvalidTransition, "only add new advisory rules"),
+        (Error::InvalidTransition, "Nothing was filed"),
         (Error::InvalidRequest, "Invalid suggestion"),
     ] {
         let r = suggestion_reply(Err(e));

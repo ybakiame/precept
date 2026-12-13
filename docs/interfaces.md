@@ -724,9 +724,10 @@ not recommended), a **new** **advisory** rule (not `replaces`, no `hard`/`verify
 enforcement, and not sharing a key with an existing confirmed rule in that
 scope) is created directly `confirmed` (`channel = agent`) with agent, session,
 timestamp and switch provenance (`{"status":"confirmed","id":...,"switch":...}`).
-Hard/verify enforcement or `replaces` under an active maintain switch is refused
-with `InvalidTransition`, an existing confirmed rule on the same key with
-`Conflict`. The same scope, key and value already suggested
+Valid `replaces`, `hard` and `verify` proposals always go to operator review
+as `suggested`, even with the switch enabled. Automatic confirmation of a new
+advisory rule on an existing confirmed key returns `Conflict`. The same scope,
+key and value already suggested
 or confirmed is `Conflict`. There is no separate per-run or waiting-queue count
 limit. The tool's reply says whether the rule is confirmed under the opt-in
 setting or waiting as a suggestion, and whether to retry. Each call is in the

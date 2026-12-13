@@ -213,34 +213,32 @@ fn agent_maintained_rules_enforce_bounds_provenance_isolation_and_revoke() {
         .unwrap();
     assert_eq!(count["agent_confirmed"], 1);
 
-    // 4. Add-only bounds when switch is on: hard, verify, replaces, and same-key overwrite refused.
+    // Review is available even when new advisory rules can take effect immediately.
     for enforcement in ["hard", "verify"] {
-        assert_eq!(
-            suggest(
-                &f,
-                "alpha",
-                json!({
-                    "scope": "project",
-                    "key": format!("bad-{enforcement}"),
-                    "value": "Never bypass checks.",
-                    "enforcement": enforcement
-                }),
-            ),
-            Err(Error::InvalidTransition),
-            "{enforcement} rule must be refused when agent_maintain is on"
-        );
-    }
-    assert_eq!(
-        suggest(
+        let proposal = suggest(
             &f,
             "alpha",
             json!({
-                "scope": "project",
-                "value": "Trying to edit via replaces.",
-                "replaces": alpha_id
+                "scope":"project", "key":format!("review-{enforcement}"),
+                "value":"Never bypass checks.", "enforcement":enforcement
             }),
-        ),
-        Err(Error::InvalidTransition)
+        )
+        .unwrap();
+        assert_eq!(proposal["status"], "suggested");
+        let id = proposal["id"].as_str().unwrap().parse().unwrap();
+        let pending = inspect(&f, alpha_scope.clone(), id, 1);
+        assert_eq!(pending["record"]["status"], "suggested");
+        assert_eq!(pending["record"]["rule"]["enforcement"], enforcement);
+    }
+    let update = json!({"scope":"project","value":"Pending project change.","replaces":alpha_id});
+    assert_eq!(suggest(&f, "beta", update.clone()), Err(Error::NotFound));
+    let pending = suggest(&f, "alpha", update.clone()).unwrap();
+    assert_eq!(pending["status"], "suggested");
+    assert_eq!(suggest(&f, "alpha", update), Err(Error::Conflict));
+    let id = pending["id"].as_str().unwrap().parse().unwrap();
+    assert_eq!(
+        inspect(&f, alpha_scope.clone(), id, 1)["peer_demotions"][0]["id"],
+        alpha_id
     );
     assert_eq!(
         suggest(
@@ -328,6 +326,19 @@ fn agent_maintained_rules_enforce_bounds_provenance_isolation_and_revoke() {
     );
     let personal_id: i64 = personal_ok["id"].as_str().unwrap().parse().unwrap();
 
+    let update = suggest(
+        &f,
+        "beta",
+        json!({"scope":"personal","replaces":personal_id,
+        "value":"Pending personal change."}),
+    )
+    .unwrap();
+    assert_eq!(update["status"], "suggested");
+    let id = update["id"].as_str().unwrap().parse().unwrap();
+    let pending = inspect(&f, json!({"kind":"global"}), id, 1);
+    assert_eq!(pending["peer_demotions"][0]["id"], personal_id);
+    assert_eq!(pending["record"]["key"], "personal-tone");
+
     let beta_still_off = suggest(
         &f,
         "beta",
@@ -358,6 +369,7 @@ fn agent_maintained_rules_enforce_bounds_provenance_isolation_and_revoke() {
         .call(&agent_beta, "context.get", json!({}))
         .unwrap();
     assert!(beta_ctx.to_string().contains("Prefer direct code diffs."));
+    assert!(!beta_ctx.to_string().contains("Pending personal change."));
 
     f.daemon
         .mutate(
@@ -440,4 +452,56 @@ fn agent_maintained_rules_enforce_bounds_provenance_isolation_and_revoke() {
         Err(Error::InvalidRequest)
     );
     let _ = Origin::Agent;
+}
+
+#[test]
+fn personal_replacement_takes_effect_only_after_operator_review() {
+    let f = Fixture::created();
+    let b = f.daemon.binding();
+    f.register(&b, "alpha");
+    f.daemon
+        .control("project.propose", json!({"name":"alpha","enabled":true}))
+        .unwrap();
+    f.daemon
+        .control("settings.agent_maintain_personal", json!({"enabled": true}))
+        .unwrap();
+    let original = suggest(
+        &f,
+        "alpha",
+        json!({"scope":"personal","key":"summary","value":"Use one paragraph."}),
+    )
+    .unwrap();
+    let old: i64 = original["id"].as_str().unwrap().parse().unwrap();
+    let update = suggest(
+        &f,
+        "alpha",
+        json!({"scope":"personal","replaces":old,"value":"Use two paragraphs."}),
+    )
+    .unwrap();
+    let new: i64 = update["id"].as_str().unwrap().parse().unwrap();
+    let review = inspect(&f, json!({"kind":"global"}), new, 1);
+    assert_eq!(review["record"]["status"], "suggested");
+    assert_eq!(review["peer_demotions"][0]["id"], old);
+    let agent = f.daemon.credential("agent-alpha.cap");
+    let current =
+        || f.daemon.call(&agent, "context.get", json!({})).unwrap()["preferences"].to_string();
+    assert!(current().contains("Use one paragraph."));
+    assert!(!current().contains("Use two paragraphs."));
+    f.daemon
+        .mutate(
+            &b,
+            "approve-update",
+            Command::ConfirmPreference {
+                id: new,
+                scope: Scope::Global,
+                proposal_digest: review["record"]["proposal_digest"].as_str().unwrap().into(),
+                channel: Channel::Desktop,
+                expected: Expected::Revision(1),
+                note: None,
+            },
+        )
+        .unwrap();
+    let after = current();
+    assert!(after.contains("Use two paragraphs."));
+    assert!(!after.contains("Use one paragraph."));
 }

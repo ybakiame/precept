@@ -83,7 +83,7 @@ pub(super) fn tools_for(may_propose: bool) -> Value {
     let tools = json!([
         {"name":"get_effective_context","description":"Read the developer's confirmed preferences and applicable rules, plus Task, session and memory summaries. For read-only work, pass a path, language or task_tags selector: matching rules keep full bodies and others become body_omitted index entries. Use get_work_session for full work state, recall for note bodies and explain_rule for omitted rules. Selector labels never grant authorization.","annotations":read_annotations,"inputSchema":{"type":"object","properties":{"include_documents":{"type":"boolean","default":false},"compact":{"type":"boolean","default":false},"selector":selector},"additionalProperties":false}},
         {"name":"explain_rule","description":"Show which rules for a key apply and why others do not. Use for missing or conflicting rules. Read-only.","annotations":read_annotations,"inputSchema":{"type":"object","properties":{"key":{"type":"string","maxLength":120},"selector":selector},"required":["key"],"additionalProperties":false}},
-        {"name":"suggest_rule","description":"Suggest a lasting preference or verified convention for operator review. Use a kebab-case key and omit one-off instructions and private data. Normally it stays suggested until the developer confirms it; if the developer opted into agent-maintained rules for that scope, new advisory rules (not replacements) are confirmed immediately. To update a confirmed rule, pass replaces with its ID from get_effective_context and keep its scope (the key can be omitted).","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
+        {"name":"suggest_rule","description":"Suggest a lasting preference or verified convention for operator review. Use a kebab-case key and omit one-off instructions and private data. Updates and hard or verify rules always need review. Only new advisory rules can take effect immediately under the matching agent-maintained setting. To update a confirmed rule, pass replaces with its ID from get_effective_context and keep its scope (the key can be omitted).","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
             "scope":{"type":"string","enum":["project","personal"]},
             "key":{"type":"string","maxLength":120},
             "value":{"type":"string","maxLength":4096},
@@ -187,7 +187,7 @@ pub(super) fn suggestion_reply(result: Result<Value, Error>) -> Value {
             "replaces names no confirmed rule of that scope. Check the id and scope in get_effective_context, or file a new rule without replaces."
         }
         Err(Error::InvalidTransition) => {
-            "When agent-maintained rules are enabled, you may only add new advisory rules (no hard or verify rules, and no replacements of existing rules)."
+            "The daemon refused this rule transition. Nothing was filed. Do not retry automatically."
         }
         Err(Error::ScopeMismatch | Error::InvalidRequest) => {
             "Invalid suggestion: check the key (short, kebab-case), value, tags, applies_to and enforcement."

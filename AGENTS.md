@@ -56,12 +56,9 @@ contracts. Code/contract disagreements require explicit human resolution.
   epoch is refused. Agent capabilities never carry operator writes.
 - MCP tools are project-bound; tool arguments never widen scope. Agents may read
   and, with the operator-granted `propose` capability, create suggestions and
-  their own session records. Unless an opt-in agent-maintained switch is on for
-  that scope, suggestions start as suggested; when enabled (off by default, not
-  recommended, operator-only), agents may only add new advisory rules (no
-  hard/verify rules, no edits, deletes, disables or confirmations of existing
-  records), each recording agent provenance (agent, session, time) and the
-  allowing switch with one-action operator revoke. Turning a switch off stops new
+  their own session records. Only new advisory rules qualify for automatic
+  confirmation under the matching operator switch. Replacements and hard or
+  verify rules always require operator review. Turning a switch off stops new
   auto-confirmation while leaving existing rules active until revoked. No agent,
   prompt or session record can edit, delete, disable or confirm an existing
   reviewed record, turn either switch on, register a project or change an
@@ -96,8 +93,8 @@ contracts. Code/contract disagreements require explicit human resolution.
   default, marked not recommended and changeable only via the authenticated
   Operator capability — let `suggest_rule` create a new advisory rule as
   confirmed (recording `channel = agent`, agent/session/time provenance and the
-  allowing switch), without touching existing confirmed records, hard/verify
-  rules or 3x-memory-promotion suggestions.
+  allowing switch), with one-action operator revoke. Memory promotions always
+  require review.
 - Precept writes repository or harness files only on an explicit operator action
   with a preview, only inside its own markers or hook groups (or as reviewed
   contract files the user commits), and always revocably. It never commits,

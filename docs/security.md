@@ -210,9 +210,9 @@ separate design with its own threat model.
   preferences; both off by default, changeable only via Operator capability,
   never by an agent/MCP/prompt) may `suggest_rule` create a **new advisory** rule
   already `confirmed` with `channel = agent`, agent/session/time provenance and
-  the allowing switch; hard/verify rules (`InvalidTransition`), replacements of
-  existing confirmed rules (`InvalidTransition` / `Conflict`), edits, deletes,
-  disables and confirmations of existing records remain refused, and turning a
+  the allowing switch. Valid replacements and hard or verify proposals create
+  separate suggestions for operator review regardless of the switch. Agents
+  cannot edit, delete, disable or confirm existing records. Turning a
   switch off stops new auto-confirmation while leaving existing rules active
   until the operator revokes them. Automatically promoted memory suggestions
   always remain `suggested`. There is no separate per-run or waiting-queue count
