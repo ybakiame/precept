@@ -138,6 +138,11 @@ fn ten_thousand_rows_filter_and_selection() {
     m.receive(Ok(s));
     m.filter = "event-9999".into();
     assert_eq!(m.rows().len(), 1);
+    let (source, row) = m.matching_preferences().next().unwrap();
+    assert_eq!(source, 9_999);
+    assert_eq!(row.key, "event-9999");
+    m.select_preference(0);
+    assert_eq!(m.preference_detail().unwrap().key, "event-9999");
     m.next();
     assert_eq!(m.project().unwrap().name, "beta");
 }

@@ -720,16 +720,12 @@ fn filter_counts(m: &Model, active_total: usize) -> (usize, usize, usize) {
 
 pub(crate) fn preferences(model: Signal<Model>) -> impl IntoElement {
     let current = model.get();
-    let context = current.project().map(|p| p.context.clone());
-    let repo_rules = context
-        .as_ref()
-        .map(|c| c.repository_rules.clone())
-        .unwrap_or_default();
-    let builtin_rules = context
-        .as_ref()
-        .map(|c| c.builtin_rules.clone())
-        .unwrap_or_default();
-    let pref_rows: Rc<Vec<Preference>> = Rc::new(current.rows().into_iter().cloned().collect());
+    let context = current.project().map(|p| &p.context);
+    let repo_rules = context.map_or(&[][..], |c| c.repository_rules.as_slice());
+    let builtin_rules = context.map_or(&[][..], |c| c.builtin_rules.as_slice());
+    // Keep source indices tied to the immutable snapshot that produced them.
+    // Selection still uses the filtered position, including after recycling.
+    let pref_rows: Vec<usize> = current.matching_preferences().map(|(i, _)| i).collect();
     let active_total = repo_rules.len() + pref_rows.len() + builtin_rules.len();
     let (applies_n, off_n, overridden_n) = filter_counts(&current, active_total);
     let active_filter = current.rules_state_filter;
@@ -876,7 +872,7 @@ pub(crate) fn preferences(model: Signal<Model>) -> impl IntoElement {
                     .child(hairline(model))
                     .child(repo_rule_row(model, &current, r, i, gate_on));
             }
-            if let Some(c) = &context {
+            if let Some(c) = context {
                 if !c.pending_rules.is_empty() {
                     table = table.child(hairline(model)).child(
                         list_row(model).compact().child(caption(
@@ -951,12 +947,19 @@ pub(crate) fn preferences(model: Signal<Model>) -> impl IntoElement {
             } else {
                 table = table.child(hairline(model)).child(
                     virtual_list(pref_rows.len(), {
-                        let rows = pref_rows.clone();
+                        let rows = Rc::new(pref_rows);
+                        let snapshot = current.data.clone();
+                        let project = current.selected;
                         move |at: Position| {
                             let rows = rows.clone();
+                            let snapshot = snapshot.clone();
                             dynamic(move || {
                                 let index = at.index();
-                                match rows.get(index) {
+                                let row = snapshot
+                                    .as_ref()
+                                    .and_then(|s| s.projects.get(project))
+                                    .and_then(|p| p.context.preferences.get(*rows.get(index)?));
+                                match row {
                                     Some(r) => pref_row(model, r, index),
                                     None => view().into_element(),
                                 }

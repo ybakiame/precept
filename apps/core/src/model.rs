@@ -384,7 +384,7 @@ impl Model {
             return false;
         }
         // A full read clears this too: it reads everything again.
-        let rows = |m: &Self| m.rows().len();
+        let rows = |m: &Self| m.matching_preferences().count();
         let before = rows(self);
         self.data = Some(Arc::new(snapshot));
         if rows(self) != before {
@@ -680,28 +680,26 @@ impl Model {
     /// carried, and the filter text in the key, value, scope or a tag (a
     /// leading `#` matches tags only).
     pub fn rows(&self) -> Vec<&Preference> {
-        let needle = self.filter.trim().to_lowercase();
-        let (needle, tags_only) = match needle.strip_prefix('#') {
-            Some(rest) => (rest.to_owned(), true),
-            None => (needle, false),
-        };
+        self.matching_preferences().map(|(_, row)| row).collect()
+    }
+
+    /// Source indices and rows in display order, relative to this project snapshot.
+    pub fn matching_preferences(&self) -> impl Iterator<Item = (usize, &Preference)> {
+        let query = self.filter.trim().to_lowercase();
+        let tags_only = query.starts_with('#');
         self.project()
-            .map(|p| {
-                p.context
-                    .preferences
-                    .iter()
-                    .filter(|r| self.tag_filter.iter().all(|t| r.tags.contains(t)))
-                    .filter(|r| {
-                        needle.is_empty()
-                            || r.tags.iter().any(|t| t.contains(&needle))
-                            || (!tags_only
-                                && [&r.key, &r.value, &r.scope]
-                                    .iter()
-                                    .any(|v| v.to_lowercase().contains(&needle)))
-                    })
-                    .collect()
+            .into_iter()
+            .flat_map(|p| p.context.preferences.iter().enumerate())
+            .filter(move |(_, r)| {
+                let needle = query.strip_prefix('#').unwrap_or(&query);
+                self.tag_filter.iter().all(|t| r.tags.contains(t))
+                    && (needle.is_empty()
+                        || r.tags.iter().any(|t| t.contains(needle))
+                        || (!tags_only
+                            && [&r.key, &r.value, &r.scope]
+                                .iter()
+                                .any(|v| v.to_lowercase().contains(needle))))
             })
-            .unwrap_or_default()
     }
     /// Every tag on the project's confirmed rows with how many carry it, most
     /// used first (ties by name): the Preferences page's tag filters.
@@ -846,14 +844,14 @@ impl Model {
         self.detail_page = 0;
     }
     pub fn page_by(&mut self, delta: isize) {
-        let last = self.rows().len().saturating_sub(1) / PAGE_SIZE;
+        let last = self.matching_preferences().count().saturating_sub(1) / PAGE_SIZE;
         self.page = self.page.saturating_add_signed(delta).min(last);
         self.selected_preference = None;
         self.selected_rule = None;
         self.detail_page = 0;
     }
     pub fn page_label(&self) -> String {
-        let count = self.rows().len();
+        let count = self.matching_preferences().count();
         if self.locale == i18n::Locale::ZhCn {
             return format!(
                 "{} 条已确认记录 · 第 {}/{} 页",
@@ -902,12 +900,15 @@ impl Model {
     pub fn select_preference(&mut self, index: usize) {
         self.selected_rule = None;
         self.selected_builtin = None;
-        self.selected_preference = (index < self.rows().len()).then_some(index);
+        let exists = self.matching_preferences().nth(index).is_some();
+        self.selected_preference = exists.then_some(index);
         self.detail_page = 0;
         self.copied = false;
     }
     pub fn preference_detail(&self) -> Option<&Preference> {
-        self.rows().get(self.selected_preference?).copied()
+        self.matching_preferences()
+            .nth(self.selected_preference?)
+            .map(|(_, row)| row)
     }
     pub fn detail_chunk(&self) -> String {
         self.preference_detail()
