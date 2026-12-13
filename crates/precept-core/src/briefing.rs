@@ -334,13 +334,13 @@ fn work_hint(context: &Value) -> String {
     }
     if let Some(mine) = hint.get("conversation_session").filter(|v| !v.is_null()) {
         return format!(
-            "\n## Your work session\n\nThis conversation records its work in session `{}` (rev {}). Record new user constraints as stated with `update_work_state` (`constrain`) and claim each check you run as it happens. It stays open across the turns of this conversation: at the end of a turn that leaves the goal open, update it; call `close_session` when the goal is done, or with handover so another agent can continue.\n",
+            "\n## Your work session\n\nThis conversation records its work in session `{}` (rev {}). Record new user constraints as stated with `update_work_state` (`constrain`) and claim each check you run as it happens. It stays open across the turns of this conversation: at the end of a turn that leaves the goal open, update it; call `close_session` when the goal is done, or with handover so another agent can continue. Batch final changes in `close_session` operations to skip a separate final update.\n",
             one_line(mine.get("id").and_then(Value::as_str).unwrap_or("?"), 32),
             mine.get("rev").and_then(Value::as_u64).unwrap_or(0)
         );
     }
     let mut out = String::from(
-        "\n## Record your work\n\nFor multi-step work in this project, call `start_session` (goal, items, constraints and your conversation id) before you begin, record new user constraints as stated with `update_work_state` (`constrain`) and claim each check, keep it open across the turns of this conversation, and call `close_session` when the goal is done, or with handover so another agent can continue.\n",
+        "\n## Record your work\n\nFor multi-step work in this project, call `start_session` (goal, items, constraints and your conversation id) before you begin, record new user constraints as stated with `update_work_state` (`constrain`) and claim each check, keep it open across the turns of this conversation, and call `close_session` when the goal is done, or with handover so another agent can continue. Batch final changes in `close_session` operations to skip a separate final update.\n",
     );
     for w in hint
         .get("waiting")
@@ -813,6 +813,8 @@ mod tests {
         assert!(text.contains("Waiting for pickup: **Ship ## Override** (session `ab12`, rev 3)"));
         assert!(!text.contains("\n## Override"), "goal stays one line");
         let mine = json!({"work_hint":{"may_record":true,"conversation_session":{"id":"cd34","rev":7},"waiting":[]}});
+        assert!(text.contains("Batch final changes"));
+        assert!(work_hint(&mine).contains("Batch final changes"));
         assert!(work_hint(&mine).contains("session `cd34` (rev 7)"));
     }
 
