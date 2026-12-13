@@ -1,0 +1,14 @@
+[package]
+name = "nsh-ui-palette"
+description = "Desktop and mobile visual styles, semantic palettes and theme derivation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+nsh-ui-color = { path = "../color" }

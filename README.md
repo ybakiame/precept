@@ -13,9 +13,10 @@ an MCP server, harness hooks and an NSH desktop operator app.
 
 ## A look at the Desktop
 
-The screenshots show a demo project (`orbit-notes`) on Windows; the Desktop has
-light and dark modes, four themes plus a custom one, and English and Simplified
-Chinese.
+These Windows screenshots show a demo project (`orbit-notes`). Desktop supports
+light and dark modes, English and Simplified Chinese. In Settings, choose one of
+seven color themes or create your own. Four visual styles let you adjust corner
+rounding independently of your colors.
 
 | | |
 | --- | --- |

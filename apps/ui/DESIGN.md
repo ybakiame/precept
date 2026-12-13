@@ -10,16 +10,15 @@ disagreement is a bug to fix here.
 
 Every screen is built from the app's `ui` layer (`src/ui/`). Colors come from
 semantic tokens, geometry from `ui::scale`, motion from `ui::motion`, icons from
-`ui::icons`. Raw color values exist only in `apps/core/src/appearance.rs` and in
-the illustrations under `design/`.
+`ui::icons`. Palette values live in `vendor/nsh-ui/crates/palette`. Brand artwork lives under `design/`.
 
 The app consumes an Apache-2.0 NSH UI snapshot in `vendor/nsh-ui`. Its
 [revision](../../vendor/nsh-ui/REVISION) identifies the upstream commit.
 Update the snapshot as a unit and keep the NSH core and base overrides in
 `apps/Cargo.toml` on the same revision as the Desktop. The shared crates
-provide OKLCH conversion, contrast, adaptive color mixing, sliders and segmented
-control presentation. The app supplies its own palette, labels, motion and
-control semantics.
+provide semantic palettes, visual styles, contrast checks, OKLCH editing,
+motion timing, sliders and segmented controls. The app supplies localized
+labels, preference storage, frame ownership and save behavior.
 
 ## 1. Promise and personality
 
@@ -172,8 +171,11 @@ page, group labels and the brand hide, the status row stays, and dialogs keep a
 
 ![Graphite roles](design/palette.svg)
 
-Themes change color only; geometry, type and data never vary. Every theme has
-light, dark and high-contrast forms. **Graphite** is the default. The chosen theme, the
+Visual style sets corner radii independently of color. Pills stay round.
+Type, spacing and hit targets stay fixed. See the [radius scale](#6-space-radius-elevation).
+
+Every theme has
+light, dark and high-contrast forms. **Graphite** is the default. The style, the chosen theme, the
 custom theme's seeds, color mode, contrast, window material, text size and language are saved on this computer in `settings.toml`
 (owner-only, beside the saved connection), with the shortcut overrides; `--theme`,
 `--appearance` and `--locale` at launch win for that launch.
@@ -184,13 +186,16 @@ custom theme's seeds, color mode, contrast, window material, text size and langu
 | Harbor | Deep navy with a periwinkle accent |
 | Ledger | Warm paper and walnut with a terracotta accent |
 | Instrument | Green-black with a mint accent |
+| Lanpath | Indigo accents and softly tinted surfaces |
+| Ocean | Clear blue accents and cool surfaces |
+| Teal | Deep teal accents and green-tinted surfaces |
 | Custom | The operator's own, derived from three seed colors (below) |
 
 ### Custom theme
 
 The operator picks three seeds in Settings: **accent**, **background** and
 **text**. A seed gives its role a hue and character, not an exact value; every
-role is derived in OKLCH (`appearance/custom.rs`) for light and dark:
+role is derived in OKLCH (`operator/custom.rs`) for light and dark:
 
 - The floor keeps the background seed's hue and at most 0.03 of its chroma, at a
   lightness fit for the mode (0.93–0.985 light, 0.13–0.26 dark; a seed of the
@@ -313,13 +318,13 @@ Spacing uses the 4-point Tailwind scale by relationship: 4 inside a control, 8
 between related controls, 12 inside a group, 16 between groups and as card
 padding, 24 between sections and as page and dialog padding, 32 around empty states.
 
-| Radius token | Value | Use |
-| --- | --- | --- |
-| `SMALL` | 4 | Badges, small buttons, segment fills |
-| `CONTROL` | 6 | Buttons, inputs, rows, tabs |
-| `CONTAINER` | 10 | Cards, lists, popovers, menus, theme cards |
-| `OVERLAY` | 12 | Dialogs and toasts |
-| `PILL` | full | Status dots and icon discs |
+| Radius token | Default | Lanpath | Midnight | Minimal | Use |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Small | 4 | 8 | 6 | 4 | Badges, small buttons, segment fills |
+| Control | 6 | 12 | 10 | 6 | Buttons, inputs, rows, tabs |
+| Container | 10 | 16 | 14 | 0 | Cards, lists, popovers, menus, theme cards |
+| Overlay | 12 | 16 | 14 | 0 | Dialogs and toasts |
+| Pill | full | full | full | full | Status dots and icon discs |
 
 | Level | Surface | Edge | Shadow |
 | --- | --- | --- | --- |
@@ -420,7 +425,7 @@ Compact layouts tighten padding, never height.
 | `tag_toggle` | Selected | A small ghost button `#name · count` led by the tag's dot, which turns into a check that pops in while selected; a filter |
 | `tag_editor` | Disabled; invalid draft, at the limit | Chosen tags as removable chips inline (they pop in) beside a `+ Add` button that opens an anchored popover containing the tag input (adds on Enter or a comma), the rule and `n of 10` help line (in `danger` when invalid or at the limit), and suggestion buttons (`#name`, in use here first, then a starter set) |
 | `slider` | Disabled | The base slider: a 4-high `inset` rail with a `border` edge, a `primary` range and a 16 `raised` thumb ringed in `primary` (a 2 pt ring with the keyboard focus); arrows, Page Up/Down, Home and End step it. It previews while dragging and commits once per finished change |
-| `color_picker` | — | The base ColorPicker styled: a 140-high saturation and brightness area, an OKLCH hue slider, a preview swatch beside a field that reads any CSS color and writes `oklch()`, and ten preset swatches; it previews while dragging and commits once per finished change |
+| `color_picker` | — | The base ColorPicker styled: a saturation and brightness area, three OKLCH channel sliders, a CSS color field and named swatches; it previews while dragging and commits once per finished change |
 | `status_dot` | Live (pinging), Ok (still), Busy (breathing), Warning (still), Idle, Down, Attention | Filled or hollow + color + motion, always with its word beside it; hidden from screen readers |
 | `empty` | Optional icon and action | Icon in a 48 tinted disc; title 16 / 600; one action |
 | `surface`, `card` | Optional title | `panel`, hairline, `CONTAINER`, padding 16 |
@@ -720,8 +725,8 @@ shortcut lists.
 
 | Concern | File |
 | --- | --- |
-| Theme values and contrast test | `apps/core/src/appearance.rs` |
-| Custom theme derivation, OKLCH and contrast math | `apps/core/src/appearance/custom.rs`, `vendor/nsh-ui/crates/color/src/lib.rs` |
+| Theme values and contrast test | `vendor/nsh-ui/crates/palette/src/operator.rs`, `apps/core/src/appearance.rs` |
+| Custom theme derivation, OKLCH and contrast math | `vendor/nsh-ui/crates/palette/src/operator/custom.rs`, `vendor/nsh-ui/crates/color/src/lib.rs` |
 | Window material (system backdrop) | `src/material.rs` |
 | Semantic palette and washes | `src/ui/tokens.rs` |
 | Radii, type, sizes, layout widths | `src/ui/scale.rs` |

@@ -6,7 +6,7 @@
 //! dropped one by one.
 use crate::{
     Model,
-    appearance::{ColorMode, CustomTheme, Material, ThemeId},
+    appearance::{ColorMode, CustomTheme, Material, ThemeId, VisualStyle},
     i18n::Locale,
     keys::Keymap,
 };
@@ -41,6 +41,8 @@ pub struct Settings {
 pub struct Appearance {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -86,6 +88,7 @@ impl Settings {
             format: Self::FORMAT,
             appearance: Appearance {
                 theme: Some(m.theme.id().into()),
+                style: Some(m.visual_style.id().into()),
                 mode: Some(m.color_mode.id().into()),
                 high_contrast: Some(m.high_contrast),
                 language: Some(
@@ -123,6 +126,9 @@ impl Settings {
             return;
         }
         let a = &self.appearance;
+        if let Some(style) = a.style.as_deref().and_then(VisualStyle::from_id) {
+            m.visual_style = style;
+        }
         if !explicit.theme
             && let Some(theme) = a.theme.as_deref().and_then(ThemeId::from_id)
         {
@@ -176,6 +182,7 @@ mod tests {
     fn a_model_round_trips_and_explicit_arguments_win() {
         let mut m = Model::loading();
         m.theme = ThemeId::Ledger;
+        m.visual_style = VisualStyle::from_id("minimal").unwrap();
         m.color_mode = ColorMode::Light;
         m.high_contrast = true;
         m.locale = Locale::ZhCn;
@@ -197,6 +204,7 @@ mod tests {
         let mut fresh = Model::loading();
         saved.apply(&mut fresh, Explicit::default());
         assert_eq!(fresh.theme, ThemeId::Ledger);
+        assert_eq!(fresh.visual_style.id(), "minimal");
         assert_eq!(fresh.color_mode, ColorMode::Light);
         assert!(fresh.high_contrast);
         assert_eq!(fresh.locale, Locale::ZhCn);

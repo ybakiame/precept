@@ -27,8 +27,10 @@ with a small, explicit set of writes, not a web dashboard.
 - Surfaces step by role (floor, sidebar, panel, raised, inset); hairlines separate
   regions, and strong boundaries are reserved for controls the operator types into
   and for focus. Shadows explain floating layers only.
-- Themes change color only; geometry, typography and data never vary by theme.
-  Graphite (default), Harbor, Ledger, Instrument and a custom theme derived from
+- Visual style controls corner radii independently of color. Default, Lanpath,
+  Midnight and Minimal keep spacing, text sizes, hit targets and data unchanged.
+  Selecting a style preserves the color theme, mode and custom seeds.
+- Graphite (default), Harbor, Ledger, Instrument, Lanpath, Ocean, Teal and a custom theme derived from
   three operator-chosen seed colors each have light, dark and high-contrast modes,
   and every text role meets 4.5:1 on the opaque theme surfaces, whatever the seeds.
 - Switching between Solid, Mica, Mica Alt and Acrylic takes effect immediately on

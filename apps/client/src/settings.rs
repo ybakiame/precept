@@ -170,6 +170,7 @@ mod tests {
             format: Settings::FORMAT,
             appearance: Appearance {
                 theme: Some("ledger".into()),
+                style: Some("midnight".into()),
                 mode: Some("light".into()),
                 high_contrast: Some(false),
                 language: Some("zh-CN".into()),

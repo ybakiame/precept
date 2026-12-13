@@ -416,7 +416,7 @@ pub(super) fn record_line(
                 on_open()
             }
         })
-        .rounded(px(ui::scale::radius::SMALL))
+        .rounded(ui::scale::radius::small)
         .focus_visible(move |s| {
             s.ring(px(2.0))
                 .ring_color(palette(model).primary.opacity(0.55))
@@ -492,7 +492,7 @@ pub(super) fn batch_bar(model: Signal<Model>) -> impl IntoElement {
         .style_when(move || count() == 0, |s| s.hidden())
         .gap_2()
         .p_3()
-        .rounded(px(ui::scale::radius::CONTAINER))
+        .rounded(ui::scale::radius::container)
         .border_1()
         .border_color(move || palette(model).primary)
         .bg(move || {

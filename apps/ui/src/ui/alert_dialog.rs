@@ -277,7 +277,7 @@ impl IntoElement for AlertDialog {
                     // above and below, and the content scrolls between the
                     // fixed header and actions.
                     .max_h(move || px((window().height.0 - 48.0).max(240.0)))
-                    .rounded(px(scale::radius::OVERLAY))
+                    .rounded(scale::radius::overlay)
                     .border_1()
                     .border_color(move || palette(model).hairline)
                     .bg(move || palette(model).raised)

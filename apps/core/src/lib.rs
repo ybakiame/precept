@@ -498,6 +498,7 @@ pub struct Model {
     /// Why the last applied connection could not be saved for the next launch.
     pub save_failure: Option<&'static str>,
     pub theme: appearance::ThemeId,
+    pub visual_style: appearance::VisualStyle,
     pub color_mode: appearance::ColorMode,
     pub locale: i18n::Locale,
     pub last_duration_ms: Option<u64>,

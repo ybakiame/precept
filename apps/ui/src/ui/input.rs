@@ -203,7 +203,7 @@ impl IntoElement for Input {
         field = if document_title {
             field
                 .px_0()
-                .rounded(px(scale::radius::SMALL))
+                .rounded(scale::radius::small)
                 .bg(move || palette(model).panel.opacity(0.0))
                 .style_when(
                     {
@@ -224,7 +224,7 @@ impl IntoElement for Input {
                 .font_family(super::fonts::UI_MONO)
                 .px_1p5()
                 .border_1()
-                .rounded(px(scale::radius::SMALL))
+                .rounded(scale::radius::small)
                 .bg(move || palette(model).panel.opacity(0.0))
                 .border_color(move || {
                     let p = palette(model);
@@ -252,7 +252,7 @@ impl IntoElement for Input {
             field
                 .px_3()
                 .border_1()
-                .rounded(px(scale::radius::CONTROL))
+                .rounded(scale::radius::control)
                 .bg(move || palette(model).panel)
                 .border_color(move || {
                     let p = palette(model);

@@ -103,7 +103,7 @@ impl IntoElement for GuideStep {
             .gap_3()
             .flex_row()
             .items_start()
-            .rounded(px(scale::radius::CONTROL))
+            .rounded(scale::radius::control)
             .border_1()
             .border_color(move || palette(model).panel.opacity(0.0))
             .bg(move || {

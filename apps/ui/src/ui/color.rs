@@ -9,13 +9,10 @@
 //! and brightness area, OKLCH channel sliders, a CSS color field and preset
 //! swatches in an anchored popover.
 use super::prelude::*;
-use nsh_base::{
-    ColorChannel, ColorFormat, ColorPickerEvent, ColorSpace, OpenChangeReason, PopoverEvent,
-    color_area, color_field, color_picker as base_color_picker, color_slider, color_swatch,
-    popover,
-};
-use nsh_core::{Color, element::StyleRefinement};
+use nsh_base::{ColorPickerEvent, OpenChangeReason, PopoverEvent, popover};
+use nsh_core::Color;
 use precept_ui_core::i18n::Msg;
+use shared_ui::picker::{self, Label};
 use std::rc::Rc;
 use std::str::FromStr;
 
@@ -79,7 +76,7 @@ pub fn seed_tile(
             view()
                 .h(px(scale::control::LG))
                 .w_full()
-                .rounded(px(scale::radius::CONTROL))
+                .rounded(scale::radius::control)
                 .border_1()
                 .border_color(move || palette(model).hairline)
                 .bg(swatch),
@@ -108,50 +105,6 @@ pub fn seed_tile(
 }
 
 /// A picker thumb: a round handle ringed in the raised surface.
-fn thumb(s: StyleRefinement, model: Signal<Model>) -> StyleRefinement {
-    s.size(px(scale::icon::MD))
-        .rounded(px(scale::radius::PILL))
-        .border_2()
-        .border_color(move || palette(model).raised)
-        .ring(px(1.0))
-        .ring_color(move || palette(model).border)
-        .shadow_md()
-}
-
-fn channel(
-    model: Signal<Model>,
-    id: &'static str,
-    label: Msg,
-    channel: ColorChannel,
-) -> impl IntoElement {
-    view()
-        .flex_row()
-        .items_center()
-        .gap_2()
-        .child(
-            text(move || model.with(|m| m.word(label)))
-                .w_20()
-                .flex_shrink_0()
-                .text_size(scale::text::sized(scale::text::CAPTION))
-                .text_color(move || palette(model).muted),
-        )
-        .child(
-            color_slider()
-                .test_id(id)
-                .color_space(ColorSpace::Oklch)
-                .channel(channel)
-                .accessibility_label(move || Some(model.with(|m| m.word(label)).into()))
-                .flex_1()
-                .h(px(scale::control::SM))
-                .px_2()
-                .justify_center()
-                .fill_thumb(true)
-                .track_style(|s| s.h_2p5().rounded(px(scale::radius::PILL)))
-                .thumb_style(move |s| thumb(s, model))
-                .thumb_class("focus-visible:ring-2"),
-        )
-}
-
 /// The quick colors for a tag, at the generated lightness and chroma.
 pub fn tag_swatches() -> Vec<(Hsla, SharedString)> {
     (0..10)
@@ -171,6 +124,14 @@ pub fn color_picker<T: IntoElement>(
     swatches: impl Fn() -> Vec<(Hsla, SharedString)> + 'static,
     on_edit: impl Fn(ColorEdit<'_>) + 'static,
 ) -> impl IntoElement {
+    let picker_colors = move || {
+        let p = palette(model);
+        picker::Colors {
+            raised: p.raised,
+            muted: p.muted,
+            border: p.border,
+        }
+    };
     let open = signal(false);
     let changed = stored(false);
     let field = element_ref();
@@ -203,12 +164,11 @@ pub fn color_picker<T: IntoElement>(
         .popup_ending_style(|s| s.opacity(0.0).duration(motion::BASE).ease_in())
         .trigger(trigger(open, anchor))
         .child(
-            base_color_picker()
+            picker::picker()
                 .test_id("color-picker")
                 .w(px(scale::layout::COLOR_PICKER))
                 .gap_2()
                 .value(move || data_color(&value()).map(|c| c.light))
-                .format(ColorFormat::Oklch)
                 .on_change(move |e: &ColorPickerEvent| {
                     if let ColorPickerEvent::Change(color, _) = e
                         && open.get_untracked()
@@ -229,50 +189,31 @@ pub fn color_picker<T: IntoElement>(
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(move || palette(model).text),
                 )
-                .child(
-                    color_area()
-                        .test_id("color-picker-area")
-                        .accessibility_label(move || {
-                            Some(model.with(|m| m.word(Msg::ColorArea)).into())
-                        })
-                        .w_full()
-                        .h_32()
-                        .fill_thumb(true)
-                        .panel_style(|s| s.rounded(px(scale::radius::CONTROL)))
-                        .thumb_style(move |s| thumb(s, model))
-                        .thumb_class("focus-visible:ring-2"),
-                )
-                .child(channel(
-                    model,
-                    "color-picker-lightness",
-                    Msg::ColorLightness,
-                    ColorChannel::Lightness,
-                ))
-                .child(channel(
-                    model,
-                    "color-picker-chroma",
-                    Msg::ColorChroma,
-                    ColorChannel::Chroma,
-                ))
-                .child(channel(
-                    model,
-                    "color-picker-hue",
-                    Msg::ColorHue,
-                    ColorChannel::Hue,
+                .child(picker::controls(
+                    move |key| {
+                        model
+                            .with(|m| {
+                                m.word(match key {
+                                    Label::Area => Msg::ColorArea,
+                                    Label::Lightness => Msg::ColorLightness,
+                                    Label::Chroma => Msg::ColorChroma,
+                                    Label::Hue => Msg::ColorHue,
+                                })
+                            })
+                            .into()
+                    },
+                    picker_colors,
+                    scale::radius::control,
+                    scale::text::sized(scale::text::CAPTION),
+                    (80.0, 24.0),
                 ))
                 .child(
-                    color_field()
+                    picker::field(move || model.with(|m| m.word(Msg::ColorValue)).into())
                         .test_id("color-picker-field")
                         .element_ref(&field)
-                        .format(ColorFormat::Oklch)
-                        .accessibility_label(move || {
-                            Some(model.with(|m| m.word(Msg::ColorValue)).into())
-                        })
-                        .w_full()
                         .h(px(scale::control::MD))
                         .px_3()
-                        .border_1()
-                        .rounded(px(scale::radius::CONTROL))
+                        .rounded(scale::radius::control)
                         .bg(move || palette(model).inset)
                         .text_color(move || palette(model).text)
                         .text_size(scale::text::sized(scale::text::BODY))
@@ -290,20 +231,10 @@ pub fn color_picker<T: IntoElement>(
                             .into_iter()
                             .enumerate()
                             .map(|(index, (color, label))| {
-                                color_swatch()
-                                    .test_id(&format!("color-picker-swatch-{index}"))
-                                    .color(color)
-                                    .accessibility_label(Some(label))
-                                    .size(px(scale::control::SM))
-                                    .rounded(px(scale::radius::PILL))
-                                    .border_2()
-                                    .border_color(move || palette(model).raised)
-                                    .selected_style(move |s| s.border_color(palette(model).text))
-                                    .hover(move |s| s.border_color(move || palette(model).border))
-                                    .active(move |s| s.scale(motion::press()))
-                                    .focus_visible(move |s| {
-                                        s.ring(px(2.0)).ring_color(palette(model).primary)
-                                    })
+                                picker::swatch(index, color, label, picker_colors, move || {
+                                    palette(model).primary
+                                })
+                                .active(move |s| s.scale(motion::press()))
                             }),
                     )
                 })),

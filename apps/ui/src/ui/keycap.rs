@@ -36,7 +36,7 @@ pub fn keycaps(model: Signal<Model>, keystroke: &str) -> impl IntoElement {
                 .px_1p5()
                 .py_0p5()
                 .items_center()
-                .rounded(px(scale::radius::SMALL))
+                .rounded(scale::radius::small)
                 .border_1()
                 .border_color(move || palette(model).hairline)
                 .bg(move || palette(model).inset)

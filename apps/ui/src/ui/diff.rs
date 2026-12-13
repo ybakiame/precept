@@ -46,7 +46,7 @@ pub fn text_diff(model: Signal<Model>, old: String, new: String) -> impl IntoEle
     view()
         .w_full()
         .h(px(height))
-        .rounded(px(scale::radius::CONTROL))
+        .rounded(scale::radius::control)
         .border_1()
         .border_color(move || palette(model).hairline)
         .overflow_hidden()

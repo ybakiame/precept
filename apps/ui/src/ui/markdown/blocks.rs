@@ -493,7 +493,7 @@ pub(super) fn slash_menu(
                             .p_1()
                             .gap_0p5()
                             .min_w(px(scale::layout::POPUP))
-                            .rounded(px(scale::radius::CONTAINER))
+                            .rounded(scale::radius::container)
                             .bg(move || palette(model).raised)
                             .border_1()
                             .border_color(move || palette(model).hairline)

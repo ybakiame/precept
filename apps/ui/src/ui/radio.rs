@@ -133,7 +133,7 @@ impl RadioGroup {
         } else {
             row.px_2()
                 .py_1()
-                .rounded(px(scale::radius::CONTROL))
+                .rounded(scale::radius::control)
                 .border_2()
                 .border_color(move || palette(model).panel.opacity(0.0))
                 .focus(move |s| s.border_color(move || palette(model).primary))
@@ -218,7 +218,7 @@ impl IntoElement for RadioGroup {
         if self.listed {
             group
                 .overflow_hidden()
-                .rounded(px(scale::radius::CONTAINER))
+                .rounded(scale::radius::container)
                 .border_1()
                 .border_color(move || palette(model).hairline)
                 .bg(move || super::tokens::canvas_panel(model))

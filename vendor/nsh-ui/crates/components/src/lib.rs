@@ -90,3 +90,4 @@ pub struct SliderStyle<C, D> {
     pub thickness: f32,
     pub duration: D,
 }
+pub mod picker;

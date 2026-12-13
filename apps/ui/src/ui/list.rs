@@ -787,9 +787,9 @@ impl IntoElement for Chip {
         if let Some(expanded) = self.expanded {
             btn = btn.expanded(move || expanded());
         }
-        let radius = match variant {
-            ChipVariant::Filter => scale::radius::PILL,
-            ChipVariant::Add => scale::radius::CONTROL,
+        let radius = move || match variant {
+            ChipVariant::Filter => px(scale::radius::PILL).into(),
+            ChipVariant::Add => scale::radius::control(),
         };
         let mut content = view()
             .flex_row()
@@ -807,7 +807,7 @@ impl IntoElement for Chip {
             .accessibility_label(move || Some(spoken()))
             .selected(move || sel_a11y())
             .border_1()
-            .rounded(px(radius))
+            .rounded(radius)
             .px_2p5()
             .py_0p5()
             .min_h(px(26.0))

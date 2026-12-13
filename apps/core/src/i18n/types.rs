@@ -277,6 +277,7 @@ msg_keys! {
     WslDistributionNotFound, WslUserUnavailable, WslLaunchFailed, WslHelperMissing,
     WslHelperRefused, WslHelperIncompatible, WslBridgeTimeout, WslBridgeDisconnected,
     WslDaemonUnreachable, WslRuntimeRefused, WslQueryTimedOut, ReviewErrorUnavailableWsl,
+    ThemeLanpath, ThemeOcean, ThemeTeal, VisualStyle, StyleDefault, StyleLanpath, StyleMidnight, StyleMinimal,
     ThemeGraphite, ThemeHarbor, ThemeLedger, ThemeInstrument,
     CustomTheme, CustomThemeHelp, SeedAccent, SeedBackground, SeedText, SeedShownAs, CustomReadability, CustomStartFrom, CustomStartFromTheme, CustomReset,
     ColorArea, ColorLightness, ColorChroma, ColorHue, ColorValue,

@@ -7,7 +7,7 @@ mod daemon;
 mod material;
 pub(crate) use daemon::{set_agent_maintain_project, watch};
 use precept_ui_core::{
-    appearance::{ColorMode, ThemeId},
+    appearance::{ColorMode, ThemeId, VisualStyle},
     i18n::{Locale, Msg},
 };
 use tokens::palette;
@@ -28,6 +28,9 @@ fn theme_name(theme: ThemeId) -> Msg {
         ThemeId::Harbor => Msg::ThemeHarbor,
         ThemeId::Ledger => Msg::ThemeLedger,
         ThemeId::Instrument => Msg::ThemeInstrument,
+        ThemeId::Lanpath => Msg::ThemeLanpath,
+        ThemeId::Ocean => Msg::ThemeOcean,
+        ThemeId::Teal => Msg::ThemeTeal,
         ThemeId::Custom => Msg::CustomTheme,
     }
 }
@@ -95,12 +98,56 @@ fn theme_choice(model: Signal<Model>, theme: ThemeId) -> impl IntoElement {
     });
     let name = model.with_untracked(|m| m.word(theme_name(theme)));
     ui::choice_card(
+        match theme {
+            ThemeId::Graphite => "settings.theme.graphite",
+            ThemeId::Harbor => "settings.theme.harbor",
+            ThemeId::Ledger => "settings.theme.ledger",
+            ThemeId::Instrument => "settings.theme.instrument",
+            ThemeId::Lanpath => "settings.theme.lanpath",
+            ThemeId::Ocean => "settings.theme.ocean",
+            ThemeId::Teal => "settings.theme.teal",
+            ThemeId::Custom => "settings.theme.custom",
+        },
         model,
         name,
         preview,
         move || model.get().theme == theme,
         move || model.update(|m| m.theme = theme),
     )
+}
+
+fn style_choice(model: Signal<Model>) -> impl IntoElement {
+    let tabs = VisualStyle::ALL
+        .into_iter()
+        .zip([
+            ("settings.style.default", Msg::StyleDefault),
+            ("settings.style.lanpath", Msg::StyleLanpath),
+            ("settings.style.midnight", Msg::StyleMidnight),
+            ("settings.style.minimal", Msg::StyleMinimal),
+        ])
+        .fold(
+            tabs(model).spoken(word(model, Msg::VisualStyle)),
+            |list, (style, (id, label))| {
+                list.add_fn_id(
+                    id,
+                    word(model, label),
+                    move || model.with(|m| m.visual_style == style),
+                    move || model.update(|m| m.visual_style = style),
+                )
+            },
+        );
+    view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .child(
+            text(word(model, Msg::VisualStyle))
+                .text_color(move || palette(model).text)
+                .text_size(scale::text::sized(scale::text::BODY)),
+        )
+        .child(tabs)
 }
 
 pub(crate) fn appearance(model: Signal<Model>) -> impl IntoElement {
@@ -156,6 +203,7 @@ pub(crate) fn appearance(model: Signal<Model>) -> impl IntoElement {
         .child(
             surface(model)
                 .title_fn(word(model, Msg::ThemeCollection))
+                .child(style_choice(model))
                 .child(note(model, Msg::ThemeHelp))
                 .child(
                     view().flex_row().flex_wrap().gap_2().children(

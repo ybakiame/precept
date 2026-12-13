@@ -5,19 +5,22 @@
 //! Tailwind scale (`.gap_2()`, `.p_3()`); these tokens cover the values that
 //! scale has no step for (radii, type sizes, control heights).
 
-/// Corner radii. Controls use [`CONTROL`]; the containers that hold them use
-/// [`CONTAINER`]; small parts (badges, dots) use [`SMALL`]; intentional pills
-/// and circles use [`PILL`]. Nested surfaces stay concentric: a control inside
-/// a container reads as `CONTAINER - gap`.
+/// Live shape tokens. The style changes corners independently of the palette.
 pub mod radius {
-    /// Buttons, inputs, tabs, rows.
-    pub const CONTROL: f32 = 6.0;
-    /// Cards, lists, popovers, menus, theme cards.
-    pub const CONTAINER: f32 = 10.0;
-    /// Dialogs, toasts, sheets: the floating layers.
-    pub const OVERLAY: f32 = 12.0;
-    /// Badges, count pills, small buttons, the tab indicator inset.
-    pub const SMALL: f32 = 4.0;
+    use nsh_core::prelude::*;
+    use precept_ui_core::appearance::VisualStyle;
+    pub fn control() -> Length {
+        px(global::<VisualStyle>().get().radii().control).into()
+    }
+    pub fn small() -> Length {
+        px(global::<VisualStyle>().get().radii().small).into()
+    }
+    pub fn container() -> Length {
+        px(global::<VisualStyle>().get().radii().container).into()
+    }
+    pub fn overlay() -> Length {
+        px(global::<VisualStyle>().get().radii().overlay).into()
+    }
     /// Intentional circles and pills only.
     pub const PILL: f32 = 999.0;
 }

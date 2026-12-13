@@ -355,12 +355,20 @@ impl IntoElement for Button {
         let leading = self.leading;
         let tooltip = self.tooltip;
         let (text_size, icon_size, radius) = match size {
-            ButtonSize::Small => (scale::text::CAPTION, scale::icon::SM, scale::radius::SMALL),
-            ButtonSize::Medium => (scale::text::BODY, scale::icon::MD, scale::radius::CONTROL),
+            ButtonSize::Small => (
+                scale::text::CAPTION,
+                scale::icon::SM,
+                scale::radius::small as fn() -> Length,
+            ),
+            ButtonSize::Medium => (
+                scale::text::BODY,
+                scale::icon::MD,
+                scale::radius::control as fn() -> Length,
+            ),
             ButtonSize::Large => (
                 scale::text::SUBTITLE,
                 scale::icon::MD,
-                scale::radius::CONTROL,
+                scale::radius::control as fn() -> Length,
             ),
         };
         #[cfg(target_os = "windows")]
@@ -436,7 +444,7 @@ impl IntoElement for Button {
             .disabled(move || disabled() || loading_disabled())
             .disabled_style(|s| s.opacity(0.45))
             .border_1()
-            .rounded(px(radius))
+            .rounded(radius)
             .text_size(scale::text::sized(text_size))
             .selected(move || selected_a11y())
             .bg(move || {

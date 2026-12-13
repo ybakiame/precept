@@ -62,6 +62,7 @@ impl Model {
             shortcut_recording: None,
             save_failure: None,
             theme: Default::default(),
+            visual_style: Default::default(),
             color_mode: appearance::ColorMode::System,
             locale: Default::default(),
             last_duration_ms: None,

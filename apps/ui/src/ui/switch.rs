@@ -148,7 +148,7 @@ pub fn labeled_switch(
             s.ring(px(2.0))
                 .ring_color(palette(model).primary.opacity(0.55))
         })
-        .rounded(px(scale::radius::CONTROL))
+        .rounded(scale::radius::control)
         .disabled_style(|s| s.opacity(0.45))
         .child(
             text(move || label())
@@ -236,7 +236,7 @@ impl IntoElement for QuickTile {
             .min_w(px(TILE_MIN))
             .p_3()
             .gap_0p5()
-            .rounded(px(scale::radius::CONTAINER))
+            .rounded(scale::radius::container)
             .border_1()
             .border_color(move || {
                 let p = palette(model);

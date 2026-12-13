@@ -26,7 +26,7 @@ pub fn tag(model: Signal<Model>, name: &str) -> AnyElement {
         .gap_1()
         .px_1p5()
         .py_0p5()
-        .rounded(px(scale::radius::SMALL))
+        .rounded(scale::radius::small)
         .border_1()
         .bg(move || mix(palette(model).inset, super::tag_color(model, &tint), 0.16))
         .border_color(move || {

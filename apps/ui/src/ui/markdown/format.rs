@@ -34,7 +34,7 @@ pub(super) fn format_bar(
         .items_center()
         .gap_1()
         .p_1()
-        .rounded(px(scale::radius::CONTAINER))
+        .rounded(scale::radius::container)
         .border_1()
         .border_color(move || palette(model).hairline)
         .bg(move || palette(model).raised)

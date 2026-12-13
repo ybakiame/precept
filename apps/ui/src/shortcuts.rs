@@ -261,7 +261,7 @@ fn recorder(
         .gap_2()
         .px_2()
         .py_0p5()
-        .rounded(px(scale::radius::SMALL))
+        .rounded(scale::radius::small)
         .border_1()
         .border_color(move || palette(model).primary)
         .bg(move || palette(model).primary.opacity(ui::tokens::tint::REST))

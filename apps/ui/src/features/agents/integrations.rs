@@ -520,7 +520,7 @@ pub(crate) fn pointer_dialog(model: Signal<Model>) -> impl IntoElement {
                     |s| s.hidden(),
                 )
                 .p_3()
-                .rounded(px(scale::radius::CONTROL))
+                .rounded(scale::radius::control)
                 .border_1()
                 .border_color(move || palette(model).hairline)
                 .bg(move || palette(model).background)
@@ -585,7 +585,7 @@ pub(crate) fn exclude_dialog(model: Signal<Model>) -> impl IntoElement {
             view()
                 .style_when(removing, |s| s.hidden())
                 .p_3()
-                .rounded(px(scale::radius::CONTROL))
+                .rounded(scale::radius::control)
                 .border_1()
                 .border_color(move || palette(model).hairline)
                 .bg(move || palette(model).background)

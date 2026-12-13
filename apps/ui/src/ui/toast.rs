@@ -131,7 +131,7 @@ pub fn toaster(model: Signal<Model>) -> impl IntoElement {
                     .ps_3()
                     .pe_2()
                     .py_3()
-                    .rounded(px(scale::radius::OVERLAY))
+                    .rounded(scale::radius::overlay)
                     .border_1()
                     .border_color(move || palette(model).hairline)
                     .bg(move || palette(model).raised)

@@ -340,20 +340,14 @@ pub(super) fn edit_markdown(
                 .pointer_events(PointerEvents::BoxNone)
                 .children(rows.get().into_iter().filter_map(|(pos, kind, top)| {
                     let index = blocks(state.doc()).position(|(start, _)| start == pos)?;
-                    Some(
-                        view()
-                            .absolute()
-                            .left(px(scale::radius::SMALL))
-                            .top(top)
-                            .child(block_handle(
-                                model,
-                                &draw,
-                                index,
-                                state.doc().child_count(),
-                                &kind,
-                                menu_open,
-                            )),
-                    )
+                    Some(view().absolute().left(px(4.0)).top(top).child(block_handle(
+                        model,
+                        &draw,
+                        index,
+                        state.doc().child_count(),
+                        &kind,
+                        menu_open,
+                    )))
                 }))
         })
     };
@@ -412,7 +406,7 @@ pub(super) fn edit_markdown(
             .flex_1()
             .min_h(px(scale::layout::DOCUMENT_BODY_MIN))
             .overflow_hidden()
-            .rounded(px(scale::radius::CONTROL))
+            .rounded(scale::radius::control)
             .focus_within(move |s| {
                 s.ring(px(2.0))
                     .ring_color(palette(model).primary.opacity(0.25))
@@ -422,7 +416,7 @@ pub(super) fn edit_markdown(
     } else {
         view()
             .w_full()
-            .rounded(px(scale::radius::CONTROL))
+            .rounded(scale::radius::control)
             .border_1()
             .border_color(move || palette(model).border)
             .bg(move || palette(model).panel)

@@ -2578,11 +2578,11 @@ dependencies = [
 
 [[package]]
 name = "nsh-ui-color"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "nsh-ui-components"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "nsh-base",
  "nsh-core",
@@ -2590,8 +2590,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nsh-ui-palette"
+version = "0.4.0"
+dependencies = [
+ "nsh-ui-color",
+]
+
+[[package]]
 name = "nsh-ui-theme"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "nsh-core",
 ]
@@ -3132,7 +3139,7 @@ dependencies = [
 name = "precept-ui-core"
 version = "0.8.0"
 dependencies = [
- "nsh-ui-color",
+ "nsh-ui-palette",
  "precept-core",
  "serde",
  "serde_json",

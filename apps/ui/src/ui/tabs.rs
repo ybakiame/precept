@@ -167,7 +167,7 @@ impl Tabs {
                     .text_size(scale::text::sized(scale::text::BODY))
             },
         )
-        .rounded(px(scale::radius::SMALL))
+        .rounded(scale::radius::small)
         .duration(motion::ms(motion::INSTANT))
         .style_when(move || weight_sel(), |s| s.font_weight(FontWeight::MEDIUM))
         .focus_visible(move |s| s.ring(px(2.0)).ring_color(move || palette(model).primary));
@@ -217,7 +217,7 @@ impl IntoElement for Tabs {
             .self_start()
             .gap_0p5()
             .p_0p5()
-            .rounded(px(scale::radius::CONTROL))
+            .rounded(scale::radius::control)
             .border_1()
             .border_color(move || palette(model).hairline)
             .bg(move || palette(model).inset)
@@ -228,7 +228,7 @@ impl IntoElement for Tabs {
             .indicator_style(move |s| {
                 s.top_0p5()
                     .bottom_0p5()
-                    .rounded(px(scale::radius::SMALL))
+                    .rounded(scale::radius::small)
                     .bg(move || palette(model).panel)
                     .shadow_xs()
             })

@@ -65,7 +65,7 @@ fn preview(model: Signal<Model>) -> impl IntoElement {
                             .text_size(scale::text::sized(scale::text::CAPTION))
                             .selectable(true)
                             .p_3()
-                            .rounded(px(scale::radius::CONTROL))
+                            .rounded(scale::radius::control)
                             .border_1()
                             .border_color(move || palette(model).hairline)
                             .bg(move || palette(model).inset),

@@ -264,7 +264,7 @@ fn rule_row(
                         .min_w_0()
                         .role(AccessibilityRole::Button)
                         .label(spoken_details)
-                        .rounded(px(scale::radius::SMALL))
+                        .rounded(scale::radius::small)
                         .focus_visible(move |s| {
                             s.ring(px(2.0))
                                 .ring_color(palette(model).primary.opacity(0.55))

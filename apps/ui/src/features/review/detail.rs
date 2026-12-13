@@ -231,7 +231,7 @@ pub(super) fn detail_tab(model: Signal<Model>) -> AnyElement {
         let mut meta = view()
             .gap_1()
             .p_3()
-            .rounded(px(ui::scale::radius::CONTAINER))
+            .rounded(ui::scale::radius::container)
             .bg(move || palette(model).inset)
             .child(sheet_label(model, m.word(Msg::AgentConfirmedMetaTitle)))
             .child(caption(
@@ -623,7 +623,7 @@ pub(crate) fn export_dialog(model: Signal<Model>) -> impl IntoElement {
                 scroll()
                     .max_h(px(360.0))
                     .w_full()
-                    .rounded(px(ui::scale::radius::CONTROL))
+                    .rounded(ui::scale::radius::control)
                     .bg(move || palette(model).inset)
                     .child(
                         text(p.text)

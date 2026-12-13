@@ -672,7 +672,7 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
                                     .replace("{reason}", &dispute.reason);
                                 view()
                                     .p_2p5()
-                                    .rounded(px(scale::radius::CONTROL))
+                                    .rounded(scale::radius::control)
                                     .bg(move || palette(model).warning.opacity(0.08))
                                     .border_1()
                                     .border_color(move || palette(model).warning.opacity(0.30))

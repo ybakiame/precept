@@ -499,7 +499,7 @@ pub(super) fn delivered_switch(model: Signal<Model>) -> impl IntoElement {
         .items_center()
         .gap_3()
         .p_3()
-        .rounded(px(ui::scale::radius::CONTAINER))
+        .rounded(ui::scale::radius::container)
         .bg(move || palette(model).inset)
         .style_when(
             move || record().is_none_or(|r| r.status != "confirmed"),

@@ -177,7 +177,7 @@ pub(crate) fn rule_document_header(
                     .test_id("rule-document.destination.locked")
                     .px_2p5()
                     .py_0p5()
-                    .rounded(px(scale::radius::SMALL))
+                    .rounded(scale::radius::small)
                     .bg(move || palette(model).inset)
                     .child(
                         text(move || {
@@ -412,7 +412,7 @@ fn applies_row_value(
             return view()
                 .px_2()
                 .py_0p5()
-                .rounded(px(scale::radius::SMALL))
+                .rounded(scale::radius::small)
                 .bg(move || palette(model).inset)
                 .child(
                     text(word(model, Msg::RuleDocumentAllAgents))
@@ -434,7 +434,7 @@ fn applies_row_value(
                 .pl_2()
                 .pr_0p5()
                 .py_0p5()
-                .rounded(px(scale::radius::SMALL))
+                .rounded(scale::radius::small)
                 .bg(move || palette(model).inset);
             if entry_kind != AppliesKind::Path {
                 pill = pill.child(

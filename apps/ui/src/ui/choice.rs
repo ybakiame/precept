@@ -17,7 +17,7 @@ pub(super) fn choice_button(
         base_button()
             .p_1p5()
             .gap_1p5()
-            .rounded(px(scale::radius::CONTAINER))
+            .rounded(scale::radius::container)
             .border_1()
             .bg(move || canvas_panel(model))
             .border_color(move || {
@@ -35,6 +35,7 @@ pub(super) fn choice_button(
 
 /// A card that chooses `label`; `preview` is drawn as given (data colors).
 pub fn choice_card(
+    id: &'static str,
     model: Signal<Model>,
     label: impl Into<SharedString>,
     preview: impl IntoElement,
@@ -47,6 +48,7 @@ pub fn choice_card(
     let spoken = label.clone();
     let checked = computed(move || check());
     let card = choice_button(model, move || edge())
+        .test_id(id)
         .accessibility_label(move || Some(spoken.clone()))
         .selected(move || a11y())
         .on_press(on_press)
@@ -54,7 +56,7 @@ pub fn choice_card(
     card.child(
         view()
             .w_full()
-            .rounded(px(scale::radius::CONTROL))
+            .rounded(scale::radius::control)
             .overflow_hidden()
             .child(preview),
     )

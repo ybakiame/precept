@@ -61,7 +61,7 @@ impl IntoElement for Badge {
         let (bg, fg) = colors(model, variant);
         view()
             .flex_shrink_0()
-            .rounded(px(scale::radius::SMALL))
+            .rounded(scale::radius::small)
             .px_2()
             .py_0p5()
             .bg(bg)

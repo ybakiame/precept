@@ -182,7 +182,7 @@ pub(super) fn popup(model: Signal<Model>) -> impl Fn(StyleRefinement) -> StyleRe
         s.min_w(px(scale::layout::POPUP))
             .p_1()
             .gap_0p5()
-            .rounded(px(scale::radius::CONTAINER))
+            .rounded(scale::radius::container)
             .border_1()
             .border_color(move || palette(model).hairline)
             .bg(move || palette(model).raised)
@@ -247,7 +247,13 @@ impl IntoElement for Menu {
             .w_full()
             .p_2()
             .min_h(px(scale::control::MD))
-            .rounded(px(if quiet { 8.0 } else { scale::radius::CONTROL }))
+            .rounded(move || {
+                if quiet {
+                    px(8.0).into()
+                } else {
+                    scale::radius::control()
+                }
+            })
             .border_1()
             .border_color(move || {
                 if quiet {
@@ -336,7 +342,7 @@ impl IntoElement for Menu {
                     .px_2()
                     .py_1()
                     .min_h(px(scale::control::MD))
-                    .rounded(px(scale::radius::CONTROL))
+                    .rounded(scale::radius::control)
                     .text_size(scale::text::sized(scale::text::BODY))
                     .text_color(move || {
                         if destructive {

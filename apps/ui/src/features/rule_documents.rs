@@ -339,7 +339,7 @@ fn preview_view(model: Signal<Model>) -> AnyElement {
             scroll()
                 .max_h(px(320.0))
                 .w_full()
-                .rounded(px(scale::radius::CONTROL))
+                .rounded(scale::radius::control)
                 .bg(move || palette(model).inset)
                 .child(
                     text(preview.text)

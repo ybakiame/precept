@@ -83,6 +83,11 @@ struct Resolved(Option<(precept_ui_core::appearance::Colors, Palette)>);
 /// Components rendered without it (headless page tests) resolve per call.
 pub(crate) fn follow_theme(model: Signal<Model>) {
     effect(move || {
+        let style = model.with(|m| m.visual_style);
+        let current = global::<precept_ui_core::appearance::VisualStyle>();
+        if current.get_untracked() != style {
+            current.set(style);
+        }
         let colors = resolve_colors(model);
         let next = Resolved(Some((colors, palette_of(&colors))));
         let resolved = global::<Resolved>();

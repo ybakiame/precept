@@ -81,6 +81,7 @@ fn text_size_scales_every_type_step_at_once() {
 fn CustomThemeSettings() -> impl IntoElement {
     use precept_ui_core::settings::Settings;
     let model = signal(Model::fixture());
+    tokens::follow_theme(model);
     let saved = computed(move || model.with(Settings::of));
     let changes = signal(0);
     let first = stored(true);
@@ -96,6 +97,15 @@ fn CustomThemeSettings() -> impl IntoElement {
             view()
                 .flex_1()
                 .child(text(move || format!("Settings changes: {}", changes.get())))
+                .child(text(move || {
+                    format!(
+                        "Container radius: {}",
+                        global::<precept_ui_core::appearance::VisualStyle>()
+                            .get()
+                            .radii()
+                            .container
+                    )
+                }))
                 .child(text(move || {
                     model.with(|m| format!("Selected theme: {}", m.theme.id()))
                 }))
@@ -113,6 +123,38 @@ fn CustomThemeSettings() -> impl IntoElement {
                         .child(features::settings::appearance(model)),
                 )
         })
+}
+
+#[test]
+fn style_and_color_choices_are_independent() {
+    let mut cfg = EngineConfig::new(Root::of::<CustomThemeSettings>());
+    cfg.viewport = Size::new(px(960.0), px(800.0));
+    let mut app = nsh_testing::Headless::start(cfg).unwrap();
+    app.wait_for("Container radius: 10").unwrap();
+    app.press("id:settings.style.lanpath").unwrap();
+    app.wait_for("Container radius: 16").unwrap();
+    assert!(app.screen().shows("Selected theme: graphite"));
+    app.press("id:settings.theme.ocean").unwrap();
+    app.wait_for("Selected theme: ocean").unwrap();
+    assert!(app.screen().shows("Container radius: 16"));
+    app.press("id:settings.style.minimal").unwrap();
+    app.wait_for("Container radius: 0").unwrap();
+    assert!(app.screen().shows("Selected theme: ocean"));
+    app.set_viewport(Size::new(px(420.0), px(760.0))).unwrap();
+    for id in [
+        "id:settings.style.default",
+        "id:settings.style.minimal",
+        "id:settings.theme.teal",
+        "id:settings.theme.custom",
+    ] {
+        let b = app.screen().layout(id).unwrap().unwrap().bounds;
+        assert!(
+            b.origin.x.0 >= 0.0 && b.origin.x.0 + b.size.width.0 <= 420.5,
+            "{id} {b:?}"
+        );
+    }
+    app.press("id:settings.style.midnight").unwrap();
+    app.wait_for("Container radius: 14").unwrap();
 }
 
 #[test]

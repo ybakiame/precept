@@ -36,7 +36,7 @@ pub fn disclosure(
         .gap_2()
         .px_2()
         .py_1p5()
-        .rounded(px(scale::radius::CONTROL))
+        .rounded(scale::radius::control)
         .transition_colors()
         .duration(motion::ms(motion::FAST))
         .hover(move |s| s.bg(move || mix(palette(model).background, palette(model).text, 0.05)))

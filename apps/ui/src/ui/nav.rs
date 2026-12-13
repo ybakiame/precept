@@ -166,7 +166,7 @@ pub fn step_item(
         .gap_3()
         .flex_row()
         .items_center()
-        .rounded(px(scale::radius::CONTAINER))
+        .rounded(scale::radius::container)
         .border_1()
         .border_color(move || {
             if selected.get() {
@@ -399,7 +399,7 @@ impl<K: Copy + PartialEq + 'static> Slide<K> {
             .w(move || px(w.get()))
             .h(move || px(h.get()))
             .bind_translate_y(&y)
-            .rounded(px(scale::radius::CONTROL))
+            .rounded(scale::radius::control)
             .bg(move || palette(model).inset)
             .style_when(move || !shown.get(), |s| s.hidden())
             .pointer_events(PointerEvents::None)

@@ -46,7 +46,7 @@ fn checkbox_inner(
         .accessibility_label(move || Some(label()))
         .on_change(move |next: &bool| on_change(*next))
         .p_1()
-        .rounded(px(scale::radius::SMALL))
+        .rounded(scale::radius::small)
         .focus(move |s| {
             s.ring(px(2.0))
                 .ring_color(palette(model).primary.opacity(0.55))
@@ -55,7 +55,7 @@ fn checkbox_inner(
         .indicator_style(move |s| {
             let p = palette(model);
             s.size(px(BOX))
-                .rounded(px(scale::radius::SMALL))
+                .rounded(scale::radius::small)
                 .border_1()
                 .border_color(p.border)
                 .bg(p.panel)
