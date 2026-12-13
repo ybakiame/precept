@@ -4,6 +4,7 @@ use super::model::{
     MAX_SUMMARY, NewClaim, NewDecision, Operation, Session, Takeover, Task, TaskConstraint,
     TaskStatus, Update, invalid, required_text, valid_item_id,
 };
+use crate::evidence::nearest_rank;
 use crate::stamp::Stamp;
 use crate::state::StateDir;
 use precept_core::operator::SessionCaps;
@@ -539,14 +540,6 @@ pub struct SessionCoverage {
 pub struct SessionActivityStats {
     pub workloads: Workloads,
     pub coverage: SessionCoverage,
-}
-
-fn nearest_rank(sorted: &[u64], percentile: usize) -> u64 {
-    if sorted.is_empty() {
-        0
-    } else {
-        sorted[(sorted.len() * percentile - 1) / 100]
-    }
 }
 
 pub struct Sessions {

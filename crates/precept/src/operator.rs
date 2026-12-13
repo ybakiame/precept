@@ -314,11 +314,37 @@ fn render_stats(value: &Value) -> String {
         stat_number(coverage, "/total_events"),
     ));
     out.push_str(&format!(
-        "Avoidable calls: {} duplicate context reads, {} update-before-close, {} retries after errors\n",
+        "Starts with context: {} ({} KB including session data)\n",
+        stat_number(value, "/starts_with_context/calls"),
+        delivered_kb(stat_number(value, "/starts_with_context/response_bytes")),
+    ));
+    for method in [
+        "context.get",
+        "session.start",
+        "session.update",
+        "session.close",
+    ] {
+        let group = &value["by_method"][method];
+        if let (Some(p50), Some(p90)) = (
+            group["duration_ms_p50"].as_u64(),
+            group["duration_ms_p90"].as_u64(),
+        ) {
+            out.push_str(&format!("{method} duration (ms): p50 {p50}, p90 {p90}\n"));
+        }
+    }
+    out.push_str(&format!(
+        "Patterns to review: {} possible duplicate context reads, {} update-before-close, {} retries after errors\n",
         stat_number(value, "/avoidable_calls/duplicate_context_reads"),
         stat_number(value, "/avoidable_calls/update_before_close"),
         stat_number(value, "/avoidable_calls/retry_after_error"),
     ));
+    let patterns = &value["avoidable_calls"];
+    if let Some(gap) = patterns["update_close_gap_ms_p50"].as_u64() {
+        let pairs = stat_number(patterns, "/successful_update_close_pairs");
+        out.push_str(&format!(
+            "Update to close: median {gap} ms across {pairs} successful pairs\n"
+        ));
+    }
     let overall_usage = overall_client_usage(value);
     out.push_str(&format!(
         "Overall {}\n\n",
@@ -949,7 +975,9 @@ mod stats_tests {
                 "session_bytes":1200,"memory_bytes":300,"rules_full":4,"rules_omitted":2},
             "coverage":{"total_sessions":3,"sessions_with_client_usage":0,
                 "total_events":3,"events_with_response_bytes":2},
-            "avoidable_calls":{"duplicate_context_reads":2,"update_before_close":1,
+            "starts_with_context":{"calls":1,"response_bytes":1200},
+        "by_method":{"session.start":{"duration_ms_p50":4,"duration_ms_p90":7}},
+        "avoidable_calls":{"update_close_gap_ms_p50":123,"successful_update_close_pairs":2,"duplicate_context_reads":2,"update_before_close":1,
                 "retry_after_error":1},
             "workloads":{
                 "short_single_session":{"tasks":1,"sessions":1,"sessions_with_client_usage":0,
@@ -972,7 +1000,10 @@ mod stats_tests {
         assert!(
             output.contains("Coverage: usage reported: 0/3 sessions, bytes recorded: 2/3 events")
         );
-        assert!(output.contains("2 duplicate context reads"));
+        assert!(output.contains("median 123 ms across 2 successful pairs"));
+        assert!(output.contains("Starts with context: 1"));
+        assert!(output.contains("session.start duration (ms): p50 4, p90 7"));
+        assert!(output.contains("2 possible duplicate context reads"));
         assert_eq!(output.matches("client usage: unknown (0/").count(), 3);
         assert!(output.contains("client usage: unknown (0/3 sessions reported)"));
         assert!(!output.contains("client usage: 0 input"));

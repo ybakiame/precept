@@ -286,6 +286,7 @@ impl Service {
                     "rules_full": evidence.rules_full,
                     "rules_omitted": evidence.rules_omitted,
                 },
+                "starts_with_context": evidence.starts_with_context,
                 "by_method": evidence.by_method,
                 "by_client": evidence.by_client,
                 "avoidable_calls": evidence.avoidable_calls,

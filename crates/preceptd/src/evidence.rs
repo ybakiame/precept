@@ -126,15 +126,27 @@ pub struct Status {
     pub broken_at: Option<u64>,
 }
 
+pub(crate) fn nearest_rank(sorted: &[u64], percentile: usize) -> u64 {
+    if sorted.is_empty() {
+        0
+    } else {
+        sorted[(sorted.len() * percentile - 1) / 100]
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct CallStats {
+    pub duration_ms_p50: u64,
+    pub duration_ms_p90: u64,
+    #[serde(skip)]
+    durations: Vec<u64>,
     pub calls: u64,
     pub errors: u64,
     pub response_bytes: u64,
     pub request_bytes: u64,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct TaskActivity {
     pub calls: u64,
     pub response_bytes: u64,
@@ -144,6 +156,8 @@ pub struct TaskActivity {
 pub struct AvoidableCalls {
     pub duplicate_context_reads: u64,
     pub update_before_close: u64,
+    pub successful_update_close_pairs: usize,
+    pub update_close_gap_ms_p50: Option<u64>,
     pub retry_after_error: u64,
 }
 
@@ -174,6 +188,7 @@ pub struct Stats {
     pub rules_omitted: u64,
     pub events_with_response_bytes: u64,
     pub events_with_request_bytes: u64,
+    pub starts_with_context: TaskActivity,
     pub by_method: BTreeMap<String, CallStats>,
     pub by_client: BTreeMap<String, CallStats>,
     pub activity_by_task: BTreeMap<String, TaskActivity>,
@@ -373,7 +388,8 @@ impl Evidence {
             let mut actors: BTreeMap<(Option<String>, Option<String>), ActorState> =
                 BTreeMap::new();
             let mut previous_by_client: BTreeMap<Option<String>, PreviousCall> = BTreeMap::new();
-            let mut previous_by_session: BTreeMap<String, Option<String>> = BTreeMap::new();
+            let mut previous_by_session = BTreeMap::new();
+            let mut gaps = Vec::new();
             for line in &chain.lines {
                 let body = &line.body;
                 if body.at_ms < since_ms {
@@ -400,6 +416,11 @@ impl Evidence {
                     .rules_omitted
                     .saturating_add(u64::from(body.rules_omitted.unwrap_or(0)));
                 let method = body.method.as_deref().unwrap_or("unknown");
+                if method == "session.start" && body.outcome == "ok" && body.rules_full.is_some() {
+                    out.starts_with_context.calls += 1;
+                    out.starts_with_context.response_bytes =
+                        out.starts_with_context.response_bytes.saturating_add(bytes);
+                }
                 if method.starts_with("context.") {
                     out.context_bytes = out.context_bytes.saturating_add(bytes);
                 } else if method.starts_with("session.") {
@@ -418,6 +439,7 @@ impl Evidence {
                     }
                     .entry(key.to_owned())
                     .or_default();
+                    entry.durations.push(body.duration_ms);
                     entry.calls = entry.calls.saturating_add(1);
                     entry.errors = entry.errors.saturating_add(u64::from(failed));
                     entry.response_bytes = entry.response_bytes.saturating_add(bytes);
@@ -481,12 +503,19 @@ impl Evidence {
                         .saturating_add(1);
                 }
                 if let Some(session) = &body.session {
-                    let previous = previous_by_session.insert(session.clone(), body.method.clone());
+                    let previous = previous_by_session.insert(session, body);
                     if method == "session.close"
-                        && previous.flatten().as_deref() == Some("session.update")
+                        && let Some(update) = previous
+                        && update.method.as_deref() == Some("session.update")
                     {
                         out.avoidable_calls.update_before_close =
                             out.avoidable_calls.update_before_close.saturating_add(1);
+                        if update.outcome == "ok"
+                            && body.outcome == "ok"
+                            && let Some(gap) = body.at_ms.checked_sub(update.at_ms)
+                        {
+                            gaps.push(gap);
+                        }
                     }
                 }
 
@@ -502,6 +531,17 @@ impl Evidence {
                     activity.calls = activity.calls.saturating_add(1);
                     activity.response_bytes = activity.response_bytes.saturating_add(bytes);
                 }
+            }
+            if !gaps.is_empty() {
+                gaps.sort_unstable();
+                out.avoidable_calls.successful_update_close_pairs = gaps.len();
+                out.avoidable_calls.update_close_gap_ms_p50 = Some(nearest_rank(&gaps, 50));
+            }
+            for group in out.by_method.values_mut().chain(out.by_client.values_mut()) {
+                let mut durations = std::mem::take(&mut group.durations);
+                durations.sort_unstable();
+                group.duration_ms_p50 = nearest_rank(&durations, 50);
+                group.duration_ms_p90 = nearest_rank(&durations, 90);
             }
             Ok(out)
         })
@@ -685,6 +725,38 @@ mod tests {
     }
 
     #[test]
+    fn update_close_gaps_follow_sessions_and_ignore_errors_and_clock_reversal() {
+        let temp = precept_test_support::tempdir().unwrap();
+        let state = StateDir::open(&temp.path().join("state")).unwrap();
+        let ev = Evidence::new();
+        for (id, method, time, outcome) in [
+            ("a", "session.update", 100, "ok"),
+            ("b", "session.update", 110, "ok"),
+            ("c", "session.update", 120, "ok"),
+            ("b", "session.close", 125, "InvalidWorkState"),
+            ("c", "session.close", 115, "ok"),
+            ("a", "session.close", 400, "ok"),
+        ] {
+            let mut e = entry(Kind::Session, Some(id));
+            e.method = Some(method.into());
+            e.outcome = outcome.into();
+            e.at_ms = time;
+            ev.append(&state, "alpha", e).unwrap();
+        }
+        let counts = ev.stats(&state, "alpha", 0).unwrap().avoidable_calls;
+        assert_eq!(counts.update_before_close, 3);
+        assert_eq!(counts.successful_update_close_pairs, 1);
+        assert_eq!(counts.update_close_gap_ms_p50, Some(300));
+        assert_eq!(
+            ev.stats(&state, "alpha", 101)
+                .unwrap()
+                .avoidable_calls
+                .update_close_gap_ms_p50,
+            None
+        );
+    }
+
+    #[test]
     fn stats_count_avoidable_calls_bidirectional_bytes_and_task_links() {
         let temp = precept_test_support::tempdir().unwrap();
         let state = StateDir::open(&temp.path().join("state")).unwrap();
@@ -701,6 +773,7 @@ mod tests {
             };
             let mut entry = entry(kind, Some(session));
             entry.method = Some(method.into());
+            entry.duration_ms = if outcome == "ok" { 5 } else { 42 };
             entry.outcome = outcome.into();
             entry.response_bytes = Some(20);
             entry.request_bytes = Some(10);
@@ -724,6 +797,9 @@ mod tests {
         assert_eq!(stats.avoidable_calls.duplicate_context_reads, 2);
         assert_eq!(stats.avoidable_calls.update_before_close, 1);
         assert_eq!(stats.avoidable_calls.retry_after_error, 1);
+        assert_eq!(stats.by_method["memory.recall"].duration_ms_p50, 5);
+        assert_eq!(stats.by_method["memory.recall"].duration_ms_p90, 42);
+        assert_eq!(stats.by_client["claude-code 2.1"].duration_ms_p90, 5);
         assert_eq!(stats.response_bytes, 200);
         assert_eq!(stats.request_bytes, 100);
         assert_eq!(stats.events_with_response_bytes, 10);

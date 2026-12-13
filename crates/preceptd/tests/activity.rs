@@ -476,6 +476,19 @@ fn activity_stats_aggregates_real_delivery_workloads_usage_and_cli_json() {
         categorized,
         stats["totals"]["response_bytes"].as_u64().unwrap()
     );
+    assert_eq!(stats["starts_with_context"]["calls"], 1);
+    assert!(
+        stats["starts_with_context"]["response_bytes"]
+            .as_u64()
+            .unwrap()
+            > 0
+    );
+    assert!(stats["by_method"]["session.start"]["duration_ms_p90"].is_u64());
+    assert!(
+        stats["by_method"]["session.start"]
+            .get("durations")
+            .is_none()
+    );
     assert_eq!(stats["by_method"]["session.start"]["calls"], 3);
     assert_eq!(stats["by_method"]["session.close"]["calls"], 3);
     assert_eq!(stats["by_method"]["session.get"]["errors"], 1);

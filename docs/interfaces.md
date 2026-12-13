@@ -1326,7 +1326,8 @@ sessions started in the optional window. It returns `project`, `since_ms`, numer
 `totals` (`calls`, `ok`, `errors`, integer `error_rate_bps`, `request_bytes`,
 `response_bytes`, `context_bytes`, `session_bytes`, `memory_bytes`, `rules_full`,
 `rules_omitted`), `by_method` and `by_client` call/error/request-byte/response-byte
-maps, and `workloads` split into `short_single_session` (an implicit one-session
+maps with nearest-rank `duration_ms_p50` and `duration_ms_p90` over all recorded
+calls in each group (including errors), and `workloads` split into `short_single_session` (an implicit one-session
 Task without a handover or takeover) and `multi_session_relay`. Each workload
 reports tasks, sessions, sessions with client usage, integer `avg_rev_tenths`,
 claims, constraints, evidence calls and response bytes correlated by direct Task
@@ -1335,6 +1336,11 @@ client-reported token/cost usage. `calls_p50`/`calls_p90` and
 `delivered_bytes_p50`/`delivered_bytes_p90` are nearest-rank percentiles of the
 per-Task call and response-byte totals in that bucket (zero for an empty bucket).
 
+`starts_with_context` reports the count (`calls`) and whole response size
+(`response_bytes`) of successful `session.start` calls with recorded rule counts,
+including zero counts. These bytes overlap `session_bytes`. They include session
+data and do not measure model tokens.
+
 `avoidable_calls` counts retained evidence patterns: `duplicate_context_reads`
 for consecutive same-HEAD `context.get` calls by one client/session without an
 intervening session/memory/preference call, plus a `context.get` immediately
@@ -1342,14 +1348,21 @@ followed by a `session.start` that also delivered rules;
 `update_before_close` for a session's `session.update` immediately before its
 `session.close`; and `retry_after_error` for a non-`ok` call immediately followed
 by the same client/session's call with the same method (or kind on older entries
-without methods). `coverage` reports `total_sessions`,
+without methods). These are candidates for review. A shared HEAD or client
+label cannot establish a shared conversation, worktree or identical context.
+For adjacent successful update and close pairs in the same session,
+`successful_update_close_pairs` counts pairs with nondecreasing timestamps and
+`update_close_gap_ms_p50` gives their nearest-rank median elapsed milliseconds
+(null without samples). Other sessions may interleave.
+`coverage` reports `total_sessions`,
 `sessions_with_client_usage`, `sessions_linked_to_task`, `total_events`,
 `events_with_response_bytes` and `events_with_request_bytes`. Missing optional
 telemetry is therefore distinguishable from zero. Model names, usage-provenance
 labels and session content are not included. `precept stats --project NAME
 [--since-hours N] [--json]` calls this method; without `--json` it prints concise
 workload and per-client summaries with request/delivered KB, percentiles,
-avoidable calls and full/omitted rule counts. Its Coverage line names usage and
+patterns to review, full/omitted rule counts, starts with context and duration
+percentiles for context reads and session starts, updates and closes. Its Coverage line names usage and
 byte coverage; overall and per-workload client usage displays `unknown` when no
 sessions reported usage instead of displaying zero tokens.
 
