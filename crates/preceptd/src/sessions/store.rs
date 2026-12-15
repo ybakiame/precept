@@ -1466,6 +1466,7 @@ impl Sessions {
             stamp,
             || attached,
             SessionCaps::default(),
+            &mut Default::default(),
         )
     }
 
@@ -1479,6 +1480,7 @@ impl Sessions {
         stamp: Stamp,
         attached: impl FnOnce() -> Option<Attached>,
         caps: SessionCaps,
+        diagnostics: &mut crate::diagnostics::Diagnostics,
     ) -> Result<(Session, Vec<String>, Vec<String>), Error> {
         let id = update
             .id
@@ -1778,7 +1780,7 @@ impl Sessions {
             if !handover {
                 session.closed_ms = Some(now);
             }
-            session.attached = attached();
+            session.attached = diagnostics.measure(crate::diagnostics::Phase::Attach, attached);
             for item in &mut session.items {
                 if item.state == ItemState::Doing {
                     item.state = ItemState::Todo;
@@ -1828,7 +1830,9 @@ impl Sessions {
                 .constraints
                 .retain(|constraint| active_constraints.contains(constraint.as_str()));
         }
-        Self::save(state, project, all, Some(&out.id), caps.max_sessions)?;
+        diagnostics.measure(crate::diagnostics::Phase::Save, || {
+            Self::save(state, project, all, Some(&out.id), caps.max_sessions)
+        })?;
         Ok((out, changes, warnings))
     }
 

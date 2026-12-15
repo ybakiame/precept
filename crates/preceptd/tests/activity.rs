@@ -451,6 +451,14 @@ fn activity_stats_aggregates_real_delivery_workloads_usage_and_cli_json() {
         .unwrap();
     assert_eq!(stats["project"], "alpha");
     assert!(stats["since_ms"].is_null());
+    let d = &stats["diagnostics"];
+    assert_eq!(d["contexts"], 2);
+    assert_eq!(d["scoped"], 2);
+    assert!(d["preferences_bytes"].as_u64().unwrap() > 0);
+    assert!(d["context_bytes"].as_u64().unwrap() > d["preferences_bytes"].as_u64().unwrap());
+    assert_eq!(d["phases"]["save"]["samples"], 3);
+    assert_eq!(d["phases"]["attach"]["samples"], 3);
+    assert!(!d.to_string().contains("rust"));
     assert_eq!(stats["totals"]["calls"], 9);
     assert_eq!(stats["totals"]["ok"], 8);
     assert_eq!(stats["totals"]["errors"], 1);
@@ -615,5 +623,6 @@ fn activity_stats_aggregates_real_delivery_workloads_usage_and_cli_json() {
     assert_eq!(cli["totals"], stats["totals"]);
     assert_eq!(cli["workloads"], stats["workloads"]);
     assert_eq!(cli["coverage"], stats["coverage"]);
+    assert_eq!(cli["diagnostics"], stats["diagnostics"]);
     assert_eq!(cli["avoidable_calls"], stats["avoidable_calls"]);
 }

@@ -2659,6 +2659,7 @@ fn completed_tasks_compact_into_a_bounded_archive() {
                 stamp(),
                 || None,
                 caps,
+                &mut Default::default(),
             )
             .unwrap();
     }

@@ -15,6 +15,7 @@ use std::{
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 mod activity;
 mod assess;
+mod diagnostics;
 mod evidence;
 mod importer;
 mod integration;
@@ -326,7 +327,7 @@ async fn peer(mut stream: Stream, service: Service, permit: Arc<OwnedSemaphorePe
             } else {
                 None
             };
-        let (result, checkout) = {
+        let (result, checkout, diagnostics) = {
             let service = service.clone();
             let held = permit.clone();
             let auth = authority.clone();
@@ -334,30 +335,27 @@ async fn peer(mut stream: Stream, service: Service, permit: Arc<OwnedSemaphorePe
             // A timed-out blocking job retains its admission slot.
             let job = tokio::task::spawn_blocking(move || {
                 let _held = held;
-                let checkout = match worktree_raw {
-                    None => None,
-                    Some(Value::String(path)) => match auth.access() {
-                        Access::Agent { project } => {
-                            match service
-                                .profiles
-                                .resolve_worktree(&project, std::path::Path::new(&path))
-                            {
-                                Ok(Some(wt)) => Some(wt),
-                                Ok(None) => return (Err(Error::ScopeMismatch), None),
-                                Err(e) => return (Err(e), None),
-                            }
-                        }
-                        _ => return (Err(Error::InvalidRequest), None),
+                let mut diagnostics = diagnostics::Diagnostics::default();
+                let checkout = match (worktree_raw, auth.access()) {
+                    (None, _) => None,
+                    (Some(Value::String(path)), Access::Agent { project }) => match service
+                        .profiles
+                        .resolve_worktree(&project, std::path::Path::new(&path))
+                    {
+                        Ok(Some(wt)) => Some(wt),
+                        Ok(None) => return (Err(Error::ScopeMismatch), None, diagnostics),
+                        Err(e) => return (Err(e), None, diagnostics),
                     },
-                    Some(_) => return (Err(Error::InvalidRequest), None),
+                    _ => return (Err(Error::InvalidRequest), None, diagnostics),
                 };
                 let res = service.query(
                     &auth,
                     request,
                     session_for_query.as_deref(),
                     checkout.as_ref(),
+                    &mut diagnostics,
                 );
-                (res, checkout)
+                (res, checkout, diagnostics)
             });
             let limit = if matches!(
                 method.as_str(),
@@ -369,7 +367,11 @@ async fn peer(mut stream: Stream, service: Service, permit: Arc<OwnedSemaphorePe
             };
             match tokio::time::timeout(limit, job).await {
                 Ok(Ok(pair)) => pair,
-                Ok(Err(_)) => (Err(Error::Unavailable), None),
+                Ok(Err(_)) => (
+                    Err(Error::Unavailable),
+                    None,
+                    diagnostics::Diagnostics::default(),
+                ),
                 Err(_) => (
                     Err(if uncertain_mutation(&method) {
                         Error::OutcomeUnknown
@@ -377,6 +379,7 @@ async fn peer(mut stream: Stream, service: Service, permit: Arc<OwnedSemaphorePe
                         Error::Timeout
                     }),
                     None,
+                    diagnostics::Diagnostics::default(),
                 ),
             }
         };
@@ -488,6 +491,7 @@ async fn peer(mut stream: Stream, service: Service, permit: Arc<OwnedSemaphorePe
                             rules_full,
                             rules_omitted,
                             request_bytes,
+                            diagnostics: diagnostics.finish(&result),
                         },
                     );
                 }

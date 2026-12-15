@@ -387,14 +387,43 @@ pub(crate) fn confined_file(root: &Path, relative: &Path) -> Option<std::fs::Fil
         .ok()
 }
 
-fn fingerprint(root: &Path) -> Option<String> {
-    let timeout = Duration::from_secs(6);
-    let status = git_bytes(
+/// Claim stamps need no branch name or change count. Use the exact v1
+/// status bytes for both cleanliness and the digest, never across requests.
+pub fn claim_state(
+    root: &Path,
+    diagnostics: &mut crate::diagnostics::Diagnostics,
+) -> Option<String> {
+    use crate::diagnostics::Phase;
+    if !root.join(".git").exists() {
+        return None;
+    }
+    let checks = diagnostics.measure(Phase::Safety, || {
+        GitInspector::default().checks(root, None).0
+    });
+    if !checks.top || !checks.safe {
+        return None;
+    }
+    let status = diagnostics.measure(Phase::Status, || fingerprint_status(root))?;
+    if status.is_empty() {
+        return Some("clean".into());
+    }
+    diagnostics
+        .measure(Phase::Fingerprint, || {
+            fingerprint_from_status(root, &status)
+        })
+        .map(|fp| format!("dirty:{fp}"))
+}
+
+fn fingerprint_status(root: &Path) -> Option<Vec<u8>> {
+    git_bytes(
         root,
         &["status", "--porcelain=v1", "-z", "--untracked-files=all"],
         MAX_BYTES,
-        timeout,
-    )?;
+        Duration::from_secs(6),
+    )
+}
+fn fingerprint_from_status(root: &Path, status: &[u8]) -> Option<String> {
+    let timeout = Duration::from_secs(6);
     let diff = git_bytes(
         root,
         &[
@@ -408,7 +437,7 @@ fn fingerprint(root: &Path) -> Option<String> {
         MAX_BYTES - status.len(),
         timeout,
     )?;
-    let mut hash = FingerprintV1::new(&status, &diff)?;
+    let mut hash = FingerprintV1::new(status, &diff)?;
     // Preserve v1's exact NUL-record/prefix parsing (including rename records).
     let mut names: Vec<_> = status
         .split(|b| *b == 0)
@@ -489,7 +518,7 @@ impl WorktreeInspector for GitInspector {
             }
         };
         let worktree_fingerprint = if checks.safe && include_fingerprint && head.is_some() {
-            fingerprint(&p.root)
+            fingerprint_status(&p.root).and_then(|status| fingerprint_from_status(&p.root, &status))
         } else {
             None
         };
@@ -576,6 +605,28 @@ mod tests {
             name: "synthetic".into(),
             root: root.to_owned(),
         }
+    }
+    #[test]
+    fn claim_inspection_uses_one_status_and_only_diffs_dirty_checkouts() {
+        use crate::diagnostics::{Diagnostics, Phase};
+        let dir = repo();
+        let root = dir.path();
+        let mut clean = Diagnostics::default();
+        SPAWNED.with(|n| n.set(0));
+        assert_eq!(claim_state(root, &mut clean).as_deref(), Some("clean"));
+        assert_eq!(SPAWNED.with(|n| n.get()), 3);
+        assert!(!clean.phases.contains_key(&Phase::Fingerprint));
+        for content in ["one", "two"] {
+            fs::write(root.join("untracked.txt"), content).unwrap();
+            let expected = format!("dirty:{}", observed(root).unwrap());
+            SPAWNED.with(|n| n.set(0));
+            let mut dirty = Diagnostics::default();
+            assert_eq!(claim_state(root, &mut dirty), Some(expected));
+            assert_eq!(SPAWNED.with(|n| n.get()), 4);
+            assert_eq!(dirty.phases.len(), 3);
+        }
+        git_test(root, &["config", "filter.example.clean", "unused"]);
+        assert_eq!(claim_state(root, &mut Diagnostics::default()), None);
     }
     fn observed(root: &Path) -> Option<String> {
         GitInspector::default()

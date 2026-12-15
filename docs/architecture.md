@@ -249,8 +249,10 @@ grant authorization. Repository claims outrank personal confirmation. Missing or
 malformed source data refuses or narrows affected output rather than widening it.
 Private resolution explanations are not exposed wholesale to agents.
 
-A work-session claim is stamped with the HEAD, branch and bounded worktree
-fingerprint it ran on and reads as historical once the checkout moves. Missing
+A work-session claim is stamped with the HEAD and bounded worktree
+fingerprint it ran on. A single update or close uses one checkout observation
+for its batch of claims and its reply. Later requests resample the checkout.
+A claim reads as historical once the checkout moves. Missing
 observations remain unknown. Historical claims and source labels do not constitute
 fresh verification or a complete provenance engine.
 

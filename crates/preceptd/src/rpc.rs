@@ -61,6 +61,7 @@ impl Service {
         request: Request,
         session: Option<&str>,
         checkout: Option<&LinkedWorktree>,
+        diagnostics: &mut crate::diagnostics::Diagnostics,
     ) -> precept_ipc::Result<Value> {
         let access = authority.access();
         let params = request.params;
@@ -286,6 +287,7 @@ impl Service {
                     "rules_full": evidence.rules_full,
                     "rules_omitted": evidence.rules_omitted,
                 },
+                "diagnostics": evidence.diagnostics,
                 "starts_with_context": evidence.starts_with_context,
                 "by_method": evidence.by_method,
                 "by_client": evidence.by_client,
@@ -639,7 +641,14 @@ impl Service {
             request.method.as_str(),
             "session.start" | "session.get" | "session.update" | "session.close"
         ) {
-            return sessions::api::handle(self, authority, &request.method, params, checkout);
+            return sessions::api::handle(
+                self,
+                authority,
+                &request.method,
+                params,
+                checkout,
+                diagnostics,
+            );
         }
         // Project memory: agents write and recall their own notes (with the
         // operator's permission for agent writes); the operator reads, edits,
@@ -1220,6 +1229,7 @@ impl Service {
             .resolve()
             .map_err(|_| Error::Unavailable);
         }
+        let agent_context = matches!(&access, Access::Agent { .. });
         let explaining = request.method == "context.explain";
         let (project, include, compact, selector, key, conversation) =
             match (request.method.as_str(), access) {
@@ -1373,6 +1383,9 @@ impl Service {
             .unwrap_or(Value::Array(vec![]));
             // And the project's memory: agents' notes, unreviewed, weighted.
             result["memory"] = self.memory.for_context(self.profiles.state_dir(), &project);
+            if agent_context {
+                diagnostics.context(&result, selector.has_cost_selector());
+            }
         }
         Ok(result)
     }

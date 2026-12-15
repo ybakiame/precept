@@ -58,6 +58,14 @@ impl Stamp {
         project: &str,
         worktree: Option<&LinkedWorktree>,
     ) -> Self {
+        Self::measured(profiles, project, worktree, &mut Default::default())
+    }
+    pub fn measured(
+        profiles: &crate::profiles::Profiles,
+        project: &str,
+        worktree: Option<&LinkedWorktree>,
+        diagnostics: &mut crate::diagnostics::Diagnostics,
+    ) -> Self {
         let mut stamp = Self::now_in(profiles, project, worktree);
         let root = match worktree {
             Some(wt) => Some(wt.root.clone()),
@@ -66,23 +74,7 @@ impl Stamp {
                 .ok()
                 .and_then(|(_, roots)| roots.get(project).cloned()),
         };
-        stamp.worktree = root.and_then(|root| {
-            use precept_core::WorktreeInspector;
-            let tree = crate::worktree::GitInspector::default()
-                .inspect(
-                    &precept_core::Project {
-                        name: project.to_owned(),
-                        root,
-                    },
-                    true,
-                )
-                .ok()?;
-            match (tree.dirty?, tree.worktree_fingerprint) {
-                (false, _) => Some("clean".to_owned()),
-                (true, Some(fp)) => Some(format!("dirty:{fp}")),
-                (true, None) => None,
-            }
-        });
+        stamp.worktree = root.and_then(|root| crate::worktree::claim_state(&root, diagnostics));
         stamp
     }
     /// Whether a claim stamped `self` still describes the checkout stamped

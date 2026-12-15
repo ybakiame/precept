@@ -1337,6 +1337,19 @@ client-reported token/cost usage. `calls_p50`/`calls_p90` and
 `delivered_bytes_p50`/`delivered_bytes_p90` are nearest-rank percentiles of the
 per-Task call and response-byte totals in that bucket (zero for an empty bucket).
 
+Operator `diagnostics` aggregates only instrumented events in the window.
+`contexts` counts successful context reads including nested start contexts.
+`scoped` counts those with a path, language or task-tag selector. The byte
+totals for preferences, built-ins, repository rules, memory and work (tasks,
+session summaries and work hint) measure serialized JSON values inside
+`context_bytes` (the whole context object). These overlap response totals.
+`phases` gives sample counts and cumulative microseconds for checkout safety
+checks, status, dirty fingerprint, session save and close attachment during
+updates and closes. Missing phases have no samples. `work_errors` counts
+InvalidWorkState by fixed field family. Earlier events contribute no samples.
+The CLI prints scoped coverage, section sizes, phase means with sample counts
+and error categories when measured.
+
 `starts_with_context` reports the count (`calls`) and whole response size
 (`response_bytes`) of successful `session.start` calls with recorded rule counts,
 including zero counts. These bytes overlap `session_bytes`. They include session

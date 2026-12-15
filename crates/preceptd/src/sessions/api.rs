@@ -20,6 +20,7 @@ pub fn handle(
     method: &str,
     params: Value,
     checkout: Option<&LinkedWorktree>,
+    diagnostics: &mut crate::diagnostics::Diagnostics,
 ) -> precept_ipc::Result<Value> {
     let Access::Agent { project } = authority.access() else {
         return Err(Error::Unauthorized);
@@ -68,6 +69,7 @@ pub fn handle(
                     },
                     Some(&session.id),
                     checkout,
+                    diagnostics,
                 )?;
             }
             let mut work = session.goal.clone();
@@ -107,7 +109,7 @@ pub fn handle(
                 });
             // A claimed check records the worktree it ran on.
             let stamp = if claims {
-                Stamp::with_worktree_in(&service.profiles, &project, checkout)
+                Stamp::measured(&service.profiles, &project, checkout, diagnostics)
             } else {
                 Stamp::now_in(&service.profiles, &project, checkout)
             };
@@ -135,15 +137,38 @@ pub fn handle(
                     )
                 })
             };
-            let (session, changes, mut warnings) = service
-                .sessions
-                .update_detailed_with_caps(state, &project, update, close, stamp, attached, caps)?;
-            if close {
-                Ok(view_in(service, &project, &session, checkout))
+            let (session, changes, mut warnings) = service.sessions.update_detailed_with_caps(
+                state,
+                &project,
+                update,
+                close,
+                stamp.clone(),
+                attached,
+                caps,
+                diagnostics,
+            )?;
+            // Reuse the batch observation for the reply. A change-only
+            // update still needs a fresh observation for earlier claims.
+            let now = if session.claims.is_empty() {
+                None
+            } else if claims {
+                Some(stamp)
             } else {
-                warnings.extend(update_warnings(
-                    service, &project, &session, checkout, &changes, caps,
-                ));
+                Some(Stamp::measured(
+                    &service.profiles,
+                    &project,
+                    checkout,
+                    diagnostics,
+                ))
+            };
+            if close {
+                let others = service.sessions.list(state, &project).unwrap_or_default();
+                Ok(view_at(&session, now.as_ref(), &others))
+            } else {
+                if let Some(now) = now {
+                    warnings.extend(claim_warnings(&session, &now, &changes));
+                }
+                warnings.extend(cap_warnings_with_caps(&session, caps));
                 let one_line = |line: String| line.split_whitespace().collect::<Vec<_>>().join(" ");
                 Ok(json!({
                     "id": session.id,
@@ -389,26 +414,6 @@ pub(super) fn view_at(
         }
     }
     out
-}
-
-/// Warnings attached to a compact `session.update` answer: one summary for
-/// earlier claims, details only for claims this update touched, and caps that
-/// are close to full.
-fn update_warnings(
-    service: &crate::Service,
-    project: &str,
-    session: &Session,
-    checkout: Option<&LinkedWorktree>,
-    changes: &[String],
-    caps: SessionCaps,
-) -> Vec<String> {
-    let mut warnings = Vec::new();
-    if !session.claims.is_empty() {
-        let now = crate::stamp::Stamp::with_worktree_in(&service.profiles, project, checkout);
-        warnings.extend(claim_warnings(session, &now, changes));
-    }
-    warnings.extend(cap_warnings_with_caps(session, caps));
-    warnings
 }
 
 /// Warnings for session caps that are close; decisions carried from a

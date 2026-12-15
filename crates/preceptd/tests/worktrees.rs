@@ -201,6 +201,28 @@ fn linked_worktree_serves_checkout_state_shares_project_state_and_hooks_work() {
     assert_eq!(fetched_json["claims"][0]["on"]["worktree"], "clean");
     assert_eq!(fetched_json["claims"][0]["currency"], "current");
 
+    // Alternate one shared session between checkouts. Resetting a commit
+    // does not restore currency while the reworked file is still present.
+    let currency = |client: &mut Mcp| {
+        let reply = client.request(
+            "tools/call",
+            json!({"name":"get_work_session","arguments":{"session_id":sid}}),
+        );
+        let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+        serde_json::from_str::<Value>(text.split_once('\n').unwrap().1).unwrap()["claims"][0]["currency"].clone()
+    };
+    assert_eq!(currency(&mut main_mcp), "moved");
+    fs::write(wt_root.join("change.txt"), "first").unwrap();
+    git(&wt_root, &["add", "change.txt"]);
+    git(&wt_root, &["commit", "-qm", "experiment"]);
+    assert_eq!(currency(&mut wt_mcp), "moved");
+    git(&wt_root, &["reset", "--mixed", &wt_head]);
+    fs::write(wt_root.join("change.txt"), "reworked").unwrap();
+    assert_eq!(currency(&mut wt_mcp), "worktree_changed");
+    assert_eq!(currency(&mut main_mcp), "moved");
+    fs::remove_file(wt_root.join("change.txt")).unwrap();
+    assert_eq!(currency(&mut wt_mcp), "current");
+
     // Hooks behave the same way in the worktree:
     // 1) SessionStart briefing includes worktree folder/branch and worktree rule.
     let (ok, out, err) = run_hook(
@@ -408,4 +430,65 @@ fn worktree_security_refuses_forged_mismatched_symlinked_foreign_and_unregistere
         json!({"name":"get_effective_context","arguments":{}}),
     );
     assert_eq!(r["result"]["isError"], true);
+}
+
+/// Reports elapsed time without imposing a machine-dependent timing gate.
+#[test]
+#[ignore = "manual claim latency benchmark on a synthetic repository"]
+fn claim_latency_by_checkout() {
+    let f = Fixture::created();
+    let root = f.temp.path().join("alpha").canonicalize().unwrap();
+    init_repo(&root);
+    for i in 0..1000 {
+        fs::write(root.join(format!("sample-{i}.txt")), "original\n").unwrap();
+    }
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-qm", "sample files"]);
+    let linked = f.temp.path().join("linked");
+    git(
+        &root,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            linked.to_str().unwrap(),
+        ],
+    );
+    f.register(&f.daemon.binding(), "alpha");
+    f.daemon
+        .control("project.propose", json!({"name":"alpha","enabled":true}))
+        .unwrap();
+    let agent = f.daemon.credential("agent-alpha.cap");
+    for (label, dir) in [("main", &root), ("linked", &linked)] {
+        let call = |method: &str, mut params: Value| {
+            if dir == &linked {
+                params["worktree"] = json!(dir);
+            }
+            f.daemon.call(&agent, method, params).unwrap()
+        };
+        let started = call("session.start", json!({"goal":"Measure claim recording"}));
+        let mut rev = started["rev"].clone();
+        for state in ["clean", "dirty"] {
+            if state == "dirty" {
+                fs::write(dir.join("sample-1.txt"), "changed\n").unwrap();
+                fs::write(dir.join("extra.txt"), "untracked\n").unwrap();
+            }
+            let mut samples = Vec::new();
+            for i in 0..7 {
+                let request = json!({"id":started["id"],"expected_rev":rev,
+                    "operations":[{"op":"claim","claim":{"check":format!("check-{state}-{i}"),"status":"PASS"}}]});
+                let then = std::time::Instant::now();
+                let result = call("session.update", request);
+                samples.push(then.elapsed().as_micros());
+                rev = result["rev"].clone();
+            }
+            samples.sort_unstable();
+            println!("{label} {state} median_us={} n=7", samples[3]);
+        }
+        call(
+            "session.close",
+            json!({"id":started["id"],"expected_rev":rev}),
+        );
+    }
 }

@@ -318,6 +318,37 @@ fn render_stats(value: &Value) -> String {
         stat_number(value, "/starts_with_context/calls"),
         delivered_kb(stat_number(value, "/starts_with_context/response_bytes")),
     ));
+    let diagnostics = &value["diagnostics"];
+    if stat_number(diagnostics, "/contexts") > 0 {
+        let kb = |field| delivered_kb(stat_number(diagnostics, field));
+        out.push_str(&format!(
+            "Scoped contexts: {}/{} measured, {} KB total\nContext sections (KB): preferences {}, built-ins {}, repository rules {}, memory {}, work {}\n",
+            stat_number(diagnostics, "/scoped"),
+            stat_number(diagnostics, "/contexts"),
+            kb("/context_bytes"),
+            kb("/preferences_bytes"),
+            kb("/builtin_bytes"),
+            kb("/repository_rules_bytes"),
+            kb("/memory_bytes"),
+            kb("/work_bytes"),
+        ));
+    }
+    if let Some(phases) = diagnostics["phases"].as_object() {
+        for (phase, values) in phases {
+            let samples = stat_number(values, "/samples");
+            if samples > 0 {
+                let mean = stat_number(values, "/total_us") as f64 / samples as f64 / 1000.0;
+                out.push_str(&format!(
+                    "Session {phase}: mean {mean:.2} ms ({samples} samples)\n"
+                ));
+            }
+        }
+    }
+    if let Some(errors) = diagnostics["work_errors"].as_object() {
+        for (category, count) in errors {
+            out.push_str(&format!("InvalidWorkState ({category}): {count}\n"));
+        }
+    }
     for method in [
         "context.get",
         "session.start",
@@ -975,7 +1006,8 @@ mod stats_tests {
                 "session_bytes":1200,"memory_bytes":300,"rules_full":4,"rules_omitted":2},
             "coverage":{"total_sessions":3,"sessions_with_client_usage":0,
                 "total_events":3,"events_with_response_bytes":2},
-            "starts_with_context":{"calls":1,"response_bytes":1200},
+            "diagnostics":{"scoped":1,"contexts":2,"phases":{"save":{"samples":2,"total_us":3000}},"work_errors":{"items":1}},
+        "starts_with_context":{"calls":1,"response_bytes":1200},
         "by_method":{"session.start":{"duration_ms_p50":4,"duration_ms_p90":7}},
         "avoidable_calls":{"update_close_gap_ms_p50":123,"successful_update_close_pairs":2,"duplicate_context_reads":2,"update_before_close":1,
                 "retry_after_error":1},
@@ -1001,6 +1033,9 @@ mod stats_tests {
             output.contains("Coverage: usage reported: 0/3 sessions, bytes recorded: 2/3 events")
         );
         assert!(output.contains("median 123 ms across 2 successful pairs"));
+        assert!(output.contains("Scoped contexts: 1/2"));
+        assert!(output.contains("mean 1.50 ms"));
+        assert!(output.contains("InvalidWorkState (items): 1"));
         assert!(output.contains("Starts with context: 1"));
         assert!(output.contains("session.start duration (ms): p50 4, p90 7"));
         assert!(output.contains("2 possible duplicate context reads"));

@@ -63,6 +63,8 @@ pub struct Body {
     pub rules_omitted: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diagnostics: Option<crate::diagnostics::Diagnostics>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -176,6 +178,7 @@ struct ActorState {
 
 #[derive(Default)]
 pub struct Stats {
+    pub diagnostics: crate::diagnostics::Totals,
     pub calls: u64,
     pub ok: u64,
     pub errors: u64,
@@ -274,6 +277,7 @@ pub struct Entry {
     pub rules_full: Option<u32>,
     pub rules_omitted: Option<u32>,
     pub request_bytes: Option<u64>,
+    pub diagnostics: Option<crate::diagnostics::Diagnostics>,
 }
 
 /// How often one rule denied a tool call: its key, the count and the last
@@ -328,6 +332,7 @@ impl Evidence {
                 rules_full: e.rules_full,
                 rules_omitted: e.rules_omitted,
                 request_bytes: e.request_bytes,
+                diagnostics: e.diagnostics,
             };
             let line = Line {
                 hash: hash(&prev, &body),
@@ -394,6 +399,9 @@ impl Evidence {
                 let body = &line.body;
                 if body.at_ms < since_ms {
                     continue;
+                }
+                if let Some(d) = &body.diagnostics {
+                    out.diagnostics.add(d);
                 }
                 let failed = !matches!(body.outcome.as_str(), "ok" | "allow" | "deny");
                 let bytes = body.response_bytes.unwrap_or(0);
@@ -681,6 +689,7 @@ mod tests {
             rules_full: None,
             rules_omitted: None,
             request_bytes: None,
+            diagnostics: None,
         }
     }
 
@@ -705,11 +714,20 @@ mod tests {
         current.rules_full = Some(2);
         current.rules_omitted = Some(1);
         current.request_bytes = Some(123);
+        let mut diagnostics = crate::diagnostics::Diagnostics::default();
+        diagnostics.context(&serde_json::json!({"preferences":["synthetic"]}), false);
+        current.diagnostics = Some(diagnostics);
         Evidence::new().append(&state, "alpha", current).unwrap();
 
         let fresh = Evidence::new();
         assert!(fresh.status(&state, "alpha").unwrap().ok);
         let (bodies, _) = fresh.list(&state, "alpha", None, 2).unwrap();
+        assert_eq!(bodies[1].diagnostics, None);
+        let totals =
+            serde_json::to_value(fresh.stats(&state, "alpha", 0).unwrap().diagnostics).unwrap();
+        assert_eq!(totals["contexts"], 1);
+        assert_eq!(totals["scoped"], 0);
+        assert_eq!(totals["preferences_bytes"], 13);
         assert_eq!(bodies[1].method, None);
         assert_eq!(bodies[1].response_bytes, None);
         assert_eq!(bodies[1].task_id, None);
@@ -834,6 +852,7 @@ mod tests {
             rules_full: None,
             rules_omitted: None,
             request_bytes: None,
+            diagnostics: None,
         };
         let json = serde_json::to_string(&old).unwrap();
         assert!(!json.contains("stamp"), "{json}");
