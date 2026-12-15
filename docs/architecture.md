@@ -249,6 +249,14 @@ grant authorization. Repository claims outrank personal confirmation. Missing or
 malformed source data refuses or narrows affected output rather than widening it.
 Private resolution explanations are not exposed wholesale to agents.
 
+Evidence uses a format 2 header. On the first append to a valid format 1
+file the daemon atomically writes the new header and retained chain together.
+Existing event hashes remain valid. A format 1 reader rejects the new header,
+so downgrading binaries alone cannot resume evidence collection. Preserve a
+pre-upgrade copy separately when rollback is needed. Failed writes never
+advance the cached sequence. A partial final record requires recovery before
+recording can resume.
+
 A work-session claim is stamped with the HEAD and bounded worktree
 fingerprint it ran on. A single update or close uses one checkout observation
 for its batch of claims and its reply. Later requests resample the checkout.

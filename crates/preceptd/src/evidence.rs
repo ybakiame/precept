@@ -26,6 +26,7 @@ pub const KEEP: usize = 1000;
 /// The largest evidence file read.
 const MAX_FILE: u64 = 2 * 1024 * 1024;
 /// The chain's base before anything was dropped.
+const FORMAT: u32 = 2;
 const GENESIS: &str = "genesis";
 
 /// What one entry records (hashed together with the previous hash).
@@ -65,6 +66,8 @@ pub struct Body {
     pub request_bytes: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diagnostics: Option<crate::diagnostics::Diagnostics>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build: Option<precept_core::build_identity::Build>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +95,8 @@ fn hash(prev: &str, body: &Body) -> String {
 /// A project's chain as loaded: its entries, base and verification.
 #[derive(Default)]
 struct Chain {
+    raw: Option<String>,
+    format: u32,
     base: String,
     dropped: u64,
     lines: Vec<Line>,
@@ -103,11 +108,16 @@ impl Chain {
     fn verify(&mut self) {
         let mut prev = self.base.clone();
         self.broken_at = None;
+        let mut seq = self.dropped;
         for l in &self.lines {
-            if l.prev != prev || l.hash != hash(&l.prev, &l.body) {
+            if seq.checked_add(1) != Some(l.body.seq)
+                || l.prev != prev
+                || l.hash != hash(&l.prev, &l.body)
+            {
                 self.broken_at = Some(l.body.seq);
                 return;
             }
+            seq = l.body.seq;
             prev = l.hash.clone();
         }
     }
@@ -192,6 +202,7 @@ pub struct Stats {
     pub events_with_response_bytes: u64,
     pub events_with_request_bytes: u64,
     pub starts_with_context: TaskActivity,
+    pub by_build: BTreeMap<String, CallStats>,
     pub by_method: BTreeMap<String, CallStats>,
     pub by_client: BTreeMap<String, CallStats>,
     pub activity_by_task: BTreeMap<String, TaskActivity>,
@@ -219,9 +230,17 @@ fn load(state: &StateDir, project: &str) -> Result<Chain, Error> {
     let header: Header = lines
         .next()
         .and_then(|h| serde_json::from_str(h).ok())
-        .filter(|h: &Header| h.format == 1)
+        .filter(|h: &Header| {
+            matches!(h.format, 1 | FORMAT)
+                && if h.dropped == 0 {
+                    h.base == GENESIS
+                } else {
+                    h.base.len() == 64 && h.base.bytes().all(|b| b.is_ascii_hexdigit())
+                }
+        })
         .ok_or(Error::InvalidRequest)?;
     let mut chain = Chain {
+        format: header.format,
         base: header.base,
         dropped: header.dropped,
         ..Default::default()
@@ -231,28 +250,77 @@ fn load(state: &StateDir, project: &str) -> Result<Chain, Error> {
             Ok(l) => chain.lines.push(l),
             // An unreadable line breaks the chain where it stands.
             Err(_) => {
-                chain.broken_at = Some(chain.dropped + i as u64 + 1);
+                chain.broken_at = Some(chain.dropped.saturating_add(i as u64 + 1));
                 return Ok(chain);
             }
         }
     }
     chain.verify();
+    if !text.ends_with('\n') {
+        chain.broken_at.get_or_insert(chain.last().1.max(1));
+    }
+    chain.raw = Some(text);
     Ok(chain)
 }
 
-fn rewrite(state: &StateDir, project: &str, chain: &Chain) -> Result<(), Error> {
-    let mut body = serde_json::to_string(&Header {
-        format: 1,
-        base: chain.base.clone(),
-        dropped: chain.dropped,
+// Format 2 prevents an older strict reader from treating a new entry as
+// a corrupt tail. Keep the exact retained hashes and advance only after sync.
+fn rewrite(
+    state: &StateDir,
+    project: &str,
+    chain: &mut Chain,
+    line: Line,
+    raw: &str,
+    compact: bool,
+) -> Result<(), Error> {
+    let mut start = chain.lines.len();
+    let mut bytes = raw.len();
+    let budget = if compact {
+        MAX_FILE as usize * 3 / 4
+    } else {
+        MAX_FILE as usize
+    };
+    // Reserve space for a format, a SHA-256 anchor and a u64 sequence.
+    const HEADER_RESERVE: usize = 160;
+    let mut suffix = Vec::new();
+    for old in chain.lines.iter().rev() {
+        if compact && suffix.len() + 1 >= KEEP {
+            break;
+        }
+        let encoded = serde_json::to_string(old).map_err(|_| Error::Unavailable)?;
+        if bytes + encoded.len() + 1 + HEADER_RESERVE > budget {
+            break;
+        }
+        bytes += encoded.len() + 1;
+        suffix.push(encoded);
+        start -= 1;
+    }
+    let (base, dropped) = if start == 0 {
+        (chain.base.clone(), chain.dropped)
+    } else {
+        let last = &chain.lines[start - 1];
+        (last.hash.clone(), last.body.seq)
+    };
+    let mut text = serde_json::to_string(&Header {
+        format: FORMAT,
+        base: base.clone(),
+        dropped,
     })
     .map_err(|_| Error::Unavailable)?;
-    body.push('\n');
-    for l in &chain.lines {
-        body.push_str(&serde_json::to_string(l).map_err(|_| Error::Unavailable)?);
-        body.push('\n');
+    text.push('\n');
+    for row in suffix.iter().rev() {
+        text.push_str(row);
+        text.push('\n');
     }
-    state.write_bounded(&file_name(project), body.as_bytes(), MAX_FILE)
+    text.push_str(raw);
+    state.write_bounded(&file_name(project), text.as_bytes(), MAX_FILE)?;
+    chain.lines.drain(..start);
+    chain.lines.push(line);
+    chain.base = base;
+    chain.dropped = dropped;
+    chain.format = FORMAT;
+    chain.raw = Some(text);
+    Ok(())
 }
 
 /// Counts by a key (a request kind, a rule key).
@@ -307,14 +375,19 @@ impl Evidence {
         }
         f(chains.get_mut(project).expect("loaded above"))
     }
-    /// Appends one entry. A broken chain is never extended silently: the
-    /// entry is still kept, linked to the last hash, and the break stays
-    /// reported.
+    /// Append only to an intact chain matching the last durable snapshot.
     pub fn append(&self, state: &StateDir, project: &str, e: Entry) -> Result<(), Error> {
         self.with(state, project, |chain| {
+            if chain.broken_at.is_some() {
+                return Err(Error::InvalidRequest);
+            }
+            let name = file_name(project);
+            if state.read_bounded(&name, MAX_FILE)? != chain.raw {
+                return Err(Error::Conflict);
+            }
             let (prev, seq) = chain.last();
             let body = Body {
-                seq: seq + 1,
+                seq: seq.checked_add(1).ok_or(Error::TooLarge)?,
                 at_ms: e.at_ms,
                 kind: e.kind,
                 via: e.via,
@@ -333,33 +406,33 @@ impl Evidence {
                 rules_omitted: e.rules_omitted,
                 request_bytes: e.request_bytes,
                 diagnostics: e.diagnostics,
+                build: Some(precept_core::build_identity::Build::current()),
             };
             let line = Line {
                 hash: hash(&prev, &body),
                 prev,
                 body,
             };
-            chain.lines.push(line.clone());
-            if chain.lines.len() > MAX_ENTRIES {
-                let drop = chain.lines.len() - KEEP;
-                let last_dropped = chain.lines[drop - 1].clone();
-                chain.lines.drain(..drop);
-                chain.base = last_dropped.hash;
-                chain.dropped = last_dropped.body.seq;
-                return rewrite(state, project, chain);
-            }
-            let path = state.path().join(file_name(project));
-            if std::fs::symlink_metadata(&path).is_err() || chain.lines.len() == 1 {
-                return rewrite(state, project, chain);
-            }
-            let mut file = precept_ipc::transport::open_private(&path, true)?;
-            std::io::Seek::seek(&mut file, std::io::SeekFrom::End(0))
-                .map_err(|_| Error::Unavailable)?;
             let mut raw = serde_json::to_string(&line).map_err(|_| Error::Unavailable)?;
             raw.push('\n');
+            let used = chain.raw.as_ref().map_or(0, String::len);
+            let compact = chain.lines.len() >= MAX_ENTRIES || used + raw.len() > MAX_FILE as usize;
+            if compact || chain.format != FORMAT {
+                return rewrite(state, project, chain, line, &raw, compact);
+            }
+            let mut file = precept_ipc::transport::open_private(&state.path().join(name), true)?;
+            if std::io::Seek::seek(&mut file, std::io::SeekFrom::End(0))
+                .map_err(|_| Error::Unavailable)?
+                != used as u64
+            {
+                return Err(Error::Conflict);
+            }
             file.write_all(raw.as_bytes())
                 .and_then(|_| file.sync_data())
-                .map_err(|_| Error::Unavailable)
+                .map_err(|_| Error::Unavailable)?;
+            chain.raw.get_or_insert_default().push_str(&raw);
+            chain.lines.push(line);
+            Ok(())
         })
     }
     /// Newest first, at most `limit`, older than `before` (a number) when
@@ -436,17 +509,17 @@ impl Evidence {
                 } else if method.starts_with("memory.") {
                     out.memory_bytes = out.memory_bytes.saturating_add(bytes);
                 }
-                for (key, client) in [
-                    (method, false),
-                    (body.client.as_deref().unwrap_or("unknown"), true),
+                let build = body
+                    .build
+                    .as_ref()
+                    .map_or_else(|| "unknown".to_owned(), |b| b.label());
+                for entry in [
+                    out.by_build.entry(build).or_default(),
+                    out.by_method.entry(method.to_owned()).or_default(),
+                    out.by_client
+                        .entry(body.client.clone().unwrap_or_else(|| "unknown".to_owned()))
+                        .or_default(),
                 ] {
-                    let entry = if client {
-                        &mut out.by_client
-                    } else {
-                        &mut out.by_method
-                    }
-                    .entry(key.to_owned())
-                    .or_default();
                     entry.durations.push(body.duration_ms);
                     entry.calls = entry.calls.saturating_add(1);
                     entry.errors = entry.errors.saturating_add(u64::from(failed));
@@ -545,7 +618,12 @@ impl Evidence {
                 out.avoidable_calls.successful_update_close_pairs = gaps.len();
                 out.avoidable_calls.update_close_gap_ms_p50 = Some(nearest_rank(&gaps, 50));
             }
-            for group in out.by_method.values_mut().chain(out.by_client.values_mut()) {
+            for group in out
+                .by_method
+                .values_mut()
+                .chain(out.by_client.values_mut())
+                .chain(out.by_build.values_mut())
+            {
                 let mut durations = std::mem::take(&mut group.durations);
                 durations.sort_unstable();
                 group.duration_ms_p50 = nearest_rank(&durations, 50);
@@ -722,6 +800,12 @@ mod tests {
         let fresh = Evidence::new();
         assert!(fresh.status(&state, "alpha").unwrap().ok);
         let (bodies, _) = fresh.list(&state, "alpha", None, 2).unwrap();
+        assert_eq!(bodies[1].build, None);
+        let build = precept_core::build_identity::Build::current();
+        assert_eq!(bodies[0].build.as_ref(), Some(&build));
+        let stats = fresh.stats(&state, "alpha", 0).unwrap();
+        assert_eq!(stats.by_build["unknown"].calls, 1);
+        assert_eq!(stats.by_build[&build.label()].calls, 1);
         assert_eq!(bodies[1].diagnostics, None);
         let totals =
             serde_json::to_value(fresh.stats(&state, "alpha", 0).unwrap().diagnostics).unwrap();
@@ -834,6 +918,7 @@ mod tests {
         let state = StateDir::open(&temp.path().join("state")).unwrap();
         // A chain written before stamps existed: its hash covers no stamp.
         let old = Body {
+            build: None,
             seq: 1,
             at_ms: 1,
             kind: Kind::Context,
@@ -995,6 +1080,59 @@ mod tests {
         let dropped = [lines[0], lines[1], lines[3], lines[4]].join("\n") + "\n";
         std::fs::write(&path, dropped).unwrap();
         assert_eq!(fresh.status(&st, "alpha").unwrap().broken_at, Some(3));
+    }
+
+    #[test]
+    fn byte_compaction_and_failed_writes_keep_exact_durable_history() {
+        let dir = precept_test_support::tempdir().unwrap();
+        let state = StateDir::open(&dir.path().join("state")).unwrap();
+        let ev = Evidence::new();
+        let path = state.path().join(file_name("a"));
+        for _ in 0..10 {
+            let mut e = entry(Kind::Context, None);
+            e.client = Some("x".repeat(240_000));
+            ev.append(&state, "a", e).unwrap();
+            assert!(path.metadata().unwrap().len() <= MAX_FILE);
+        }
+        let before = std::fs::read(&path).unwrap();
+        let status = Evidence::new().status(&state, "a").unwrap();
+        assert!(status.ok && status.dropped > 0);
+        assert_eq!(status.entries as u64 + status.dropped, 10);
+        let mut huge = entry(Kind::Context, None);
+        huge.client = Some("x".repeat(MAX_FILE as usize));
+        assert_eq!(ev.append(&state, "a", huge), Err(Error::TooLarge));
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        ev.append(&state, "a", entry(Kind::Context, None)).unwrap();
+        let fresh = Evidence::new();
+        assert!(fresh.status(&state, "a").unwrap().ok);
+        assert_eq!(fresh.list(&state, "a", None, 1).unwrap().0[0].seq, 11);
+    }
+
+    #[test]
+    fn damaged_changed_and_unknown_files_are_never_overwritten() {
+        let dir = precept_test_support::tempdir().unwrap();
+        let state = StateDir::open(&dir.path().join("state")).unwrap();
+        let path = state.path().join(file_name("a"));
+        let ev = Evidence::new();
+        let append = |ev: &Evidence| ev.append(&state, "a", entry(Kind::Context, None));
+        append(&ev).unwrap();
+        let valid = std::fs::read_to_string(&path).unwrap();
+        assert!(valid.starts_with(r#"{"format":2,"#));
+        for bad in [
+            valid.replace("\"format\":2", "\"format\":99"),
+            valid.replace("\"ok\"", "\"no\""),
+            valid.trim_end().to_owned(),
+            format!("{valid}{{"),
+            valid.replace("\"seq\":1", "\"unknown\":1,\"seq\":1"),
+        ] {
+            std::fs::write(&path, &bad).unwrap();
+            assert!(append(&ev).is_err());
+            assert!(append(&Evidence::new()).is_err());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), bad);
+        }
+        std::fs::write(&path, valid).unwrap();
+        append(&ev).unwrap();
+        assert_eq!(Evidence::new().status(&state, "a").unwrap().entries, 2);
     }
 
     #[test]

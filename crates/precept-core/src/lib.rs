@@ -6,6 +6,7 @@ use std::{collections::BTreeMap, path::PathBuf};
 
 pub mod agents;
 pub mod briefing;
+pub mod build_identity;
 pub mod builtins;
 pub mod contracts;
 pub mod documents;

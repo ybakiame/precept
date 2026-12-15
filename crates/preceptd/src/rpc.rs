@@ -185,6 +185,7 @@ impl Service {
                 "api_version":precept_ipc::API_VERSION,
                 "service":"preceptd",
                 "version":env!("CARGO_PKG_VERSION"),
+                "build":precept_core::build_identity::Build::current(),
                 "schema":schema,
                 "ready":true,
                 "profile_selected":selected,
@@ -224,7 +225,7 @@ impl Service {
                     json!({"id":b.seq,"at_ms":b.at_ms,"kind":b.kind,"via":b.via,"project":project,
                         "client":b.client,"session":b.session,"outcome":b.outcome,
                         "duration_ms":b.duration_ms,"counts":b.counts,"rule":b.rule,"stamp":b.stamp,
-                        "binding_source":b.binding_source,"method":b.method,
+                        "binding_source":b.binding_source,"method":b.method,"build":b.build,
                         "response_bytes":b.response_bytes,"request_bytes":b.request_bytes,
                         "task_id":b.task_id,"rules_full":b.rules_full,"rules_omitted":b.rules_omitted})
                 })
@@ -289,6 +290,7 @@ impl Service {
                 },
                 "diagnostics": evidence.diagnostics,
                 "starts_with_context": evidence.starts_with_context,
+                "by_build": evidence.by_build,
                 "by_method": evidence.by_method,
                 "by_client": evidence.by_client,
                 "avoidable_calls": evidence.avoidable_calls,

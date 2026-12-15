@@ -134,9 +134,12 @@ separate design with its own threat model.
   rechecks its entry. Repository reads and claim stamps use the verified
   checkout. Grants and daemon-private records stay on the registered project.
 - Agent activity is recorded per project as an evidence chain in the daemon's
-  private state (`evidence-<project>.jsonl`, 0600; at most 1500 entries, the
-  oldest dropped with the last dropped hash kept as the base). Each entry holds
-  the method kind, outcome, counts, the client's self-reported label and the work
+  private state (`evidence-<project>.jsonl`, 0600). The limits are 1,500 entries
+  and 2 MiB. Compaction retains a recent suffix of up to 1,000 events with
+  the last dropped hash as its base. Missing build metadata stays unknown.
+  Damaged, oversized or unrecognized files block further appends. The daemon
+  checks the file against its cached snapshot before writing. Each entry holds
+  the daemon build identity, method kind, outcome, counts, the client's self-reported label and the work
   session id `precept-mcp` attaches, the exact IPC method, serialized request
   parameter and successful response byte counts, an optional eight-hex Task
   correlation id, full/omitted

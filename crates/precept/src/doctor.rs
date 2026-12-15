@@ -206,6 +206,8 @@ enum Remediation {
 #[serde(rename_all = "snake_case")]
 struct Facts {
     #[serde(skip_serializing_if = "Option::is_none")]
+    build: Option<precept_core::build_identity::Build>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     available: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     installed: Option<bool>,
@@ -366,6 +368,9 @@ impl Report {
         }
         let mut out = format!("Precept doctor {PLATFORM} {PRODUCT_VERSION}\n");
         for check in &self.checks {
+            if let Some(build) = check.facts.as_ref().and_then(|facts| facts.build.as_ref()) {
+                out.push_str(&format!("Daemon build {}\n", build.label()));
+            }
             out.push_str(&format!(
                 "[{}] {}: {} -> {}\n",
                 check.status.as_str(),

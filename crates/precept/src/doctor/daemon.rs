@@ -134,6 +134,9 @@ pub(super) fn daemon_product_check(health: &Option<Result<Value>>, blocker: Bloc
             )
             .with_facts(Facts {
                 product_version: Some(PRODUCT_VERSION),
+                build: value
+                    .get("build")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok()),
                 expected_product_version: Some(PRODUCT_VERSION),
                 ..Facts::default()
             }),
@@ -144,6 +147,9 @@ pub(super) fn daemon_product_check(health: &Option<Result<Value>>, blocker: Bloc
                 Remediation::ReinstallMatchingRelease,
             )
             .with_facts(Facts {
+                build: value
+                    .get("build")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok()),
                 expected_product_version: Some(PRODUCT_VERSION),
                 ..Facts::default()
             }),

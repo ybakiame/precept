@@ -459,6 +459,10 @@ fn activity_stats_aggregates_real_delivery_workloads_usage_and_cli_json() {
     assert_eq!(d["phases"]["save"]["samples"], 3);
     assert_eq!(d["phases"]["attach"]["samples"], 3);
     assert!(!d.to_string().contains("rust"));
+    let health = f.daemon.control("daemon.health", json!({})).unwrap();
+    let build = precept_core::build_identity::Build::current();
+    assert_eq!(health["build"], serde_json::to_value(&build).unwrap());
+    assert_eq!(stats["by_build"][build.label()]["calls"], 9);
     assert_eq!(stats["totals"]["calls"], 9);
     assert_eq!(stats["totals"]["ok"], 8);
     assert_eq!(stats["totals"]["errors"], 1);

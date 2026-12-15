@@ -60,6 +60,13 @@ claims enforcement. It ends with operator
 `context.get` rendered as the session-start briefing (without an agent or path
 selector) and reports its size against the 12 KiB budget.
 
+`daemon.health` reports the daemon's product version and a separate `build`
+object. The channel is `release` for a clean matching release-tag build in
+the Release workflow and `development` otherwise. The full source commit
+(`revision`) and Git working-tree flag (`dirty`) are null when unavailable.
+These fields describe the binary, independent of any served checkout.
+Doctor includes validated build metadata under `daemon.product` facts.
+
 `precept doctor [--project NAME] [--json]` checks an installation without changing it. It never starts the daemon, creates or
 selects a Profile, enables writes, registers a project, repairs an integration or
 writes a report. JSON output is `format: precept-doctor`, version 1, with a redacted
@@ -1336,6 +1343,11 @@ id or by a session belonging to that Task, and numeric sums of optional
 client-reported token/cost usage. `calls_p50`/`calls_p90` and
 `delivered_bytes_p50`/`delivered_bytes_p90` are nearest-rank percentiles of the
 per-Task call and response-byte totals in that bucket (zero for an empty bucket).
+
+Each new persisted activity event includes the recording daemon's `build`.
+`by_build` uses the same aggregates as `by_method`, grouped by channel,
+12-character source revision and dirty state. Events without a recorded
+build use `unknown`. A dirty label can cover multiple local edits.
 
 Operator `diagnostics` aggregates only instrumented events in the window.
 `contexts` counts successful context reads including nested start contexts.

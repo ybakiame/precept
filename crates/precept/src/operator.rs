@@ -318,6 +318,15 @@ fn render_stats(value: &Value) -> String {
         stat_number(value, "/starts_with_context/calls"),
         delivered_kb(stat_number(value, "/starts_with_context/response_bytes")),
     ));
+    if let Some(builds) = value["by_build"].as_object() {
+        for (build, totals) in builds {
+            out.push_str(&format!(
+                "Build {build}: {} calls, {} errors\n",
+                stat_number(totals, "/calls"),
+                stat_number(totals, "/errors")
+            ));
+        }
+    }
     let diagnostics = &value["diagnostics"];
     if stat_number(diagnostics, "/contexts") > 0 {
         let kb = |field| delivered_kb(stat_number(diagnostics, field));
