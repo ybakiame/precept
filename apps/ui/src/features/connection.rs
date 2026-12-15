@@ -51,11 +51,15 @@ pub(crate) fn apply(model: Signal<Model>) {
 /// Lists WSL distributions (read-only `wsl.exe --list --quiet`).
 fn list_distributions(model: Signal<Model>) {
     #[cfg(feature = "ipc")]
-    spawn(async move {
-        let listed = blocking(precept_ui_client::discover::wsl_distributions)
-            .await
-            .unwrap_or(Err(wsl_status::HOST_UNAVAILABLE));
-        model.update(|m| m.distributions = Some(listed));
+    // Rescan replaces its own button with the progress row. Keep the
+    // request alive until the result can replace that row.
+    crate::background().run(|| {
+        spawn(async move {
+            let listed = blocking(precept_ui_client::discover::wsl_distributions)
+                .await
+                .unwrap_or(Err(wsl_status::HOST_UNAVAILABLE));
+            model.update(|m| m.distributions = Some(listed));
+        });
     });
     #[cfg(not(feature = "ipc"))]
     model.update(|m| m.distributions = Some(Err(wsl_status::HOST_UNAVAILABLE)));
@@ -948,6 +952,43 @@ mod tests {
     use super::*;
     use precept_ui_client::update::UpdateError;
     use precept_ui_core::operator::ProfileInfo;
+
+    #[component]
+    fn DistributionScan() -> impl IntoElement {
+        crate::own_background();
+        let mut initial = wsl_model(false, None);
+        initial.connection_draft.distribution.clear();
+        initial.distributions = Some(Ok(vec!["Fixture".into()]));
+        let model = signal(initial);
+        nsh_core::element::desktop::window()
+            .id("main")
+            .content(move || {
+                view()
+                    .child(distributions(model))
+                    .child(checks(model, Target::Wsl))
+            })
+    }
+
+    #[test]
+    fn rescan_survives_the_disappearing_button_and_allows_retry() {
+        use nsh_engine::{EngineConfig, Root};
+        let mut cfg = EngineConfig::new(Root::of::<DistributionScan>());
+        cfg.viewport = Size::new(px(1080.0), px(800.0));
+        let mut app = nsh_testing::Headless::start(cfg).unwrap();
+        app.wait_for("Fixture").unwrap();
+        for _ in 0..2 {
+            app.press("id:connection.rescan").unwrap();
+            app.wait_until(
+                "distribution scan completed",
+                std::time::Duration::from_secs(20),
+                |s| {
+                    !s.shows("Fixture")
+                        && matches!(s.press_target("id:connection.rescan"), Ok(Some(_)))
+                },
+            )
+            .unwrap();
+        }
+    }
 
     fn wsl_model(live: bool, selected: Option<bool>) -> Model {
         let mut model = Model::fixture();
