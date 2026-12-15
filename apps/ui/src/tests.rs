@@ -38,8 +38,11 @@ fn the_top_bar_stays_clean_and_toggles_the_sidebar() {
     app.press("Settings").unwrap();
     app.wait_for("Software updates").unwrap();
     assert!(
-        app.screen()
-            .shows(&format!("Installed version v{}", env!("CARGO_PKG_VERSION"))),
+        app.screen().shows(&format!(
+            "Installed version v{} · {}",
+            env!("CARGO_PKG_VERSION"),
+            precept_ui_core::build_identity::Build::current().label()
+        )),
         "product version belongs in Settings -> Software updates"
     );
 }

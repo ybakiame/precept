@@ -14,6 +14,7 @@ mod tests;
 
 /// The agent harnesses Precept connects (`precept_core::agents`).
 pub use precept_core::agents;
+pub use precept_core::build_identity;
 /// Curated built-in rules (`precept_core::builtins`).
 pub use precept_core::builtins;
 pub mod activity;

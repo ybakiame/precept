@@ -257,7 +257,11 @@ pub(crate) fn row(model: Signal<Model>, divided: bool) -> impl IntoElement {
     let state = use_context::<Signal<Phase>>().unwrap_or_else(|| signal(Phase::Idle));
     let tag = computed(move || state.get().tag());
     let reveal = ui::motion::reveal();
-    let installed = format!("v{}", env!("CARGO_PKG_VERSION"));
+    let installed = format!(
+        "v{} · {}",
+        env!("CARGO_PKG_VERSION"),
+        precept_ui_core::build_identity::Build::current().label()
+    );
     let meta = view()
         .gap_2()
         .child(

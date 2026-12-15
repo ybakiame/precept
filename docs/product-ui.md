@@ -186,7 +186,8 @@ Organize navigation around two main groups plus utilities:
 
 Settings includes **Software updates** for a managed Windows installation (per-user
 `.exe` installer or portable ZIP) and a managed user-writable Linux portable Desktop
-installation. Checking is always an explicit action; startup never checks or installs
+installation. The installed version includes the Desktop build label so the
+operator can distinguish local builds from releases. Checking is always an explicit action; startup never checks or installs
 automatically. The fixed GitHub source and Ed25519 public key are compiled into the
 app. An available update is downloaded with progress, checked for size and SHA-256,
 then offered as **Install and restart**. Before replacing the binaries, the Desktop
