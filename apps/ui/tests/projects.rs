@@ -725,6 +725,25 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
         assert!(start.elapsed() < patience::PATIENCE);
         std::thread::sleep(Duration::from_millis(20));
     }
+    // Removing the selected project must bind the next read to a live project.
+    app.presses("Actions for delta").unwrap();
+    app.presses("Remove delta").unwrap();
+    app.presses("id:workspace.remove.confirm").unwrap();
+    contains(&mut app, "Project removed: delta");
+    app.presses("Agents").unwrap();
+    root_shown(&mut app, "gamma");
+    settled(&mut app);
+    // Removing the last project leaves a connected, empty workspace.
+    app.press_key("alt+2").unwrap();
+    app.presses("Actions for gamma").unwrap();
+    app.presses("Remove gamma").unwrap();
+    app.presses("id:workspace.remove.confirm").unwrap();
+    contains(&mut app, "Project removed: gamma");
+    app.wait_until("empty workspace", patience::PATIENCE, |s| {
+        s.shows("Add project…") && !s.shows("gamma")
+    })
+    .unwrap();
+    settled(&mut app);
 }
 
 /// Waits until a switch can be pressed again: after a stale-file refusal it

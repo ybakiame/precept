@@ -55,6 +55,10 @@ fn calls(
     #[cfg(feature = "ipc")]
     {
         let inputs = precept_ui_client::native::Inputs::from_connection(&model.get().connection);
+        // A slow mutation must settle before the directory is read again.
+        let reload = requests
+            .iter()
+            .any(|(method, _)| *method != "project.check");
         // Detached: a call started from a dialog must settle after the dialog
         // closes (closing disposes the dialog's owner and its tasks).
         crate::background().run(|| {
@@ -70,6 +74,9 @@ fn calls(
                 .await
                 .unwrap_or(Err("Unavailable"));
                 model.update(|m| done(m, result));
+                if reload {
+                    load(model);
+                }
             });
         });
     }
@@ -184,7 +191,6 @@ fn add_now(model: Signal<Model>) {
             }
         },
     );
-    reload_after(model);
 }
 
 /// Records a listed project in the selected Profile.
@@ -211,7 +217,6 @@ fn register_now(model: Signal<Model>, name: String) {
             }
         },
     );
-    reload_after(model);
 }
 
 fn remove(model: Signal<Model>) {
@@ -224,6 +229,7 @@ fn remove_now(model: Signal<Model>) {
     let Some(name) = model.get().project_remove.clone() else {
         return;
     };
+    let scope = model.with(|m| (m.connection_epoch, m.profile_epoch));
     model.update(|m| m.project_add.busy = true);
     call(
         model,
@@ -233,15 +239,25 @@ fn remove_now(model: Signal<Model>) {
             m.project_add.busy = false;
             m.project_remove = None;
             match r {
-                Ok(_) => ui::notify(
-                    ui::Tone::Success,
-                    m.word(Msg::ToastProjectRemoved).replace("{name}", &name),
-                ),
+                Ok(_) => {
+                    // Only this successful removal may release the exact project
+                    // binding. An unbound snapshot loads the first ready project.
+                    if scope == (m.connection_epoch, m.profile_epoch)
+                        && m.selected_project.as_deref() == Some(name.as_str())
+                    {
+                        m.selected_project = None;
+                        m.selected = 0;
+                        m.project_names.clear();
+                    }
+                    ui::notify(
+                        ui::Tone::Success,
+                        m.word(Msg::ToastProjectRemoved).replace("{name}", &name),
+                    );
+                }
                 Err(code) => m.project_add.error = Some(code.into()),
             }
         },
     );
-    reload_after(model);
 }
 
 /// Opens the edit dialog for one listed project.
@@ -347,24 +363,6 @@ fn save_now(model: Signal<Model>) {
                 e.error = Some(code.into());
             }
         }
-    });
-    reload_after(model);
-}
-
-/// Re-reads once the change settled (the list comes from the daemon).
-fn reload_after(model: Signal<Model>) {
-    // Detached for the same reason as `call`: Remove starts it from a dialog.
-    crate::background().run(|| {
-        spawn(async move {
-            for _ in 0..100 {
-                let m = model.get_untracked();
-                if !m.project_add.busy && m.project_edit.as_ref().is_none_or(|e| !e.busy) {
-                    break;
-                }
-                timer(std::time::Duration::from_millis(50)).await;
-            }
-            load(model);
-        });
     });
 }
 
