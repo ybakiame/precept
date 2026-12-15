@@ -254,9 +254,14 @@ project set and the Profile; runtime holds credentials and
 endpoint coordinates. Environment roots must be absolute. Durable state never
 uses a cache directory.
 
-Version 0.4.2 replaced the old Windows `Precept-state` default with the separated
-layout above. Precept never moves or discovers old data automatically. Before
-upgrading, stop the Desktop and daemon and keep a backup. Move `connection.json`
+Upgrading from 0.8.0 to 0.8.1 requires no manual backup or import. The
+Profile schema stays the same. Each project's activity history upgrades
+automatically on its first new event. See the [downgrade note](CHANGELOG.md#081)
+if you plan to return to 0.8.0.
+
+Only Windows installations still using the `Precept-state` layout from
+before 0.4.2 need a manual directory move. Precept does not search for
+that directory. Stop the Desktop and daemon and keep a backup. Move `connection.json`
 and `settings.toml` into `precept\config`, move daemon state into `precept\state`,
 and update any explicit GUI, shortcut or MCP `--runtime-dir` arguments to
 `precept\state\runtime`. Validate the new layout before removing the backup.

@@ -22,10 +22,14 @@ data between schemas with the versioned Profile export and import.
 - Activity history now stays within both 1,500 entries and 2 MiB per
   project. Precept stops appending if it detects a damaged or unknown file.
 
-**Before upgrading** — If you may return to 0.8.0, stop the daemon and
-back up its `evidence-*.jsonl` files first. The first new event in each
-project upgrades that file to format 2 and preserves retained event hashes.
-Version 0.8.0 cannot read format 2. The Profile schema is unchanged.
+**Upgrading from 0.8.0** — No manual backup, export or import is required.
+The Profile schema is unchanged. The first new event in each project
+automatically upgrades its activity history to format 2 in one atomic
+write, preserving the hashes of retained events.
+
+**Downgrading** — Version 0.8.0 cannot read or extend format 2 history.
+If you need activity history in 0.8.0 after a downgrade, keep
+a separate copy of the original `evidence-*.jsonl` files before upgrading.
 
 ## 0.8.0
 
