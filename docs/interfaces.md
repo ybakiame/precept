@@ -791,8 +791,8 @@ existing open Task; continuation and in-place resume stay on the owning Task and
 surface its constraints first. Closing the only remaining open session of an
 implicit Task as `done` completes that Task in the same write; `handover` keeps it
 open. Operator stale-session abandonment abandons an implicit Task when the closed
-session was its only open session. Tasks are coordination records, not dispatcher
-objects: 0.8.0 has no task creation, delegation or task lookup tool.
+session was its only open session. Tasks are coordination records. MCP has
+no standalone Task creation, delegation or Task lookup tool.
 
 `include_context: true` adds the scoped applicable context slice to the start reply:
 matching full rule bodies, compact indices for other rules, active Task constraints

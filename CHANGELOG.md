@@ -4,6 +4,29 @@ Precept follows [semantic versioning](https://semver.org/). While the version is
 0.x, a minor release may change the Profile schema or the local interfaces; move
 data between schemas with the versioned Profile export and import.
 
+## 0.8.1
+
+- Windows Setup stops the matching local Precept daemon before replacing
+  its files, so upgrades can finish without a manual process shutdown.
+- Agents can propose changes to existing preferences and project conventions
+  even with agent maintenance enabled. Replacements and new hard or verify
+  rules still require your review.
+- Desktop follows the system language by default, with English as a fallback.
+  Choose a visual style, preview colors and link the supporting color to the
+  main color or set it independently.
+- Recording several checks in one session update now reads the worktree
+  once. The next request checks the checkout again.
+- Software updates shows the Desktop build. `precept doctor` identifies the
+  daemon build. `precept stats` groups calls by build and reports more detail
+  about context size, session timing and repeated calls.
+- Activity history now stays within both 1,500 entries and 2 MiB per
+  project. Precept stops appending if it detects a damaged or unknown file.
+
+**Before upgrading** — If you may return to 0.8.0, stop the daemon and
+back up its `evidence-*.jsonl` files first. The first new event in each
+project upgrades that file to format 2 and preserves retained event hashes.
+Version 0.8.0 cannot read format 2. The Profile schema is unchanged.
+
 ## 0.8.0
 
 This release introduces first-class **Task continuity** (daemon-private session
