@@ -86,7 +86,7 @@ pub(super) fn tools_for(may_propose: bool) -> Value {
         {"name":"suggest_rule","description":"Suggest a lasting preference or verified convention for operator review. Use a kebab-case key and omit one-off instructions and private data. Updates and hard or verify rules always need review. Only new advisory rules can take effect immediately under the matching agent-maintained setting. To update a confirmed rule, pass replaces with its ID from get_effective_context and keep its scope (the key can be omitted).","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
             "scope":{"type":"string","enum":["project","personal"]},
             "key":{"type":"string","maxLength":120},
-            "value":{"type":"string","maxLength":4096},
+            "value":{"type":"string","maxLength":4096,"description":"State when the rule applies, what to check or do, and permitted alternatives where helpful."},
             "tags":{"type":"array","items":{"type":"string"},"maxItems":8,"description":"Short lowercase labels; defaults to [\"agent\"]"},
             "applies_to":{"type":"object","properties":{
                 "agents":{"type":"array","items":{"type":"string"}},

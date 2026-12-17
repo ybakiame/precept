@@ -7,8 +7,8 @@ priority = 0
 +++
 # Rust changes
 
-Keep Rust changes focused and preserve the crate's existing ownership boundaries.
+When changing Rust behavior or validation, add a regression test in the crate
+that owns the behavior. Run formatting and strict Clippy for the affected workspace.
 
-- Handle errors explicitly; do not hide failures behind fallbacks.
-- Add a regression test when behavior or validation changes.
-- Run formatting and strict Clippy for the affected workspace before review.
+Propagate unexpected errors to the caller. Use a fallback only when the API
+defines one and a test covers that case.

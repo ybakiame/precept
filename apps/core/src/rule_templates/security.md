@@ -7,8 +7,9 @@ priority = 0
 +++
 # Security boundaries
 
-Preserve least authority and keep private data out of diagnostics and logs.
+Before a file or process operation, check its target and scope against the
+authority granted by the caller. Keep these checks in the operation itself,
+even when a cooperative hook runs first.
 
-- Validate paths and scope before filesystem or process operations.
-- Do not log credentials, personal paths, raw conversations or preference values.
-- Treat hooks as cooperative compliance, not as a security boundary.
+For diagnostics, report an error category and counts. Omit credentials,
+personal paths, raw conversations and preference values.

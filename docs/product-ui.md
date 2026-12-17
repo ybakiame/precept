@@ -557,6 +557,8 @@ A missing current path is described as a warning that future files may still mat
 not proof that a rule can never apply. **Templates…** opens Rust, Git, security and
 testing starting points in a keyboard-navigable tab group: the operator selects
 one, reads the exact target path and text, and copies it for repository review.
+Templates and the empty editor hint encourage a concrete trigger, an action
+or check and a permitted alternative when useful. Markdown remains free-form.
 Precept never writes a template. **New repository rule…** opens the rule document
 with **Repository** selected. Review's **New preference…** and the scoped lists'
 **Add preference** and **Add convention** open the same document with their Profile destination selected.

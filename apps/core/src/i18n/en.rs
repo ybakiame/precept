@@ -1006,7 +1006,7 @@ text_catalog! {
     RuleDocumentHeading => "Title",
     RuleDocumentKey => "Rule key",
     RuleDocumentBody => "Rule text",
-    RuleDocumentBodyHint => "Type / to insert a block",
+    RuleDocumentBodyHint => "When does this apply? What should the agent check or do? Include allowed alternatives. Type / to insert a block.",
     RuleDocumentDestination => "Destination",
     RuleDocumentPersonal => "Personal",
     RuleDocumentProject => "This project",

@@ -852,7 +852,7 @@ text_catalog! {
     RuleDocumentHeading => "标题",
     RuleDocumentKey => "规则键",
     RuleDocumentBody => "规则正文",
-    RuleDocumentBodyHint => "输入 / 插入内容块",
+    RuleDocumentBodyHint => "说明何时适用、要检查或执行什么，以及允许的替代做法。输入 / 插入内容块。",
     RuleDocumentDestination => "保存位置",
     RuleDocumentPersonal => "个人",
     RuleDocumentProject => "当前项目",
