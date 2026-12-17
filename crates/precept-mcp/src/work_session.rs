@@ -92,7 +92,7 @@ pub(super) fn tools() -> [Value; 4] {
     let read_annotations = crate::protocol::annotations(true, false, true);
     [
         json!({"name":"start_session","description":"Start multi-step work and, with include_context true, receive its scoped context in this same reply. Reuse an open session for this conversation_id. Use task_id to join an open Task, resume_session_id for a handover, or continues_session after compaction or at the cap. Record new constraints immediately with update_work_state. Recall relevant_notes before relying on them.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
-            "goal":{"type":"string","minLength":1,"maxLength":500,"description":"Required unless continues_session or task_id is supplied (defaults to the continued Task's goal)"},
+            "goal":{"type":"string","minLength":1,"maxLength":500,"description":"Required for fresh work. Omit on resume to keep the current goal."},
             "conversation_id":{"type":"string","maxLength":128},
             "task_id":{"type":"string","minLength":8,"maxLength":8,"description":"Id of an existing open Task to join"},
             "include_context":{"type":"boolean","default":false,"description":"Return the scoped applicable context slice in this reply"},
@@ -593,12 +593,11 @@ pub(super) fn request(
                 return Err("cannot specify both resume_session_id and continues_session".into());
             }
             if !args.contains_key("goal")
+                && !args.contains_key("resume_session_id")
                 && !args.contains_key("continues_session")
                 && !args.contains_key("task_id")
             {
-                return Err(
-                    "goal is required unless continues_session or task_id is supplied".into(),
-                );
+                return Err("goal is required for fresh work".into());
             }
             if args.contains_key("resume_session_id") && !args.contains_key("expected_rev") {
                 return Err("expected_rev is required with resume_session_id".into());
@@ -681,7 +680,7 @@ pub(super) fn session_reply(method: &str, result: Result<Value, Error>) -> Value
             }
             let next = match (status, value["continued_by"].as_str()) {
                 ("handover", Some(next)) => format!("Work continued in session `{next}`."),
-                ("handover", None) => "It now waits for pickup: another agent takes it over with start_session resume_session_id and expected_rev.".to_owned(),
+                ("handover", None) => "It now waits for pickup. Resume with start_session using resume_session_id and expected_rev. Omit goal to keep it.".to_owned(),
                 ("closed", _) => "It is closed.".to_owned(),
                 _ => format!("Use expected_rev={rev} for the next update; call get_work_session after Conflict."),
             };
@@ -710,11 +709,11 @@ pub(super) fn session_reply(method: &str, result: Result<Value, Error>) -> Value
             "The developer has not allowed this project's agents to record work sessions (Precept, Agents page). Do not retry.".to_owned()
         }
         Err(Error::NotFound) => {
-            "No such session in this project; start one with start_session or choose an id from get_effective_context.".to_owned()
+            "NotFound. Check get_effective_context with the original conversation_id if known. Inspect work_hint.conversation_session and confirm the intended work with get_work_session before writing. Do not guess an ID or start duplicate work.".to_owned()
         }
         Err(Error::InvalidTransition) => "InvalidTransition. The session must be open to change it. Resume a handed-over session with start_session using resume_session_id and expected_rev. For a closed session, start a new one.".to_owned(),
         Err(Error::Conflict) => {
-            "Another agent updated this session. Call get_work_session for the full current state and retry with its expected_rev.".to_owned()
+            "Conflict. Read the intended session with get_work_session. Check the goal and status, then retry only outstanding changes using the current revision as expected_rev.".to_owned()
         }
         Err(Error::InvalidWorkState { field, reason }) => {
             format!("Invalid work state at {field}: {reason}.")

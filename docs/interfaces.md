@@ -770,10 +770,16 @@ They are accepted only where the operator allows the project's agents to write
 `precept-mcp` process generates one random conversation key (`mcp-<16 lowercase
 hex>`) at start and sends it as `conversation` on `start_session` and
 `get_effective_context` whenever the caller omits `conversation_id` (an explicit
-`conversation_id` always wins). A start with a conversation id returns the
+`conversation_id` always wins). For recovery, pass the original conversation id
+to `get_effective_context` (1–128 characters, no control characters).
+The read returns a hint for a unique open match in `work_hint.conversation_session`
+without changing ownership. Missing or ambiguous matches yield null. Inspect the matching session with `get_work_session`
+before retrying a failed write. A missing hint does not authorize switching to
+a different session. A start with a conversation id returns the
 agent's open session for it. `resume_session_id` explicitly resumes an open or
 waiting-for-pickup session in the same project and requires its `expected_rev`. With a
-conversation id it also binds the session to that conversation.
+conversation id it also binds the session to that conversation. Omitting the
+goal on explicit resume preserves that session’s current goal.
 `continues_session` (with `expected_rev`; `goal` optional, defaulting to the old
 session's goal) atomically closes the old open or handed-over session as
 `handover`, starts a new open session carrying its open items (as `continues`
@@ -1228,10 +1234,10 @@ persists them.
 
 | Tool | Inputs | Outputs | Side effects |
 | --- | --- | --- | --- |
-| `get_effective_context` | optional booleans `include_documents`, `compact`; optional `selector` object | compatible confirmed preferences, effective repository contracts, explicit resolution status, work-session summaries, memory index and opt-in allowlisted documents; scoped calls return matching full bodies and `body_omitted` indices for other rules | Read-only |
+| `get_effective_context` | optional booleans `include_documents`, `compact`, optional `conversation_id` and `selector` | compatible confirmed preferences, effective repository contracts, explicit resolution status, work-session summaries, memory index and opt-in allowlisted documents; scoped calls return matching full bodies and `body_omitted` indices for other rules | Read-only |
 | `explain_rule` | string `key`; optional `selector` | every rule of the key with outcome and reason | Read-only |
 | `suggest_rule` | `scope`, `key`, `value`, optional `tags`, `applies_to`, `enforcement`, `replaces` | the rule's id and status (`suggested`, or `confirmed` when the matching opt-in maintain switch is on) | A `suggested` record, or a new `confirmed` advisory rule with provenance when the matching add-only switch is enabled |
-| `start_session`, `update_work_state`, `close_session`, `get_work_session` | goal (optional with `continues_session`), optional `task_id`, `include_context` and `selector`; structured `items` (with `continues`) and `constraints`; `resume_session_id` or `continues_session` with `expected_rev`; ordered single-item `operations` including `claim`, `decide`, `constrain`, `unconstrain` and `ack_constraint`; required `expected_rev` for update/close/resume/continue; close `outcome` (`done`/`handover`), `summary`, final `claims`, optional final `operations`, handover-only `carry_open_items` and optional `client_usage`; session id | `start_session`, `close_session` and `get_work_session` return full session state including `task_id`, `rev`, claims with `level`, `runs` and `currency`, active/superseded decisions, `continues_session`/`continued_by`, `attached`, takeovers; requested starts also return scoped context; `update_work_state` replies compactly with only `rev`, one line per change and warnings | Daemon-private Task/session record, where allowed; a stale `expected_rev` is `Conflict` |
+| `start_session`, `update_work_state`, `close_session`, `get_work_session` | goal (optional with `resume_session_id`, `continues_session` or `task_id`), optional `task_id`, `include_context` and `selector`; structured `items` (with `continues`) and `constraints`; `resume_session_id` or `continues_session` with `expected_rev`; ordered single-item `operations` including `claim`, `decide`, `constrain`, `unconstrain` and `ack_constraint`; required `expected_rev` for update/close/resume/continue; close `outcome` (`done`/`handover`), `summary`, final `claims`, optional final `operations`, handover-only `carry_open_items` and optional `client_usage`; session id | `start_session`, `close_session` and `get_work_session` return full session state including `task_id`, `rev`, claims with `level`, `runs` and `currency`, active/superseded decisions, `continues_session`/`continued_by`, `attached`, takeovers; requested starts also return scoped context; `update_work_state` replies compactly with only `rev`, one line per change and warnings | Daemon-private Task/session record, where allowed; a stale `expected_rev` is `Conflict` |
 | `remember`, `recall`, `reaffirm`, `dispute`, `forget` | kind, title, body and optional ids of the note replaced or attempt resolved; query/kind/`mine`/`since_ms`/`upkeep` or note id alone; note id and optional basis or reason as appropriate | the note(s), index lines, upkeep index (id + reason) or status | Daemon-private project memory, where allowed (`recall` counts recalls; fetch by id and `upkeep` do not; agent `forget` is recoverable for 14 days) |
 
 The optional `selector` contains only `agent_id`, `path`, `language`, `task_tags`.
@@ -1331,9 +1337,12 @@ paths, tokens or response bodies. `precept-mcp` sends an optional `client` label
 requests (bounded to 64 characters, printable, never authentication):
 `<agent> · <clientInfo>` when both `--agent` and `clientInfo` are known (truncating
 only the `clientInfo` part), `<agent>` without `clientInfo`, or the `clientInfo`
-name and version without `--agent`. `precept-mcp` also attaches the id of the work session it started
-(`session`), which the daemon removes from the parameters and records as
-evidence only. Operator-only `activity.list` takes optional `project` and `before`
+name and version without `--agent`. `precept-mcp` also attaches the id of the
+work session it started or read (`session`) for attribution only. It omits this
+label when looking up an explicit conversation or targeting another session.
+Successful session operations record the session id returned by the daemon.
+A failed operation never supplies a new session label from its request id.
+Operator-only `activity.list` takes optional `project` and `before`
 (an entry number). With a project it returns that project's persisted evidence
 (up to 200 entries newest first, each with `session` when known, plus recent
 refused handshakes from memory), `more`, and `chain {ok, entries, dropped,

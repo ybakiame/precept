@@ -447,13 +447,12 @@ async fn peer(mut stream: Stream, service: Service, permit: Arc<OwnedSemaphorePe
                     .as_ref()
                     .and_then(|v| activity::rule_counts(&method, v))
                     .map_or((None, None), |(full, omitted)| (Some(full), Some(omitted)));
-                // The session a start opened is its own evidence's session.
-                let session = session
-                    .clone()
-                    .or_else(|| match (&result, method.as_str()) {
-                        (Ok(v), "session.start") => v["id"].as_str().map(str::to_owned),
-                        _ => None,
-                    });
+                // A connection can switch sessions. Only a successful response
+                // establishes the target, never an unvalidated request id.
+                let session = match (&result, kind) {
+                    (Ok(v), activity::Kind::Session) => v["id"].as_str().map(str::to_owned),
+                    _ => session.clone(),
+                };
                 // Persisted only for a served project (a stale credential's
                 // project may be gone); best effort, never failing the call.
                 // A gate answered while off mediated nothing: no evidence.

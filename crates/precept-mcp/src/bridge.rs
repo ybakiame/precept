@@ -100,13 +100,18 @@ impl Bridge {
         };
         let (method, params) = match name.as_str() {
             Some("get_effective_context") => {
-                if args
-                    .keys()
-                    .any(|k| !["include_documents", "compact", "selector"].contains(&k.as_str()))
-                    || !args
-                        .get("include_documents")
-                        .unwrap_or(&Value::Bool(false))
-                        .is_boolean()
+                if args.keys().any(|k| {
+                    ![
+                        "include_documents",
+                        "compact",
+                        "selector",
+                        "conversation_id",
+                    ]
+                    .contains(&k.as_str())
+                }) || !args
+                    .get("include_documents")
+                    .unwrap_or(&Value::Bool(false))
+                    .is_boolean()
                     || !args
                         .get("compact")
                         .unwrap_or(&Value::Bool(false))
@@ -118,6 +123,16 @@ impl Bridge {
                     )));
                 }
                 let mut params = json!({"include_documents":args.get("include_documents").unwrap_or(&Value::Bool(false)),"compact":args.get("compact").unwrap_or(&Value::Bool(false))});
+                if let Some(value) = args.get("conversation_id") {
+                    let Some(id) = value.as_str().filter(|id| {
+                        !id.trim().is_empty()
+                            && id.chars().count() <= 128
+                            && !id.chars().any(char::is_control)
+                    }) else {
+                        return Err(Ok(tool_error("Invalid conversation_id")));
+                    };
+                    params["conversation"] = json!(id.trim());
+                }
                 if let Some(selector) = args.get("selector") {
                     let valid = serde_json::from_value::<precept_core::contracts::SelectorQuery>(
                         selector.clone(),
@@ -269,6 +284,8 @@ impl Bridge {
         }
         if let Some(session) = &self.session
             && method != "session.start"
+            && !(method == "context.get" && args.contains_key("conversation_id"))
+            && (!method.starts_with("session.") || params["id"] == *session)
         {
             params["session"] = json!(session);
         }

@@ -339,6 +339,25 @@ fn process_conversation_key_reuses_one_key_and_preserves_explicit_id() {
         .unwrap();
     assert_eq!(me, "session.start");
     assert_eq!(pe["conversation"], "explicit-conv-42");
+    let context = |id: serde_json::Value| {
+        bridge.build_request(
+            &json!("get_effective_context"),
+            &json!({"conversation_id":id}),
+        )
+    };
+    assert_eq!(
+        context(json!(" explicit-conv-42 ")).unwrap().1["conversation"],
+        "explicit-conv-42"
+    );
+    for id in [
+        json!(null),
+        json!(42),
+        json!(" "),
+        json!("bad\nkey"),
+        json!("x".repeat(129)),
+    ] {
+        assert!(context(id).is_err());
+    }
 
     // A separate bridge gets its own key.
     let other = Bridge::new(location, None).unwrap();

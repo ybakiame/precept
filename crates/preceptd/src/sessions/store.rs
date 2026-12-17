@@ -1244,13 +1244,6 @@ impl Sessions {
             }
             None => None,
         };
-        let goal = match update.goal.as_deref() {
-            Some(raw) => required_text(raw, MAX_GOAL, "goal")?,
-            None => match attached_task {
-                Some(index) => all.tasks[index].goal.clone(),
-                None => required_text("", MAX_GOAL, "goal")?,
-            },
-        };
         if let Some(id) = update.id.as_deref() {
             if has_items {
                 return Err(invalid(
@@ -1307,7 +1300,9 @@ impl Sessions {
             for item in &mut session.items {
                 item.reconciled = false;
             }
-            session.goal = goal;
+            if let Some(goal) = update.goal.as_deref() {
+                session.goal = required_text(goal, MAX_GOAL, "goal")?;
+            }
             let mut added_constraints = false;
             for text in &constraints {
                 if !session.constraints.contains(text) {
@@ -1351,6 +1346,13 @@ impl Sessions {
             Self::save(state, project, all, Some(&found.id), caps.max_sessions)?;
             return Ok(found);
         }
+        let goal = match update.goal.as_deref() {
+            Some(raw) => required_text(raw, MAX_GOAL, "goal")?,
+            None => match attached_task {
+                Some(index) => all.tasks[index].goal.clone(),
+                None => required_text("", MAX_GOAL, "goal")?,
+            },
+        };
         if conversation.is_some()
             && let Some(session) = all.sessions.iter_mut().find(|session| {
                 session.status == "open"

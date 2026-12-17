@@ -1398,3 +1398,116 @@ fn close_session_validates_and_persists_optional_client_usage() {
         .unwrap();
     assert_eq!(persisted["client_usage"], closed["client_usage"]);
 }
+
+#[test]
+fn mcp_reconnect_finds_the_intended_session_and_preserves_other_open_work() {
+    let f = Fixture::created();
+    let b = f.daemon.binding();
+    f.register(&b, "alpha");
+    f.daemon
+        .control("project.propose", json!({"name":"alpha","enabled":true}))
+        .unwrap();
+    let mut mcp = Mcp::start(&f.daemon, "alpha");
+    let call = |mcp: &mut Mcp, name: &str, arguments: Value| {
+        let reply = mcp.request("tools/call", json!({"name":name,"arguments":arguments}));
+        reply["result"].clone()
+    };
+    let hint = |mcp: &mut Mcp, conversation: &str| {
+        let response = call(
+            mcp,
+            "get_effective_context",
+            json!({"compact":true,"conversation_id":conversation}),
+        );
+        assert_eq!(response["isError"], false);
+        let context: Value =
+            serde_json::from_str(response["content"][0]["text"].as_str().unwrap()).unwrap();
+        context["work_hint"]["conversation_session"].clone()
+    };
+    for key in ["first", "second"] {
+        assert_eq!(
+            call(
+                &mut mcp,
+                "start_session",
+                json!({"goal":key,"conversation_id":key})
+            )["isError"],
+            false
+        );
+    }
+    let first = hint(&mut mcp, "first");
+    let second = hint(&mut mcp, "second");
+    assert_ne!(first["id"], second["id"]);
+    let read = call(
+        &mut mcp,
+        "get_work_session",
+        json!({"session_id":first["id"]}),
+    );
+    assert_eq!(read["isError"], false);
+    let events = || {
+        f.daemon
+            .control("activity.list", json!({"project":"alpha"}))
+            .unwrap()["events"]
+            .clone()
+    };
+    assert_eq!(events()[0]["session"], first["id"]);
+    let missed = call(
+        &mut mcp,
+        "get_work_session",
+        json!({"session_id":"ffffffffffffffff"}),
+    );
+    assert_eq!(missed["isError"], true);
+    assert!(events()[0]["session"].is_null());
+    drop(mcp);
+    let mut mcp = Mcp::start(&f.daemon, "alpha");
+    assert!(hint(&mut mcp, "unrelated").is_null());
+    assert_eq!(hint(&mut mcp, "first"), first);
+    let missing = call(
+        &mut mcp,
+        "close_session",
+        json!({"session_id":"missing","expected_rev":1}),
+    );
+    assert_eq!(missing["isError"], true);
+    assert!(
+        missing["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("get_effective_context")
+    );
+    let resume = |mcp: &mut Mcp, rev: u64| {
+        call(
+            mcp,
+            "start_session",
+            json!({
+                "resume_session_id":first["id"],"expected_rev":rev,"conversation_id":"reconnected"
+            }),
+        )
+    };
+    assert_eq!(resume(&mut mcp, 9)["isError"], true);
+    assert_eq!(hint(&mut mcp, "first"), first);
+    assert_eq!(resume(&mut mcp, 1)["isError"], false);
+    assert_eq!(
+        hint(&mut mcp, "reconnected"),
+        json!({"id":first["id"],"rev":2})
+    );
+    assert!(hint(&mut mcp, "first").is_null());
+    assert_eq!(hint(&mut mcp, "second"), second);
+    let listed = f
+        .daemon
+        .control("sessions.list", json!({"project":"alpha"}))
+        .unwrap();
+    let sessions = listed["sessions"].as_array().unwrap();
+    assert_eq!(sessions.len(), 2);
+    assert_eq!(
+        sessions.iter().find(|s| s["id"] == first["id"]).unwrap()["goal"],
+        "first"
+    );
+    let mut other = Mcp::start_with_agent(&f.daemon, "alpha", "workbuddy");
+    assert_eq!(
+        call(
+            &mut other,
+            "start_session",
+            json!({"goal":"Different work","conversation_id":"second"})
+        )["isError"],
+        false
+    );
+    assert!(hint(&mut mcp, "second").is_null());
+}

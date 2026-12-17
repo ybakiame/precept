@@ -139,8 +139,10 @@ separate design with its own threat model.
   the last dropped hash as its base. Missing build metadata stays unknown.
   Damaged, oversized or unrecognized files block further appends. The daemon
   checks the file against its cached snapshot before writing. Each entry holds
-  the daemon build identity, method kind, outcome, counts, the client's self-reported label and the work
-  session id `precept-mcp` attaches, the exact IPC method, serialized request
+  the daemon build identity, method kind, outcome, counts, the client's
+  self-reported label and an optional work session id (from the daemon's
+  successful session response or the MCP attribution label for other calls),
+  the exact IPC method, serialized request
   parameter and successful response byte counts, an optional eight-hex Task
   correlation id, full/omitted
   preference-entry counts, optional context section byte counts and a scoped-read

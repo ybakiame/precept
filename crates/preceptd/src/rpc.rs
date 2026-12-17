@@ -1350,8 +1350,12 @@ impl Service {
             tasks.sort_by_key(|task| std::cmp::Reverse(task.updated_ms));
             result["tasks"] = tasks.iter().map(sessions::api::task_view).collect();
             let mine = conversation.as_ref().and_then(|c| {
-                open.iter()
-                    .find(|s| s.status == "open" && s.conversation.as_ref() == Some(c))
+                // A shared key can identify open work for more than one client.
+                let mut matches = open
+                    .iter()
+                    .filter(|s| s.status == "open" && s.conversation.as_ref() == Some(c));
+                let session = matches.next()?;
+                matches.next().is_none().then_some(session)
             });
             let work = sessions::for_context(&open, mine.map(|s| s.id.as_str()));
             let head = result.pointer("/repository/head").and_then(Value::as_str);
