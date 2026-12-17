@@ -232,10 +232,11 @@ fn repository_rules_and_the_gate_report_what_was_observed() {
     assert_eq!(g.level, Level::Ok, "{}", g.detail);
     assert!(g.detail.contains("Codex"));
     // The gate off with its hook still installed: every call starts the hook
-    // for nothing, so it needs attention (and points at Agents).
+    // for nothing, so it needs attention (and points at Access control).
     std::sync::Arc::make_mut(m.data.as_mut().unwrap()).directory[0].gate = false;
     let g = find(&checks(&m), Msg::DoctorGate).clone();
     assert_eq!(g.level, Level::Attention, "{}", g.detail);
+    assert_eq!(g.fix, Some(Fix::ProjectAccess));
     assert!(g.detail.contains("Codex") && g.detail.contains("checks nothing"));
     std::sync::Arc::make_mut(m.data.as_mut().unwrap()).directory[0].gate = true;
     // An invalid rule file is a problem, named.
@@ -418,6 +419,11 @@ fn unread_is_never_a_pass_and_each_state_has_its_fix() {
         assert_eq!(find(&cs, title).level, Level::Off, "{title:?}");
     }
     assert_eq!(find(&cs, Msg::TileAgentsMd).level, Level::Off);
+    assert_eq!(find(&cs, Msg::TileAgentsMd).fix, Some(Fix::ProjectAccess));
+    assert_eq!(
+        find(&cs, (Msg::DoctorHookOf, "codex")).fix,
+        Some(Fix::Agents)
+    );
     // The installed Qoder file: a row only while Git could commit it.
     assert!(!cs.iter().any(|c| c.title == Msg::FeatureGitExclude));
     for (git, level) in [
@@ -483,6 +489,7 @@ fn workspace_sharing_and_activity_name_the_break() {
     let ws = find(&cs, Msg::DoctorWorkspace);
     assert_eq!((ws.level, ws.fix), (Level::Problem, Some(Fix::Workspaces)));
     assert_eq!(find(&cs, Msg::DoctorShared).level, Level::Problem);
+    assert_eq!(find(&cs, Msg::DoctorShared).fix, Some(Fix::ProjectAccess));
     assert_eq!(find(&cs, Msg::DoctorActivity).level, Level::Off);
     let (problems, _) = tally(&cs);
     assert_eq!(problems, 2);

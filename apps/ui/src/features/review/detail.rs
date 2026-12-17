@@ -564,7 +564,7 @@ pub(super) fn write_export(model: Signal<Model>) {
                         Msg::ToastExported
                     }),
                 );
-                // The new file shows as pending on Preferences & contracts.
+                // The new file shows as pending on Project rules.
                 // Not inside this update: the loader updates the model itself.
                 spawn(async move { crate::load(model) });
             }

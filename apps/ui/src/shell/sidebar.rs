@@ -1,7 +1,7 @@
 use super::navigation::{Destination, current, go, go_setup, title_key};
 use crate::*;
 use features::setup;
-use precept_ui_core::{Section, SetupTab, i18n::Msg, recommendation::setup_complete};
+use precept_ui_core::{Section, SetupTab, i18n::Msg};
 use tokens::{compact, palette};
 
 /// The daemon's state in one short word, and the dot that reinforces it.
@@ -92,16 +92,6 @@ fn sidebar_key(d: Destination) -> Destination {
         Destination::Assess => Destination::Sessions,
         other => other,
     }
-}
-
-fn setup_destination(d: Destination) -> bool {
-    matches!(
-        d,
-        Destination::RuntimeChecks
-            | Destination::Workspaces
-            | Destination::Agents
-            | Destination::PersonalSync
-    )
 }
 
 fn destination(model: Signal<Model>, item: Destination, path: &'static str) -> AnyElement {
@@ -315,98 +305,72 @@ pub(crate) fn target_words(m: &Model) -> String {
 
 pub(super) fn sidebar(model: Signal<Model>) -> impl IntoElement {
     use Destination::*;
-    // Workspace: Overview, Review, Rules, Activity (Sessions / Assess), and Memory.
     let work = [
         (Dashboard, icons::section_path(Section::Dashboard)),
         (Review, icons::REVIEW),
         (Rules, icons::section_path(Section::Rules)),
         (Sessions, icons::LIST),
         (Memory, icons::MEMORY),
+        (ProjectAccess, icons::AGENTS),
     ];
-    // Set up follows the launch guide: connection and Profile, workspace
-    // registration, then access for the workspace selected above.
-    let setup_items = [
-        (RuntimeChecks, icons::CONNECTION),
+    let global_items = [
+        (GlobalRules, icons::section_path(Section::Rules)),
         (Workspaces, icons::section_path(Section::Projects)),
         (Agents, icons::AGENTS),
         (PersonalSync, icons::SYNC),
     ];
-    let foot = [
+    let system_items = [
+        (RuntimeChecks, icons::CONNECTION),
         (Diagnostics, icons::section_path(Section::Diagnostics)),
-        (Settings, icons::SETTINGS),
     ];
+    let foot = [(Settings, icons::SETTINGS)];
     let row = || {
         view()
             .gap_0p5()
             .style_when(compact, |s| s.flex_row().flex_wrap().gap_1())
     };
-    // One selection slides between every destination row, across groups.
+    // Each indicator measures its rows in the same scrolling coordinate space.
     let slide = ui::Slide::<Destination>::default();
     let rows = &slide;
     let work_group = row().children(
         work.into_iter()
             .map(move |(d, path)| rows.row(d, destination(model, d, path))),
     );
-    let setup_group = row().children(
-        setup_items
-            .into_iter()
-            .map(move |(d, path)| rows.row(d, destination(model, d, path))),
+    let pinned = ui::Slide::<Destination>::default();
+    let foot_ref = element_ref();
+    let foot_indicator = pinned.indicator(
+        foot_ref,
+        move || sidebar_key(model.with(current)),
+        tokens::compact,
+        move || tokens::surface_palette(model),
+        ui::scale::radius::control,
     );
     let foot_group = row().children(
         foot.into_iter()
-            .map(move |(d, path)| rows.row(d, destination(model, d, path))),
+            .map(|(d, path)| pinned.row(d, destination(model, d, path))),
     );
-    let setup_collapsed = move || {
-        let m = model.get();
-        !compact() && m.setup_group_collapsed && !setup_destination(current(&m))
-    };
-    let setup_hidden = computed(setup_collapsed);
     let container = element_ref();
-    let indicator = slide.indicator(model, container, move || sidebar_key(model.with(current)));
-    let slide_for_collapse = slide.clone();
-    effect(move || {
-        let _ = setup_hidden.get();
-        slide_for_collapse.invalidate();
-    });
-    let setup_header = view().style_when(compact, |s| s.hidden()).child(
-        ui::button(model, "")
-            .test_id("sidebar.setup-toggle")
-            .label_fn(move || model.with(|m| m.word(Msg::SetupGroup)).into())
-            .spoken(move || model.with(|m| m.word(Msg::SetupGroupToggle)).into())
-            .expanded(move || Some(!setup_collapsed()))
-            .font_weight(FontWeight::SEMIBOLD)
-            .variant(ui::ButtonVariant::Ghost)
-            .size(ui::ButtonSize::Small)
-            .full_width()
-            .trailing(dynamic(move || {
-                let m = model.get();
-                let collapsed = setup_collapsed();
-                let icon = if collapsed {
-                    icons::CHEVRON_RIGHT
-                } else {
-                    icons::CHEVRON_DOWN
-                };
-                let mut trail = view().flex_row().items_center().gap_1();
-                if collapsed && setup_complete(&m) {
-                    trail = trail.child(
-                        view()
-                            .text_color(move || palette(model).success)
-                            .child(ui::icon::glyph(icons::CHECK, ui::scale::icon::SM)),
-                    );
-                }
-                trail
-                    .child(
-                        view()
-                            .text_color(move || palette(model).muted)
-                            .child(ui::icon::glyph(icon, ui::scale::icon::SM)),
-                    )
-                    .into_element()
-            }))
-            .on_press(move || model.update(|m| m.setup_group_collapsed = !m.setup_group_collapsed)),
+    let indicator = slide.indicator(
+        container,
+        move || sidebar_key(model.with(current)),
+        tokens::compact,
+        move || tokens::surface_palette(model),
+        ui::scale::radius::control,
     );
+    let group = |key, items: &[(Destination, &'static str)]| {
+        row()
+            .child(
+                view()
+                    .style_when(compact, |s| s.hidden())
+                    .child(ui::nav_group_header(model, key)),
+            )
+            .children(
+                items
+                    .iter()
+                    .map(|&(d, path)| rows.row(d, destination(model, d, path))),
+            )
+    };
     view()
-        .element_ref(&container)
-        .child(indicator)
         .w(move || {
             px(if compact() {
                 (window().width.0 - 16.0).max(1.0)
@@ -421,35 +385,38 @@ pub(super) fn sidebar(model: Signal<Model>) -> impl IntoElement {
         .pt_1()
         // The column's rest under the brand bar, so the foot group sits at
         // the bottom; a wrapped row when compact.
-        .style_when(move || !compact(), |s| s.flex_1())
+        .style_when(move || !compact(), |s| s.flex_1().min_h_0())
         .style_when(compact, |s| s.p_2().gap_2())
         .child(
-            slide.group(
-                view()
-                    .gap_1p5()
-                    .child(
-                        view()
-                            .style_when(compact, |s| s.w(px(180.0)))
-                            .child(workspace_switcher(model)),
-                    )
-                    .child(work_group),
-            ),
+            view()
+                .flex_shrink_0()
+                .style_when(compact, |s| s.w(px(180.0)))
+                .child(workspace_switcher(model)),
         )
         .child(
-            slide.group(
-                view().gap_0p5().child(setup_header).child(
+            scroll()
+                .style_when(move || !compact(), |s| s.flex_1().min_h_0())
+                .child(
                     view()
-                        .style_when(setup_collapsed, |s| s.hidden())
-                        .accessibility_elements_hidden(setup_collapsed)
-                        .child(setup_group),
+                        .element_ref(&container)
+                        .gap_3()
+                        .child(indicator)
+                        .child(slide.group(work_group))
+                        .child(slide.group(group(Msg::GlobalGroup, &global_items)))
+                        .child(slide.group(group(Msg::SetupGroup, &system_items))),
                 ),
-            ),
         )
-        .child(view().flex_1().style_when(compact, |s| s.hidden()))
-        .child(slide.group(foot_group))
+        .child(
+            view()
+                .flex_shrink_0()
+                .element_ref(&foot_ref)
+                .child(foot_indicator)
+                .child(pinned.group(foot_group)),
+        )
         // The foot: hairline, then one-line daemon status + search + shortcuts.
         .child(
             view()
+                .flex_shrink_0()
                 .flex_row()
                 .items_center()
                 .gap_1()

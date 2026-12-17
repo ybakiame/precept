@@ -36,7 +36,11 @@ pub enum PaletteDestination {
     Review,
     RulesEffective,
     RulesBuiltin,
-    RulesPersonal,
+    GlobalPersonal,
+    GlobalDefaults,
+    ProjectAccess,
+    SettingsApplication,
+    SettingsDaemon,
     RulesProject,
     RuntimeChecks,
     Workspaces,
@@ -168,9 +172,9 @@ pub fn search(m: &Model, query: &str) -> Vec<PaletteItem> {
         ),
         page_item(
             m,
-            Msg::ReviewTabPersonal,
-            Some(m.word(Msg::RulesDestination).to_owned()),
-            PaletteDestination::RulesPersonal,
+            Msg::GlobalRules,
+            Some(m.word(Msg::PersonalPreferencesTab).to_owned()),
+            PaletteDestination::GlobalPersonal,
             None,
             "personal preferences rules",
         ),
@@ -200,11 +204,27 @@ pub fn search(m: &Model, query: &str) -> Vec<PaletteItem> {
         ),
         page_item(
             m,
-            Msg::AgentsDestination,
+            Msg::DefaultsTab,
+            Some(m.word(Msg::GlobalRules).into()),
+            PaletteDestination::GlobalDefaults,
+            None,
+            "global rules built-in defaults",
+        ),
+        page_item(
+            m,
+            Msg::ProjectAccess,
+            None,
+            PaletteDestination::ProjectAccess,
+            None,
+            "share permissions gate repository agents",
+        ),
+        page_item(
+            m,
+            Msg::Harnesses,
             None,
             PaletteDestination::Agents,
             None,
-            "agents mcp hooks gate",
+            "agents harnesses mcp hooks",
         ),
         page_item(
             m,
@@ -224,11 +244,27 @@ pub fn search(m: &Model, query: &str) -> Vec<PaletteItem> {
         ),
         page_item(
             m,
-            Msg::Settings,
+            Msg::ApplicationTab,
+            Some(m.word(Msg::Settings).into()),
+            PaletteDestination::SettingsApplication,
             None,
+            "settings updates shortcuts",
+        ),
+        page_item(
+            m,
+            Msg::DaemonTab,
+            Some(m.word(Msg::Settings).into()),
+            PaletteDestination::SettingsDaemon,
+            None,
+            "settings daemon limits trust",
+        ),
+        page_item(
+            m,
+            Msg::Settings,
+            Some(m.word(Msg::Appearance).into()),
             PaletteDestination::Settings,
             Some("go.settings"),
-            "theme language shortcuts appearance",
+            "theme language appearance",
         ),
     ];
     for item in pages {
@@ -389,6 +425,33 @@ pub fn search(m: &Model, query: &str) -> Vec<PaletteItem> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn every_rules_access_and_settings_page_is_indexed_once() {
+        use PaletteDestination::*;
+        let m = Model::fixture();
+        let items = search(&m, "");
+        for d in [
+            RulesEffective,
+            RulesBuiltin,
+            RulesProject,
+            GlobalPersonal,
+            GlobalDefaults,
+            ProjectAccess,
+            Agents,
+            Settings,
+            SettingsApplication,
+            SettingsDaemon,
+        ] {
+            assert_eq!(
+                items
+                    .iter()
+                    .filter(|i| i.action == PaletteAction::GoPage(d))
+                    .count(),
+                1,
+                "{d:?}"
+            );
+        }
+    }
     #[test]
     fn empty_query_returns_grouped_items_and_filters_by_id_or_locale() {
         let mut m = Model::fixture();

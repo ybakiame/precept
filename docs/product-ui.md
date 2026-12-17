@@ -99,22 +99,28 @@ Connection, Profile, one Project and optional Agent access. The first three must
 be observed complete before Finish; Agent sharing may be deferred. The guide
 reuses the normal setup actions, creates nothing on its own and may be closed at
 any time. Finishing the guide or choosing **Don't show again** stops automatic
-opening; plain closing (**Skip setup** or Escape) does not. Runtime checks
+opening; plain closing (**Skip setup** or Escape) does not. Runtime
 offers **Reopen launch guide…** at the first incomplete required step.
 
-Organize navigation around two main groups plus utilities:
+The sidebar has three zones and a persistent foot. Precept wraps the shared
+`nsh-ui-components` surfaces, rows, chips, callouts, switches, status and navigation
+controls in its UI layer. The shell owns routing and localized automation labels.
+The daemon remains the only owner of Profile and integration writes.
 
-- **Project:** one persistent project switcher at the top of the sidebar
+- **Workspace** starts with one persistent workspace switcher at the top of the sidebar
   (a 28-point rounded avatar tile with the project initial, display name,
   `"branch · clean/changes"` caption and chevron, or an explicit `Add
   project…` button when none exist), followed in daily-priority order by
-  **Dashboard** (`Overview`), **Review** (pending queue with personal vs
-  current-project scope toggle and live waiting count pill), **Rules** (four
-  views via segmented bar: **Effective**, **Built-in**, **Personal**
-  preferences, and **Project conventions**), **Activity** (uniting
-  **Sessions** and **Checks by commit** in a top segmented bar) and **Memory**
-  (with text/state filtering, non-pinned fading/resolved quick selection and
-  confirmed batch deletion) for that active project. A session's sheet shows its
+  **Overview**, **To review** with a live waiting count, **Project rules** with
+  **Effective**, **Conventions** and **Built-in overrides**, **Activity**
+  with **Sessions** and **Checks by commit**, **Memory** and **Access control**.
+  When only one scope has pending suggestions, opening **To review** selects
+  that scope. Unknown counts and ties preserve the previous scope. Without a
+  project the inbox opens on personal suggestions. Refreshes leave the current
+  tab alone.
+  Access control holds permissions and repository files for the selected project.
+  Memory lets you filter by text and state, select unpinned fading or resolved
+  entries and confirm batch deletion in that project. A session's sheet shows its
   constraints and its achieved levels under separate headings (reported claims
   with their currency, verified, enforced, observed) and its takeovers; a reported
   PASS never shares the success look of a verified check, on Sessions and
@@ -124,7 +130,7 @@ Organize navigation around two main groups plus utilities:
   that says what to do. Labels never change status by themselves or merge
   sessions; a stale session can be closed as abandoned through the operator
   workflow. **Checks by commit** shows the evidence chain's integrity, coverage, what is still
-  unknown and the levels by commit. On **Dashboard**, the focal hierarchy leads
+  unknown and the levels by commit. On **Overview**, the focal hierarchy leads
   with **"N things need you"** and an ordered list of attention rows (or
   **"Nothing needs you"** in one line with no empty card), followed by the
   **"What agents receive in \<project\>"** 4-fact strip (`Rules in effect`,
@@ -133,10 +139,28 @@ Organize navigation around two main groups plus utilities:
   connected **Agents**. There is one project switcher in the app; selected
   sidebar destinations use an `inset` fill with the icon in `primary` and no
   click outline (keeping the visible focus ring for keyboard focus only).
-- **Set up:** collapsible from its group header toggle to one row carrying its
-  `✓` once setup is complete (re-opening automatically if a setup destination
-  is active).
-  **Runtime checks** unites **Connection** and **Profile** as two step
+- **Global** has a static header above **Global rules**, **Project management**, **Agents**
+  and **Personal sync**, in that order. **Global rules** contains **Personal preferences**
+  and **Built-in defaults**. **Personal sync** manages encrypted Profile exchange.
+  **Project management** handles registration, editing (a display name,
+  and the new folder of a moved project) and removal. It leads with the
+  observed registration state and one primary **Add project…**. Each
+  project is one hairline row: display name, folder name only (never the
+  full path), branch, registration and agent-sharing state, with register,
+  edit and remove commands in a row menu. A project this Profile records at
+  its old folder (moved while another Profile was selected) is listed as such,
+  with **Use current folder** to move the record; clicking a project row
+  never switches the active project. A display name leads wherever a project
+  is shown; the row keeps the name beside its folder.
+  **Agents** manages user-level MCP entries even without a selected project.
+  Qoder, Qoder CN and hook changes require a project. The page links to
+  **Access control** for the selected project. A warning dot beside **Agents**
+  flags outdated or broken entries.
+- **System** has a static header. **Runtime** and **Diagnostics** share
+  the scrollable destination list. The switcher, Settings and status row stay
+  pinned at small window heights. Runtime shows a check when both steps are ready
+  and an `n/2` count otherwise. Diagnostics presents observed checks.
+  **Runtime** unites **Connection** and **Profile** as two step
   tabs with live completion indicators and a one-line status sentence first
   (for example `Connected to archlinux · Profile selected`). The Profile tab
   shows the daemon's Profile file with **Copy path**, or, when the daemon serves
@@ -163,28 +187,17 @@ Organize navigation around two main groups plus utilities:
   then connects; a daemon that cannot start leaves the app unreachable with the
   reason and **Start** here, never on demo data. A WSL daemon starts only from
   **Start** or **Install / Update daemon**. Each screen has at
-  most one primary commitment. **Projects** is a separate management page directly
-  below Runtime checks, strictly for registration, editing (a display name,
-  and the new folder of a moved project) and removal. It leads with the
-  observed registration state and one primary **Add project…**. Each
-  project is one hairline row: display name, folder name only (never the
-  full path), branch, registration and agent-sharing state, with register,
-  edit and remove commands in a row menu. A project this Profile records at
-  its old folder (moved while another Profile was selected) is listed as such,
-  with **Use current folder** to move the record; clicking a project row
-  never switches the active project. A display name leads wherever a project
-  is shown; the row keeps the name beside its folder.
-  **Agents** follows Projects and keeps the launch-guide order: its first section
-  shares the project selected above, followed by active-first MCP and hook
-  integrations.
-  **Personal sync** manages this Profile's manual encrypted file exchange.
-- **Foot:** **Diagnostics**, **Settings**, then a top hairline above one status
+  most one primary commitment.
+- **Foot:** **Settings**, then a top hairline above one status
   row holding the daemon status dot and target name alone (for example
   `archlinux`; full state stays in its tooltip and accessible name, and pressing
-  it opens Runtime checks → Connection) beside the **Command Palette** search
+  it opens Runtime → Connection) beside the **Command Palette** search
   button (`Ctrl+K`) and the keyboard shortcuts button.
 
-Settings includes **Software updates** for a managed Windows installation (per-user
+Settings has three tabs. **Appearance** contains style, palettes, custom theme,
+color mode, contrast, text size, language and window material. **Daemon** holds
+work-session limits and a read-only trust summary with management links.
+**Application** contains keyboard shortcuts and **Software updates** for a managed Windows installation (per-user
 `.exe` installer or portable ZIP) and a managed user-writable Linux portable Desktop
 installation. The installed version includes the Desktop build label so the
 operator can distinguish local builds from releases. Checking is always an explicit action; startup never checks or installs
@@ -196,7 +209,7 @@ v3 file (`profile-export-<from_version>-<YYYYMMDDTHHMMSSZ>.json`, never
 overwriting) into the daemon's state directory; if the export fails, the update does
 not proceed and says why. On the first start of a newer release, when such an
 older-version export exists with unimported rules and the connected Profile was
-upgraded or is empty, the Dashboard offers **Import N rules from \<version\>**
+upgraded or is empty, Overview offers **Import N rules from \<version\>**
 with the import preview (accepting confirms exported confirmed rules and registers
 eligible projects; **Not now** keeps the file and saves the dismissal in
 `settings.toml` so it is not offered again; export files are never deleted
@@ -235,7 +248,7 @@ shown in the sidebar), **only** `Reconnect` (as a small ghost button) and the
 window caption buttons on the right, and its empty space moves the window. The
 persistent top bar omits user avatars, `Copy visible page` (plain-text page copy
 stays available via `Ctrl+Shift+C` and Diagnostics **Copy report**) and
-permanent version pills (the product version lives in **Settings → Software
+permanent version pills (the product version lives in **Settings → Application → Software
 updates** and **Diagnostics**). `Ctrl+K` (Cmd+K on macOS, or the sidebar footer
 search button) opens a global command palette indexing destinations, registered
 projects, active rules and quick actions. The sidebar status button shows only the status dot and target
@@ -262,30 +275,39 @@ Agent sharing is a separate per-project operator switch. Configuration text can 
 copied, but Precept never writes another tool's configuration automatically. Credentials
 are never displayed.
 
-**What agents may do** lists the project's operator switches as hairline rows:
+**Access control** lists the project's operator switches as hairline rows:
 project sharing (`Read this project's context`), agent suggestions/sessions
 (`suggest_rule`, disabled while unshared), the off-by-default add-only
 **Agents maintain project conventions** switch (`project.agent_maintain`, labeled
 **Not recommended**, showing active agent-confirmed count and requiring agent
-proposals), and the commit-scoped pre-tool gate (`project.gate`). Both
-agent-maintain switches (**Agents maintain my personal preferences** and **Agents
-maintain project conventions**) also appear in **Settings → Agent rule trust**
-with plain add-only advisory bounds, **Not recommended** badges and active
-agent-confirmed counts. Explain that updates and hard or verify proposals
-still require review. **Settings → Work-session limits** edits the
+proposals). Dependent rows are indented. The separate tool permissions section
+shows the pre-tool gate (`project.gate`) and the observed count of installed
+pre-tool hooks without known broken commands. Installation alone does not
+establish enforcement.
+**Allow suggestions & work sessions** uses inline help with no separate info button.
+The launch guide reuses the permission section. **Repository files** contains the
+AGENTS.md pointer and local Qoder Git exclusion. **Global rules → Personal
+preferences** owns **Agents maintain my personal preferences**. Both switches
+are marked **Not recommended** and show observed active counts. They cover new
+advisory rules only. Replacements, hard and verify rules require review.
+**Settings → Daemon → Work-session limits** edits the
 daemon-held work-session caps (`settings.session_caps`) with range validation,
 **Save limits**, and **Reset defaults**; the Desktop session parser reads what
-the daemon serves directly rather than mirroring hardcoded caps. **Harnesses on this computer** presents integrations as a single
+the daemon serves directly.
+
+**Agents on this computer** presents integrations as a single
 **harness matrix**: one row per active or expanded harness (defaulting to Claude Code
 when none are connected yet) across eight columns (**Harness**, **MCP tools**,
 **Session briefing**, **Tool gate**, **Read warning**, **Compaction**, **Correction**,
 **Session end**).
-Each harness cell shows its status dot, name, and live connection level (`Hooks + MCP`,
+Each harness cell shows its status dot, name, MCP scope and live connection level (`Hooks + MCP`,
 `Hooks only`, `MCP only`, `Not connected`, `Not checked`, or `Entries outdated` /
 `Entries broken`). Supported integration cells render only the switch (its
 accessible name and state carry on/off, while file paths and outdated/broken
 explanations live in tooltips); unsupported cells show `—` (`Not supported`).
-A switch reports a Precept configuration entry. Hook delivery also depends on
+A switch reports a Precept configuration entry. Switching it opens a preview of
+the affected entry. Cancelling leaves the file unchanged. Confirmation requires
+the same selection (including no project), daemon epoch and observed entry. Hook delivery also depends on
 the running harness accepting the entry, routing the event and consuming its
 output. Unconnected harnesses stay folded
 in the matrix footer's **Not set up** chip strip (`+`) and join the matrix when added:
@@ -313,11 +335,13 @@ in the matrix footer's **Not set up** chip strip (`+`) and join the matrix when 
   briefing, Tool gate and Session end; unsupported columns show `—`. Kimi hooks are independent
   `[[hooks]]` TOML tables and its PreCompact return values are ignored by the client, so
   Precept does not offer a compaction reminder there.
-- **Repository** lists the fixed `AGENTS.md` pointer switch (previewed before writing)
-  and **Keep Qoder's file out of Git** (Precept's lines in `.git/info/exclude`, previewed
-  before adding or removing, with Git status caption) as hairline rows, followed by a
-  muted footnote naming the precept-connect skill and its
-  `precept skill --out <skills>/precept-connect` command for other harnesses.
+
+The Agents footnote gives the command for other harnesses,
+`precept skill --out <skills>/precept-connect`.
+
+**Access control → Repository files** contains the fixed `AGENTS.md` pointer and
+**Keep Qoder's file out of Git** (Precept's lines in `.git/info/exclude` with a
+Git status caption). Both switches preview additions and removals before writing.
 
 When the daemon reports outdated or broken integration entries, one **Update entries…**
 action beside the matrix heading pairs with an inline warning row listing each affected
@@ -333,7 +357,7 @@ Rule lint's secondary explanatory copy lives in info popovers rather than
 dense banners.
 
 Below project sharing, the suggestion switch's info popover notes that
-suggestions stay inactive until confirmed in Review (where they carry the
+suggestions stay inactive until confirmed in **To review** (where they carry the
 `agent` origin badge); Doctor reports the switch.
 
 **Sessions** (under **Activity**) lists the selected project's work sessions as
@@ -379,7 +403,7 @@ edit, fading), stamps, linked lessons/attempts, a **Pinned** switch, history dif
 **Restore**, and a pinned footer (**Edit…**, **Propose as a rule…**, **Keep it** when
 disputed, and **Forget…** / **Delete…**).
 
-The Agents page is setup only. **Activity → Sessions** shows recent agent activity
+**Activity → Sessions** shows recent agent activity
 below the work sessions. Each hairline row shows relative time, what happened, the
 agent and source, and any exception outcome. The event tooltip includes absolute
 UTC time, agent details, release and commit when available. The section header
@@ -466,7 +490,7 @@ rule of its key, its sheet starts with **Updates #N** and the change: the rule's
 text against the suggestion's in a unified diff (changed words marked and long
 lines wrapped), plus changed tags or options.
 
-Suggested rows (in Review and in a scope's list) have a checkbox. While any are
+Suggested rows (in **To review** and in a scope's list) have a checkbox. While any are
 picked, a bar above the list shows the count, an optional note and **Confirm N…**
 / **Reject N…** / **Clear**; the prepared operation lists every picked record (id,
 key, digest prefix) before one write decides them all, each as its own decision.
@@ -481,7 +505,7 @@ never replaces exact inspection. Project-scoped Detail also shows retained gate
 denial count and last denial for the key, explicitly scoped to retained evidence;
 global records say that no single project history applies.
 
-**Import rule files…** in Review reads the selected project's fixed AGENTS.md,
+**Import rule files…** in **To review** reads the selected project's fixed AGENTS.md,
 CLAUDE.md, Cursor, Continue and Copilot inventory. Each candidate shows a
 checkbox, source-kind badge, relative path, title, description (or first body
 line), key and project scope. New ones start picked; ones already in Precept are
@@ -495,7 +519,7 @@ imports and confirms the picks in one transaction. Loading, empty, partial-skip
 and over-batch states use the existing dialog motion and do not introduce a
 separate import workflow.
 
-Rules → **Effective** reads operator `context.resolve` for the active project and
+Project rules → **Effective** reads operator `context.resolve` for the active project and
 presents rules in one unified table-like hairline list (**Rule**, **Source**,
 **Enforcement**, **Tags**, **State**) in the daemon's resolution order: **Applies**,
 **Limits values**, **Outranked** (naming the rule that wins the key), **Replaced by
@@ -507,7 +531,7 @@ holds tag filter toggles and **Tag colors…** (the search input also accepts `#
 files with path, check result, enforcement, guard count, and uncommitted/invalid file
 notes), virtualized **Preferences**, and **Built-in · on of total** (showing source
 **Built-in**, with whether it comes from the personal default or this project in the
-row tooltip and detail dialog, plus a trailing **Manage built-ins** link) share one hairline surface. Pressing any rule row opens its
+row tooltip and detail dialog, plus a trailing **Manage overrides** link) share one hairline surface. Pressing any rule row opens its
 detail dialog (rendered Markdown, where it applies, tags, **Copy text**, **Close**).
 Without a request the resolution has no selector, so a rule limited to some agents,
 languages, paths or tasks counts as reaching them. Resolution is read again when the
@@ -516,20 +540,27 @@ Project conventions lists, a confirmed record shows its state for the active pro
 place of "Confirmed", and Project conventions offers **Write to repository…** on confirmed
 records.
 
-Rules → **Built-in** groups the curated catalog into two hairline lists (**Workflow &
-memory discipline** and **Safety guards (pre-tool gate)**). Each row carries a switch
-labeled **All projects** for the personal default, a **This project** segmented control
-(**Default · on/off**, **On**, **Off**) for project overrides, tags, and **Write to
-repository…** (which previews the exact file and path or a diff when updating an existing
-file). **Enable recommended** previews the recommended rules that will be added to the
+Effective shows source badges and scope filters for repository, project,
+personal and built-in rules. Its precedence notice lists those scopes in descending
+order. State and scope filters work together. Conventions and overrides name the
+project they affect. Personal preferences and project conventions place search
+at the trailing edge of the tab row. The next row groups the deprecated filter
+on the left and refresh, applicable import and add actions on the right. The
+rows wrap when space runs out. **To review** explains the selected confirmation scope below its toolbar.
+
+**Project rules → Built-in overrides** offers **Default · on/off**, **On**, **Off**
+and **Write to repository…**, which previews the exact file or diff. A gate
+warning opens Access control. **Edit global defaults** opens **Global rules →
+Built-in defaults**. Only this tab offers **Default for all projects**.
+**Enable recommended** previews the recommended rules that will be added to the
 defaults for current and future projects: retry memory, session handoff,
 project memory upkeep and lasting preference suggestions. The launch guide
 connects agents without enabling built-ins. Changing defaults or overrides requires
-the daemon's Profile. The Built-in count shows the selected project's enabled set. A
+the daemon's Profile.  A
 project must also turn on its pre-tool gate for an enabled built-in hard guard to
 apply.
 
-Review lists waiting suggestions as hairline rows grouped by scope, with a segmented
+**To review** lists waiting suggestions as hairline rows grouped by scope, with a segmented
 scope switcher (**This project** / **Personal**, each carrying its observed count) and filter input. Each row shows its
 key, number/revision, value preview, tags, origin and relative updated time. Selecting a
 row opens a single trailing decision sheet showing **Updates #N** diff or **Rule text**,
@@ -539,7 +570,7 @@ gate denials with relative time), **Provenance and digest**, optional **Note**,
 decision pair alongside **Edit…** and **Delete…**. Tag filters narrow to rows carrying
 every selected tag; filter text matches key, value, scope or tag, and a leading `#`
 matches tags only. Lists align footers to the leading edge and load further batches near
-the end, with a visible Load more control for keyboard use. The queue loads when Review
+the end, with a visible Load more control for keyboard use. The queue loads when **To review**
 opens and Refresh reads it again; a Profile change since it loaded is named ("The Profile
 changed N time(s)…"). Below the queue, **Agent-confirmed rules** lists any active
 rules confirmed automatically while an agent-maintain switch was enabled, showing an
@@ -560,7 +591,7 @@ one, reads the exact target path and text, and copies it for repository review.
 Templates and the empty editor hint encourage a concrete trigger, an action
 or check and a permitted alternative when useful. Markdown remains free-form.
 Precept never writes a template. **New repository rule…** opens the rule document
-with **Repository** selected. Review's **New preference…** and the scoped lists'
+with **Repository** selected. **To review**’s **New preference…** and the scoped lists'
 **Add preference** and **Add convention** open the same document with their Profile destination selected.
 The document header carries the scope caption (for example `Repository · <project>`), the destination switch (**Personal** / **This project** / **Repository**, locked on edits) and the close button. Below it sit a borderless heading-size title input and one caption line holding the inline monospace rule key (derived from the title until edited) and, for Repository rules, the target `.precept/rules/<key>.md` path.
 Properties appear as compact one-line rows in order: **Enforcement** (segmented control plus one muted line stating what it means), **Applies to** (removable scope chips or `All agents` when none, plus one add popover to add a path, language, agent or task tag), **Tags** (removable tag chips plus an add popover holding the tag input and suggested tags), **Priority** (a compact summary such as `Normal · 0` edited in a stepper/input popover), **Source** (`I wrote it` / `An agent suggested it` as a compact segmented control for new Profile suggestions only), and **Hard guards** (only when Enforcement is Hard; repository rules expose blocked shell commands and protected write paths).
@@ -584,15 +615,16 @@ repository…** opens the read-only source document before previewing a confirme
 convention or built-in rule. Review sheets and Rules details share the read-only
 document layout.
 
-The Dashboard leads with a prominent **"Add your first project"** card whenever
+Overview leads with a prominent **"Add your first project"** card whenever
 the connected Profile has no registered projects (offering **Add your first
 project** to open the Add project dialog and **Open launch guide**), followed by
 **"N things need you"** (20/600) and one muted sentence above a hairline list of
-attention rows built strictly from observed state in priority order: incomplete
-setup steps, suggestions waiting in Review, outdated or broken agent entries,
-disputed memory notes, unresolved attempt notes that failed twice, and a project
-not shared with agents. Each row has one action opening its page, and only the
-first row's action is Primary. When nothing is waiting, the heading reads
+observed attention rows grouped into **Runtime & setup** (setup steps and
+outdated or broken harness entries) and **Workspace decisions** (pending suggestions, disputed
+notes, repeated attempts and sharing). The group with the highest-priority item
+comes first. Each group preserves priority order and only the first action is
+Primary. The gate and sharing actions open Access control. Refresh and Manage
+open Agents. When nothing is waiting, the heading reads
 **"Nothing needs you"** with one muted sentence and no empty card. Below it,
 **"What agents receive in \<project\>"**
 presents a 4-fact strip (**Rules in effect**, **Repository rules**, **Pre-tool
@@ -603,7 +635,7 @@ words, agent and update time)
 beside **Agents** (connected harnesses with status dot, last context read or
 "Entries outdated", neutral level badge and a ghost **Manage** action). The
 daemon's state is the sidebar's status row; target, transport, versions and
-timing are in Diagnostics. The Dashboard never infers success from unread data
+timing are in Diagnostics. Overview never infers success from unread data
 and every action opens the existing guarded workflow. Diagnostics lists the repository's documents as path, state and size.
 
 Each tag has one color wherever it appears, kept per tag in the private

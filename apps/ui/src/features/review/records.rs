@@ -7,65 +7,110 @@ use super::*;
 use precept_ui_core::operator::PreferenceRecord;
 use precept_ui_core::presentation::relative_rfc3339;
 
-/// The Rules page's views: how every rule resolves (Effective), then the two
-/// reviewed scopes; the pending queue has its own destination. Shown at the
-/// top of both the Effective page and the record lists, in the same place.
 pub(crate) fn rules_tabs(model: Signal<Model>) -> impl IntoElement {
-    let records = move |mode: ReviewMode| {
-        move || {
-            let m = model.get();
-            m.operator.open && m.operator.mode == mode
-        }
-    };
     ui::tabs(model)
         .add_fn_id(
             "rules.effective",
             move || model.with(|m| m.word(Msg::RulesTabEffective)).into(),
-            move || !model.get().operator.open && !model.get().rules_builtin_open,
+            move || model.with(|m| !m.operator.open && !m.rules_builtin_open),
             move || shell::go(model, shell::Destination::Rules),
+        )
+        .add_fn_id(
+            "rules.project",
+            move || model.with(|m| m.word(Msg::ReviewTabConventions)).into(),
+            move || model.with(|m| m.operator.open && m.operator.mode == ReviewMode::Project),
+            move || open_mode(model, ReviewMode::Project),
         )
         .add_fn_id(
             "rules.builtin",
             move || model.with(|m| m.word(Msg::RulesTabBuiltIn)).into(),
-            move || !model.get().operator.open && model.get().rules_builtin_open,
+            move || model.get().rules_builtin_open,
             move || {
                 shell::go(model, shell::Destination::Rules);
                 model.update(|m| m.rules_builtin_open = true);
             },
         )
+}
+pub(crate) fn global_tabs(model: Signal<Model>) -> impl IntoElement {
+    use precept_ui_core::GlobalRulesTab;
+    ui::tabs(model)
         .add_fn_id(
-            "rules.personal",
-            move || model.with(|m| m.word(Msg::ReviewTabPersonal)).into(),
-            records(ReviewMode::Personal),
+            "global.rules.personal",
+            move || model.with(|m| m.word(Msg::PersonalPreferencesTab)).into(),
+            move || model.get().global_rules_tab == GlobalRulesTab::Personal,
             move || open_mode(model, ReviewMode::Personal),
         )
         .add_fn_id(
-            "rules.project",
-            move || {
-                let m = model.get();
-                match m.selected_project.as_deref() {
-                    Some(name) => format!(
-                        "{} · {}",
-                        m.word(Msg::ReviewTabConventions),
-                        sanitize(&m.display_name(name), 32)
-                    )
-                    .into(),
-                    None => m.word(Msg::ReviewTabConventions).into(),
-                }
-            },
-            records(ReviewMode::Project),
-            move || open_mode(model, ReviewMode::Project),
+            "global.rules.builtins",
+            move || model.with(|m| m.word(Msg::DefaultsTab)).into(),
+            move || model.get().global_rules_tab == GlobalRulesTab::Builtins,
+            move || shell::global_defaults(model),
         )
+}
+pub(super) fn scope_notice(model: Signal<Model>) -> impl IntoElement {
+    dynamic(move || {
+        let m = model.get();
+        let key = match (m.operator.mode, m.operator.global) {
+            (ReviewMode::Inbox, true) => Msg::ReviewPersonalScope,
+            (ReviewMode::Inbox, false) => Msg::ReviewProjectScope,
+            (ReviewMode::Personal, _) => Msg::PersonalScope,
+            (ReviewMode::Project, _) => Msg::ConventionsScope,
+        };
+        let name = m
+            .selected_project
+            .as_ref()
+            .map(|n| sanitize(&m.display_name(n), 64));
+        let message = if !m.operator.global && name.is_none() {
+            m.word(Msg::AgentsNeedsProject).to_owned()
+        } else {
+            m.word(key)
+                .replace("{workspace}", name.as_deref().unwrap_or_default())
+        };
+        ui::callout(model, message)
+            .tone(if m.operator.global {
+                ui::CalloutTone::Info
+            } else {
+                ui::CalloutTone::Neutral
+            })
+            .test_id("review.scope.notice")
+            .into_element()
+    })
+}
+fn filter_input(model: Signal<Model>) -> impl IntoElement {
+    view().w(px(240.0)).min_w(px(180.0)).child(
+        ui::input(model, "")
+            .test_id("review.filter")
+            .label_fn(move || model.with(|m| m.word(Msg::Filter)).into())
+            .placeholder_fn(move || model.with(|m| m.word(Msg::ReviewFilterPlaceholder)).into())
+            .value(move || model.get().operator.filter.clone())
+            .on_change(move |v: &str| {
+                model.update(|m| m.operator.filter = v.chars().take(120).collect());
+            }),
+    )
 }
 
 pub(super) fn record_scope_tabs(model: Signal<Model>) -> impl IntoElement {
-    let inbox = computed(move || model.get().operator.mode == ReviewMode::Inbox);
-    // Left out of the tree in the inbox, so it takes no space there.
+    let mode = computed(move || model.with(|m| m.operator.open.then_some(m.operator.mode)));
     dynamic(move || {
-        if inbox.get() {
-            return crate::ui::nothing();
-        }
-        untracked(|| view().pb_4().child(rules_tabs(model)).into_element())
+        let tabs = match mode.get() {
+            Some(ReviewMode::Personal) => global_tabs(model).into_element(),
+            Some(ReviewMode::Project) => rules_tabs(model).into_element(),
+            _ => return ui::nothing(),
+        };
+        view()
+            .w_full()
+            .pb_4()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .child(tabs)
+            .child(when(
+                move || matches!(model.get().connection.target, Target::Local | Target::Wsl),
+                move || filter_input(model),
+            ))
+            .into_element()
     })
 }
 
@@ -126,7 +171,7 @@ pub(super) fn page_toolbar(model: Signal<Model>) -> impl IntoElement {
                     m.operator
                         .queue
                         .as_ref()
-                        .filter(|q| q.next_after_id.is_none())
+                        .filter(|q| m.operator.queue_after_id == 0 && q.next_after_id.is_none())
                         .map(|q| q.records.len() as i64)
                 })
                 .flatten()
@@ -147,16 +192,7 @@ pub(super) fn page_toolbar(model: Signal<Model>) -> impl IntoElement {
             move || model.get().operator.global,
             move || set_scope(true),
         );
-    let filter_input = view().w(px(240.0)).min_w(px(180.0)).child(
-        ui::input(model, "")
-            .test_id("review.filter")
-            .label_fn(move || model.with(|m| m.word(Msg::Filter)).into())
-            .placeholder_fn(move || model.with(|m| m.word(Msg::ReviewFilterPlaceholder)).into())
-            .value(move || model.get().operator.filter.clone())
-            .on_change(move |v: &str| {
-                model.update(|m| m.operator.filter = v.chars().take(120).collect());
-            }),
-    );
+
     view()
         .w_full()
         .flex_row()
@@ -184,30 +220,36 @@ pub(super) fn page_toolbar(model: Signal<Model>) -> impl IntoElement {
                             move || model.get().operator.mode == ReviewMode::Inbox,
                             |s| s.hidden().invisible(),
                         )
-                        .child(ui::labeled_switch(
-                            model,
-                            move || model.with(|m| m.word(Msg::ShowDeprecated)).into(),
-                            move || model.get().operator.show_deprecated,
-                            || false,
-                            move |show| {
-                                model.update(|m| {
-                                    let close = !show
-                                        && m.operator
-                                            .record()
-                                            .is_some_and(|r| r.status == "deprecated");
-                                    m.operator.show_deprecated = show;
-                                    if close {
-                                        m.operator.selected_id = None;
-                                        m.operator.inspect = None;
-                                        m.operator.inspect_revision = 0;
-                                    }
-                                    m.operator.review = None;
-                                    m.operator.delete_arm = None;
-                                });
-                            },
-                        )),
+                        .child(
+                            ui::labeled_switch(
+                                model,
+                                move || model.with(|m| m.word(Msg::ShowDeprecated)).into(),
+                                move || model.get().operator.show_deprecated,
+                                || false,
+                                move |show| {
+                                    model.update(|m| {
+                                        let close = !show
+                                            && m.operator
+                                                .record()
+                                                .is_some_and(|r| r.status == "deprecated");
+                                        m.operator.show_deprecated = show;
+                                        if close {
+                                            m.operator.selected_id = None;
+                                            m.operator.inspect = None;
+                                            m.operator.inspect_revision = 0;
+                                        }
+                                        m.operator.review = None;
+                                        m.operator.delete_arm = None;
+                                    });
+                                },
+                            )
+                            .test_id("review.show-deprecated"),
+                        ),
                 )
-                .child(filter_input),
+                .child(when(
+                    move || model.get().operator.mode == ReviewMode::Inbox,
+                    move || filter_input(model),
+                )),
         )
         .child(
             view()
@@ -217,17 +259,45 @@ pub(super) fn page_toolbar(model: Signal<Model>) -> impl IntoElement {
                 .gap_2()
                 .child(
                     ui::button(model, "")
-                        .test_id("review.import")
-                        .label_fn(move || model.with(|m| m.word(Msg::ImportOpen)).into())
-                        .variant(ui::ButtonVariant::Ghost)
+                        .test_id("review.refresh")
+                        .label_fn(move || model.with(|m| m.word(Msg::RefreshList)).into())
                         .size(ui::ButtonSize::Small)
-                        .disabled(move || {
-                            !available(model)
-                                || !writable(model)
-                                || model.get().selected_project.is_none()
-                        })
-                        .on_press(move || import::open_import(model)),
+                        .variant(ui::ButtonVariant::Ghost)
+                        .icon(icons::REFRESH)
+                        .disabled(move || !available(model))
+                        .on_press(move || {
+                            model.update(|m| {
+                                m.operator.page = None;
+                                m.operator.queue = None;
+                                m.operator.error = None;
+                                // The list is read again after the Profile, even when
+                                // the Profile did not change (else it stays loading).
+                                m.operator.follow_up =
+                                    Some(if m.operator.mode == ReviewMode::Inbox {
+                                        "profile.review.queue"
+                                    } else {
+                                        "profile.preferences.list"
+                                    });
+                            });
+                            refresh(model, "profile.info");
+                        }),
                 )
+                .child(when(
+                    move || model.get().operator.mode != ReviewMode::Personal,
+                    move || {
+                        ui::button(model, "")
+                            .test_id("review.import")
+                            .label_fn(move || model.with(|m| m.word(Msg::ImportOpen)).into())
+                            .variant(ui::ButtonVariant::Ghost)
+                            .size(ui::ButtonSize::Small)
+                            .disabled(move || {
+                                !available(model)
+                                    || !writable(model)
+                                    || model.get().selected_project.is_none()
+                            })
+                            .on_press(move || import::open_import(model))
+                    },
+                ))
                 .child(
                     ui::button(model, "")
                         .test_id("review.add")
@@ -257,31 +327,6 @@ pub(super) fn page_toolbar(model: Signal<Model>) -> impl IntoElement {
                                 precept_ui_core::rule_document::Destination::Project
                             };
                             features::rule_documents::open(model, destination);
-                        }),
-                )
-                .child(
-                    ui::button(model, "")
-                        .test_id("review.refresh")
-                        .label_fn(move || model.with(|m| m.word(Msg::RefreshList)).into())
-                        .size(ui::ButtonSize::Small)
-                        .variant(ui::ButtonVariant::Ghost)
-                        .icon(icons::REFRESH)
-                        .disabled(move || !available(model))
-                        .on_press(move || {
-                            model.update(|m| {
-                                m.operator.page = None;
-                                m.operator.queue = None;
-                                m.operator.error = None;
-                                // The list is read again after the Profile, even when
-                                // the Profile did not change (else it stays loading).
-                                m.operator.follow_up =
-                                    Some(if m.operator.mode == ReviewMode::Inbox {
-                                        "profile.review.queue"
-                                    } else {
-                                        "profile.preferences.list"
-                                    });
-                            });
-                            refresh(model, "profile.info");
                         }),
                 ),
         )
@@ -402,7 +447,7 @@ pub(super) fn record_row(
         .data
         .as_ref()
         .and_then(|d| d.profile(id))
-        .filter(|_| r.status == "confirmed")
+        .filter(|_| m.operator.mode == ReviewMode::Project && r.status == "confirmed")
     {
         Some((_, rule)) => features::preferences::mark(
             model,

@@ -248,7 +248,7 @@ fn real_components_review_queue_detail_history_deprecate_and_delete() {
     // The daemon created and selected its Profile at start; Runtime checks ->
     // Profile shows where it is.
     assert_eq!(f.info()["selected"], true);
-    app.presses("Runtime checks").unwrap();
+    app.presses("id:nav.runtime-checks").unwrap();
     app.presses("Profile").unwrap();
     app.sees("Your Profile").unwrap();
     app.sees("id:profile.copy-path").unwrap();
@@ -264,10 +264,10 @@ fn real_components_review_queue_detail_history_deprecate_and_delete() {
     app.press_key("mod+r").unwrap();
     // The newly registered project becomes the current one; reviewed rules
     // are a separate destination from the pending queue.
-    app.presses("Rules").unwrap();
-    app.presses("Project conventions · alpha").unwrap();
+    app.presses("id:nav.rules").unwrap();
+    app.presses("id:rules.project").unwrap();
     workspace_read(&mut app);
-    // Rules → Effective, then its Project conventions tab: alpha's records.
+    // Project rules → Effective, then its Project conventions tab: alpha's records.
     manage_project(&mut app);
     // Add record #1 (editor): saved as a suggestion, then it opens to confirm.
     add(&mut app, "editor", "synthetic-value");
@@ -369,12 +369,12 @@ fn real_components_review_queue_detail_history_deprecate_and_delete() {
     app.wait_for_gone("Show full digest", patience::PATIENCE)
         .unwrap();
     // To review is empty: a valid pending-review state, never "unavailable".
-    app.presses("Review").unwrap();
+    app.presses("id:nav.review").unwrap();
     app.sees("No pending suggestions").unwrap();
     assert!(!app.screen().shows("Unavailable"));
     // Both locales ship the review copy.
     app.press_key("mod+l").unwrap();
-    app.sees("审阅").unwrap();
+    app.sees("待审阅").unwrap();
     app.sees("没有待审建议").unwrap();
     drop(app);
     keyboard_review_and_restarted_delete(&mut f);
@@ -383,11 +383,11 @@ fn real_components_review_queue_detail_history_deprecate_and_delete() {
     f.child.wait().unwrap();
 }
 
-/// Rules → Effective → Project conventions, read and writable.
+/// Project rules → Effective → Project conventions, read and writable.
 fn manage_project(app: &mut nsh_testing::Headless) {
     app.press_key("alt+3").unwrap();
     app.sees("id:rules.filter.applies").unwrap();
-    app.presses("Project conventions · alpha").unwrap();
+    app.presses("id:rules.project").unwrap();
     workspace_read(app);
 }
 /// Add convention: saved as a suggestion (prepared; Apply commits it).

@@ -144,6 +144,7 @@ pub fn tag_filter_popover(
     } else {
         let mut row = view().flex_row().flex_wrap().items_center().gap_1().child(
             super::button(model, "")
+                .test_id("rules.tags.all")
                 .label_fn(move || model.with(|m| m.word(Msg::TagsAll)).into())
                 .size(super::ButtonSize::Small)
                 .variant(super::ButtonVariant::Ghost)

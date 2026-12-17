@@ -33,6 +33,7 @@ fn fix(model: Signal<Model>, to: Fix) {
         Fix::Connection => shell::go_setup(model, SetupTab::Connection),
         Fix::Profile => shell::go_setup(model, SetupTab::Profile),
         Fix::Workspaces => shell::go_setup(model, SetupTab::Workspaces),
+        Fix::ProjectAccess => shell::go(model, shell::Destination::ProjectAccess),
         Fix::Agents => shell::go(model, shell::Destination::Agents),
         Fix::Review => shell::go(model, shell::Destination::Review),
         Fix::Memory => {
@@ -93,6 +94,7 @@ fn row(model: Signal<Model>, m: &Model, c: Check) -> ui::ListRow {
                     Fix::Connection => "doctor.connection.fix",
                     Fix::Profile => "doctor.profile.fix",
                     Fix::Workspaces => "doctor.workspaces.fix",
+                    Fix::ProjectAccess => "doctor.project-access.fix",
                     Fix::Agents => "doctor.agents.fix",
                     Fix::Review => "doctor.review.fix",
                     Fix::Memory => "doctor.memory.fix",

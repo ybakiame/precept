@@ -69,6 +69,7 @@ pub struct SettingRow {
     help: Option<TextFn>,
     extra: Option<AnyElement>,
     divided: bool,
+    indented: bool,
 }
 
 /// A horizontal setting row for Settings and Diagnostics panels.
@@ -84,10 +85,15 @@ pub fn setting_row(
         help: None,
         extra: None,
         divided: false,
+        indented: false,
     }
 }
 
 impl SettingRow {
+    pub fn indented(mut self, indented: bool) -> Self {
+        self.indented = indented;
+        self
+    }
     /// A short caption directly under the setting label.
     pub fn help(mut self, help: impl Fn() -> SharedString + 'static) -> Self {
         self.help = Some(Rc::new(help));
@@ -111,43 +117,19 @@ impl IntoElement for SettingRow {
     fn into_element(self) -> AnyElement {
         let model = self.model;
         let label = self.label;
-        let divided = self.divided;
-        // A definite-width text column: the label and help wrap inside it
-        // instead of being measured at one width and drawn at another.
-        let mut left = view().flex_1().min_w_0().gap_0p5().child(
-            text(move || label())
-                .w_full()
-                .text_size(scale::text::sized(scale::text::BODY))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(move || palette(model).text),
-        );
+        let mut row = shared_ui::setting::setting_row(
+            move || super::tokens::surface_palette(model),
+            move || label(),
+            self.control,
+        )
+        .divided(self.divided)
+        .indented(self.indented);
         if let Some(help) = self.help {
-            // Help that is empty right now takes no space.
-            left = left.child(dynamic(move || {
-                let words = help();
-                if words.is_empty() {
-                    return crate::ui::nothing();
-                }
-                text(words)
-                    .w_full()
-                    .text_size(scale::text::sized(scale::text::CAPTION))
-                    .text_color(move || palette(model).muted)
-                    .into_element()
-            }));
+            row = row.help(move || help());
         }
         if let Some(extra) = self.extra {
-            left = left.child(extra);
+            row = row.extra(extra);
         }
-        view()
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .gap_4()
-            .py_3()
-            .style_when(move || divided, |s| s.border_t_1())
-            .border_color(move || palette(model).hairline)
-            .child(left)
-            .child(view().flex_shrink_0().child(self.control))
-            .into_element()
+        row.into_element()
     }
 }

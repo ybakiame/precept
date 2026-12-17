@@ -2,14 +2,16 @@ use super::configuration::gate_row;
 use super::state::{active_entry, set_propose, set_shared, word};
 use super::*;
 use precept_ui_core::presentation::{sanitize, shorten_home};
-use ui::{list, list_row, section};
+use ui::{list, section, setting_row};
 
-/// Access toggles for the currently selected workspace, rendered as one
-/// hairline list under a muted section heading (no nested cards).
+/// Project permissions and the independent pre-tool gate.
 pub(super) fn project_access(model: Signal<Model>) -> impl IntoElement {
     let state = computed(move || {
         let m = model.get();
-        (active_entry(&m), m.locale)
+        (
+            active_entry(&m).filter(|e| m.selected_project.as_ref() == Some(&e.name)),
+            m.locale,
+        )
     });
     dynamic(move || {
         let (Some(entry), _) = state.get() else {
@@ -27,20 +29,10 @@ pub(super) fn project_access(model: Signal<Model>) -> impl IntoElement {
             .replace("{workspace}", &workspace);
         let read_body = m.word(Msg::AgentsAccessReadBody).replace("{root}", &root);
 
-        let share_row = list_row(model)
-            .child(
-                view()
-                    .flex_1()
-                    .min_w(px(160.0))
-                    .gap_0p5()
-                    .child(text(m.word(Msg::AgentsAccessReadTitle)).font_weight(FontWeight::MEDIUM))
-                    .child(
-                        text(read_body)
-                            .text_size(scale::text::sized(scale::text::CAPTION))
-                            .text_color(move || palette(model).muted),
-                    ),
-            )
-            .child(ui::switch_id(
+        let share_row = setting_row(
+            model,
+            word(model, Msg::AgentsAccessReadTitle),
+            ui::switch_id(
                 model,
                 "agents.access.share",
                 move || {
@@ -53,16 +45,34 @@ pub(super) fn project_access(model: Signal<Model>) -> impl IntoElement {
                 move || shared,
                 move || model.get().agents.busy,
                 move |on| set_shared(model, toggle_name.clone(), on),
-            ));
+            ),
+        )
+        .help(move || read_body.clone().into());
 
-        section(model, heading)
+        view()
+            .gap_3()
+            .child(ui::callout(
+                model,
+                m.word(Msg::AccessScope).replace("{workspace}", &workspace),
+            ))
+            .child(dynamic(move || {
+                let m = model.get();
+                let Some(code) = &m.agents.error else {
+                    return ui::nothing();
+                };
+                ui::callout(model, m.failure_words(code))
+                    .tone(ui::CalloutTone::Warning)
+                    .into_element()
+            }))
             .child(
-                list(model)
-                    .row(share_row)
-                    .row(suggest_row(model, &entry))
-                    .row(agent_maintain_row(model, &entry))
-                    .row(gate_row(model)),
+                section(model, heading).child(
+                    list(model)
+                        .row(share_row)
+                        .row(suggest_row(model, &entry))
+                        .row(view().pl_4().child(agent_maintain_row(model, &entry))),
+                ),
             )
+            .child(section(model, m.word(Msg::GateSection)).child(list(model).row(gate_row(model))))
             .into_element()
     })
 }
@@ -73,102 +83,78 @@ fn agent_maintain_row(model: Signal<Model>, entry: &ProjectEntry) -> impl IntoEl
     let m = model.get_untracked();
     let on = entry.agent_maintain;
     let name = entry.name.clone();
-    let active_count = m
-        .daemon_settings
-        .agent_maintained_project_counts
-        .get(&entry.name)
-        .copied()
-        .unwrap_or(0);
-    let count_text = m
-        .word(Msg::AgentMaintainCount)
-        .replace("{n}", &active_count.to_string());
-    let can_toggle = entry.agents && entry.propose;
-    let mut left = view()
-        .flex_1()
-        .min_w(px(160.0))
-        .gap_0p5()
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .gap_1p5()
-                .child(
-                    text(word(model, Msg::AgentMaintainProjectTitle))
-                        .font_weight(FontWeight::MEDIUM),
-                )
-                .child(
-                    ui::badge(model, m.word(Msg::AgentMaintainNotRecommended))
-                        .variant(ui::BadgeVariant::Warning),
-                ),
+    let help = if entry.agents && entry.propose {
+        m.word(Msg::AgentMaintainProjectHelp).to_owned()
+    } else {
+        format!(
+            "{} {}",
+            m.word(Msg::AgentMaintainProjectHelp),
+            m.word(Msg::AgentMaintainRequiresPropose)
         )
-        .child(
-            text(m.word(Msg::AgentMaintainProjectHelp))
-                .text_size(scale::text::sized(scale::text::CAPTION))
-                .text_color(move || palette(model).muted),
-        )
-        .child(
-            text(count_text)
-                .text_size(scale::text::sized(scale::text::CAPTION))
-                .text_color(move || palette(model).muted),
-        );
-    if !can_toggle {
-        left = left.child(
-            text(m.word(Msg::AgentMaintainRequiresPropose))
-                .text_size(scale::text::sized(scale::text::CAPTION))
-                .text_color(move || palette(model).muted),
-        );
-    }
-    list_row(model).child(left).child(ui::switch_id(
+    };
+    setting_row(
         model,
-        "agents.access.maintain",
         word(model, Msg::AgentMaintainProjectTitle),
-        move || on,
-        move || {
-            let m = model.get();
-            m.agents.busy
-                || m.daemon_settings.busy
-                || !active_entry(&m).is_some_and(|e| e.agents && e.propose)
-        },
-        move |enabled| {
-            crate::features::settings::set_agent_maintain_project(model, name.clone(), enabled)
-        },
-    ))
+        ui::switch_id(
+            model,
+            "agents.access.maintain",
+            word(model, Msg::AgentMaintainProjectTitle),
+            move || on,
+            move || {
+                let m = model.get();
+                m.agents.busy
+                    || m.daemon_settings.busy
+                    || !active_entry(&m).is_some_and(|e| e.agents && e.propose)
+            },
+            move |enabled| {
+                crate::features::settings::set_agent_maintain_project(model, name.clone(), enabled)
+            },
+        ),
+    )
+    .indented(true)
+    .help(move || help.clone().into())
+    .extra(
+        view()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(
+                ui::badge(model, m.word(Msg::AgentMaintainNotRecommended))
+                    .variant(ui::BadgeVariant::Warning),
+            )
+            .child(
+                text(move || {
+                    let m = model.get();
+                    if !crate::features::settings::daemon::observed(&m) {
+                        return m.word(Msg::DoctorNotRead).to_owned();
+                    }
+                    let n = active_entry(&m)
+                        .and_then(|e| {
+                            m.daemon_settings
+                                .agent_maintained_project_counts
+                                .get(&e.name)
+                                .copied()
+                        })
+                        .unwrap_or(0);
+                    m.word(Msg::AgentMaintainCount)
+                        .replace("{n}", &n.to_string())
+                })
+                .text_size(scale::text::sized(scale::text::CAPTION))
+                .text_color(move || palette(model).muted),
+            ),
+    )
 }
 
 /// Whether the project's agents may suggest rules (`suggest_rule`).
 pub(super) fn suggest_row(model: Signal<Model>, entry: &ProjectEntry) -> impl IntoElement {
-    let m = model.get_untracked();
     let on = entry.propose;
     let name = entry.name.clone();
     let spoken = entry.label.clone().unwrap_or_else(|| entry.name.clone());
-    list_row(model)
-        .child(
-            view()
-                .flex_1()
-                .min_w(px(160.0))
-                .gap_0p5()
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_1()
-                        .child(
-                            text(word(model, Msg::SuggestRowTitle)).font_weight(FontWeight::MEDIUM),
-                        )
-                        .child(ui::info(
-                            model,
-                            word(model, Msg::SuggestRowTitle),
-                            word(model, Msg::SuggestHelp),
-                        )),
-                )
-                .child(
-                    text(m.word(if on { Msg::SuggestOn } else { Msg::SuggestOff }))
-                        .text_size(scale::text::sized(scale::text::CAPTION))
-                        .text_color(move || palette(model).muted),
-                ),
-        )
-        .child(ui::switch_id(
+    setting_row(
+        model,
+        word(model, Msg::SuggestRowTitle),
+        ui::switch_id(
             model,
             "agents.access.propose",
             move || {
@@ -181,7 +167,13 @@ pub(super) fn suggest_row(model: Signal<Model>, entry: &ProjectEntry) -> impl In
             move || on,
             move || model.get().agents.busy || !entry_shared(&model.get()),
             move |enabled| set_propose(model, name.clone(), enabled),
-        ))
+        ),
+    )
+    .indented(true)
+    .help(word(
+        model,
+        if on { Msg::SuggestOn } else { Msg::SuggestOff },
+    ))
 }
 
 pub(super) fn entry_shared(m: &Model) -> bool {

@@ -232,11 +232,10 @@ mask compatible global preferences, but neither can override repository contract
 Work-session claims remain historical and must be revalidated against the
 current checkout.
 
-The desktop app groups navigation into the selected **project** (Dashboard,
-Sessions, Memory and Checks by commit), **Context** (Review for pending
-suggestions and Rules for effective resolution and reviewed records) and **Set up**
-(Runtime checks, Projects, Agents and Personal sync), with Diagnostics and
-Settings at the foot. See the [operator app guide](apps/README.md) for its review
+The desktop sidebar groups Overview, To review, Project rules, Activity,
+Memory and Access control under the selected project. **Global** contains
+Global rules, Project management, Agents and Personal sync. **System** contains
+Runtime and Diagnostics. Settings stays in the footer. See the [operator app guide](apps/README.md) for its review
 workflow.
 
 ## Data and trust

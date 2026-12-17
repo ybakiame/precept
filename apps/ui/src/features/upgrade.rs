@@ -791,7 +791,7 @@ mod tests {
         .unwrap();
 
         app.press("id:nav.runtime-checks").unwrap();
-        app.wait_for("Runtime checks").unwrap();
+        app.wait_for("id:nav.runtime-checks").unwrap();
         app.press("id:setup.profile").unwrap();
         app.wait_for("View 0.6 upgrade summary…").unwrap();
         app.press("id:profile.upgrade-summary").unwrap();

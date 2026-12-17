@@ -24,7 +24,7 @@ const COL_RULE_MIN: f32 = 160.0;
 /// Where an effective preference applies, in the operator's words.
 fn scope_word(m: &Model, scope: &str) -> String {
     match scope {
-        "global" => m.word(Msg::ScopePersonal).to_owned(),
+        "global" => m.word(Msg::PersonalGlobal).to_owned(),
         "project" => m.word(Msg::ScopeThisProject).to_owned(),
         other => sanitize(other, 64),
     }
@@ -243,12 +243,10 @@ fn table_row(
                 .child(rule_col),
         )
         .child(
-            view().w(px(COL_SOURCE)).flex_shrink_0().child(
-                text(source_col)
-                    .text_size(scale::text::sized(scale::text::CAPTION))
-                    .text_color(move || palette(model).muted)
-                    .truncate(),
-            ),
+            view()
+                .w(px(COL_SOURCE))
+                .flex_shrink_0()
+                .child(badge(model, source_col)),
         )
         .child(
             view()
@@ -592,22 +590,13 @@ fn resolved_table_row(
     rule: &resolution::Rule,
 ) -> AnyElement {
     let source = match (rule.source.as_str(), rule.scope.as_deref()) {
-        ("repository", _) => rule
-            .file
-            .clone()
-            .unwrap_or_else(|| m.word(Msg::RuleSourceRepository).to_owned()),
-        ("built_in", _) => m.word(Msg::RuleSourceBuiltIn).to_owned(),
-        (_, Some("personal")) => format!(
-            "#{} · {}",
-            rule.profile_id().unwrap_or_default(),
-            m.word(Msg::ScopePersonal)
-        ),
-        _ => format!(
-            "#{} · {}",
-            rule.profile_id().unwrap_or_default(),
-            m.word(Msg::ScopeThisProject)
-        ),
-    };
+        ("repository", _) => m.word(Msg::RuleSourceRepository),
+        ("built_in", _) => m.word(Msg::RuleSourceBuiltIn),
+        ("profile", Some("personal" | "global")) => m.word(Msg::PersonalGlobal),
+        ("profile", Some("project")) => m.word(Msg::ScopeThisProject),
+        _ => m.word(Msg::Unknown),
+    }
+    .to_owned();
     let mut rule_col = view().w_full().min_w_0().gap_0p5().child(
         view()
             .flex_row()
@@ -704,7 +693,7 @@ fn filter_counts(m: &Model, active_total: usize) -> (usize, usize, usize) {
     let mut overridden = 0usize;
     for k in &data.keys {
         for r in &k.rules {
-            if r.reason == "not_confirmed" {
+            if !m.rules_scope_filter.includes(r) || r.reason == "not_confirmed" {
                 continue;
             }
             match State::of(&r.reason) {
@@ -721,14 +710,65 @@ fn filter_counts(m: &Model, active_total: usize) -> (usize, usize, usize) {
 pub(crate) fn preferences(model: Signal<Model>) -> impl IntoElement {
     let current = model.get();
     let context = current.project().map(|p| &p.context);
-    let repo_rules = context.map_or(&[][..], |c| c.repository_rules.as_slice());
-    let builtin_rules = context.map_or(&[][..], |c| c.builtin_rules.as_slice());
+    use resolution::RulesScopeFilter as Scope;
+    let scope = current.rules_scope_filter;
+    let show_repo = matches!(scope, Scope::All | Scope::Repository);
+    let show_builtin = matches!(scope, Scope::All | Scope::Builtin);
+    let show_prefs = matches!(scope, Scope::All | Scope::Personal | Scope::Project);
+    let scope_bar = view().flex_row().flex_wrap().gap_2().children(
+        [
+            (Scope::All, "rules.scope.all", Msg::TagsAll),
+            (
+                Scope::Repository,
+                "rules.scope.repository",
+                Msg::RuleSourceRepository,
+            ),
+            (Scope::Project, "rules.scope.project", Msg::ScopeThisProject),
+            (Scope::Personal, "rules.scope.personal", Msg::ScopePersonal),
+            (
+                Scope::Builtin,
+                "rules.scope.builtin",
+                Msg::RuleSourceBuiltIn,
+            ),
+        ]
+        .into_iter()
+        .map(move |(filter, id, key)| {
+            chip(model, model.get_untracked().word(key))
+                .test_id(id)
+                .selected(move || filter == scope)
+                .on_press(move || {
+                    model.update(|m| {
+                        m.rules_scope_filter = filter;
+                        m.page = 0;
+                        m.selected_preference = None;
+                        m.selected_rule = None;
+                        m.selected_builtin = None;
+                        m.detail_page = 0;
+                    })
+                })
+        }),
+    );
+    let repo_rules = context
+        .filter(|_| show_repo)
+        .map_or(&[][..], |c| c.repository_rules.as_slice());
+    let builtin_rules = context
+        .filter(|_| show_builtin)
+        .map_or(&[][..], |c| c.builtin_rules.as_slice());
     // Keep source indices tied to the immutable snapshot that produced them.
     // Selection still uses the filtered position, including after recycling.
     let pref_rows: Vec<usize> = current.matching_preferences().map(|(i, _)| i).collect();
     let active_total = repo_rules.len() + pref_rows.len() + builtin_rules.len();
     let (applies_n, off_n, overridden_n) = filter_counts(&current, active_total);
     let active_filter = current.rules_state_filter;
+    let count = |n: usize| {
+        if current.resolution.data.is_some() {
+            format!(" · {n}")
+        } else {
+            String::new()
+        }
+    };
+    let off_n = count(off_n);
+    let overridden_n = count(overridden_n);
 
     let workspace = current
         .project()
@@ -764,7 +804,7 @@ pub(crate) fn preferences(model: Signal<Model>) -> impl IntoElement {
                 .child(
                     chip(
                         model,
-                        format!("{} · {off_n}", current.word(Msg::RulesFilterOff)),
+                        format!("{}{off_n}", current.word(Msg::RulesFilterOff)),
                     )
                     .variant(ChipVariant::Filter)
                     .test_id("rules.filter.off")
@@ -776,10 +816,7 @@ pub(crate) fn preferences(model: Signal<Model>) -> impl IntoElement {
                 .child(
                     chip(
                         model,
-                        format!(
-                            "{} · {overridden_n}",
-                            current.word(Msg::RulesFilterOverridden)
-                        ),
+                        format!("{}{overridden_n}", current.word(Msg::RulesFilterOverridden)),
                     )
                     .variant(ChipVariant::Filter)
                     .test_id("rules.filter.overridden")
@@ -829,6 +866,7 @@ pub(crate) fn preferences(model: Signal<Model>) -> impl IntoElement {
             .keys
             .iter()
             .flat_map(|k| k.rules.iter().map(move |r| (k, r)))
+            .filter(|(_, r)| scope.includes(r))
             .filter(|(_, r)| State::of(&r.reason).tone() == Tone::Attention)
             .take(50)
             .collect();
@@ -852,157 +890,159 @@ pub(crate) fn preferences(model: Signal<Model>) -> impl IntoElement {
 
     match active_filter {
         RulesStateFilter::Applies => {
-            // 1. Repository rules group
-            let repo_trailing = if repo_rules.is_empty() {
-                Some(caption(model, current.word(Msg::RulesRepoNoneNote).into()))
-            } else {
-                None
-            };
-            table = table.child(hairline(model)).child(list_group_header(
-                model,
-                format!(
-                    "{} · {}",
-                    current.word(Msg::RepositoryRulesCount),
-                    repo_rules.len()
-                ),
-                repo_trailing,
-            ));
-            for (i, r) in repo_rules.iter().take(50).enumerate() {
-                table = table
-                    .child(hairline(model))
-                    .child(repo_rule_row(model, &current, r, i, gate_on));
-            }
-            if let Some(c) = context {
-                if !c.pending_rules.is_empty() {
-                    table = table.child(hairline(model)).child(
-                        list_row(model).compact().child(caption(
-                            model,
-                            current
-                                .word(Msg::RulesPending)
-                                .replace("{count}", &c.pending_rules.len().to_string()),
-                        )),
-                    );
-                }
-                match c
-                    .contract_resolution
-                    .get("status")
-                    .and_then(serde_json::Value::as_str)
-                {
-                    Some("invalid_source") => {
-                        let files: Vec<String> = c
-                            .contract_resolution
-                            .get("invalid_files")
-                            .and_then(serde_json::Value::as_array)
-                            .into_iter()
-                            .flatten()
-                            .filter_map(serde_json::Value::as_str)
-                            .map(|f| sanitize(f, 120))
-                            .collect();
-                        table = table.child(hairline(model)).child(
-                            list_row(model).compact().child(
-                                badge(
-                                    model,
-                                    current
-                                        .word(Msg::RulesInvalid)
-                                        .replace("{files}", &files.join(", ")),
-                                )
-                                .variant(BadgeVariant::Danger),
-                            ),
-                        );
-                    }
-                    Some("source_unavailable") => {
-                        table = table.child(hairline(model)).child(
-                            list_row(model)
-                                .compact()
-                                .child(caption(model, current.word(Msg::RulesUnreadable).into())),
-                        );
-                    }
-                    _ => {}
-                }
-            }
-
-            // 2. Preferences group (virtualized for 500+ rows)
-            table = table.child(hairline(model)).child(list_group_header(
-                model,
-                format!(
-                    "{} · {}",
-                    current.word(Msg::RulesGroupPreferences),
-                    pref_rows.len()
-                ),
-                None,
-            ));
-            if pref_rows.is_empty() {
-                table = table.child(hairline(model)).child(
-                    list_row(model).compact().child(
-                        view()
-                            .gap_0p5()
-                            .child(
-                                text(current.word(Msg::NoMatching))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_size(scale::text::sized(scale::text::BODY)),
-                            )
-                            .child(caption(model, current.word(Msg::FilterRecovery).into())),
+            if show_repo {
+                let repo_trailing = if repo_rules.is_empty() {
+                    Some(caption(model, current.word(Msg::RulesRepoNoneNote).into()))
+                } else {
+                    None
+                };
+                table = table.child(hairline(model)).child(list_group_header(
+                    model,
+                    format!(
+                        "{} · {}",
+                        current.word(Msg::RepositoryRulesCount),
+                        repo_rules.len()
                     ),
-                );
-            } else {
-                table = table.child(hairline(model)).child(
-                    nsh_core::element::list(pref_rows.len(), {
-                        let rows = Rc::new(pref_rows);
-                        let snapshot = current.data.clone();
-                        let project = current.selected;
-                        move |at: Position| {
-                            let rows = rows.clone();
-                            let snapshot = snapshot.clone();
-                            dynamic(move || {
-                                let index = at.index();
-                                let row = snapshot
-                                    .as_ref()
-                                    .and_then(|s| s.projects.get(project))
-                                    .and_then(|p| p.context.preferences.get(*rows.get(index)?));
-                                match row {
-                                    Some(r) => pref_row(model, r, index),
-                                    None => view().into_element(),
-                                }
-                            })
-                        }
-                    })
-                    .viewport(ListViewport::Parent)
-                    .estimated_item_size(px(48.0))
-                    .separator(move || view().h(px(1.0)).bg(move || palette(model).hairline)),
-                );
-            }
-
-            // 3. Built-in group (with trailing "Manage built-ins" link)
-            let manage = button(model, "")
-                .test_id("rules.manage-builtins")
-                .label_fn(move || model.with(|m| m.word(Msg::RulesManageBuiltins)).into())
-                .variant(ButtonVariant::Ghost)
-                .size(ButtonSize::Small)
-                .on_press(move || {
-                    shell::go(model, shell::Destination::Rules);
-                    model.update(|m| m.rules_builtin_open = true);
-                })
-                .into_element();
-            table = table.child(hairline(model)).child(list_group_header(
-                model,
-                current
-                    .word(Msg::RulesBuiltinGroup)
-                    .replace("{on}", &builtin_rules.len().to_string())
-                    .replace("{total}", &builtin_catalog::ALL.len().to_string()),
-                Some(manage),
-            ));
-            if builtin_rules.is_empty() {
-                table = table
-                    .child(hairline(model))
-                    .child(list_row(model).compact().child(caption(
-                        model,
-                        current.word(Msg::BuiltinNoneEffective).into(),
-                    )));
-            } else {
-                for b in builtin_rules.iter().take(50) {
+                    repo_trailing,
+                ));
+                for (i, r) in repo_rules.iter().take(50).enumerate() {
                     table = table
                         .child(hairline(model))
-                        .child(builtin_rule_row(model, &current, b));
+                        .child(repo_rule_row(model, &current, r, i, gate_on));
+                }
+                if let Some(c) = context {
+                    if !c.pending_rules.is_empty() {
+                        table = table.child(hairline(model)).child(
+                            list_row(model).compact().child(caption(
+                                model,
+                                current
+                                    .word(Msg::RulesPending)
+                                    .replace("{count}", &c.pending_rules.len().to_string()),
+                            )),
+                        );
+                    }
+                    match c
+                        .contract_resolution
+                        .get("status")
+                        .and_then(serde_json::Value::as_str)
+                    {
+                        Some("invalid_source") => {
+                            let files: Vec<String> = c
+                                .contract_resolution
+                                .get("invalid_files")
+                                .and_then(serde_json::Value::as_array)
+                                .into_iter()
+                                .flatten()
+                                .filter_map(serde_json::Value::as_str)
+                                .map(|f| sanitize(f, 120))
+                                .collect();
+                            table = table.child(hairline(model)).child(
+                                list_row(model).compact().child(
+                                    badge(
+                                        model,
+                                        current
+                                            .word(Msg::RulesInvalid)
+                                            .replace("{files}", &files.join(", ")),
+                                    )
+                                    .variant(BadgeVariant::Danger),
+                                ),
+                            );
+                        }
+                        Some("source_unavailable") => {
+                            table = table.child(hairline(model)).child(
+                                list_row(model).compact().child(caption(
+                                    model,
+                                    current.word(Msg::RulesUnreadable).into(),
+                                )),
+                            );
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            if show_prefs {
+                table = table.child(hairline(model)).child(list_group_header(
+                    model,
+                    format!(
+                        "{} · {}",
+                        current.word(Msg::RulesGroupPreferences),
+                        pref_rows.len()
+                    ),
+                    None,
+                ));
+                if pref_rows.is_empty() {
+                    table = table.child(hairline(model)).child(
+                        list_row(model).compact().child(
+                            view()
+                                .gap_0p5()
+                                .child(
+                                    text(current.word(Msg::NoMatching))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_size(scale::text::sized(scale::text::BODY)),
+                                )
+                                .child(caption(model, current.word(Msg::FilterRecovery).into())),
+                        ),
+                    );
+                } else {
+                    table = table.child(hairline(model)).child(
+                        nsh_core::element::list(pref_rows.len(), {
+                            let rows = Rc::new(pref_rows);
+                            let snapshot = current.data.clone();
+                            let project = current.selected;
+                            move |at: Position| {
+                                let rows = rows.clone();
+                                let snapshot = snapshot.clone();
+                                dynamic(move || {
+                                    let index = at.index();
+                                    let row = snapshot
+                                        .as_ref()
+                                        .and_then(|s| s.projects.get(project))
+                                        .and_then(|p| p.context.preferences.get(*rows.get(index)?));
+                                    match row {
+                                        Some(r) => pref_row(model, r, index),
+                                        None => view().into_element(),
+                                    }
+                                })
+                            }
+                        })
+                        .viewport(ListViewport::Parent)
+                        .estimated_item_size(px(48.0))
+                        .separator(move || view().h(px(1.0)).bg(move || palette(model).hairline)),
+                    );
+                }
+            }
+            if show_builtin {
+                let manage = button(model, "")
+                    .test_id("rules.manage-builtins")
+                    .label_fn(move || model.with(|m| m.word(Msg::RulesManageBuiltins)).into())
+                    .variant(ButtonVariant::Ghost)
+                    .size(ButtonSize::Small)
+                    .on_press(move || {
+                        shell::go(model, shell::Destination::Rules);
+                        model.update(|m| m.rules_builtin_open = true);
+                    })
+                    .into_element();
+                table = table.child(hairline(model)).child(list_group_header(
+                    model,
+                    current
+                        .word(Msg::RulesBuiltinGroup)
+                        .replace("{on}", &builtin_rules.len().to_string())
+                        .replace("{total}", &builtin_catalog::ALL.len().to_string()),
+                    Some(manage),
+                ));
+                if builtin_rules.is_empty() {
+                    table = table
+                        .child(hairline(model))
+                        .child(list_row(model).compact().child(caption(
+                            model,
+                            current.word(Msg::BuiltinNoneEffective).into(),
+                        )));
+                } else {
+                    for b in builtin_rules.iter().take(50) {
+                        table = table
+                            .child(hairline(model))
+                            .child(builtin_rule_row(model, &current, b));
+                    }
                 }
             }
         }
@@ -1015,6 +1055,7 @@ pub(crate) fn preferences(model: Signal<Model>) -> impl IntoElement {
                     data.keys
                         .iter()
                         .flat_map(|k| k.rules.iter().map(move |r| (k, r)))
+                        .filter(|(_, r)| scope.includes(r))
                         .filter(|(_, r)| {
                             let s = State::of(&r.reason);
                             match active_filter {
@@ -1032,7 +1073,9 @@ pub(crate) fn preferences(model: Signal<Model>) -> impl IntoElement {
                         .collect()
                 })
                 .unwrap_or_default();
-            if matching.is_empty() {
+            if current.resolution.data.is_none() {
+                table = table.child(caption(model, current.word(Msg::DoctorNotRead).into()));
+            } else if matching.is_empty() {
                 table = table.child(hairline(model)).child(
                     list_row(model)
                         .compact()
@@ -1052,6 +1095,10 @@ pub(crate) fn preferences(model: Signal<Model>) -> impl IntoElement {
         .w_full()
         .max_w(px(scale::layout::CONTENT_WIDE))
         .gap_4()
+        .child(
+            ui::callout(model, current.word(Msg::RulesPrecedence)).tone(ui::CalloutTone::Neutral),
+        )
+        .child(scope_bar)
         .child(chip_bar)
         .child(table)
         .child(features::rule_lint::panel(model))

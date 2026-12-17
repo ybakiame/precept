@@ -6,6 +6,31 @@ use crate::i18n::Msg;
 use crate::presentation::sanitize;
 use serde::Deserialize;
 
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RulesScopeFilter {
+    #[default]
+    All,
+    Repository,
+    Project,
+    Personal,
+    Builtin,
+}
+
+impl RulesScopeFilter {
+    pub fn matches(self, source: &str, scope: Option<&str>) -> bool {
+        match self {
+            Self::All => true,
+            Self::Repository => source == "repository",
+            Self::Builtin => source == "built_in",
+            Self::Personal => source == "profile" && matches!(scope, Some("global" | "personal")),
+            Self::Project => source == "profile" && scope == Some("project"),
+        }
+    }
+    pub fn includes(self, rule: &Rule) -> bool {
+        self.matches(&rule.source, rule.scope.as_deref())
+    }
+}
+
 /// One rule of a key as the daemon explains it.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct Rule {
@@ -290,6 +315,26 @@ mod tests {
         .unwrap()
     }
 
+    #[test]
+    fn scope_matches_only_its_source_and_both_personal_wire_names() {
+        use RulesScopeFilter::*;
+        for (source, scope, want) in [
+            ("repository", None, Repository),
+            ("built_in", None, Builtin),
+            ("profile", Some("personal"), Personal),
+            ("profile", Some("global"), Personal),
+            ("profile", Some("project"), Project),
+        ] {
+            for filter in [All, Repository, Builtin, Personal, Project] {
+                assert_eq!(
+                    filter.matches(source, scope),
+                    filter == All || filter == want
+                );
+            }
+        }
+        assert!(!Project.matches("profile", None));
+        assert!(!Personal.matches("unknown", Some("global")));
+    }
     #[test]
     fn rules_resolve_by_id_and_count_by_state() {
         let r = sample();

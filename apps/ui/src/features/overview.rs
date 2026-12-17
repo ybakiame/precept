@@ -67,7 +67,22 @@ pub(crate) fn attention_section(model: Signal<Model>) -> impl IntoElement {
 
     let daemon_down = m.live && m.phase == Phase::Unavailable && !m.permission_denied;
     let mut rows = list(model);
+    // Keep the highest-priority item first, then preserve order within each group.
+    let mut items = items;
+    let runtime =
+        |item: &Attention| matches!(item, Attention::Setup(_) | Attention::RefreshAgents { .. });
+    let first_group = runtime(&items[0]);
+    items.sort_by_key(|item| runtime(item) != first_group);
+    let mut last = None;
     for (index, item) in items.into_iter().enumerate() {
+        let group = match item {
+            Attention::Setup(_) | Attention::RefreshAgents { .. } => Msg::RuntimeAttention,
+            _ => Msg::WorkspaceAttention,
+        };
+        if last != Some(group) {
+            rows = rows.group_header(m.word(group));
+            last = Some(group);
+        }
         let primary = index == 0;
         let row = match item {
             // A saved connection whose daemon does not answer is not a setup
@@ -232,7 +247,7 @@ pub(crate) fn attention_section(model: Signal<Model>) -> impl IntoElement {
                     .replace("{name}", &sanitize(&name, 64)),
                 m.word(Msg::AttentionShareWorkspaceBody),
                 m.word(Msg::OpenAgentsPage),
-                move || shell::go(model, Destination::Agents),
+                move || shell::go(model, Destination::ProjectAccess),
             )
             .primary(primary)
             .action_id("attention.share-workspace"),
@@ -385,7 +400,7 @@ fn context_strip_section(model: Signal<Model>, p: &precept_ui_core::Project) -> 
                 .status(gate_dot)
                 .detail(gate_detail)
                 .test_id("dashboard.fact.gate")
-                .on_press(move || shell::go(model, Destination::Agents)),
+                .on_press(move || shell::go(model, Destination::ProjectAccess)),
         )
         .fact(
             fact(m.word(Msg::Worktree), worktree_value)

@@ -48,15 +48,13 @@ pub struct Button {
     accent_selected_icon: bool,
     blur_on_pointer_press: bool,
     truncate_label: bool,
-    expanded: Option<Rc<dyn Fn() -> Option<bool>>>,
-    weight: Option<FontWeight>,
     full_width: bool,
     icon_only: bool,
     leading: Option<AnyElement>,
     trailing: Option<AnyElement>,
     spoken: Option<LabelFn>,
     tooltip: Option<nsh_base::TooltipElement>,
-    test_id: Option<&'static str>,
+    test_id: Option<SharedString>,
     focus_ref: Option<ElementRef>,
     // Explicit native-acceptance observer only; never a control or authority.
     probe: Option<(std::path::PathBuf, String)>,
@@ -79,8 +77,6 @@ pub fn button(model: Signal<Model>, label: impl Into<SharedString>) -> Button {
         accent_selected_icon: false,
         blur_on_pointer_press: false,
         truncate_label: false,
-        expanded: None,
-        weight: None,
         full_width: false,
         icon_only: false,
         leading: None,
@@ -156,16 +152,6 @@ impl Button {
         self.truncate_label = true;
         self
     }
-    /// Disclosure state (`aria-expanded`) for collapsible group toggles.
-    pub fn expanded(mut self, expanded: impl Fn() -> Option<bool> + 'static) -> Self {
-        self.expanded = Some(Rc::new(expanded));
-        self
-    }
-    /// Explicit label font weight (e.g. semibold for collapsible group labels).
-    pub fn font_weight(mut self, weight: FontWeight) -> Self {
-        self.weight = Some(weight);
-        self
-    }
     /// What screen readers say when the visible label alone is ambiguous,
     /// e.g. "Remove alpha" for one of several "Remove…" rows.
     pub fn spoken(mut self, spoken: impl Fn() -> SharedString + 'static) -> Self {
@@ -195,8 +181,8 @@ impl Button {
         self
     }
     /// A stable automation identifier, independent of the localized label.
-    pub fn test_id(mut self, id: &'static str) -> Self {
-        self.test_id = Some(id);
+    pub fn test_id(mut self, id: impl Into<SharedString>) -> Self {
+        self.test_id = Some(id.into());
         self
     }
     /// The button to focus when the overlay it opened is dismissed.
@@ -347,8 +333,6 @@ impl IntoElement for Button {
         let accent_selected_icon = self.accent_selected_icon;
         let blur_on_pointer_press = self.blur_on_pointer_press;
         let truncate_label = self.truncate_label;
-        let expanded = self.expanded;
-        let explicit_weight = self.weight;
         let full_width = self.full_width;
         let icon_only = self.icon_only;
         let trailing = self.trailing;
@@ -434,10 +418,7 @@ impl IntoElement for Button {
         };
         let mut b = base_button();
         if let Some(id) = self.test_id {
-            b = b.test_id(id);
-        }
-        if let Some(expanded) = expanded {
-            b = b.expanded(move || expanded());
+            b = b.test_id(&id);
         }
         let b = b
             .accessibility_label(move || Some(label()))
@@ -565,9 +546,7 @@ impl IntoElement for Button {
             return b.child(content).into_element();
         }
         let mut label_view = text(move || label_child());
-        if let Some(weight) = explicit_weight {
-            label_view = label_view.font_weight(weight);
-        } else if accent_selected_icon {
+        if accent_selected_icon {
             label_view = label_view.style_when(
                 move || selected_weight(),
                 |s| s.font_weight(FontWeight::MEDIUM),

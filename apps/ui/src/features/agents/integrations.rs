@@ -201,12 +201,26 @@ fn matrix_header(model: Signal<Model>, m: &Model) -> AnyElement {
         .into_element()
 }
 
-fn matrix_row(model: Signal<Model>, agent: &'static Agent) -> AnyElement {
+fn matrix_row(
+    model: Signal<Model>,
+    agent: &'static Agent,
+    pending: preview::Pending,
+) -> AnyElement {
     let name = agent.name;
     let status = computed(move || {
         let m = model.get();
         let refresh = refresh_state(&m, name);
-        let level = m.agents.level(name);
+        let level = if m.selected_project.is_none() {
+            m.agents
+                .mcp
+                .as_ref()
+                .filter(|e| e.available)
+                .and_then(|e| e.get(name))
+                .filter(|e| !e.needs_project && !e.malformed)
+                .map(|e| if e.installed { Level::Mcp } else { Level::None })
+        } else {
+            m.agents.level(name)
+        };
         let dot = if let Some(broken) = refresh {
             if broken {
                 Status::Down
@@ -251,27 +265,35 @@ fn matrix_row(model: Signal<Model>, agent: &'static Agent) -> AnyElement {
                 .gap_0p5()
                 .child(text(agent.label).font_weight(FontWeight::MEDIUM))
                 .child(
-                    text(move || model.get().word(status.get().1))
-                        .text_size(scale::text::sized(scale::text::CAPTION))
-                        .text_color(move || {
-                            let (dot, _, warn) = status.get();
-                            let p = palette(model);
-                            if dot == Status::Down {
-                                p.error
-                            } else if warn {
-                                p.warning
-                            } else {
-                                p.muted
-                            }
-                        }),
+                    text(move || {
+                        let m = model.get();
+                        let scope = if agent.mcp == McpFormat::QoderProject {
+                            Msg::ProjectMcp
+                        } else {
+                            Msg::UserMcp
+                        };
+                        format!("{} · {}", m.word(scope), m.word(status.get().1))
+                    })
+                    .text_size(scale::text::sized(scale::text::CAPTION))
+                    .text_color(move || {
+                        let (dot, _, warn) = status.get();
+                        let p = palette(model);
+                        if dot == Status::Down {
+                            p.error
+                        } else if warn {
+                            p.warning
+                        } else {
+                            p.muted
+                        }
+                    }),
                 ),
         );
 
     let full_cells: [AnyElement; 3] = if agent.full_events {
         [
-            hook_cell(model, agent, "post_read", MATRIX_COL),
-            hook_cell(model, agent, "pre_compact", MATRIX_COL),
-            hook_cell(model, agent, "prompt", MATRIX_COL),
+            hook_cell(model, agent, "post_read", MATRIX_COL, pending),
+            hook_cell(model, agent, "pre_compact", MATRIX_COL, pending),
+            hook_cell(model, agent, "prompt", MATRIX_COL, pending),
         ]
     } else {
         [
@@ -290,12 +312,18 @@ fn matrix_row(model: Signal<Model>, agent: &'static Agent) -> AnyElement {
         .border_t_1()
         .border_color(move || palette(model).hairline)
         .child(harness_cell)
-        .child(mcp_cell(model, agent, MATRIX_COL))
-        .child(hook_cell(model, agent, "session_start", MATRIX_COL))
-        .child(hook_cell(model, agent, "pre_tool", MATRIX_COL))
+        .child(mcp_cell(model, agent, MATRIX_COL, pending))
+        .child(hook_cell(
+            model,
+            agent,
+            "session_start",
+            MATRIX_COL,
+            pending,
+        ))
+        .child(hook_cell(model, agent, "pre_tool", MATRIX_COL, pending))
         .children(full_cells)
         .child(if agent.session_end {
-            hook_cell(model, agent, "session_end", MATRIX_COL)
+            hook_cell(model, agent, "session_end", MATRIX_COL, pending)
         } else {
             not_supported_cell(model)
         })
@@ -303,8 +331,9 @@ fn matrix_row(model: Signal<Model>, agent: &'static Agent) -> AnyElement {
 }
 
 /// Per-agent integrations rendered as a single harness matrix with an inline
-/// "Not set up" chip footer, followed by Repository integrations.
+/// "Not set up" chip footer.
 pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
+    let pending = signal(None);
     let expanded = signal(std::collections::BTreeSet::<&'static str>::new());
     let active_names = computed(move || {
         let m = model.get();
@@ -360,7 +389,7 @@ pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
             .test_id("agents.matrix")
             .child(matrix_header(model, &m));
         for agent in active_agents {
-            table = table.child(matrix_row(model, agent));
+            table = table.child(matrix_row(model, agent, pending));
         }
         if !available_agents.is_empty() {
             let mut footer = view()
@@ -409,19 +438,12 @@ pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
         .child(
             text(move || {
                 let m = model.get();
-                m.agents
-                    .hooks_error
-                    .clone()
-                    .or_else(|| m.agents.pointer_error.clone())
-                    .or_else(|| m.agents.exclude_error.clone())
-                    .unwrap_or_default()
+                m.agents.hooks_error.clone().unwrap_or_default()
             })
             .style_when(
                 move || {
                     let m = model.get();
                     m.agents.hooks_error.is_none()
-                        && m.agents.pointer_error.is_none()
-                        && m.agents.exclude_error.is_none()
                 },
                 |s| s.hidden(),
             )
@@ -429,6 +451,7 @@ pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
             .text_color(move || palette(model).error),
         )
         .child(matrix_card)
+        .child(preview::dialog(model, pending))
         .child(qoder_git_warning(model))
         .child(
             text(word(model, Msg::AgentsMatrixFootnote))
@@ -436,12 +459,7 @@ pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
                 .text_color(move || palette(model).muted),
         );
 
-    let repo_section = ui::section_fn(model, word(model, Msg::AgentsRepoHeading))
-        .child(
-            list(model)
-                .row(pointer_tile(model))
-                .row(exclude_tile(model)),
-        )
+    harnesses_section
         // A footnote like the matrix's: muted caption, the command in mono.
         .child(
             view()
@@ -460,9 +478,7 @@ pub(super) fn integrations(model: Signal<Model>) -> impl IntoElement {
                         .text_size(scale::text::sized(scale::text::CAPTION))
                         .text_color(move || palette(model).text),
                 ),
-        );
-
-    view().gap_6().child(harnesses_section).child(repo_section)
+        )
 }
 
 /// Under the matrix: a warning while Qoder's project file, which names
@@ -549,6 +565,7 @@ pub(crate) fn pointer_dialog(model: Signal<Model>) -> impl IntoElement {
             })
             .into()
         })
+        .confirm_id("agents.pointer.apply")
         .confirm_disabled(move || model.get().agents.pointer_busy)
         .open(move || model.get().agents.pointer_dialog.is_some())
         .on_cancel(move || model.update(|m| m.agents.pointer_dialog = None))
@@ -614,6 +631,7 @@ pub(crate) fn exclude_dialog(model: Signal<Model>) -> impl IntoElement {
             })
             .into()
         })
+        .confirm_id("agents.exclude.apply")
         .confirm_disabled(move || model.get().agents.exclude_busy)
         .open(move || model.get().agents.exclude_dialog.is_some())
         .on_cancel(move || model.update(|m| m.agents.exclude_dialog = None))
@@ -621,4 +639,43 @@ pub(crate) fn exclude_dialog(model: Signal<Model>) -> impl IntoElement {
             let add = model.get().agents.exclude_dialog == Some(true);
             apply_exclude(model, add)
         })
+}
+
+pub(super) fn repository(model: Signal<Model>) -> impl IntoElement {
+    ui::section_fn(model, move || {
+        let m = model.get();
+        m.word(Msg::AgentsRepoHeading)
+            .replace(
+                "{workspace}",
+                &m.selected_project
+                    .as_ref()
+                    .map(|n| m.display_name(n))
+                    .unwrap_or_default(),
+            )
+            .into()
+    })
+    .child(dynamic(move || {
+        let m = model.get();
+        match m
+            .agents
+            .pointer_error
+            .clone()
+            .or_else(|| m.agents.exclude_error.clone())
+        {
+            Some(e) => text(e)
+                .text_color(move || palette(model).error)
+                .into_element(),
+            None => ui::nothing(),
+        }
+    }))
+    .child(
+        list(model)
+            .row(pointer_tile(model))
+            .row(exclude_tile(model)),
+    )
+    .child(
+        text(word(model, Msg::RepoHelp))
+            .text_size(scale::text::sized(scale::text::CAPTION))
+            .text_color(move || palette(model).muted),
+    )
 }

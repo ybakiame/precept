@@ -63,11 +63,11 @@ Tasks, by how often they happen:
 | Rank | Task | Where | Must be one step from |
 | --- | --- | --- | --- |
 | 1 | See whether the daemon answers and what it last read | Sidebar status row, page header | Every page |
-| 2 | Review a suggestion and confirm or reject the exact record | Review | The sidebar, Dashboard, toast |
-| 3 | See why a rule reaches agents or not; add a preference (saved as a suggestion) | Rules (`Effective`, `Personal`, `Project conventions`) | The sidebar, Dashboard |
-| 4 | Resume an agent's work session | Activity → Sessions | Sidebar, Dashboard |
-| 5 | Share a project with an agent (copy its MCP line) | Agents (under Set up, after Projects) | Sidebar, Dashboard |
-| 6 | First-time setup: connection, Profile, one project, optional agent access | Independent launch guide; Runtime checks remains the reusable setup surface | First launch, Dashboard attention list, Runtime checks |
+| 2 | Review a suggestion and confirm or reject the exact record | To review | The sidebar, Overview, toast |
+| 3 | See why a rule reaches agents or not; add a preference | Rules and Global rules | The sidebar, Overview |
+| 4 | Resume an agent's work session | Activity → Sessions | Sidebar, Overview |
+| 5 | Share a project with an agent | Access control | Sidebar, Overview |
+| 6 | First-time setup: connection, Profile, one project, optional agent access | Independent launch guide; Runtime remains the reusable setup surface | First launch, Overview attention list, Runtime |
 
 ### First-launch guide
 
@@ -83,7 +83,7 @@ navigation first.
 | 2 · Profile | Yes | The daemon serves its Profile | The Profile file, or why it is unavailable |
 | 3 · Project | Yes | One existing Git checkout is registered | Folder check and Add |
 | 4 · Agent access | No | The selected project is shared, or the operator continues without sharing | Existing per-project agent switch |
-| Done | — | A clear completion state before Dashboard | Open Dashboard |
+| Done | — | A clear completion state before Overview | Open Overview |
 
 - A 248-point rail names the four steps and each one's observed state in a word
   (Done, In progress, Next, After the step above, Optional) and how many of the
@@ -98,8 +98,8 @@ navigation first.
 - The footer keeps **Back** and one primary continuation together. Continuation
   is disabled until the current required step is observed complete. The Agent
   step says it is optional and may be finished without sharing.
-- **Reopen launch guide…** in Runtime checks starts at the first incomplete step.
-  The Dashboard's attention list uses the same observed order, so skipping never
+- **Reopen launch guide…** in Runtime starts at the first incomplete step.
+  The attention list on Overview uses the same observed order, so skipping never
   leaves the user without a route back.
 - Connection, Profile and project actions keep their existing labels, guards,
   previews and error copy. The guide adds context, not a second write path.
@@ -111,23 +111,36 @@ navigation first.
 | Region | Size | Surface | Contents |
 | --- | --- | --- | --- |
 | Title bar | 36 high | Chrome, based on `panel` | Drag region, window caption buttons; the close button washes `danger` on hover |
-| Sidebar | 220 wide, the window's full height (a wrapped row below 900) | `sidebar`, trailing hairline | Brand mark and name; project switcher (28 rounded avatar tile, name, `branch · clean/changes` caption, chevron) above Dashboard, Review (with waiting count pill), Rules, Activity and Memory; collapsible **Set up** (`Runtime checks` with `✓` or `n/2`, `Projects`, `Agents` with warning dot when outdated, `Personal sync`; collapses to one row with `✓` once setup is complete); foot destinations (`Diagnostics`, `Settings`); a top hairline above the one-line status row (dot + target name), search button and shortcuts button |
+| Sidebar | 220 wide, the window's full height (a wrapped row below 900) | `sidebar`, trailing hairline | Brand mark and name; one persistent Workspace switcher (28 rounded avatar tile, name, `branch · clean/changes` caption, chevron) above Overview, To review (waiting count), Project rules, Activity, Memory and Access control. Global contains Global rules, Project management, Agents and Personal sync. System contains Runtime and Diagnostics. Settings sits in the foot with a top hairline above the one-line status row (dot + target name), Command Palette and Keyboard Shortcuts |
 | Page | the rest, inset 24 (8 when compact); content at most 960, wide multi-column layouts at most 1080 | `background` | Header, page toolbar, one scroll region (active page mounted only) |
 | Overlay layer | the window | — | Toasts (bottom-right, 16 from the edges), menus, popovers, dialogs, sheets |
 
 **Sidebar rows.** 32 high, icon 16 in a fixed lane, label, and a trailing lane
-for state: on **Runtime checks**, a success check once both steps
+for state: on **Runtime**, a success check once both steps
 (Connection and Profile) are ready or a tabular
-`n/2` count while incomplete; on **Review**, a `primary` count
+`n/2` count while incomplete; on **To review**, a `primary` count
 pill showing the daemon's exact count of suggested records (`profile.review.count`,
 personal scope plus the selected project), read again when the target, project or
 a decision changes. Unknown or refused hides the pill; zero hides it too, and
 nothing ever shows "0" for "not counted". Its spoken name carries the count
-("Review, 3 waiting"). One `inset` indicator behind the rows marks
-the current destination and slides to it, with the active row's icon in `primary`
+("To review, 3 waiting"). An `inset` indicator slides between destinations in the scrolling list.
+Pinned Settings uses its own indicator, with the active row's icon in `primary`
 and label in medium weight; hover is a lighter wash. Pointer clicks leave no
-focus outline; keyboard focus shows the visible focus ring (`focus-visible`). Midnight adds a 3 px leading rail. Minimal adds a short underline. Group toggles are `CAPTION` semibold `muted`, never uppercased,
-and **Set up** collapses to one row carrying its `✓` when setup is complete.
+focus outline; keyboard focus shows the visible focus ring (`focus-visible`). Midnight adds a 3 px leading rail. Minimal adds a short underline. Global and System use static, non-collapsible
+`CAPTION` headers in semibold `muted` text. The list scrolls between the pinned switcher and footer.
+Agents shows a warning dot for outdated or broken entries.
+
+The UI layer adapts `nsh-ui-components` palettes, navigation, status, switches,
+list surfaces, settings, chips, callouts and metrics. Workspace Rules shows
+Effective with scope and state filters, Conventions and Built-in overrides.
+Neutral callouts name the project. Global rules shows Personal preferences and
+Built-in defaults with Profile-wide notices. **To review** explains the selected scope.
+Access control owns project permissions and repository files. The launch guide
+reuses the permission rows. **Allow suggestions & work sessions** aligns with
+the other switches and shows inline help without a separate info popover. Only Personal preferences offers personal rule trust.
+Agents owns the integration matrix. Settings separates Appearance, Application
+(shortcuts and updates) and Daemon (work-session limits and read-only trust links).
+Overview groups runtime setup and workspace decisions with one primary action.
 
 **Resize grip.** A small grip in the window's bottom-right corner, drawn over the
 page; it takes no row, so the sidebar reaches the bottom edge.
@@ -158,7 +171,7 @@ header scope badge; target and read details live only in the sidebar status
 tooltip and spoken name. The right side of the top bar holds **only** the
 small ghost `Reconnect` button and window caption controls—no user avatar, no
 `Copy visible page` button (still bound to `Ctrl+Shift+C`), and no header
-version pill (version belongs in `Settings -> Software updates` and
+version pill (version belongs in `Settings → Application → Software updates` and
 `Diagnostics`). A page's own primary command (Add preference…) lives in its
 toolbar, not in the header.
 
@@ -300,7 +313,7 @@ compact without installing Nerd Fonts or full CJK font bundles.
 | `TITLE` | 20 | 600 | Page focal headings ("N things need you") and fact strip values |
 | `DISPLAY` | 22 | 600 | Reserved for a hero title; not used on current screens |
 
-The sizes are those of the default text size. **Settings → Text size** sets the body
+The sizes are those of the default text size. **Settings → Appearance → Text size** sets the body
 size (12, 13, 14, 15 or 16; default 14) and every step follows in proportion, rounded
 to whole points: presentation code sets type only through
 `scale::text::sized(<token>)`, a binding, so a change applies at once to every text.
@@ -399,15 +412,15 @@ Compact layouts tighten padding, never height.
 | `button` | Default (`panel` fill, `hairline` edge; `inset` on hover), Primary, Danger, Ghost (`muted` text, hover wash brightening to `text`); selected, disabled, loading; `leading` and `trailing` slots | 1 pt edge, label centered in the frame. Keyboard focus (`focus-visible`): the edge takes `primary` and a 2 pt `primary` ring sits outside it; pointer clicks leave no outline. Loading keeps width and shows a spinner beside the label |
 | `icon_button` | Ghost square of the control height; selected (a pressed toggle) | Accessible name required; press scale 0.95 |
 | `copy_button` | Any button variant | Shows its result in place: the copy glyph swaps to a check that pops in and the label to "Copied" for 1.5 s, so no notification is sent |
-| `nav_item`, `step_item`, `nav_item_counted` | Ghost full-width rows; `step_item` adds a numbered/done disc and caption detail for Runtime checks | Selected destination uses `inset` fill, `primary` icon and medium label; `step_item` has a selected border and completion check, `nav_item_counted` the count pill |
+| `nav_item`, `step_item`, `nav_item_counted` | Ghost full-width rows; `step_item` adds a numbered/done disc and caption detail for Runtime | Selected destination uses `inset` fill, `primary` icon and medium label; `step_item` has a selected border and completion check, `nav_item_counted` the count pill |
 | `guide_step` | Current, done, disabled; shared sliding selection | One numbered launch-guide row with a short explanation; its number becomes a done check |
 | `section` | Muted 13/600 heading, optional `trailing` slot (small ghost action or summary), 8 pt gap | Default section wrapper above lists and fact strips; replaces card titles |
 | `list`, `list_row`, `list_group_header` | `canvas_panel` container (`CONTAINER` radius, `hairline` edge, `overflow-hidden`), hairline-divided rows (12×16 padding, or 8×16 `compact`), optional `warning_tint`, optional `trailing` slot, 12/600 muted group header on faint `inset` tint, hover wash, `inset` selection | Default container for collections; stays translucent over a window material |
 | `chip` | `Filter` (pill; subtle `primary` fill and border when selected), `Add` (`panel` fill, `CONTROL` radius, optional trailing `+`) | Quiet state filters (Rules) and "Not set up" harness chips (Agents) |
-| `progress_bar` | 4-point segmented bar (`success` done, `primary` doing, `inset` to-do) | Shared by Dashboard Work in progress and Activity → Sessions rows and sheet |
-| `fact_strip`, `fact` | N equal facts in one `list_surface` separated by vertical hairlines (2-column wrap below 960); caption label, 20/600 value (optional status dot), caption detail (optional mono); clickable facts open their page | Used for "What agents receive" on Dashboard and summary metrics on Activity → Checks by commit |
-| `attention_row` | List row with 32 tinted icon disc (`Accent`, `Warning`, `Neutral`), title + detail line, and one trailing action button (Primary on first row only, Default on the rest) | Used for Dashboard's "N things need you" list |
-| `time_label`, `time_text` | Localized relative time (`2 min ago`, `Yesterday 14:05`, `Nov 20, 2025` / ZH-CN) with absolute UTC minute tooltip on hover and focus | Single shared relative-time presentation across Dashboard, Review, Memory and Activity |
+| `progress_bar` | 4-point segmented bar (`success` done, `primary` doing, `inset` to-do) | Shared by Overview Work in progress and Activity → Sessions rows and sheet |
+| `fact_strip`, `fact` | N equal facts in one `list_surface` separated by vertical hairlines (2-column wrap below 960); caption label, 20/600 value (optional status dot), caption detail (optional mono); clickable facts open their page | Used for "What agents receive" on Overview and summary metrics on Activity → Checks by commit |
+| `attention_row` | List row with 32 tinted icon disc (`Accent`, `Warning`, `Neutral`), title + detail line, and one trailing action button (Primary on first row only, Default on the rest) | Used for Overview's "N things need you" list |
+| `time_label`, `time_text` | Localized relative time (`2 min ago`, `Yesterday 14:05`, `Nov 20, 2025` / ZH-CN) with absolute UTC minute tooltip on hover and focus | Single shared relative-time presentation across Overview, To review, Memory and Activity |
 | `keycaps` | — | A keystroke as caps (`Ctrl` `Shift` `L`), as NSH labels it for the platform; mono `CAPTION` on `inset` with a hairline |
 | `Slide` | — | One selection indicator for rows across groups: measures the current row (again whenever a row or group moves) and slides to it; the rows draw no fill of their own (`quiet_selection`) except in the compact wrapped layout |
 | `input` | Medium, Large, multiline, borderless `document_title`, `inline_mono`; invalid, disabled | `panel` fill, `border` edge, 12 inner padding; focus: `primary` (or `danger` when invalid) edge and a soft 3 pt ring. Document titles are borderless `DISPLAY` headings; inline mono fields sit flush in caption lines with a hover wash |
@@ -503,7 +516,7 @@ work is called done. "RM" is what reduced motion does.
 | Toast stack expands on hover | The NSH stack's critically damped springs | Instant |
 | Window narrows past 900 | None; the layout follows the resize (the indicator hides) | — |
 
-**First-launch guide and Dashboard**
+**First-launch guide and Overview**
 
 | Change | Motion | RM |
 | --- | --- | --- |
@@ -515,19 +528,19 @@ work is called done. "RM" is what reduced motion does.
 | Profile or project write runs | Existing button loading state; the step remains mounted and the input keeps its value | Spinner rests |
 | Agent sharing changes | Existing switch thumb and track transition, `FAST`; the completion copy updates in place | Instant |
 | Startup 0.6 upgrade running / settles | Full-window loading surface with determinate progress bar and 4-step checklist replaces workspace chrome; settles into one-time summary dialog (or failure surface preserving untouched source path) | Immediate |
-| Guide completes | The completion check pops once, `BASE`; Open Dashboard uses the shared button feedback | Check appears |
-| Dashboard attention list updates | Observed rows replace in place with the page rebuild; no entrance replay on routine refreshes; each row's action button uses shared button feedback (`FAST` on `SETTLE`, press scale 0.97) and navigates with the shared page transition | Instant, no scale |
-| Dashboard fact strip hover / press | Each clickable fact uses shared feedback (`FAST` on `SETTLE`), hover/press wash and `focus-visible` ring without layout shift; narrow viewports wrap to 2 columns without animation | Instant |
-| Dashboard Work in progress row hover / press | Interactive session rows use shared `list_row` hover/press wash (`FAST` on `SETTLE`) and `focus-visible` ring without layout shift | Instant |
+| Guide completes | The completion check pops once, `BASE`; Open Overview uses the shared button feedback | Check appears |
+| Overview attention list updates | Observed rows replace in place with the page rebuild; no entrance replay on routine refreshes; each row's action button uses shared button feedback (`FAST` on `SETTLE`, press scale 0.97) and navigates with the shared page transition | Instant, no scale |
+| Overview fact strip hover / press | Each clickable fact uses shared feedback (`FAST` on `SETTLE`), hover/press wash and `focus-visible` ring without layout shift; narrow viewports wrap to 2 columns without animation | Instant |
+| Overview Work in progress row hover / press | Interactive session rows use shared `list_row` hover/press wash (`FAST` on `SETTLE`) and `focus-visible` ring without layout shift | Instant |
 | Agents "Not set up" chip pressed | Harness row joins the matrix in place and its chip leaves the footer; no entrance replay | Appears |
-| Agents matrix cell switch toggled | Shared switch track and thumb transition (`FAST`); disabled during write; harness row status updates in place | Instant |
+| Agents matrix cell switch toggled | Preview opens before a write. The switch stays disabled while saving and transitions (`FAST`) when the daemon reports the change | Instant |
 | Agents `Update entries…` running | Invoking button dims, holds its width and shows a turning spinner; inline outdated row clears on completion | Spinner rests |
 
-**Rules, Personal preferences, Review**
+**Rules, Personal preferences, To review**
 
 | Change | Motion | RM |
 | --- | --- | --- |
-| Rules view changes (Effective ↔ Built-in ↔ Personal ↔ Project conventions) | Each view draws the segmented control in the same place, so its selection appears at once on the new view. The page uses the shared page change | Appears |
+| Rules view changes (Effective ↔ Conventions ↔ Built-in overrides) | Each view draws the segmented control in the same place, so its selection appears at once on the new view. The page uses the shared page change | Appears |
 | Rules Effective state filter chip toggled (`Applies` / `Off` / `Overridden`) | Shared chip press feedback (`FAST` on `SETTLE`) and selection border/tint; table rows replace in place without entrance replay | Instant |
 | Rules Tags filter popover opens / closes | Shared anchored popup fades and scales in (`SLOW`, 0.97 → 1) and fades out (`BASE`); Escape closes and restores focus to the Tags chip | Appears / disappears |
 | Review scope tab or filter input changes | Scope tabs slide their native selection fill; grouped hairline rows narrow in place without entrance replay | Instant |
@@ -571,6 +584,14 @@ work is called done. "RM" is what reduced motion does.
 | Change color | The anchored picker fades and scales in with `SLOW`, then fades out with `BASE`; the trigger stays highlighted while open | Instant |
 | Dragging the area or a channel slider | The row's dot follows the drag frame by frame; chips elsewhere update when the change ends (saved once) | Same, no animation |
 | A preset or the field commits | Every chip of the tag cross-fades to the new color, `FAST` | Instant |
+
+**Settings, Access control and Global rules**
+
+| Interaction | Motion | Reduced motion |
+| --- | --- | --- |
+| Settings and Global rules tabs | Shared segmented selection, replace content in place | Instant |
+| Permission switches and dependent rows | Shared thumb slide and track transition, immediate availability | Instant |
+| Scope notices and trust summaries | Update text in place | Instant |
 
 **Settings**
 
@@ -622,7 +643,7 @@ work is called done. "RM" is what reduced motion does.
 | Copy report | Shared toast appears | Appears |
 | Long contract list expands / collapses | Shared disclosure animates its reveal | Instant |
 
-**Runtime checks, Projects, Agents**
+**Runtime, Projects, Agents**
 
 | Change | Motion | RM |
 | --- | --- | --- |
@@ -698,7 +719,7 @@ through `shortcuts::bind`, so a change takes effect at once. Pages do not print
 shortcut lists.
 
 - **Open it** with `Ctrl+/` (`⌘/`) or `F1`, the keyboard button beside the sidebar's
-  status row, or Settings → Keyboard shortcuts…. It is a wide sheet (600) from the
+  status row, or Settings → Application → Keyboard shortcuts…. It is a wide sheet (600) from the
   trailing edge.
 - **Rows:** the action's name (it wraps), its keys as keycaps in a fixed lane (a
   second spelling after a muted "or"; two spellings of one key show once), and

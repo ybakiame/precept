@@ -5,13 +5,6 @@ pub(super) fn word(model: Signal<Model>, key: Msg) -> impl Fn() -> SharedString 
 }
 pub(crate) use precept_ui_core::projects::active_entry;
 
-pub(super) fn directory(m: &Model) -> Vec<ProjectEntry> {
-    m.data
-        .as_ref()
-        .map(|d| d.directory.clone())
-        .unwrap_or_default()
-}
-
 /// Whether this Desktop reaches its daemon inside WSL: a Windows harness
 /// such as Qoder then cannot use a project-local MCP entry the daemon wrote.
 fn windows_to_wsl(m: &Model) -> bool {
@@ -89,14 +82,17 @@ pub(super) fn apply_hook(
             spawn(async move {
                 load_refresh(model);
                 load_hooks(model, name.clone());
-                load_mcp(model, name);
+                load_mcp(model, Some(name));
             });
         },
     );
 }
 
-/// Reads the project's MCP entry in each client's user configuration.
-pub(super) fn load_mcp(model: Signal<Model>, name: String) {
+/// Include project-local entries only when a workspace is selected.
+pub(super) fn load_mcp(model: Signal<Model>, name: Option<String>) {
+    if model.get_untracked().agents.project != name {
+        return;
+    }
     let mut read = 0;
     let mut epoch = 0;
     model.update(|m| {
@@ -106,11 +102,15 @@ pub(super) fn load_mcp(model: Signal<Model>, name: String) {
     crate::features::profile::call(
         model,
         "integration.mcp",
-        serde_json::json!({ "project": name }),
+        name.as_ref().map_or_else(
+            || serde_json::json!({}),
+            |p| serde_json::json!({"project":p}),
+        ),
         move |_, m, r| {
             let parsed =
                 r.and_then(|v| serde_json::from_value::<McpEntries>(v).map_err(|_| "Unavailable"));
-            m.agents.complete_mcp(m.epoch, epoch, read, &name, parsed);
+            m.agents
+                .complete_mcp(m.epoch, epoch, read, name.as_deref(), parsed);
         },
     );
 }
@@ -118,12 +118,12 @@ pub(super) fn load_mcp(model: Signal<Model>, name: String) {
 /// Switches one client's MCP entry, guarded by the digest last read.
 pub(super) fn apply_mcp(model: Signal<Model>, client: &'static str, enabled: bool) {
     let m = model.get();
-    if matches!(client, "qoder" | "qoder_cn") && windows_to_wsl(&m) {
+    let name = m.agents.project.clone();
+    if m.selected_project != name
+        || (matches!(client, "qoder" | "qoder_cn") && (name.is_none() || windows_to_wsl(&m)))
+    {
         return;
     }
-    let Some(name) = m.agents.project.clone() else {
-        return;
-    };
     let epoch = m.epoch;
     let expected = m
         .agents
@@ -152,41 +152,41 @@ pub(super) fn apply_mcp(model: Signal<Model>, client: &'static str, enabled: boo
         m.agents.next_mcp_read();
         m.agents.next_hooks_read();
     });
-    crate::features::profile::call(
-        model,
-        "integration.mcp.apply",
-        serde_json::json!({
-            "client": client,
-            "project": name,
-            "enabled": enabled,
-            "expected_sha256": expected,
-            "legacy_expected_sha256": legacy,
-        }),
-        move |model, m, r| {
-            if m.epoch != epoch || m.agents.project.as_deref() != Some(name.as_str()) {
-                return;
-            }
-            // As for hooks: busy until the re-read lands after a refusal.
-            if !matches!(&r, Err(code) if *code == "Conflict") {
-                m.agents.mcp_busy = None;
-            }
-            if let Err(code) = r {
-                m.agents.hooks_error = Some(if code == "Conflict" {
-                    m.word(Msg::HookChanged).into()
-                } else {
-                    code.into()
-                });
-            }
-            let name = name.clone();
-            // Qoder's migration removes the old user-level MCP entry from the
-            // same file that holds hooks, so both views are read again.
-            spawn(async move {
-                load_refresh(model);
-                load_mcp(model, name.clone());
-                load_hooks(model, name);
+    let mut args = serde_json::json!({
+        "client": client,
+        "enabled": enabled,
+        "expected_sha256": expected,
+        "legacy_expected_sha256": legacy,
+    });
+    if let Some(project) = &name {
+        args["project"] = serde_json::json!(project);
+    }
+    crate::features::profile::call(model, "integration.mcp.apply", args, move |model, m, r| {
+        if m.epoch != epoch || m.agents.project != name {
+            return;
+        }
+        // As for hooks: busy until the re-read lands after a refusal.
+        if !matches!(&r, Err(code) if *code == "Conflict") {
+            m.agents.mcp_busy = None;
+        }
+        if let Err(code) = r {
+            m.agents.hooks_error = Some(if code == "Conflict" {
+                m.word(Msg::HookChanged).into()
+            } else {
+                code.into()
             });
-        },
-    );
+        }
+        let name = name.clone();
+        // Qoder's migration removes the old user-level MCP entry from the
+        // same file that holds hooks, so both views are read again.
+        spawn(async move {
+            load_refresh(model);
+            load_mcp(model, name.clone());
+            if let Some(project) = name {
+                load_hooks(model, project);
+            }
+        });
+    });
 }
 
 pub(super) fn mcp_detail(m: &Model, client: &str) -> String {
@@ -195,7 +195,7 @@ pub(super) fn mcp_detail(m: &Model, client: &str) -> String {
             .word(match m.agents.mcp_error.as_deref() {
                 Some("Unsupported") => Msg::McpNeedsDaemon,
                 Some(_) => Msg::McpReadFailed,
-                None => Msg::TileOff,
+                None => Msg::DoctorNotRead,
             })
             .into();
     };
@@ -208,17 +208,24 @@ pub(super) fn mcp_detail(m: &Model, client: &str) -> String {
         return m.word(Msg::McpSameHostOnly).into();
     }
     match entries.get(client) {
+        Some(e) if e.needs_project => m.word(Msg::AgentsNeedsProject).into(),
         Some(e) if e.malformed => m.word(Msg::HookMalformed).replace("{file}", &e.file),
         Some(e) if e.installed && !e.current => m.word(Msg::HookOutdated).into(),
         Some(e) if e.installed && e.migration.as_deref() == Some("pending") => {
             m.word(Msg::McpMigrationPending).into()
         }
         Some(e) if e.installed => m.word(Msg::McpOn).replace("{file}", &e.file),
-        _ => m.word(Msg::TileOff).into(),
+        Some(_) => m.word(Msg::TileOff).into(),
+        None => m.word(Msg::DoctorNotRead).into(),
     }
 }
 
-pub(super) fn mcp_cell(model: Signal<Model>, agent: &'static Agent, width: f32) -> AnyElement {
+pub(super) fn mcp_cell(
+    model: Signal<Model>,
+    agent: &'static Agent,
+    width: f32,
+    pending: preview::Pending,
+) -> AnyElement {
     let client = agent.name;
     let project_local = agent.mcp == McpFormat::QoderProject;
     let installed = move || {
@@ -247,13 +254,23 @@ pub(super) fn mcp_cell(model: Signal<Model>, agent: &'static Agent, width: f32) 
             move || {
                 let m = model.get();
                 m.agents.mcp_busy.is_some()
-                    || (project_local && windows_to_wsl(&m))
-                    || m.agents
-                        .mcp
-                        .as_ref()
-                        .is_none_or(|e| !e.available || e.get(client).is_none_or(|s| s.malformed))
+                    || m.agents.hook_busy.is_some()
+                    || m.agents.refresh_busy
+                    || m.selected_project != m.agents.project
+                    || (project_local && (m.selected_project.is_none() || windows_to_wsl(&m)))
+                    || m.agents.mcp.as_ref().is_none_or(|e| {
+                        !e.available || e.get(client).is_none_or(|s| s.malformed || s.needs_project)
+                    })
             },
-            move |on| apply_mcp(model, client, on),
+            move |on| {
+                pending.set(preview::Change::prepare(
+                    &model.get_untracked(),
+                    agent,
+                    None,
+                    Msg::McpSpoken,
+                    on,
+                ))
+            },
         ));
     ui::with_tooltip(model, cell, move || mcp_detail(&model.get(), client).into())
 }
@@ -288,6 +305,10 @@ pub(super) fn load_pointer(model: Signal<Model>, name: String) {
 /// Writes (`add`) or removes the pointer, guarded by the digest shown.
 pub(super) fn apply_pointer(model: Signal<Model>, add: bool) {
     let m = model.get();
+    if m.agents.project != m.selected_project {
+        return;
+    }
+    let epoch = m.epoch;
     let (Some(name), Some(p)) = (m.agents.project.clone(), m.agents.pointer.clone()) else {
         return;
     };
@@ -301,6 +322,9 @@ pub(super) fn apply_pointer(model: Signal<Model>, add: bool) {
         "integration.pointer.apply",
         serde_json::json!({ "project": name, "enabled": add, "expected_sha256": p.sha256 }),
         move |model, m, r| {
+            if m.epoch != epoch || m.agents.project.as_ref() != Some(&name) {
+                return;
+            }
             m.agents.pointer_busy = false;
             m.agents.pointer_dialog = None;
             match r.and_then(|v| serde_json::from_value::<Pointer>(v).map_err(|_| "Unavailable")) {
@@ -358,6 +382,10 @@ pub(super) fn load_exclude(model: Signal<Model>, name: String) {
 /// Writes (`add`) or removes the exclude block, guarded by the digest shown.
 pub(super) fn apply_exclude(model: Signal<Model>, add: bool) {
     let m = model.get();
+    if m.agents.project != m.selected_project {
+        return;
+    }
+    let epoch = m.epoch;
     let (Some(name), Some(e)) = (m.agents.project.clone(), m.agents.exclude.clone()) else {
         return;
     };
@@ -370,6 +398,9 @@ pub(super) fn apply_exclude(model: Signal<Model>, add: bool) {
         "integration.exclude.apply",
         serde_json::json!({ "project": name, "enabled": add, "expected_sha256": e.sha256 }),
         move |model, m, r| {
+            if m.epoch != epoch || m.agents.project.as_ref() != Some(&name) {
+                return;
+            }
             m.agents.exclude_busy = false;
             m.agents.exclude_dialog = None;
             match r.and_then(|v| serde_json::from_value::<Exclude>(v).map_err(|_| "Unavailable")) {
@@ -466,9 +497,9 @@ pub(super) fn apply_refresh(model: Signal<Model>) {
             let project = m.agents.project.clone();
             spawn(async move {
                 load_refresh(model);
+                load_mcp(model, project.clone());
                 if let Some(name) = project {
-                    load_hooks(model, name.clone());
-                    load_mcp(model, name);
+                    load_hooks(model, name);
                 }
             });
         },
@@ -483,27 +514,19 @@ pub(crate) fn fetch_levels(model: Signal<Model>, name: String) {
         return;
     }
     model.update(|m| {
-        if m.agents.project.as_deref() != Some(name.as_str()) {
-            m.agents.hook_busy = None;
-            m.agents.mcp_busy = None;
-        }
-        m.agents.project = Some(name.clone());
+        m.agents.switch_scope(Some(name.clone()));
         m.agents.hooks_error = None;
         m.agents.mcp_error = None;
     });
     load_hooks(model, name.clone());
-    load_mcp(model, name);
+    load_mcp(model, Some(name));
 }
 
 /// Loads the Agents page for `name` once per daemon epoch.
 pub(crate) fn fetch(model: Signal<Model>, name: String) {
     let epoch = model.get_untracked().epoch;
     model.update(|m| {
-        if m.agents.project.as_deref() != Some(name.as_str()) {
-            m.agents.hook_busy = None;
-            m.agents.mcp_busy = None;
-        }
-        m.agents.project = Some(name.clone());
+        m.agents.switch_scope(Some(name.clone()));
         m.agents.error = None;
         m.agents.hooks_error = None;
         m.agents.levels_key = None;
@@ -513,7 +536,7 @@ pub(crate) fn fetch(model: Signal<Model>, name: String) {
     load_pointer(model, name.clone());
     load_exclude(model, name.clone());
     load_hooks(model, name.clone());
-    load_mcp(model, name);
+    load_mcp(model, Some(name));
     load_refresh(model);
 }
 
@@ -656,24 +679,32 @@ pub(crate) fn watch(model: Signal<Model>) {
         let dest = shell::current(&m);
         let full = matches!(
             dest,
-            shell::Destination::Agents | shell::Destination::Diagnostics
+            shell::Destination::ProjectAccess
+                | shell::Destination::Agents
+                | shell::Destination::Diagnostics
         ) || (m.onboarding_open
             && m.onboarding_step == precept_ui_core::OnboardingStep::Agents);
         let levels = dest == shell::Destination::Dashboard;
         (
-            (full || levels) && m.live && m.data.is_some(),
+            (full || levels) && m.live && (m.data.is_some() || dest == shell::Destination::Agents),
+            dest == shell::Destination::Agents && m.selected_project.is_none(),
             full,
             m.epoch,
             m.selected_project.clone(),
         )
     });
     effect(move || {
-        let (shown, full, epoch, _) = ready.get();
+        let (shown, user_only, full, epoch, _) = ready.get();
         if !shown {
             return;
         }
         untracked(|| {
             let m = model.get();
+            if user_only {
+                model.update(|m| m.agents.switch_scope(None));
+                load_mcp(model, None);
+                return;
+            }
             if !full {
                 load_refresh(model);
             }

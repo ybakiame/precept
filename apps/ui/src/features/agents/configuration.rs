@@ -1,16 +1,19 @@
 use super::access::entry_shared;
-use super::state::{apply_hook, apply_pointer, set_gate, word};
+use super::state::{set_gate, word};
 use super::*;
 
 pub(super) fn hook_detail(m: &Model, vendor: &str, event: &str) -> String {
+    if m.selected_project.is_none() {
+        return m.word(Msg::AgentsNeedsProject).into();
+    }
     let Some(hooks) = m.agents.hooks.as_ref() else {
-        return m.word(Msg::TileOff).into();
+        return m.word(Msg::DoctorNotRead).into();
     };
     if !hooks.available {
         return m.word(Msg::HookUnavailable).into();
     }
     let Some(h) = hooks.of(vendor, event) else {
-        return m.word(Msg::TileOff).into();
+        return m.word(Msg::DoctorNotRead).into();
     };
     if h.malformed {
         return m.word(Msg::HookMalformed).replace("{file}", &h.file);
@@ -50,6 +53,7 @@ pub(super) fn hook_cell(
     agent: &'static Agent,
     event: &'static str,
     width: f32,
+    pending: preview::Pending,
 ) -> AnyElement {
     let vendor = agent.name;
     let installed = move || {
@@ -75,13 +79,25 @@ pub(super) fn hook_cell(
     };
     let disabled = move || {
         let m = model.get();
-        m.agents.hook_busy.is_some()
+        !has_project(&m)
+            || m.selected_project != m.agents.project
+            || m.agents.hook_busy.is_some()
+            || m.agents.mcp_busy.is_some()
+            || m.agents.refresh_busy
             || m.agents
                 .hooks
                 .as_ref()
                 .is_none_or(|h| !h.available || h.of(vendor, event).is_none_or(|s| s.malformed))
     };
-    let change = move |on| apply_hook(model, vendor, event, on);
+    let change = move |on| {
+        pending.set(preview::Change::prepare(
+            &model.get_untracked(),
+            agent,
+            Some(event),
+            spoken,
+            on,
+        ))
+    };
     let slug = vendor.replace('_', "-");
     let event_slug = match event {
         "session_start" => "session",
@@ -120,20 +136,10 @@ pub(super) fn gate_row(model: Signal<Model>) -> impl IntoElement {
     let on = entry.gate;
     let name = entry.name.clone();
     let spoken = entry.label.clone().unwrap_or_else(|| entry.name.clone());
-    ui::list_row(model)
-        .child(
-            view()
-                .flex_1()
-                .min_w(px(160.0))
-                .gap_0p5()
-                .child(text(word(model, Msg::GateRowTitle)).font_weight(FontWeight::MEDIUM))
-                .child(
-                    text(m.word(if on { Msg::GateOn } else { Msg::GateOff }))
-                        .text_size(scale::text::sized(scale::text::CAPTION))
-                        .text_color(move || palette(model).muted),
-                ),
-        )
-        .child(ui::switch_id(
+    ui::setting_row(
+        model,
+        word(model, Msg::GateRowTitle),
+        ui::switch_id(
             model,
             "agents.access.gate",
             move || {
@@ -146,8 +152,41 @@ pub(super) fn gate_row(model: Signal<Model>) -> impl IntoElement {
             move || on,
             move || model.get().agents.busy || !entry_shared(&model.get()),
             move |enabled| set_gate(model, name.clone(), enabled),
-        ))
-        .into_element()
+        ),
+    )
+    .help(move || {
+        let m = model.get();
+        let coverage = m
+            .agents
+            .hooks
+            .as_ref()
+            .filter(|h| {
+                h.available
+                    && m.selected_project == m.agents.project
+                    && !h.gate_hooks.is_empty()
+                    && !h.gate_hooks.iter().any(|x| x.malformed)
+            })
+            .map(|h| {
+                m.word(Msg::GateCoverage).replace(
+                    "{n}",
+                    &AGENTS
+                        .iter()
+                        .filter(|a| {
+                            h.of(a.name, "pre_tool")
+                                .is_some_and(|x| x.installed && !x.broken)
+                        })
+                        .count()
+                        .to_string(),
+                )
+            })
+            .unwrap_or_else(|| m.word(Msg::DoctorNotRead).to_owned());
+        format!(
+            "{} · {coverage}",
+            m.word(if on { Msg::GateOn } else { Msg::GateOff })
+        )
+        .into()
+    })
+    .into_element()
 }
 
 pub(super) fn pointer_tile(model: Signal<Model>) -> impl IntoElement {
@@ -176,6 +215,7 @@ pub(super) fn pointer_tile(model: Signal<Model>) -> impl IntoElement {
                             Some(p) if p.state.as_deref() == Some("outdated") => {
                                 Msg::PointerTileOutdated
                             }
+                            None => Msg::DoctorNotRead,
                             _ => Msg::TileOff,
                         };
                         m.word(key)
@@ -194,11 +234,7 @@ pub(super) fn pointer_tile(model: Signal<Model>) -> impl IntoElement {
                 m.agents.pointer_busy || m.agents.pointer.as_ref().is_none_or(|p| p.malformed)
             },
             move |on| {
-                if on {
-                    model.update(|m| m.agents.pointer_dialog = Some(true));
-                } else {
-                    apply_pointer(model, false);
-                }
+                model.update(|m| m.agents.pointer_dialog = Some(on));
             },
         ))
 }
@@ -235,6 +271,7 @@ pub(super) fn exclude_tile(model: Signal<Model>) -> impl IntoElement {
                             }
                             Some(e) if e.git() == Some("ignored") => Msg::ExcludeTileIgnored,
                             Some(e) if e.git() == Some("not_ignored") => Msg::ExcludeTileExposed,
+                            None => Msg::DoctorNotRead,
                             _ => Msg::TileOff,
                         };
                         m.word(key)

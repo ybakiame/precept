@@ -7,8 +7,8 @@ use precept_ui_core::{OnboardingStep, Section, SetupTab, i18n::Msg, operator::Re
 pub(crate) enum Destination {
     Onboarding,
     Dashboard,
-    /// Rules: how each rule resolves (Effective) and the reviewed records
-    /// (Personal, Project conventions).
+    ProjectAccess,
+    GlobalRules,
     Rules,
     Agents,
     /// Agents' work sessions.
@@ -30,6 +30,8 @@ impl Destination {
         match self {
             Self::Onboarding => "nav.onboarding",
             Self::Dashboard => "nav.dashboard",
+            Self::GlobalRules => "nav.global-rules",
+            Self::ProjectAccess => "nav.project-access",
             Self::Rules => "nav.rules",
             Self::Agents => "nav.agents",
             Self::Sessions => "nav.sessions",
@@ -51,6 +53,8 @@ pub(crate) fn current(m: &Model) -> Destination {
     } else if m.operator.open {
         if m.operator.mode == ReviewMode::Inbox {
             Destination::Review
+        } else if m.operator.mode == ReviewMode::Personal {
+            Destination::GlobalRules
         } else {
             Destination::Rules
         }
@@ -62,6 +66,10 @@ pub(crate) fn current(m: &Model) -> Destination {
         }
     } else if m.sync_open {
         Destination::PersonalSync
+    } else if m.project_access_page {
+        Destination::ProjectAccess
+    } else if m.global_rules_tab == precept_ui_core::GlobalRulesTab::Builtins {
+        Destination::GlobalRules
     } else if m.agents_page {
         Destination::Agents
     } else if m.sessions_page {
@@ -89,10 +97,13 @@ fn leave_workspaces(m: &mut Model) {
     m.rule_document.close();
     m.operator.open = false;
     m.operator.review = None;
+    m.operator.delete_arm = None;
     m.settings = false;
     m.setup_open = false;
     m.sync_open = false;
     m.agents_page = false;
+    m.project_access_page = false;
+    m.global_rules_tab = Default::default();
     m.sessions_page = false;
     m.memory_page = false;
     m.assess_page = false;
@@ -201,6 +212,13 @@ pub(crate) fn go_review(model: Signal<Model>, mode: ReviewMode) {
     review::open_mode(model, mode);
 }
 
+pub(crate) fn global_defaults(model: Signal<Model>) {
+    model.update(|m| {
+        leave_workspaces(m);
+        m.global_rules_tab = precept_ui_core::GlobalRulesTab::Builtins;
+    });
+}
+
 /// Goes to `destination` (each opener keeps its own reads and guards).
 pub(crate) fn go(model: Signal<Model>, destination: Destination) {
     match destination {
@@ -228,6 +246,11 @@ pub(crate) fn go(model: Signal<Model>, destination: Destination) {
                 profile::read(model);
             }
         }
+        Destination::ProjectAccess => model.update(|m| {
+            leave_workspaces(m);
+            m.project_access_page = true;
+        }),
+        Destination::GlobalRules => go_review(model, ReviewMode::Personal),
         Destination::Settings => model.update(|m| {
             leave_workspaces(m);
             m.settings = true;
@@ -268,7 +291,9 @@ pub(super) fn title_key(destination: Destination) -> Msg {
         Destination::Onboarding => Msg::LaunchGuide,
         Destination::Dashboard => Msg::Dashboard,
         Destination::Rules => Msg::RulesDestination,
-        Destination::Agents => Msg::AgentsDestination,
+        Destination::GlobalRules => Msg::GlobalRules,
+        Destination::ProjectAccess => Msg::ProjectAccess,
+        Destination::Agents => Msg::Harnesses,
         Destination::Memory => Msg::MemoryDestination,
         Destination::Sessions | Destination::Assess => Msg::ActivityDestination,
         Destination::Review => Msg::ReviewHub,
@@ -298,6 +323,8 @@ mod tests {
             Destination::Onboarding,
             Destination::Dashboard,
             Destination::Rules,
+            Destination::GlobalRules,
+            Destination::ProjectAccess,
             Destination::Agents,
             Destination::Sessions,
             Destination::Memory,
@@ -316,6 +343,8 @@ mod tests {
                 "nav.onboarding",
                 "nav.dashboard",
                 "nav.rules",
+                "nav.global-rules",
+                "nav.project-access",
                 "nav.agents",
                 "nav.sessions",
                 "nav.memory",

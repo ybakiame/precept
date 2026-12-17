@@ -303,7 +303,7 @@ fn state_view(model: Signal<Model>, state: ViewState) -> AnyElement {
     }
 }
 
-/// The Preferences & contracts diagnostics region: explicit operator read,
+/// The Project rules diagnostics region: explicit operator read,
 /// fixed states, bounded plain-text findings and a copy-only template entry.
 pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
     let state = computed(move || {

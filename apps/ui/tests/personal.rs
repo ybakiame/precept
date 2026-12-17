@@ -191,8 +191,7 @@ fn a_personal_preference_is_saved_then_confirmed_as_the_exact_record() {
     cfg.viewport = Size::new(px(1180.0), px(780.0));
     let mut app = nsh_testing::Headless::start(cfg).unwrap();
     app.sees("Daemon status").unwrap();
-    app.presses("Rules").unwrap();
-    app.presses("Personal").unwrap();
+    app.presses("id:nav.global-rules").unwrap();
     workspace_read(&mut app);
     // A daemon read finishing afterwards keeps the chosen tab (it must not
     // revert Personal back to To review).

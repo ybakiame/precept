@@ -23,6 +23,7 @@ pub enum Fix {
     Profile,
     Workspaces,
     Agents,
+    ProjectAccess,
     Review,
     Memory,
 }

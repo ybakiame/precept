@@ -180,7 +180,7 @@ fn real_components_profile_grant_suggestion_confirm_reject_and_disconnect() {
     // The daemon created and selected its Profile at start; Runtime checks ->
     // Profile shows where it is.
     assert_eq!(f.info()["selected"], true);
-    app.presses("Runtime checks").unwrap();
+    app.presses("id:nav.runtime-checks").unwrap();
     app.presses("Profile").unwrap();
     app.sees("Your Profile").unwrap();
     app.sees("id:profile.copy-path").unwrap();
@@ -196,14 +196,14 @@ fn real_components_profile_grant_suggestion_confirm_reject_and_disconnect() {
     app.press_key("mod+r").unwrap();
     // The newly registered project becomes the current one; its reviewed rules
     // live separately from the pending Review queue.
-    app.presses("Rules").unwrap();
-    app.presses("Project conventions · alpha").unwrap();
+    app.presses("id:nav.rules").unwrap();
+    app.presses("id:rules.project").unwrap();
     workspace_read(&mut app);
-    // Rules → Effective shows how rules resolve; its Project conventions tab
+    // Project rules → Effective shows how rules resolve; its Project conventions tab
     // manages alpha's records, and Add convention saves a suggestion.
     app.press_key("alt+3").unwrap();
     app.sees("id:rules.filter.applies").unwrap();
-    app.presses("Project conventions · alpha").unwrap();
+    app.presses("id:rules.project").unwrap();
     workspace_read(&mut app);
     let add = |app: &mut nsh_testing::Headless| {
         app.presses("Add convention").unwrap();
@@ -242,7 +242,7 @@ fn real_components_profile_grant_suggestion_confirm_reject_and_disconnect() {
         })
         .unwrap();
     };
-    waiting(&mut app, "Review, 1 waiting");
+    waiting(&mut app, "To review, 1 waiting");
     // The saved suggestion opens as the exact record; confirming it is the
     // second explicit step.
     app.sees("Show full digest").unwrap();
@@ -252,7 +252,7 @@ fn real_components_profile_grant_suggestion_confirm_reject_and_disconnect() {
     app.press_key("alt+shift+v").unwrap();
     contains(&mut app, "commit 3");
     // Confirmed: nothing waits, and the count leaves rather than showing 0.
-    waiting(&mut app, "Review");
+    waiting(&mut app, "To review");
     // The confirmed convention reaches agents, and Rules says so: its row
     // in the list and the Effective summary both read Applies.
     contains(&mut app, "Applies");
@@ -261,7 +261,7 @@ fn real_components_profile_grant_suggestion_confirm_reject_and_disconnect() {
     // Its row is listed too, without a manual refresh: a confirmed write
     // reads the effective context again.
     contains(&mut app, "synthetic-value");
-    app.presses("Project conventions · alpha").unwrap();
+    app.presses("id:rules.project").unwrap();
     workspace_read(&mut app);
     add(&mut app);
     app.press_key("alt+shift+v").unwrap();

@@ -193,7 +193,7 @@ fn copy_page(model: Signal<Model>) -> bool {
     if model.get().phase == Phase::Ready
         && !model.get().settings
         && !model.get().setup_open
-        && !model.get().agents_page
+        && shell::copyable_destination(model.with(shell::current))
         && !model.get().operator.open
     {
         drop(set_clipboard_text(model.get().visible_lines().join("\n")));
@@ -215,20 +215,16 @@ fn console(model: Signal<Model>) -> impl IntoElement {
     };
     // Leaves every workspace for a section (and focuses nothing).
     let to_section = move |section: precept_ui_core::Section| {
-        if section == precept_ui_core::Section::Projects {
-            shell::go_setup(model, precept_ui_core::SetupTab::Workspaces);
-            return;
-        }
-        model.update(|m| {
-            m.operator.open = false;
-            m.operator.review = None;
-            m.settings = false;
-            m.setup_open = false;
-            m.agents_page = false;
-            m.sessions_page = false;
-            m.memory_page = false;
-            m.set_section(section)
-        });
+        use precept_ui_core::Section;
+        shell::go(
+            model,
+            match section {
+                Section::Projects => shell::Destination::Workspaces,
+                Section::Rules => shell::Destination::Rules,
+                Section::Dashboard => shell::Destination::Dashboard,
+                Section::Diagnostics => shell::Destination::Diagnostics,
+            },
+        );
     };
     bind(
         "shortcuts.open",
@@ -285,16 +281,11 @@ fn console(model: Signal<Model>) -> impl IntoElement {
         "go.settings",
         auto,
         Box::new(move || {
-            model.update(|m| {
-                m.operator.open = false;
-                m.operator.review = None;
-                m.operator.delete_arm = None;
-                m.settings = !m.settings;
-                m.setup_open = false;
-                m.agents_page = false;
-                m.sessions_page = false;
-                m.memory_page = false;
-            })
+            if model.get_untracked().settings {
+                model.update(|m| m.settings = false);
+            } else {
+                shell::go(model, shell::Destination::Settings);
+            }
         }),
     );
     bind(
@@ -364,6 +355,8 @@ fn console(model: Signal<Model>) -> impl IntoElement {
                 m.settings = false;
                 m.setup_open = false;
                 m.agents_page = false;
+                m.project_access_page = false;
+                m.global_rules_tab = Default::default();
                 m.sessions_page = false;
                 m.memory_page = false;
             });

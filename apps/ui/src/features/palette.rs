@@ -48,7 +48,11 @@ fn execute_action(model: Signal<Model>, action: PaletteAction) {
                 shell::go(model, shell::Destination::Rules);
                 model.update(|m| m.rules_builtin_open = true);
             }
-            PaletteDestination::RulesPersonal => shell::go_review(model, ReviewMode::Personal),
+            PaletteDestination::GlobalDefaults => shell::global_defaults(model),
+            PaletteDestination::ProjectAccess => {
+                shell::go(model, shell::Destination::ProjectAccess)
+            }
+            PaletteDestination::GlobalPersonal => shell::go_review(model, ReviewMode::Personal),
             PaletteDestination::RulesProject => shell::go_review(model, ReviewMode::Project),
             PaletteDestination::RuntimeChecks => {
                 shell::go(model, shell::Destination::RuntimeChecks)
@@ -57,12 +61,31 @@ fn execute_action(model: Signal<Model>, action: PaletteAction) {
             PaletteDestination::Agents => shell::go(model, shell::Destination::Agents),
             PaletteDestination::PersonalSync => shell::go(model, shell::Destination::PersonalSync),
             PaletteDestination::Diagnostics => shell::go(model, shell::Destination::Diagnostics),
-            PaletteDestination::Settings => shell::go(model, shell::Destination::Settings),
+            PaletteDestination::Settings
+            | PaletteDestination::SettingsApplication
+            | PaletteDestination::SettingsDaemon => {
+                shell::go(model, shell::Destination::Settings);
+                model.update(|m| {
+                    m.settings_tab = match dest {
+                        PaletteDestination::SettingsApplication => {
+                            precept_ui_core::SettingsTab::Application
+                        }
+                        PaletteDestination::SettingsDaemon => precept_ui_core::SettingsTab::Daemon,
+                        _ => precept_ui_core::SettingsTab::Appearance,
+                    }
+                });
+            }
         },
         PaletteAction::SwitchProject(index) => crate::switch_project(model, index),
         PaletteAction::OpenPreference(index) => {
             shell::go(model, shell::Destination::Rules);
-            model.update(|m| m.selected_preference = Some(index));
+            model.update(|m| {
+                m.rules_scope_filter = Default::default();
+                m.rules_state_filter = Default::default();
+                m.tag_filter.clear();
+                m.set_filter("");
+                m.select_preference(index);
+            });
         }
         PaletteAction::OpenRepoRule(index) => {
             shell::go(model, shell::Destination::Rules);

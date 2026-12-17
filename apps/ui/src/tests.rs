@@ -18,24 +18,25 @@ fn the_top_bar_stays_clean_and_toggles_the_sidebar() {
         !app.screen().shows("Copy visible page"),
         "debug copy-page button must not occupy the persistent top bar"
     );
-    assert!(app.screen().shows("Rules"));
+    assert!(app.screen().shows("Project rules"));
     app.press("Hide the sidebar").unwrap();
     app.wait_until("sidebar hidden", std::time::Duration::from_secs(5), |s| {
-        !s.shows("Rules")
+        !s.shows("Project rules")
     })
     .unwrap();
     app.press("Show the sidebar").unwrap();
-    app.wait_for("Rules").unwrap();
+    app.wait_for("Project rules").unwrap();
     app.press_key("mod+b").unwrap();
     app.wait_until(
         "hidden by keyboard",
         std::time::Duration::from_secs(5),
-        |s| !s.shows("Rules"),
+        |s| !s.shows("Project rules"),
     )
     .unwrap();
     app.press_key("mod+b").unwrap();
-    app.wait_for("Rules").unwrap();
+    app.wait_for("Project rules").unwrap();
     app.press("Settings").unwrap();
+    app.press("id:settings.tab.application").unwrap();
     app.wait_for("Software updates").unwrap();
     assert!(
         app.screen().shows(&format!(
@@ -60,7 +61,7 @@ fn text_size_scales_every_type_step_at_once() {
     };
     // Body 14 and caption 12 by default.
     assert_eq!(size(&app, "Text size"), ui::scale::text::BODY);
-    assert_eq!(size(&app, "Installed version"), ui::scale::text::CAPTION);
+    assert_eq!(size(&app, "Body text in points"), ui::scale::text::CAPTION);
     // 16 pt scales body and caption together.
     app.press("id:settings.text-size.16").unwrap();
     app.wait_until("larger text", std::time::Duration::from_secs(5), |s| {
@@ -69,7 +70,7 @@ fn text_size_scales_every_type_step_at_once() {
     })
     .unwrap();
     assert_eq!(
-        size(&app, "Installed version"),
+        size(&app, "Body text in points"),
         (12.0_f32 * 16.0 / 14.0).round()
     );
     app.press("id:settings.text-size.12").unwrap();
@@ -543,7 +544,7 @@ fn real_console_checks_connection_without_implicit_reads_and_localizes() {
     config.viewport = Size::new(px(1180.0), px(780.0));
     let mut app = nsh_testing::Headless::start(config).unwrap();
     app.wait_for("What agents receive in alpha").unwrap();
-    app.press("Runtime checks").unwrap();
+    app.press("id:nav.runtime-checks").unwrap();
     // Connection has no bottom explanatory clutter text.
     assert!(!app.screen().shows("Checks only read status."));
     // Choosing this computer runs the read-only check; nothing connects yet.
@@ -570,11 +571,13 @@ fn real_console_checks_connection_without_implicit_reads_and_localizes() {
     app.press_key("Escape").unwrap();
     app.wait_for("What agents receive in alpha").unwrap();
     app.press("Settings").unwrap();
+    app.press("id:settings.tab.application").unwrap();
     app.wait_for("Software updates").unwrap();
     assert_eq!(app.screen().count("id:updates.action").unwrap(), 1);
     app.press("id:updates.action").unwrap();
     app.wait_for("Self-update is not available for this installation.")
         .unwrap();
+    app.press("id:settings.tab.appearance").unwrap();
     app.press("Ledger").unwrap();
     app.press("Light").unwrap();
     app.press("简体中文").unwrap();
@@ -592,7 +595,7 @@ fn real_console_checks_connection_without_implicit_reads_and_localizes() {
     app.wait_for("偏好规则 · 0").unwrap();
     app.wait_for("选择多个标签时，只显示同时带有这些标签的偏好。")
         .unwrap();
-    app.press("全部").unwrap();
+    app.press("id:rules.tags.all").unwrap();
     app.wait_for("偏好规则 · 2").unwrap();
     app.press_key("Escape").unwrap();
     assert!(app.screen().clipboard().is_none());
@@ -701,15 +704,28 @@ fn navigation_separates_workspaces_review_rules_and_diagnostics() {
     let texts = app.screen().texts();
     let position = |name: &str| texts.iter().position(|text| *text == name).unwrap();
     assert!(!app.screen().shows("Context"));
-    assert!(position("alpha") < position("Dashboard"));
-    assert!(position("Dashboard") < position("Review"));
-    assert!(position("Review") < position("Rules"));
-    assert!(position("Rules") < position("Activity"));
-    assert!(position("Activity") < position("Memory"));
-    assert!(position("Memory") < position("Set up"));
-    assert!(position("Set up") < position("Projects"));
-    assert!(position("Projects") < position("Agents"));
-    assert!(position("Agents") < position("Personal sync"));
+    for names in [
+        "alpha",
+        "Overview",
+        "To review",
+        "Project rules",
+        "Activity",
+        "Memory",
+        "Access control",
+        "Global",
+        "Global rules",
+        "Project management",
+        "Agents",
+        "Personal sync",
+        "System",
+        "Runtime",
+        "Diagnostics",
+        "Settings",
+    ]
+    .windows(2)
+    {
+        assert!(position(names[0]) < position(names[1]), "{names:?}");
+    }
     assert_eq!(app.screen().count("id:nav.runtime-checks").unwrap(), 1);
     assert_eq!(app.screen().count("id:nav.personal-sync").unwrap(), 1);
     app.press("id:nav.runtime-checks").unwrap();
@@ -731,15 +747,18 @@ fn navigation_separates_workspaces_review_rules_and_diagnostics() {
     assert_eq!(app.screen().count("id:nav.preferences").unwrap(), 0);
     app.press("id:nav.rules").unwrap();
     app.wait_for("Preferences · 2").unwrap();
-    for tab in ["Effective", "Personal", "Project conventions · alpha"] {
+    for tab in ["Effective", "Conventions", "Built-in overrides"] {
         assert!(app.screen().shows(tab), "missing tab {tab}");
     }
     // Offline nothing is resolved, and nothing claims to be reading.
     assert!(!app.screen().shows("Reading how each rule resolves…"));
-    app.press("Personal").unwrap();
+    assert_eq!(app.screen().count("id:global.rules.personal").unwrap(), 0);
+    app.press("id:nav.global-rules").unwrap();
+    app.wait_for("id:global.rules.personal").unwrap();
+    assert_eq!(app.screen().count("id:rules.project").unwrap(), 0);
     app.wait_for("Live daemon required").unwrap();
     assert_eq!(app.screen().count("id:nav.rules").unwrap(), 1);
-    app.press("Effective").unwrap();
+    app.press("id:nav.rules").unwrap();
     app.wait_for("Preferences · 2").unwrap();
     app.press("id:nav.review").unwrap();
     app.wait_for("Live daemon required").unwrap();
@@ -748,7 +767,7 @@ fn navigation_separates_workspaces_review_rules_and_diagnostics() {
     app.wait_for("id:diagnostics.status").unwrap();
     let y = |id| app.screen().layout(id).unwrap().unwrap().bounds.origin.y;
     assert!(y("id:diagnostics.status") < y("id:doctor.checks"));
-    // Agent access is a Set up destination and shows offline guidance on Demo data.
+    // Agents shows offline guidance on Demo data.
     app.press("id:nav.agents").unwrap();
     app.wait_for("Connect to a daemon first").unwrap();
     // The same automation id drives navigation after the visible language changes.
@@ -765,7 +784,7 @@ fn navigation_separates_workspaces_review_rules_and_diagnostics() {
 }
 
 #[test]
-fn personal_sync_is_a_separate_setup_destination_with_honest_offline_state() {
+fn personal_sync_is_a_global_destination_with_honest_offline_state() {
     let mut config = EngineConfig::new(Root::of::<App>());
     config.viewport = Size::new(px(1180.0), px(780.0));
     let mut app = nsh_testing::Headless::start(config).unwrap();
@@ -786,13 +805,14 @@ fn personal_sync_is_a_separate_setup_destination_with_honest_offline_state() {
             .unwrap_err()
             .contains("disabled")
     );
-    app.press("Runtime checks").unwrap();
+    app.press("id:nav.runtime-checks").unwrap();
     app.wait_for("Connection").unwrap();
 }
 
 #[component]
 fn AgentsDisclosureView() -> impl IntoElement {
     let mut initial = Model::fixture();
+    initial.select(0);
     initial.live = true;
     std::sync::Arc::make_mut(initial.data.as_mut().unwrap()).directory =
         vec![precept_ui_core::ProjectEntry {
@@ -825,7 +845,7 @@ fn agents_active_first_folds_unconnected_harnesses_until_configured() {
     let mut config = EngineConfig::new(Root::of::<AgentsDisclosureView>());
     config.viewport = Size::new(px(1180.0), px(780.0));
     let mut app = nsh_testing::Headless::start(config).unwrap();
-    app.wait_for("Harnesses on this computer").unwrap();
+    app.wait_for("Agents on this computer").unwrap();
     assert!(app.screen().shows("Not set up"));
     assert_eq!(app.screen().count("id:agents.matrix").unwrap(), 1);
     assert_eq!(app.screen().count("id:agents.prompt.claude").unwrap(), 1);

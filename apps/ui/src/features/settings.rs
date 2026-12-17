@@ -3,9 +3,9 @@
 //! colors as data.
 use crate::*;
 mod custom_theme;
-mod daemon;
+pub(super) mod daemon;
 mod material;
-pub(crate) use daemon::{set_agent_maintain_project, watch};
+pub(crate) use daemon::{personal_trust, set_agent_maintain_project, watch};
 use precept_ui_core::{
     appearance::{ColorMode, ThemeId, VisualStyle},
     i18n::{Locale, Msg},
@@ -140,6 +140,35 @@ fn style_choice(model: Signal<Model>) -> impl IntoElement {
 }
 
 pub(crate) fn appearance(model: Signal<Model>) -> impl IntoElement {
+    use precept_ui_core::SettingsTab::*;
+    let selected = computed(move || model.get().settings_tab);
+    let mut bar = tabs(model);
+    for (tab, key, id) in [
+        (Appearance, Msg::Appearance, "settings.tab.appearance"),
+        (Application, Msg::ApplicationTab, "settings.tab.application"),
+        (Daemon, Msg::DaemonTab, "settings.tab.daemon"),
+    ] {
+        bar = bar.add_fn_id(
+            id,
+            word(model, key),
+            move || selected.get() == tab,
+            move || model.update(|m| m.settings_tab = tab),
+        );
+    }
+    view().gap_4().child(bar).child(dynamic(move || {
+        let tab = selected.get();
+        untracked(|| match tab {
+            Appearance => visuals(model).into_element(),
+            Application => application(model).into_element(),
+            Daemon => view()
+                .gap_4()
+                .child(daemon::session_caps_surface(model))
+                .child(daemon::agent_trust_surface(model))
+                .into_element(),
+        })
+    }))
+}
+fn visuals(model: Signal<Model>) -> impl IntoElement {
     cleanup(tokens::end_palette_preview);
     nsh_core::element::desktop::current_window().on_focus_change(|focused| {
         if !focused {
@@ -247,8 +276,9 @@ pub(crate) fn appearance(model: Signal<Model>) -> impl IntoElement {
                             model,
                             word(model, Msg::HighContrast),
                             // Two states: a switch.
-                            ui::switch(
+                            ui::switch_id(
                                 model,
+                                "settings.high-contrast",
                                 word(model, Msg::HighContrast),
                                 move || model.get().high_contrast,
                                 || false,
@@ -274,25 +304,26 @@ pub(crate) fn appearance(model: Signal<Model>) -> impl IntoElement {
                     .child(material::window_material(model)),
             ),
         )
-        .child(
-            surface(model).child(
-                view()
-                    .gap_0()
-                    .child(
-                        setting_row(
-                            model,
-                            word(model, Msg::Keyboard),
-                            button(model, "")
-                                .label_fn(word(model, Msg::KeysOpenPanel))
-                                .icon(ui::icons::KEYBOARD)
-                                .on_press(move || crate::shortcuts::open(model)),
-                        )
-                        .help(word(model, Msg::KeysSettingsHelp))
-                        .divided(false),
+}
+fn application(model: Signal<Model>) -> impl IntoElement {
+    view().child(
+        surface(model).child(
+            view()
+                .gap_0()
+                .child(
+                    setting_row(
+                        model,
+                        word(model, Msg::Keyboard),
+                        button(model, "")
+                            .test_id("settings.shortcuts")
+                            .label_fn(word(model, Msg::KeysOpenPanel))
+                            .icon(ui::icons::KEYBOARD)
+                            .on_press(move || crate::shortcuts::open(model)),
                     )
-                    .child(super::updates::row(model, true)),
-            ),
-        )
-        .child(daemon::agent_trust_surface(model))
-        .child(daemon::session_caps_surface(model))
+                    .help(word(model, Msg::KeysSettingsHelp))
+                    .divided(false),
+                )
+                .child(super::updates::row(model, true)),
+        ),
+    )
 }

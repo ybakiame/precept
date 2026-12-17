@@ -93,26 +93,12 @@ pub fn nav_item_counted(
         let Some(n) = count.get() else {
             return super::nothing();
         };
-        let shown = if n > 99 {
-            "99+".to_owned()
-        } else {
-            n.to_string()
-        };
-        let pop = motion::pop();
         view()
-            .min_w(px(scale::icon::LG))
-            .px_1p5()
-            .items_center()
-            .rounded(px(scale::radius::PILL))
-            .bg(move || palette(model).primary)
-            .bind_motion(&pop)
-            .child(
-                text(shown)
-                    .tabular_nums()
-                    .text_size(scale::text::sized(scale::text::CAPTION))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(move || palette(model).on_primary),
-            )
+            .bind_motion(&motion::pop())
+            .child(shared_ui::nav::nav_count_pill(
+                move || super::tokens::surface_palette(model),
+                move || n as usize,
+            ))
             .into_element()
     });
     button(model, "")
@@ -258,152 +244,11 @@ pub fn step_item(
     motion::feedback(row)
 }
 
-/// One selection for a column of rows in several groups (the sidebar): the
-/// rows register as they are built, and one indicator behind them slides to
-/// the current row (`base`, ease-in-out; it jumps under reduced motion and
-/// on its first placement). The rows draw no selected fill of their own
-/// meanwhile ([`super::button::Button::quiet_selection`]). In the compact,
-/// wrapped layout it hides and the rows draw their own fills.
-#[derive(Clone)]
-pub struct Slide<K: Copy + PartialEq + 'static> {
-    rows: std::rc::Rc<std::cell::RefCell<Vec<(K, ElementRef)>>>,
-    /// Bumped whenever a row or a group moves, to measure again.
-    moved: Signal<u32>,
-}
-
-impl<K: Copy + PartialEq + 'static> Default for Slide<K> {
-    fn default() -> Self {
-        Self {
-            rows: Default::default(),
-            moved: signal(0),
-        }
-    }
-}
-
-impl<K: Copy + PartialEq + 'static> Slide<K> {
-    /// `child` as the row for `key`.
-    pub fn row(&self, key: K, child: impl IntoElement) -> AnyElement {
-        let reference = element_ref();
-        self.rows.borrow_mut().push((key, reference));
-        let moved = self.moved;
-        view()
-            .element_ref(&reference)
-            .on_layout(move |_: &Bounds<Points>| {
-                if !compact() {
-                    moved.update(|m| *m = m.wrapping_add(1));
-                }
-            })
-            .child(child)
-            .into_element()
-    }
-
-    /// `child` as a group of rows: when it moves (a group above it grew),
-    /// the indicator measures again.
-    pub fn group(&self, child: impl IntoElement) -> AnyElement {
-        let moved = self.moved;
-        view()
-            .on_layout(move |_: &Bounds<Points>| {
-                if !compact() {
-                    moved.update(|m| *m = m.wrapping_add(1));
-                }
-            })
-            .child(child)
-            .into_element()
-    }
-
-    /// Trigger a fresh measurement when layout geometry changes without an
-    /// `on_layout` resize on the row itself (such as expanding a collapsible group).
-    pub fn invalidate(&self) {
-        self.moved.update(|m| *m = m.wrapping_add(1));
-    }
-
-    /// The indicator, the first child of `container` (whose ref it is),
-    /// placed under the row `current` names. Build it after the rows.
-    pub fn indicator(
-        &self,
-        model: Signal<Model>,
-        container: ElementRef,
-        current: impl Fn() -> K + 'static,
-    ) -> AnyElement {
-        let rows = self.rows.clone();
-        let y = animated_value(0.0);
-        let (x, w, h) = (signal(0.0_f32), signal(0.0_f32), signal(0.0_f32));
-        let shown = signal(false);
-        let placed = stored(std::cell::Cell::new(false));
-        let last_target = stored(std::cell::Cell::new(None::<(K, f32)>));
-        let generation = signal(0_u64);
-        // Bumped to measure again once layout has happened.
-        let retry = signal(0_u8);
-        let moved = self.moved;
-        let current = computed(current);
-        effect(move || {
-            let key = current.get();
-            let attempt = retry.get();
-            let _ = moved.get();
-            let _ = window();
-            if compact() {
-                shown.set(false);
-                return;
-            }
-            let run = generation.get_untracked().wrapping_add(1);
-            generation.set(run);
-            let Some(row) = rows
-                .borrow()
-                .iter()
-                .find(|(k, _)| *k == key)
-                .map(|(_, r)| *r)
-            else {
-                shown.set(false);
-                return;
-            };
-            spawn(async move {
-                let (Some(at), Some(frame)) = (row.measure().await, container.measure().await)
-                else {
-                    if attempt < 8 {
-                        request_animation_frame(move |_| retry.update(|r| *r += 1));
-                    }
-                    return;
-                };
-                if at.frame.size.height.0 <= 0.0 || at.frame.size.width.0 <= 0.0 {
-                    if attempt < 8 {
-                        request_animation_frame(move |_| retry.update(|r| *r += 1));
-                    }
-                    shown.set(false);
-                    return;
-                }
-                if generation.get_untracked() != run {
-                    return;
-                }
-                // Only the newest layout measurement may move or restart the slide.
-                let top = at.page.y.0 - frame.page.y.0;
-                x.set(at.page.x.0 - frame.page.x.0);
-                w.set(at.frame.size.width.0);
-                h.set(at.frame.size.height.0);
-                let same_target = last_target.with(|last| last.get() == Some((key, top)));
-                if !placed.with(|p| p.get()) || reduce_motion() {
-                    y.set(top);
-                    placed.with(|p| p.set(true));
-                } else if same_target {
-                    y.set(top);
-                } else {
-                    y.timing(top, motion::BASE, Easing::EaseInOut);
-                }
-                last_target.with(|last| last.set(Some((key, top))));
-                shown.set(true);
-            });
-        });
-        view()
-            .absolute()
-            .top_0()
-            .left(move || px(x.get()))
-            .w(move || px(w.get()))
-            .h(move || px(h.get()))
-            .bind_translate_y(&y)
-            .rounded(scale::radius::control)
-            .bg(move || palette(model).inset)
-            .style_when(move || !shown.get(), |s| s.hidden())
-            .pointer_events(PointerEvents::None)
-            .accessibility_elements_hidden(true)
-            .into_element()
-    }
+pub use shared_ui::nav::Slide;
+pub fn nav_group_header(
+    model: Signal<Model>,
+    key: precept_ui_core::i18n::Msg,
+) -> shared_ui::nav::NavGroupHeader<impl shared_ui::Palette> {
+    shared_ui::nav::nav_group_header(move || super::tokens::surface_palette(model), "")
+        .label_fn(move || model.with(|m| m.word(key)).into())
 }

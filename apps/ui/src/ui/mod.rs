@@ -19,6 +19,8 @@ pub(crate) mod tokens;
 
 mod alert_dialog;
 mod badge;
+mod callout;
+pub use callout::{CalloutTone, callout};
 mod button;
 mod checkbox;
 mod choice;
@@ -69,7 +71,9 @@ pub use list::{
 };
 pub use markdown::{markdown_input, markdown_view};
 pub use menu::menu;
-pub use nav::{NavIdentity, Slide, nav_item, nav_item_counted, nav_item_trailing, step_item};
+pub use nav::{
+    NavIdentity, Slide, nav_group_header, nav_item, nav_item_counted, nav_item_trailing, step_item,
+};
 pub use properties::{Properties, properties};
 pub use radio::radio_group;
 pub(crate) use rule_document::{

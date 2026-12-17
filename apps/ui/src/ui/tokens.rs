@@ -25,6 +25,27 @@ pub struct Palette {
     pub danger: AdaptiveColor,
     pub on_danger: AdaptiveColor,
 }
+pub fn surface_palette(model: Signal<Model>) -> shared_ui::SurfacePalette {
+    let p = palette(model);
+    shared_ui::SurfacePalette {
+        sidebar: canvas_sidebar(model),
+        background: p.background,
+        panel: p.panel,
+        raised: p.raised,
+        inset: p.inset,
+        text: p.text,
+        muted: p.muted,
+        border: p.border,
+        hairline: p.hairline,
+        primary: p.primary,
+        on_primary: p.on_primary,
+        warning: p.warning,
+        error: p.error,
+        success: p.success,
+        danger: p.danger,
+        on_danger: p.on_danger,
+    }
+}
 impl Palette {
     pub(super) fn segment_colors(self) -> shared_ui::SegmentColors {
         shared_ui::SegmentColors {

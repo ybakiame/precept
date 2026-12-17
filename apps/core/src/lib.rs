@@ -272,7 +272,7 @@ pub struct ReadRequest {
 pub enum Section {
     Dashboard,
     Projects,
-    /// Preferences & contracts: what agents receive for the project.
+    /// Project rules: what agents receive for the project.
     Rules,
     Diagnostics,
 }
@@ -286,8 +286,8 @@ impl Section {
     pub fn label(self) -> &'static str {
         match self {
             Self::Dashboard => "Dashboard",
-            Self::Projects => "Projects",
-            Self::Rules => "Preferences & contracts",
+            Self::Projects => "Project management",
+            Self::Rules => "Project rules",
             Self::Diagnostics => "Diagnostics",
         }
     }
@@ -395,6 +395,20 @@ pub struct DaemonSettings {
     pub error: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GlobalRulesTab {
+    #[default]
+    Personal,
+    Builtins,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SettingsTab {
+    #[default]
+    Appearance,
+    Application,
+    Daemon,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Model {
     pub operator: operator::Operator,
@@ -428,6 +442,10 @@ pub struct Model {
     pub sync: personal_sync::State,
     /// The project-scoped Agents (MCP) page.
     pub agents_page: bool,
+    pub project_access_page: bool,
+    pub global_rules_tab: GlobalRulesTab,
+    pub settings_tab: SettingsTab,
+    pub rules_scope_filter: resolution::RulesScopeFilter,
     pub agents: mcp::AgentsPage,
     pub daemon_settings: DaemonSettings,
     /// The project-scoped Sessions page (agents' work sessions).
@@ -518,8 +536,6 @@ pub struct Model {
     pub text_size: u8,
     /// The sidebar is hidden (desktop; the operator's choice, saved).
     pub sidebar_collapsed: bool,
-    /// The Setup group inside the sidebar is folded into its compact toggle row.
-    pub setup_group_collapsed: bool,
     /// Global quick-search command palette (`Ctrl+K`) state.
     pub palette_open: bool,
     pub palette_query: String,

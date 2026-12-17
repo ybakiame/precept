@@ -6,7 +6,7 @@
 use super::prelude::*;
 use super::surface::list_surface;
 use super::tokens::{tint, wash};
-use super::{ButtonVariant, Status, button, status_dot};
+use super::{ButtonVariant, Status, button};
 use std::rc::Rc;
 
 type StateFn = Rc<dyn Fn() -> bool>;
@@ -46,15 +46,12 @@ impl List {
     pub fn row(mut self, row: impl IntoElement) -> Self {
         let divided = !self.rows.is_empty();
         let model = self.model;
-        let wrapped = if divided {
-            view()
-                .border_t_1()
-                .border_color(move || palette(model).hairline)
-                .child(row)
-                .into_element()
-        } else {
-            row.into_element()
-        };
+        if divided {
+            self.rows.push(shared_ui::chrome::hairline_h(move || {
+                super::tokens::surface_palette(model)
+            }));
+        }
+        let wrapped = row.into_element();
         self.rows.push(wrapped);
         self
     }
@@ -86,26 +83,11 @@ fn list_group_header_fn(
     label: impl Fn() -> SharedString + 'static,
     trailing: Option<AnyElement>,
 ) -> AnyElement {
-    let mut header = view()
-        .w_full()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .px_4()
-        .py_2()
-        .bg(move || palette(model).inset.opacity(0.45))
-        .child(
-            text(label)
-                .role(AccessibilityRole::Header)
-                .text_size(scale::text::sized(scale::text::CAPTION))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(move || palette(model).muted),
-        );
-    if let Some(trailing) = trailing {
-        header = header.child(trailing);
-    }
-    header.into_element()
+    shared_ui::list::list_group_header(
+        move || super::tokens::surface_palette(model),
+        label,
+        trailing,
+    )
 }
 
 impl IntoElement for List {
@@ -269,6 +251,26 @@ impl IntoElement for ListRow {
             #[cfg(target_os = "windows")]
             let row = row.element_ref(&keyboard_ref);
             return motion::feedback(row).children(self.children).into_element();
+        }
+        if self.details.is_none() {
+            let mut row = shared_ui::list::list_row(move || super::tokens::surface_palette(model))
+                .selected(move || selected());
+            if compact {
+                row = row.compact();
+            }
+            if align_start {
+                row = row.align_start();
+            }
+            if warning_tint {
+                row = row.warning_tint();
+            }
+            if let Some(id) = self.test_id {
+                row = row.test_id(id);
+            }
+            for child in self.children {
+                row = row.child(child);
+            }
+            return row.into_element();
         }
         let mut row = view()
             .w_full()
@@ -504,184 +506,48 @@ impl FactStrip {
     }
 }
 
-const STRIP_WIDE_MIN: f32 = 960.0;
-
-fn render_fact(model: Signal<Model>, f: Fact) -> AnyElement {
-    // A value longer than its column truncates rather than running into the
-    // next one; facts keep values short and put sentences in the detail.
-    let mut val_row = view().flex_row().items_center().gap_2().w_full().min_w_0();
-    if let Some(dot) = f.status {
-        val_row = val_row.child(status_dot(model, move || dot));
-    }
-    val_row = val_row.child(
-        text(f.value.clone())
-            .tabular_nums()
-            .text_size(scale::text::sized(scale::text::TITLE))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(move || palette(model).text)
-            .min_w_0()
-            .truncate(),
-    );
-    let mut detail_text = text(f.detail.clone())
-        .text_size(scale::text::sized(scale::text::CAPTION))
-        .text_color(move || palette(model).muted)
-        .truncate();
-    if f.detail_mono {
-        detail_text = detail_text.font_family(super::fonts::UI_MONO);
-    }
-    let body = view()
-        .w_full()
-        .gap_0p5()
-        .child(
-            text(f.label.clone())
-                .text_size(scale::text::sized(scale::text::CAPTION))
-                .text_color(move || palette(model).muted),
-        )
-        .child(val_row)
-        .child(detail_text);
-
-    if let Some(on_press) = f.on_press {
-        let spoken: SharedString = if f.detail.is_empty() {
-            format!("{}: {}", f.label, f.value).into()
-        } else {
-            format!("{}: {}, {}", f.label, f.value, f.detail).into()
-        };
-        let press_cb = on_press.clone();
-        #[cfg(target_os = "windows")]
-        let keyboard_ref = windows_keyboard_ref(on_press);
-        let mut cell = base_button();
-        if let Some(id) = f.test_id {
-            cell = cell.test_id(id);
-        }
-        let cell = cell
-            .accessibility_label(move || Some(spoken.clone()))
-            .w_full()
-            .h_full()
-            .px_4()
-            .py(px(14.0))
-            .items_start()
-            .bg(move || palette(model).panel.opacity(0.0))
-            .hover(move |s| s.bg(move || palette(model).text.opacity(wash::HOVER)))
-            .active(move |s| s.bg(move || palette(model).text.opacity(wash::PRESS)))
-            .focus_visible(move |s| {
-                s.ring(px(2.0))
-                    .ring_color(move || palette(model).primary.opacity(0.55))
-            })
-            .on_press(move || press_cb())
-            .child(body);
-        #[cfg(target_os = "windows")]
-        let cell = cell.element_ref(&keyboard_ref);
-        return motion::feedback(cell).into_element();
-    }
-
-    let mut cell = view().w_full().h_full().px_4().py(px(14.0)).child(body);
-    if let Some(id) = f.test_id {
-        cell = cell.test_id(id);
-    }
-    cell.into_element()
-}
-
 impl IntoElement for FactStrip {
     fn into_element(self) -> AnyElement {
         let model = self.model;
-        let container = list_surface(model);
-        let facts: Vec<AnyElement> = self
-            .facts
-            .into_iter()
-            .map(|f| render_fact(model, f))
-            .collect();
-        if window().width.0 < STRIP_WIDE_MIN && facts.len() > 2 {
-            let mut body = container;
-            let mut iter = facts.into_iter();
-            let mut row_idx = 0usize;
-            while let Some(left) = iter.next() {
-                let mut row = view()
-                    .flex_row()
-                    .items_stretch()
-                    .child(view().flex_1().min_w_0().child(left));
-                if let Some(right) = iter.next() {
-                    row = row.child(
-                        view()
-                            .flex_1()
-                            .min_w_0()
-                            .border_l_1()
-                            .border_color(move || palette(model).hairline)
-                            .child(right),
-                    );
-                }
-                if row_idx > 0 {
-                    row = row
-                        .border_t_1()
-                        .border_color(move || palette(model).hairline);
-                }
-                body = body.child(row);
-                row_idx += 1;
+        let mut strip = shared_ui::data::fact_strip(
+            move || shared_ui::SurfacePalette {
+                panel: super::tokens::canvas_panel(model),
+                ..super::tokens::surface_palette(model)
+            },
+            scale::radius::container,
+        );
+        for f in self.facts {
+            let mut fact = shared_ui::data::fact(f.label, f.value).detail(f.detail);
+            if f.detail_mono {
+                fact = fact.detail_mono();
             }
-            return body.into_element();
-        }
-        let mut row = view().flex_row().items_stretch();
-        for (idx, cell) in facts.into_iter().enumerate() {
-            let mut col = view().flex_1().min_w_0().child(cell);
-            if idx > 0 {
-                col = col
-                    .border_l_1()
-                    .border_color(move || palette(model).hairline);
+            if let Some(tone) = f.status {
+                fact = fact.status(tone);
             }
-            row = row.child(col);
+            if let Some(id) = f.test_id {
+                fact = fact.test_id(id);
+            }
+            if let Some(press) = f.on_press {
+                #[cfg(target_os = "windows")]
+                {
+                    fact = fact.focus_ref(windows_keyboard_ref(press.clone()));
+                }
+                fact = fact.on_press(move || press());
+            }
+            strip = strip.fact(fact);
         }
-        container.child(row).into_element()
+        strip.into_element()
     }
 }
-
-const MAX_PROGRESS_SEGMENTS: usize = 24;
-
-/// A segmented work-session progress bar (`done` in `success`, `doing` in
-/// `primary`, `todo` in `inset`), shared by Dashboard and Activity → Sessions.
-/// Decorative to screen readers; pair with the counts caption beside it.
 pub fn progress_bar(model: Signal<Model>, done: usize, doing: usize, todo: usize) -> AnyElement {
-    let total = done + doing + todo;
-    if total == 0 {
-        return super::nothing();
-    }
-    let (s_done, s_doing, s_todo) = if total <= MAX_PROGRESS_SEGMENTS {
-        (done, doing, todo)
-    } else {
-        let scale = |n: usize| (n * MAX_PROGRESS_SEGMENTS).div_ceil(total);
-        let d = scale(done).min(MAX_PROGRESS_SEGMENTS);
-        let a = scale(doing).min(MAX_PROGRESS_SEGMENTS.saturating_sub(d));
-        let t = MAX_PROGRESS_SEGMENTS.saturating_sub(d + a);
-        (d, a, t)
-    };
-    let seg = |color: fn(super::tokens::Palette) -> AdaptiveColor| {
-        view()
-            .flex_1()
-            .h_full()
-            .rounded(px(2.0))
-            .bg(move || color(palette(model)))
-            .into_element()
-    };
-    view()
-        .flex_row()
-        .gap(px(3.0))
-        .h(px(4.0))
-        .w(px(120.0))
-        .flex_shrink_0()
-        .accessibility_elements_hidden(true)
-        .children((0..s_done).map(|_| seg(|p| p.success)))
-        .children((0..s_doing).map(|_| seg(|p| p.primary)))
-        .children((0..s_todo).map(|_| seg(|p| p.inset)))
-        .into_element()
+    shared_ui::data::progress_bar(
+        move || super::tokens::surface_palette(model),
+        done,
+        doing,
+        todo,
+    )
 }
-
-/// The visual role of a [`Chip`].
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum ChipVariant {
-    /// Pill filter chip (e.g. Rules `Applies · 10` / `Off · 7` / `Overridden · 0`).
-    Filter,
-    /// Quiet bordered add/action chip (e.g. Agents `Not set up` harness chips).
-    Add,
-}
-
+pub use shared_ui::chip::ChipVariant;
 /// A compact interactive chip button built on `nsh/base` button with theme
 /// tokens, hover/press feedback, keyboard focus and Windows Enter/Space support.
 pub struct Chip {
@@ -756,117 +622,45 @@ impl Chip {
 impl IntoElement for Chip {
     fn into_element(self) -> AnyElement {
         let model = self.model;
-        let variant = self.variant;
+        let label = self.label;
         let selected = self.selected;
-        let (sel_bg, sel_border, sel_text, sel_a11y) = (
-            selected.clone(),
-            selected.clone(),
-            selected.clone(),
-            selected,
-        );
-        let label_text = self.label.clone();
-        let spoken = self.spoken.unwrap_or(self.label);
-        let press_cb = self.on_press.clone();
+        let mut chip = shared_ui::chip::chip(
+            move || super::tokens::surface_palette(model),
+            "",
+            scale::radius::control,
+        )
+        .variant(self.variant)
+        .label_fn(move || label())
+        .selected(move || selected());
+        if let Some(f) = self.spoken {
+            chip = chip.spoken(move || f());
+        }
+        if let Some(f) = self.expanded {
+            chip = chip.expanded(move || f());
+        }
+        if let Some(id) = self.test_id {
+            chip = chip.test_id(id);
+        }
+        if let Some(icon) = self.trailing_icon {
+            chip = chip.trailing_icon(icon);
+        }
         #[cfg(target_os = "windows")]
-        let keyboard_ref = match (self.focus_ref, self.on_press) {
+        let focus = match (self.focus_ref, self.on_press.clone()) {
             (Some(reference), Some(press)) => {
                 super::button::activate_on_keys(reference, || true, move || press());
                 Some(reference)
             }
-            (Some(reference), None) => Some(reference),
             (None, Some(press)) => Some(windows_keyboard_ref(press)),
-            (None, None) => None,
+            (reference, None) => reference,
         };
         #[cfg(not(target_os = "windows"))]
-        let focus_ref = self.focus_ref;
-
-        let mut btn = base_button();
-        if let Some(id) = self.test_id {
-            btn = btn.test_id(&id);
+        let focus = self.focus_ref;
+        if let Some(reference) = focus {
+            chip = chip.focus_ref(reference);
         }
-        if let Some(expanded) = self.expanded {
-            btn = btn.expanded(move || expanded());
+        if let Some(press) = self.on_press {
+            chip = chip.on_press(move || press());
         }
-        let radius = move || match variant {
-            ChipVariant::Filter => px(scale::radius::PILL).into(),
-            ChipVariant::Add => scale::radius::control(),
-        };
-        let mut content = view()
-            .flex_row()
-            .items_center()
-            .gap_1p5()
-            .child(text(move || label_text()));
-        if let Some(path) = self.trailing_icon {
-            content = content.child(
-                view()
-                    .text_color(move || palette(model).muted)
-                    .child(icon::glyph(path, scale::icon::SM)),
-            );
-        }
-        let btn = btn
-            .accessibility_label(move || Some(spoken()))
-            .selected(move || sel_a11y())
-            .border_1()
-            .rounded(radius)
-            .px_2p5()
-            .py_0p5()
-            .min_h(px(26.0))
-            .justify_center()
-            .text_size(scale::text::sized(scale::text::CAPTION))
-            .bg(move || {
-                let p = palette(model);
-                match variant {
-                    ChipVariant::Filter if sel_bg() => p.primary.opacity(0.10),
-                    ChipVariant::Filter => p.panel.opacity(0.0),
-                    ChipVariant::Add => p.panel,
-                }
-            })
-            .border_color(move || {
-                let p = palette(model);
-                match variant {
-                    ChipVariant::Filter if sel_border() => p.primary,
-                    _ => p.hairline,
-                }
-            })
-            .text_color(move || {
-                let p = palette(model);
-                match variant {
-                    ChipVariant::Filter if !sel_text() => p.muted,
-                    _ => p.text,
-                }
-            })
-            .hover(move |s| {
-                s.bg(move || palette(model).text.opacity(wash::HOVER))
-                    .text_color(move || palette(model).text)
-            })
-            .active(move |s| {
-                let press = motion::press();
-                s.scale(press)
-                    .bg(move || palette(model).text.opacity(wash::PRESS))
-            })
-            .focus_visible(move |s| {
-                s.border_color(move || palette(model).primary)
-                    .ring(px(2.0))
-                    .ring_color(move || palette(model).primary.opacity(0.55))
-            })
-            .on_press(move || {
-                if let Some(cb) = &press_cb {
-                    cb();
-                }
-            })
-            .child(content);
-        #[cfg(target_os = "windows")]
-        let btn = if let Some(r) = &keyboard_ref {
-            btn.element_ref(r)
-        } else {
-            btn
-        };
-        #[cfg(not(target_os = "windows"))]
-        let btn = if let Some(r) = &focus_ref {
-            btn.element_ref(r)
-        } else {
-            btn
-        };
-        motion::feedback(btn).into_element()
+        chip.into_element()
     }
 }

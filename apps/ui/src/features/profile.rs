@@ -150,6 +150,7 @@ pub(crate) fn count(model: Signal<Model>) {
                 m.review_count = Some(personal);
                 return;
             };
+            m.review_count_project = None;
             m.review_count = Some(personal);
             // The project's count is read after this update returns: `call`
             // reads the model, which is not readable while it is updated.
@@ -160,7 +161,7 @@ pub(crate) fn count(model: Signal<Model>) {
                         "profile.review.count",
                         serde_json::json!({ "scope": { "kind": "project", "name": project } }),
                         move |_, m, r| {
-                            if m.epoch == epoch {
+                            if m.epoch == epoch && m.selected_project.as_ref() == Some(&project) {
                                 let proj = suggested(r);
                                 m.review_count_project = proj;
                                 m.review_count = proj.map(|p| p + personal);

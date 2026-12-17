@@ -571,9 +571,12 @@ fn list(model: Signal<Model>, guide: bool) -> impl IntoElement {
                     );
                 let mut row = ui::list_row(model)
                     .test_id("workspace.row")
-                    .align_start()
                     .child(info)
-                    .trailing(state_badge(model, &entry.state));
+                    .trailing(
+                        view()
+                            .test_id("workspace.row-status")
+                            .child(state_badge(model, &entry.state)),
+                    );
                 if live {
                     row = row.trailing(row_menu(model, &entry));
                 }

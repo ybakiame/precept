@@ -99,21 +99,13 @@ fn switch_inner(
     disabled: impl Fn() -> bool + 'static,
     on_change: impl Fn(bool) + 'static,
 ) -> impl IntoElement {
-    let on: Rc<dyn Fn() -> bool> = Rc::new(on);
-    let checked = on.clone();
-    let sw = nsh_base::switch()
-        .checked(move || checked())
-        .disabled(disabled)
-        .accessibility_label(move || Some(label()))
-        .on_change(move |next: &bool| on_change(*next))
-        .track_style(track(model))
-        .thumb_style(thumb(model))
-        .focus(move |s| {
-            s.ring(px(2.0))
-                .ring_color(palette(model).primary.opacity(0.55))
-        })
-        .rounded(px(scale::radius::PILL))
-        .disabled_style(|s| s.opacity(0.45));
+    let sw = shared_ui::switch::switch(
+        move || super::tokens::surface_palette(model),
+        label,
+        on,
+        disabled,
+        on_change,
+    );
     match test_id {
         Some(id) => sw.test_id(&id),
         None => sw,
@@ -129,32 +121,15 @@ pub fn labeled_switch(
     on: impl Fn() -> bool + 'static,
     disabled: impl Fn() -> bool + 'static,
     on_change: impl Fn(bool) + 'static,
-) -> impl IntoElement {
-    let label: Rc<dyn Fn() -> SharedString> = Rc::new(label);
-    let spoken = label.clone();
-    let on: Rc<dyn Fn() -> bool> = Rc::new(on);
-    let checked = on.clone();
-    nsh_base::switch()
-        .checked(move || checked())
-        .disabled(disabled)
-        .accessibility_label(move || Some(spoken()))
-        .on_change(move |next: &bool| on_change(*next))
-        .track_style(track(model))
-        .thumb_style(thumb(model))
-        .flex_row()
-        .items_center()
-        .gap_2()
-        .focus(move |s| {
-            s.ring(px(2.0))
-                .ring_color(palette(model).primary.opacity(0.55))
-        })
-        .rounded(scale::radius::control)
-        .disabled_style(|s| s.opacity(0.45))
-        .child(
-            text(move || label())
-                .text_size(scale::text::sized(scale::text::BODY))
-                .text_color(move || palette(model).text),
-        )
+) -> nsh_base::SwitchElement {
+    shared_ui::switch::labeled_switch(
+        move || super::tokens::surface_palette(model),
+        label,
+        on,
+        disabled,
+        on_change,
+    )
+    .text_size(scale::text::sized(scale::text::BODY))
 }
 
 /// A quick-setting tile builder: the card is the switch. Create it with

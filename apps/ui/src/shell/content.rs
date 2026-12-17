@@ -119,6 +119,7 @@ fn workspace_shell(model: Signal<Model>, filter_ref: ElementRef) -> impl IntoEle
                         .child(
                             view()
                                 .flex_1()
+                                .min_h_0()
                                 .bg(move || tokens::canvas_sidebar(model))
                                 .child(sidebar(model)),
                         ),
@@ -169,7 +170,10 @@ fn workspace_shell(model: Signal<Model>, filter_ref: ElementRef) -> impl IntoEle
                                         .gap_3()
                                         .style_when(effective_off, |s| s.hidden())
                                         .accessibility_elements_hidden(effective_off)
-                                        .child(features::review::rules_tabs(model))
+                                        .child(when(
+                                            move || !effective_off(),
+                                            move || features::review::rules_tabs(model),
+                                        ))
                                         .child(preference_input(model, filter_ref)),
                                 )
                                 .child(review::panel(model))
@@ -215,6 +219,29 @@ fn workspace_shell(model: Signal<Model>, filter_ref: ElementRef) -> impl IntoEle
                                                         Destination::PersonalSync => {
                                                             personal_sync::page(model)
                                                                 .into_element()
+                                                        }
+                                                        Destination::ProjectAccess => {
+                                                            agents::access_page(model)
+                                                                .into_element()
+                                                        }
+                                                        Destination::GlobalRules => {
+                                                            dynamic(move || {
+                                                                if model.get().operator.open {
+                                                                    return ui::nothing();
+                                                                }
+                                                                view()
+                                                                    .gap_4()
+                                                                    .child(review::global_tabs(
+                                                                        model,
+                                                                    ))
+                                                                    .child(
+                                                                        features::builtins::page(
+                                                                            model,
+                                                                        ),
+                                                                    )
+                                                                    .into_element()
+                                                            })
+                                                            .into_element()
                                                         }
                                                         Destination::Agents => {
                                                             agents::page(model).into_element()

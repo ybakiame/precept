@@ -19,6 +19,7 @@ use ui::{BadgeVariant, ButtonVariant, badge, button, scale, surface};
 mod access;
 mod configuration;
 mod integrations;
+mod preview;
 mod recent;
 mod state;
 
@@ -27,11 +28,11 @@ use integrations::integrations;
 pub(crate) use integrations::{exclude_dialog, pointer_dialog};
 pub(crate) use recent::{activity, activity_row};
 pub(crate) use state::active_entry;
-use state::{directory, word};
+use state::word;
 pub(crate) use state::{ensure_activity, fetch, load_activity, watch};
 
 /// The optional agent step in the first-launch guide. It reuses the same
-/// per-project switch and daemon guards as the Agents page.
+/// per-project switch and daemon guards as Access control.
 pub(crate) fn onboarding(model: Signal<Model>) -> impl IntoElement {
     view()
         .gap_4()
@@ -52,8 +53,17 @@ pub(crate) fn onboarding(model: Signal<Model>) -> impl IntoElement {
         )
 }
 
-/// The Agents page (mounted by the shell outside the per-change page rebuild).
 pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
+    scoped_page(model, false)
+}
+pub(crate) fn access_page(model: Signal<Model>) -> impl IntoElement {
+    scoped_page(model, true)
+}
+fn has_project(m: &Model) -> bool {
+    active_entry(m).is_some_and(|entry| m.selected_project.as_ref() == Some(&entry.name))
+}
+
+fn scoped_page(model: Signal<Model>, access: bool) -> impl IntoElement {
     let empty_state = dynamic(move || {
         let m = model.get();
         if !m.live {
@@ -73,7 +83,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                 )
                 .into_element();
         }
-        if directory(&m).is_empty() {
+        if access && !has_project(&m) {
             return surface(model)
                 .child(
                     ui::empty(model, m.word(Msg::AgentsNeedsProject))
@@ -96,17 +106,46 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
         .gap_4()
         .max_w(px(scale::layout::CONTENT_WIDE))
         .child(empty_state)
-        .child(
-            view()
-                .gap_4()
-                .style_when(
-                    move || {
-                        let m = model.get();
-                        !m.live || active_entry(&m).is_none()
-                    },
-                    |s| s.hidden(),
-                )
-                .child(project_access(model))
-                .child(integrations(model)),
-        )
+        .child(when(
+            move || model.with(|m| m.live && (!access || has_project(m))),
+            move || {
+                if access {
+                    view()
+                        .gap_4()
+                        .child(project_access(model))
+                        .child(integrations::repository(model))
+                } else {
+                    view()
+                        .gap_4()
+                        .child(
+                            ui::callout(model, word(model, Msg::HarnessHelp)).trailing(
+                                button(model, "")
+                                    .test_id("agents.project-access")
+                                    .label_fn(move || {
+                                        model
+                                            .with(|m| {
+                                                m.word(if has_project(m) {
+                                                    Msg::ProjectAccess
+                                                } else {
+                                                    Msg::GoToWorkspaces
+                                                })
+                                            })
+                                            .into()
+                                    })
+                                    .on_press(move || {
+                                        if model.with(has_project) {
+                                            shell::go(model, shell::Destination::ProjectAccess)
+                                        } else {
+                                            shell::go_setup(
+                                                model,
+                                                precept_ui_core::SetupTab::Workspaces,
+                                            )
+                                        }
+                                    }),
+                            ),
+                        )
+                        .child(integrations(model))
+                }
+            },
+        ))
 }

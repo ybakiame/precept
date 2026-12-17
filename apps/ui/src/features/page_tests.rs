@@ -277,12 +277,25 @@ fn BuiltinRulesView() -> impl IntoElement {
         .content(move || {
             view()
                 .flex_1()
-                .child(features::review::rules_tabs(model))
-                .child(
-                    view()
-                        .h(px(600.0))
-                        .child(scroll().child(section_page(model))),
-                )
+                .child(dynamic(move || {
+                    if model.get().global_rules_tab == precept_ui_core::GlobalRulesTab::Builtins {
+                        view()
+                            .child(features::review::global_tabs(model))
+                            .child(scroll().child(features::builtins::page(model)))
+                            .into_element()
+                    } else {
+                        untracked(|| {
+                            view()
+                                .child(features::review::rules_tabs(model))
+                                .child(
+                                    view()
+                                        .h(px(600.))
+                                        .child(scroll().child(section_page(model))),
+                                )
+                                .into_element()
+                        })
+                    }
+                }))
                 .child(features::builtins::recommend_dialog(model))
                 .child(features::preferences::detail_dialog(model))
                 .child(features::rule_documents::dialog(model))
@@ -326,14 +339,25 @@ fn builtin_rules_tab_renders_catalog_gate_warning_and_recommend_preview() {
     app.press("id:rules.builtin").unwrap();
     app.wait_for("Workflow & memory discipline").unwrap();
     assert!(app.screen().shows("Safety guards (pre-tool gate)"));
-    assert!(app.screen().shows("2/12 enabled"));
+    assert_eq!(
+        app.screen()
+            .count("id:rules.builtin.edit-global-defaults")
+            .unwrap(),
+        1
+    );
     assert!(app.screen().shows("Default · on"));
     assert!(app.screen().shows("Default · off"));
     let screen = app.screen();
-    let default = screen
-        .accessibility_state("id:rules.builtin.default.retry-memory-discipline")
-        .unwrap();
-    assert_eq!(default.checked, Some(nsh_core::Checked::True));
+    assert_eq!(
+        screen
+            .count("id:rules.builtin.default.retry-memory-discipline")
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        screen.count("id:rules.builtin.enable-recommended").unwrap(),
+        0
+    );
     for id in [
         "id:rules.builtin.off.retry-memory-discipline",
         "id:rules.builtin.on.reuse-before-build",
@@ -341,10 +365,32 @@ fn builtin_rules_tab_renders_catalog_gate_warning_and_recommend_preview() {
     ] {
         assert!(screen.accessibility_state(id).unwrap().selected);
     }
-    assert!(app.screen().shows(
-        "Pre-tool gate is off for this project — turn it on in Agents to enforce safety guards."
-    ));
+    assert!(
+        app.screen()
+            .shows("The pre-tool gate is off. Review the gate in Access control.")
+    );
 
+    app.press("id:rules.builtin.edit-global-defaults").unwrap();
+    app.wait_for("id:global.rules.builtins").unwrap();
+    assert_eq!(
+        app.screen()
+            .count("id:rules.builtin.off.retry-memory-discipline")
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        app.screen()
+            .count("id:rules.builtin.export.retry-memory-discipline")
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        app.screen()
+            .accessibility_state("id:rules.builtin.default.retry-memory-discipline")
+            .unwrap()
+            .checked,
+        Some(nsh_core::Checked::True)
+    );
     // Pressing Enable recommended opens the preview dialog listing the rules.
     app.press("id:rules.builtin.enable-recommended").unwrap();
     app.wait_for("Enable recommended built-in rules").unwrap();
@@ -358,7 +404,7 @@ fn builtin_rules_tab_renders_catalog_gate_warning_and_recommend_preview() {
         std::time::Duration::from_secs(5),
     )
     .unwrap();
-    assert!(app.screen().shows("2/12 enabled"));
+    assert!(app.screen().shows("Default for all projects"));
 }
 
 #[test]
@@ -368,8 +414,10 @@ fn builtins_export_opens_a_read_only_repository_document() {
     let mut app = nsh_testing::Headless::start(config).unwrap();
     app.wait_for("id:rules.builtin").unwrap();
     app.press("id:rules.builtin").unwrap();
-    app.wait_for("id:rules.builtin.export").unwrap();
-    app.press("id:rules.builtin.export >> nth=0").unwrap();
+    app.wait_for("id:rules.builtin.export.retry-memory-discipline")
+        .unwrap();
+    app.press("id:rules.builtin.export.retry-memory-discipline")
+        .unwrap();
     app.wait_for("id:rule-document.read-only").unwrap();
     app.wait_for("Preview file…").unwrap();
     assert!(app.screen().count("id:rule-document.body").unwrap() == 0);
@@ -388,7 +436,7 @@ fn builtins_export_opens_a_read_only_repository_document() {
 }
 
 #[test]
-fn activity_tabs_switch_sessions_and_assess_and_setup_group_collapses() {
+fn activity_tabs_switch_sessions_and_assess() {
     let mut config = EngineConfig::new(Root::of::<App>());
     config.viewport = Size::new(px(1180.0), px(780.0));
     let mut app = nsh_testing::Headless::start(config).unwrap();
@@ -396,12 +444,6 @@ fn activity_tabs_switch_sessions_and_assess_and_setup_group_collapses() {
     assert_eq!(app.screen().count("id:nav.sessions").unwrap(), 1);
     assert_eq!(app.screen().count("id:nav.assess").unwrap(), 0);
     assert_eq!(app.screen().count("id:nav.runtime-checks").unwrap(), 1);
-
-    app.press("id:sidebar.setup-toggle").unwrap();
-    app.wait_for_gone("id:nav.runtime-checks", std::time::Duration::from_secs(5))
-        .unwrap();
-    app.press("id:sidebar.setup-toggle").unwrap();
-    app.wait_for("id:nav.runtime-checks").unwrap();
 
     app.press("id:nav.sessions").unwrap();
     app.wait_for("id:activity.assess").unwrap();
@@ -1108,6 +1150,12 @@ fn dashboard_attention_rows_fact_strip_work_and_agents_navigate() {
     assert!(app.screen().shows("1 unresolved attempt failed twice"));
     assert!(app.screen().shows("alpha is not shared with agents"));
 
+    for group in ["Runtime & setup", "Workspace decisions"] {
+        assert_eq!(
+            app.screen().texts().iter().filter(|t| **t == group).count(),
+            1
+        );
+    }
     // Fact strip
     assert!(app.screen().shows("What agents receive in alpha"));
     assert!(app.screen().shows("Rules in effect"));
@@ -1141,7 +1189,7 @@ fn dashboard_attention_rows_fact_strip_work_and_agents_navigate() {
     app.wait_for("route=Rules mem=Current").unwrap();
     app.press("Return Dashboard").unwrap();
     app.press("id:dashboard.fact.gate").unwrap();
-    app.wait_for("route=Agents mem=Current").unwrap();
+    app.wait_for("route=ProjectAccess mem=Current").unwrap();
     app.press("Return Dashboard").unwrap();
     app.press("id:dashboard.fact.worktree").unwrap();
     app.wait_for("route=Diagnostics mem=Current").unwrap();
@@ -1251,24 +1299,30 @@ fn sidebar_selection_status_row_and_title_bar_match_shell_contract() {
         "pointer/UIA activation of a sidebar destination must blur focus so no ring lingers"
     );
 
-    // Set up group collapses to one row when toggled.
-    assert_eq!(
-        app.screen()
-            .accessibility_state("id:sidebar.setup-toggle")
-            .unwrap()
-            .expanded,
-        Some(true)
-    );
-    app.press("id:sidebar.setup-toggle").unwrap();
-    app.wait_for_gone("id:nav.runtime-checks", std::time::Duration::from_secs(5))
-        .unwrap();
-    assert_eq!(
-        app.screen()
-            .accessibility_state("id:sidebar.setup-toggle")
-            .unwrap()
-            .expanded,
-        Some(false)
-    );
+    for id in [
+        "nav.project-access",
+        "nav.global-rules",
+        "nav.personal-sync",
+        "nav.diagnostics",
+        "nav.agents",
+        "nav.settings",
+    ] {
+        assert_eq!(app.screen().count(&format!("id:{id}")).unwrap(), 1);
+    }
+    for label in ["Global", "System"] {
+        assert!(app.screen().shows(label));
+        assert_eq!(
+            app.screen()
+                .count(&format!("role:button[{label}]"))
+                .unwrap(),
+            0
+        );
+    }
+    for id in ["id:nav.runtime-checks", "id:nav.workspaces"] {
+        assert_eq!(app.screen().count(id).unwrap(), 1);
+    }
+    app.press("id:daemon.status").unwrap();
+    app.wait_for("id:nav.diagnostics").unwrap();
 }
 
 #[component]
@@ -1341,6 +1395,18 @@ fn rules_page_table_filters_builtins_and_chinese_fit() {
         file.origin.x.0 + file.size.width.0 <= source.origin.x.0,
         "path {file:?} runs under Source {source:?}"
     );
+    app.press("id:rules.scope.repository").unwrap();
+    assert!(!app.screen().shows("Preferences · 2"));
+    assert!(!app.screen().shows("Built-in · 1 of 12 on"));
+    app.press("id:rules.scope.builtin").unwrap();
+    app.wait_for("Built-in · 1 of 12 on").unwrap();
+    assert!(!app.screen().shows("Repository rules · 1"));
+    for id in ["id:rules.scope.personal", "id:rules.scope.project"] {
+        app.press(id).unwrap();
+        assert!(!app.screen().shows("Built-in · 1 of 12 on"));
+    }
+    app.press("id:rules.scope.all").unwrap();
+    app.wait_for("Preferences · 2").unwrap();
     // Quiet state filter chips, single Tags popover chip, and empty filter state.
     assert_eq!(app.screen().count("id:rules.filter.applies").unwrap(), 1);
     assert_eq!(app.screen().count("id:rules.filter.off").unwrap(), 1);
@@ -1354,7 +1420,7 @@ fn rules_page_table_filters_builtins_and_chinese_fit() {
     app.wait_for_gone("id:rules.tag-colors", std::time::Duration::from_secs(5))
         .unwrap();
     app.press("id:rules.filter.off").unwrap();
-    app.wait_for("No rules in this filter").unwrap();
+    app.wait_for("Not read yet").unwrap();
     app.press("id:rules.filter.applies").unwrap();
     app.wait_for("Preferences · 2").unwrap();
 
@@ -1365,7 +1431,7 @@ fn rules_page_table_filters_builtins_and_chinese_fit() {
         app.screen()
             .count("id:rules.builtin.default.destructive-git-guard")
             .unwrap(),
-        1
+        0
     );
     assert_eq!(
         app.screen()
@@ -1379,7 +1445,7 @@ fn rules_page_table_filters_builtins_and_chinese_fit() {
     app.wait_for("工作流与记忆纪律").unwrap();
     app.press("id:rules.effective").unwrap();
     app.wait_for("生效情况").unwrap();
-    for expected in ["规则", "来源", "强度", "状态", "管理内置规则"] {
+    for expected in ["规则", "来源", "强度", "状态", "管理项目覆盖"] {
         assert!(app.screen().shows(expected), "missing ZH `{expected}`");
     }
 }
@@ -1453,7 +1519,13 @@ fn AgentsMatrixWorkbench() -> impl IntoElement {
                             model.update(|m| m.locale = precept_ui_core::i18n::Locale::ZhCn)
                         }),
                 )
-                .child(scroll().child(features::agents::page(model)))
+                .child(scroll().child(dynamic(move || {
+                    if model.get().project_access_page {
+                        features::agents::access_page(model).into_element()
+                    } else {
+                        features::agents::page(model).into_element()
+                    }
+                })))
                 .into_element()
         })
         .into_element()
@@ -1464,7 +1536,7 @@ fn agents_matrix_cells_outdated_actions_and_chinese_fit() {
     let mut cfg = EngineConfig::new(Root::of::<AgentsMatrixWorkbench>());
     cfg.viewport = Size::new(px(1240.0), px(820.0));
     let mut app = nsh_testing::Headless::start(cfg).unwrap();
-    app.wait_for("Harnesses on this computer").unwrap();
+    app.wait_for("Agents on this computer").unwrap();
     assert_eq!(app.screen().count("id:agents.matrix").unwrap(), 1);
     for col in [
         "Harness",
@@ -1481,13 +1553,8 @@ fn agents_matrix_cells_outdated_actions_and_chinese_fit() {
     // Connected harnesses appear as matrix rows; Codex shows Outdated and em-dash for unsupported columns.
     assert!(app.screen().shows("Claude Code"));
     assert!(app.screen().shows("Codex"));
-    assert!(app.screen().shows("Entries outdated"));
+    assert!(app.screen().shows("User MCP · Entries outdated"));
     assert!(app.screen().shows("—"));
-    // Home directory path is shortened to ~, no extra status captions under switches or beside share switch.
-    assert!(
-        app.screen()
-            .shows("Rules, contracts and memory reach agents working in ~/alpha")
-    );
     assert!(!app.screen().shows("/home/u/alpha"));
     assert!(!app.screen().shows("Shared with agents"));
     assert!(
@@ -1500,26 +1567,23 @@ fn agents_matrix_cells_outdated_actions_and_chinese_fit() {
         app.screen().texts().iter().filter(|t| **t == "Off").count() <= 2,
         "matrix cells must not show Off captions under switches"
     );
-    // Actions in one place: Update entries, access switches, repo switches, and Not set up chips.
     assert_eq!(app.screen().count("id:agents-refresh-apply").unwrap(), 1);
-    assert_eq!(app.screen().count("id:agents.access.share").unwrap(), 1);
-    assert_eq!(app.screen().count("id:agents.access.propose").unwrap(), 1);
-    assert_eq!(app.screen().count("id:agents.access.gate").unwrap(), 1);
-    assert_eq!(app.screen().count("id:agents.repo.pointer").unwrap(), 1);
-    assert_eq!(app.screen().count("id:agents.repo.exclude").unwrap(), 1);
+    for id in [
+        "id:agents.access.share",
+        "id:agents.access.propose",
+        "id:agents.access.maintain",
+        "id:agents.access.gate",
+        "id:agents.repo.pointer",
+        "id:agents.repo.exclude",
+    ] {
+        assert_eq!(app.screen().count(id).unwrap(), 0);
+    }
     assert_eq!(app.screen().count("id:agents.add.qoder").unwrap(), 1);
 
     // Chinese locale renders matrix headings and controls cleanly.
     app.press("id:test.switch-zh").unwrap();
-    app.wait_for("本机已安装的代理").unwrap();
-    for zh in [
-        "代理",
-        "MCP 工具",
-        "会话简报",
-        "工具门禁",
-        "未配置",
-        "仓库集成",
-    ] {
+    app.wait_for("本机已安装的智能体").unwrap();
+    for zh in ["智能体", "MCP 工具", "会话简报", "工具门禁", "未配置"] {
         assert!(app.screen().shows(zh), "missing ZH `{zh}`");
     }
 }
@@ -2174,6 +2238,18 @@ fn workspaces_use_row_menus_folder_names_and_cover_empty_unavailable_and_chinese
     assert!(!app.screen().shows("/home/u/alpha"));
     assert_eq!(app.screen().count("id:workspace.row").unwrap(), 2);
 
+    let center = |id: &str| {
+        let bounds = app
+            .screen()
+            .layout(&format!("id:{id} >> nth=0"))
+            .unwrap()
+            .unwrap()
+            .bounds;
+        bounds.origin.y.0 + bounds.size.height.0 / 2.
+    };
+    for id in ["workspace.row-status", "workspace.row-actions"] {
+        assert!((center(id) - center("workspace.row")).abs() <= 1., "{id}");
+    }
     let beta_actions = "id:workspace.row-actions >> nth=1";
     app.press(beta_actions).unwrap();
     app.wait_for("id:workspace.register").unwrap();
@@ -2329,11 +2405,18 @@ fn AgentTrustSettingsWorkbench() -> impl IntoElement {
     nsh_core::element::desktop::window()
         .id("main")
         .content(move || {
-            view().flex_1().child(
-                scroll()
-                    .flex_1()
-                    .child(features::settings::appearance(model)),
-            )
+            let destination = computed(move || model.with(shell::current));
+            view()
+                .flex_1()
+                .child(scroll().flex_1().child(dynamic(move || {
+                    if destination.get() == shell::Destination::Settings {
+                        untracked(|| features::settings::appearance(model).into_element())
+                    } else if destination.get() == shell::Destination::ProjectAccess {
+                        features::agents::access_page(model).into_element()
+                    } else {
+                        features::settings::personal_trust(model).into_element()
+                    }
+                })))
         })
         .into_element()
 }
@@ -2343,17 +2426,59 @@ fn settings_and_agents_show_agent_maintain_warnings_and_counts() {
     let mut app =
         nsh_testing::Headless::start(desktop_config(Root::of::<AgentTrustSettingsWorkbench>()))
             .unwrap();
+    app.wait_for("id:settings.tab.appearance").unwrap();
+    assert_eq!(
+        app.screen().count("id:settings.session-caps.save").unwrap(),
+        0
+    );
+    app.press("id:settings.tab.application").unwrap();
+    app.wait_for("id:settings.shortcuts").unwrap();
+    app.wait_for("id:settings.tab.daemon").unwrap();
+    app.press("id:settings.tab.daemon").unwrap();
     app.wait_for("Agent rule trust").unwrap();
-    app.wait_for("id:settings.agent-maintain.personal").unwrap();
-    app.wait_for("id:settings.agent-maintain.project").unwrap();
-    app.wait_for("Not recommended").unwrap();
-    app.wait_for("2 agent-confirmed rule(s) active").unwrap();
-    app.wait_for("3 agent-confirmed rule(s) active").unwrap();
-
+    for id in [
+        "id:global.agent-maintain.personal",
+        "id:agents.access.maintain",
+        "id:settings.agent-maintain.personal",
+        "id:settings.agent-maintain.project",
+    ] {
+        assert_eq!(app.screen().count(id).unwrap(), 0);
+    }
+    app.wait_for("Off · 2 agent-confirmed rule(s) active")
+        .unwrap();
+    app.wait_for("On · 3 agent-confirmed rule(s) active")
+        .unwrap();
+    app.press("id:settings.trust.personal").unwrap();
+    app.wait_for("id:global.agent-maintain.personal").unwrap();
+    assert_eq!(app.screen().count("id:agents.access.maintain").unwrap(), 0);
     let mut agents =
         nsh_testing::Headless::start(desktop_config(Root::of::<AgentsMatrixWorkbench>())).unwrap();
-    agents.wait_for("id:agents.access.maintain").unwrap();
+    agents.wait_for("id:agents.project-access").unwrap();
+    agents.press("id:agents.project-access").unwrap();
+    for id in [
+        "id:agents.access.share",
+        "id:agents.access.propose",
+        "id:agents.access.maintain",
+        "id:agents.access.gate",
+        "id:agents.repo.pointer",
+        "id:agents.repo.exclude",
+    ] {
+        assert_eq!(agents.screen().count(id).unwrap(), 1);
+    }
+    assert_eq!(agents.screen().count("id:agents.matrix").unwrap(), 0);
+    agents
+        .wait_for("Rules, contracts and memory reach agents working in ~/alpha")
+        .unwrap();
     agents.wait_for("Not recommended").unwrap();
+    let title = "Allow suggestions & work sessions";
+    assert!(agents.screen().shows(title));
+    assert_eq!(
+        agents
+            .screen()
+            .count(&format!("role:button[{title}]"))
+            .unwrap(),
+        0
+    );
 }
 
 #[test]
@@ -2361,6 +2486,8 @@ fn settings_session_caps_controls_validate_and_enable_save() {
     let mut app =
         nsh_testing::Headless::start(desktop_config(Root::of::<AgentTrustSettingsWorkbench>()))
             .unwrap();
+    app.wait_for("id:settings.tab.daemon").unwrap();
+    app.press("id:settings.tab.daemon").unwrap();
     app.wait_for("Work-session limits").unwrap();
     for id in [
         "id:settings.session-caps.sessions",
@@ -2398,4 +2525,43 @@ fn settings_session_caps_controls_validate_and_enable_save() {
         std::time::Duration::from_secs(5),
     )
     .unwrap();
+}
+
+#[test]
+fn cancelling_a_harness_preview_leaves_the_observed_entry_installed() {
+    let mut app =
+        nsh_testing::Headless::start(desktop_config(Root::of::<AgentsMatrixWorkbench>())).unwrap();
+    app.wait_for("id:agents.mcp.claude").unwrap();
+    app.press("id:agents.mcp.claude").unwrap();
+    app.wait_for("Remove this Precept entry?").unwrap();
+    app.press("id:agents.preview.cancel").unwrap();
+    app.wait_for_gone("id:agents.preview.apply", std::time::Duration::from_secs(5))
+        .unwrap();
+    app.press("id:agents.mcp.claude").unwrap();
+    app.wait_for("Remove this Precept entry?").unwrap();
+}
+
+#[test]
+fn sidebar_scrolls_between_the_pinned_switcher_and_footer() {
+    let mut cfg = EngineConfig::new(Root::of::<ShellLiveWorkbench>());
+    cfg.viewport = Size::new(px(960.), px(600.));
+    let mut app = nsh_testing::Headless::start(cfg).unwrap();
+    app.wait_for("What agents receive in alpha").unwrap();
+    let bounds =
+        |app: &nsh_testing::Headless, id: &str| app.screen().layout(id).unwrap().unwrap().bounds;
+    let foot = bounds(&app, "id:nav.settings");
+    let status = bounds(&app, "id:palette.open");
+    assert!(foot.origin.y.0 + foot.size.height.0 <= status.origin.y.0);
+    assert!(status.origin.y.0 + status.size.height.0 <= 600.);
+    app.scroll("id:nav.dashboard", px(1500.)).unwrap();
+    app.wait_until(
+        "last destination above settings",
+        std::time::Duration::from_secs(5),
+        |s| {
+            let last = s.layout("id:nav.diagnostics").unwrap().unwrap().bounds;
+            last.origin.y.0 + last.size.height.0 <= foot.origin.y.0
+        },
+    )
+    .unwrap();
+    assert_eq!(bounds(&app, "id:nav.settings"), foot);
 }

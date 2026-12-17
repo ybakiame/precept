@@ -88,26 +88,16 @@ impl IntoElement for Section {
     fn into_element(self) -> AnyElement {
         let model = self.model;
         let title = self.title;
-        let mut header = view()
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .child(
-                text(move || title())
-                    .role(AccessibilityRole::Header)
-                    .text_size(scale::text::sized(scale::text::SECTION))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(move || palette(model).muted),
-            );
-        if let Some(trailing) = self.trailing {
-            header = header.child(trailing);
+        let mut section = shared_ui::list::section_fn(
+            move || super::tokens::surface_palette(model),
+            move || title(),
+        );
+        if let Some(end) = self.trailing {
+            section = section.trailing(end);
         }
-        view()
-            .flex_shrink_0()
-            .gap_2()
-            .child(header)
-            .children(self.children)
-            .into_element()
+        for child in self.children {
+            section = section.child(child);
+        }
+        section.into_element()
     }
 }

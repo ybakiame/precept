@@ -24,6 +24,10 @@ impl Model {
             sync_open: false,
             sync: Default::default(),
             agents_page: false,
+            project_access_page: false,
+            global_rules_tab: Default::default(),
+            settings_tab: Default::default(),
+            rules_scope_filter: Default::default(),
             sessions_page: false,
             memory_page: false,
             assess_page: false,
@@ -77,7 +81,6 @@ impl Model {
             opacity: appearance::opacity::DEFAULT,
             text_size: appearance::text_size::DEFAULT,
             sidebar_collapsed: false,
-            setup_group_collapsed: false,
             palette_open: false,
             palette_query: String::new(),
             palette_index: 0,
@@ -706,7 +709,8 @@ impl Model {
             .flat_map(|p| p.context.preferences.iter().enumerate())
             .filter(move |(_, r)| {
                 let needle = query.strip_prefix('#').unwrap_or(&query);
-                self.tag_filter.iter().all(|t| r.tags.contains(t))
+                self.rules_scope_filter.matches("profile", Some(&r.scope))
+                    && self.tag_filter.iter().all(|t| r.tags.contains(t))
                     && (needle.is_empty()
                         || r.tags.iter().any(|t| t.contains(needle))
                         || (!tags_only

@@ -176,6 +176,47 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     // A fresh daemon has no usable project yet: Dashboard shows onboarding and
     // Daemon status, and Workspaces is reachable under Runtime checks (alt+2).
     app.sees("Daemon status").unwrap();
+    let switch_checked = |app: &mut nsh_testing::Headless, selector: &str, want: bool| {
+        let target = if want {
+            Some(nsh_core::Checked::True)
+        } else {
+            Some(nsh_core::Checked::False)
+        };
+        app.wait_until(
+            &format!("{selector} checked={want}"),
+            patience::PATIENCE,
+            |s| {
+                s.accessibility_state(selector)
+                    .ok()
+                    .is_some_and(|st| st.checked == target)
+            },
+        )
+        .unwrap();
+    };
+    // User MCP entries can be previewed and changed before adding a project.
+    app.presses("id:nav.agents").unwrap();
+    usable(&mut app, "id:agents.mcp.claude");
+    assert!(
+        app.screen()
+            .accessibility_state("id:agents.session.claude")
+            .unwrap()
+            .disabled
+    );
+    app.presses("id:agents.add.qoder").unwrap();
+    app.sees("id:agents.mcp.qoder").unwrap();
+    assert!(
+        app.screen()
+            .accessibility_state("id:agents.mcp.qoder")
+            .unwrap()
+            .disabled
+    );
+    for enabled in [true, false] {
+        app.presses("id:agents.mcp.claude").unwrap();
+        app.sees("id:agents.preview.apply").unwrap();
+        contains(&mut app, "User MCP");
+        app.presses("id:agents.preview.apply").unwrap();
+        switch_checked(&mut app, "id:agents.mcp.claude", enabled);
+    }
     app.press_key("alt+2").unwrap();
     app.sees("Registered projects").unwrap();
     // No legacy bottom summary card on Workspaces.
@@ -240,7 +281,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
         "gamma is now a project: it overlaps itself"
     );
     // Agents: the harness matrix shows each agent's supported switches.
-    app.presses("Agents").unwrap();
+    app.presses("id:nav.agents").unwrap();
     app.sees("Claude Code").unwrap();
     app.sees("Codex").unwrap();
     app.sees("Kimi Code").unwrap();
@@ -259,6 +300,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
             .any(|t| t.contains(token.trim())),
         "never a token on screen"
     );
+    app.presses("id:agents.project-access").unwrap();
     app.presses("Share gamma with agents").unwrap();
     let start = Instant::now();
     while f.location.runtime_dir.join("agent-gamma.cap").exists() {
@@ -316,7 +358,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     );
     contains(&mut app, "Started precept-mcp");
     contains(&mut app, "Chain intact · 2 entries");
-    app.presses("Agents").unwrap();
+    app.presses("id:nav.project-access").unwrap();
     // Agent suggestions: off until the operator's switch, then they land in
     // Review (writes are on in this run).
     contains(&mut app, "Agents cannot suggest rules");
@@ -373,7 +415,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     }
     app.presses("Activity").unwrap();
     app.presses("Refresh sessions and activity").unwrap();
-    contains(&mut app, "Suggested a rule: it waits in Review");
+    contains(&mut app, "Suggested a rule. See To review.");
     // A second project, then switch from the ONE sidebar workspace switcher:
     // the read it starts must finish after the menu closes (never stuck Reading).
     let delta = f.root.path().join("delta");
@@ -409,7 +451,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     };
     settled(&mut app);
     // The single sidebar switcher updates Dashboard and Agents cleanly.
-    app.presses("Dashboard").unwrap();
+    app.presses("id:nav.dashboard").unwrap();
     app.sees("What agents receive in gamma").unwrap();
     for (from, to) in [("gamma", "delta"), ("delta", "gamma")] {
         app.presses(from).unwrap();
@@ -426,7 +468,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
         app.sees(&format!("What agents receive in {to}")).unwrap();
     }
     // The Agents page follows the same sidebar workspace switcher.
-    app.presses("Agents").unwrap();
+    app.presses("id:nav.project-access").unwrap();
     // The project row shows the selected workspace's root.
     let root_shown = |app: &mut nsh_testing::Headless, name: &str| {
         let suffix = format!("{}{name}", std::path::MAIN_SEPARATOR);
@@ -440,6 +482,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     app.presses("delta").unwrap();
     settled(&mut app);
     root_shown(&mut app, "delta");
+    app.presses("id:nav.agents").unwrap();
     // One switch adds the Claude Code hook to the user config (HOME is the
     // test root), another takes it out again; the rest of the file stays.
     let settings = f.root.path().join(".claude/settings.json");
@@ -449,30 +492,16 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     // The page read the file before it existed: the first switch is refused
     // and says so; the file is read again, and the second one applies.
     app.presses("Claude Code session-start hook").unwrap();
+    app.presses("id:agents.preview.apply").unwrap();
     contains(&mut app, "The file changed since it was read");
     assert_eq!(
         std::fs::read_to_string(&settings).unwrap(),
         "{\n  \"model\": \"keep-me\"\n}\n"
     );
-    let switch_checked = |app: &mut nsh_testing::Headless, selector: &str, want: bool| {
-        let target = if want {
-            Some(nsh_core::Checked::True)
-        } else {
-            Some(nsh_core::Checked::False)
-        };
-        app.wait_until(
-            &format!("{selector} checked={want}"),
-            patience::PATIENCE,
-            |s| {
-                s.accessibility_state(selector)
-                    .ok()
-                    .is_some_and(|st| st.checked == target)
-            },
-        )
-        .unwrap();
-    };
+
     usable(&mut app, "role:switch[Claude Code session-start hook]");
     app.presses("Claude Code session-start hook").unwrap();
+    app.presses("id:agents.preview.apply").unwrap();
     switch_checked(
         &mut app,
         "role:switch[Claude Code session-start hook]",
@@ -481,6 +510,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     let text = std::fs::read_to_string(&settings).unwrap();
     assert!(text.contains("keep-me") && text.contains("--vendor claude --project delta"));
     app.presses("Claude Code session-start hook").unwrap();
+    app.presses("id:agents.preview.apply").unwrap();
     let start = Instant::now();
     while std::fs::read_to_string(&settings)
         .unwrap()
@@ -502,9 +532,10 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
         "The correction reminder checks your message inside the hook; it never reaches Precept.",
     );
     app.presses(reminder).unwrap();
+    app.presses("id:agents.preview.apply").unwrap();
     switch_checked(&mut app, reminder, true);
     // The reminder alone does not count as a connection level.
-    app.sees("Not connected").unwrap();
+    app.sees("User MCP · Not connected").unwrap();
     let current = std::fs::read_to_string(&settings).unwrap();
     let configured: Value = serde_json::from_str(&current).unwrap();
     assert_eq!(configured["model"], "keep-me");
@@ -515,7 +546,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     let outdated = current.replace(" --vendor claude", "");
     assert_ne!(outdated, current);
     std::fs::write(&settings, outdated).unwrap();
-    app.presses("Dashboard").unwrap();
+    app.presses("id:nav.dashboard").unwrap();
     app.sees("Claude Code's Precept entries are outdated")
         .unwrap();
     app.presses("id:attention.refresh-agents").unwrap();
@@ -530,15 +561,16 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
             .unwrap()
             .contains(" --vendor claude")
     );
-    app.presses("Dashboard").unwrap();
+    app.presses("id:nav.dashboard").unwrap();
     app.wait_until(
         "entry repair no longer recommended",
         patience::PATIENCE,
         |s| !s.shows("Claude Code's Precept entries are outdated"),
     )
     .unwrap();
-    app.presses("Agents").unwrap();
+    app.presses("id:nav.agents").unwrap();
     app.presses(reminder).unwrap();
+    app.presses("id:agents.preview.apply").unwrap();
     switch_checked(&mut app, reminder, false);
     assert!(
         !std::fs::read_to_string(&settings)
@@ -549,14 +581,17 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     let claude_json = f.root.path().join(".claude.json");
     std::fs::write(&claude_json, "{\n  \"numStartups\": 7\n}\n").unwrap();
     app.presses("Claude Code MCP server").unwrap();
+    app.presses("id:agents.preview.apply").unwrap();
     contains(&mut app, "The file changed since it was read");
     usable(&mut app, "role:switch[Claude Code MCP server]");
     app.presses("Claude Code MCP server").unwrap();
+    app.presses("id:agents.preview.apply").unwrap();
     switch_checked(&mut app, "role:switch[Claude Code MCP server]", true);
     let v: Value = serde_json::from_str(&std::fs::read_to_string(&claude_json).unwrap()).unwrap();
     assert_eq!(v["numStartups"], 7);
     assert_eq!(v["mcpServers"]["precept"]["type"], "stdio");
     app.presses("Claude Code MCP server").unwrap();
+    app.presses("id:agents.preview.apply").unwrap();
     let start = Instant::now();
     while std::fs::read_to_string(&claude_json)
         .unwrap()
@@ -574,11 +609,13 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     );
     let kimi_mcp = f.root.path().join(".kimi-code/mcp.json");
     app.presses("Kimi Code MCP server").unwrap();
+    app.presses("id:agents.preview.apply").unwrap();
     switch_checked(&mut app, "role:switch[Kimi Code MCP server]", true);
     let v: Value = serde_json::from_str(&std::fs::read_to_string(&kimi_mcp).unwrap()).unwrap();
     assert!(v["mcpServers"]["precept"]["command"].is_string());
     let kimi_hooks = f.root.path().join(".kimi-code/config.toml");
     app.presses("Kimi Code session-start hook").unwrap();
+    app.presses("id:agents.preview.apply").unwrap();
     switch_checked(&mut app, "role:switch[Kimi Code session-start hook]", true);
     let hook_text = std::fs::read_to_string(&kimi_hooks).unwrap();
     assert!(hook_text.contains("event = \"SessionStart\""));
@@ -587,11 +624,13 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     app.presses("id:agents.add.antigravity").unwrap();
     let agy_mcp = f.root.path().join(".gemini/config/mcp_config.json");
     app.presses("Antigravity MCP server").unwrap();
+    app.presses("id:agents.preview.apply").unwrap();
     switch_checked(&mut app, "role:switch[Antigravity MCP server]", true);
     let v: Value = serde_json::from_str(&std::fs::read_to_string(&agy_mcp).unwrap()).unwrap();
     assert!(v["mcpServers"]["precept"]["command"].is_string());
     let agy_hooks = f.root.path().join(".gemini/config/hooks.json");
     app.presses("Antigravity session-start hook").unwrap();
+    app.presses("id:agents.preview.apply").unwrap();
     switch_checked(
         &mut app,
         "role:switch[Antigravity session-start hook]",
@@ -604,6 +643,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     let qoder_settings = f.root.path().join(".qoder/settings.json");
     let qoder_mcp = delta.join(".qoder/settings.local.json");
     app.presses("Qoder MCP server").unwrap();
+    app.presses("id:agents.preview.apply").unwrap();
     switch_checked(&mut app, "role:switch[Qoder MCP server]", true);
     let v: Value = serde_json::from_str(&std::fs::read_to_string(&qoder_mcp).unwrap()).unwrap();
     assert_eq!(
@@ -611,6 +651,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
         delta.canonicalize().unwrap().to_string_lossy().as_ref()
     );
     app.presses("Qoder session-start hook").unwrap();
+    app.presses("id:agents.preview.apply").unwrap();
     switch_checked(&mut app, "role:switch[Qoder session-start hook]", true);
     let qoder_text = std::fs::read_to_string(&qoder_settings).unwrap();
     let v: Value = serde_json::from_str(&qoder_text).unwrap();
@@ -620,17 +661,20 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     app.presses("id:agents.add.workbuddy").unwrap();
     let wb_mcp = f.root.path().join(".workbuddy/mcp.json");
     app.presses("WorkBuddy MCP server").unwrap();
+    app.presses("id:agents.preview.apply").unwrap();
     switch_checked(&mut app, "role:switch[WorkBuddy MCP server]", true);
     let v: Value = serde_json::from_str(&std::fs::read_to_string(&wb_mcp).unwrap()).unwrap();
     assert!(v["mcpServers"]["precept"]["command"].is_string());
     let wb_hooks = f.root.path().join(".workbuddy/settings.json");
     app.presses("WorkBuddy session-start hook").unwrap();
+    app.presses("id:agents.preview.apply").unwrap();
     switch_checked(&mut app, "role:switch[WorkBuddy session-start hook]", true);
     let text = std::fs::read_to_string(&wb_hooks).unwrap();
     assert!(text.contains("--vendor workbuddy --project delta"));
-    // The AGENTS.md switch: previewed before writing, removed at once.
+    // The AGENTS.md switch: previewed before writing and removing.
     let agents_md = f.root.path().join("delta/AGENTS.md");
     assert!(!agents_md.exists());
+    app.presses("id:nav.project-access").unwrap();
     app.presses("Precept section in AGENTS.md").unwrap();
     app.sees("Add the Precept section to AGENTS.md?").unwrap();
     contains(
@@ -642,6 +686,10 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     let written = std::fs::read_to_string(&agents_md).unwrap();
     assert!(written.starts_with("<!-- precept:begin v1 -->"));
     app.presses("Precept section in AGENTS.md").unwrap();
+    app.sees("Remove the Precept section from AGENTS.md?")
+        .unwrap();
+    assert!(agents_md.exists());
+    app.presses("id:agents.pointer.apply").unwrap();
     let start = Instant::now();
     while agents_md.exists() {
         assert!(start.elapsed() < patience::PATIENCE);
@@ -730,7 +778,7 @@ fn workspace_adds_a_checked_repository_and_removes_a_project_with_confirmation()
     app.presses("Remove delta").unwrap();
     app.presses("id:workspace.remove.confirm").unwrap();
     contains(&mut app, "Project removed: delta");
-    app.presses("Agents").unwrap();
+    app.presses("id:nav.project-access").unwrap();
     root_shown(&mut app, "gamma");
     settled(&mut app);
     // Removing the last project leaves a connected, empty workspace.

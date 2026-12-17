@@ -140,7 +140,13 @@ fn rail_step(
 fn rail(model: Signal<Model>) -> impl IntoElement {
     let slide = ui::Slide::<OnboardingStep>::default();
     let container = element_ref();
-    let indicator = slide.indicator(model, container, move || model.get().onboarding_step);
+    let indicator = slide.indicator(
+        container,
+        move || model.get().onboarding_step,
+        tokens::compact,
+        move || tokens::surface_palette(model),
+        ui::scale::radius::control,
+    );
     view()
         .element_ref(&container)
         .w(px(scale::layout::GUIDE_RAIL))
@@ -580,6 +586,7 @@ mod tests {
 
     fn ready_model() -> Model {
         let mut model = Model::fixture();
+        model.select(0);
         model.live = true;
         model.onboarding_open = true;
         model.onboarding_step = OnboardingStep::Connection;
@@ -682,7 +689,7 @@ mod tests {
         app.wait_for("Connect an agent when you are ready").unwrap();
         app.press("Finish setup").unwrap();
         app.wait_for("Your project is ready").unwrap();
-        app.press("Open Dashboard").unwrap();
+        app.press("Open Overview").unwrap();
         app.wait_for("What agents receive in alpha").unwrap();
     }
 
@@ -772,7 +779,7 @@ mod tests {
         app.wait_for("Connect to your daemon").unwrap();
         app.press("Skip setup").unwrap();
         app.wait_for("What agents receive in alpha").unwrap();
-        app.press("Runtime checks").unwrap();
+        app.press("id:nav.runtime-checks").unwrap();
         app.wait_for("Reopen launch guide…").unwrap();
         app.press("Reopen launch guide…").unwrap();
         app.wait_for("Connect an agent when you are ready").unwrap();

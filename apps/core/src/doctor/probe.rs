@@ -120,7 +120,7 @@ fn workspace(m: &Model) -> Vec<Check> {
             Msg::DoctorShared,
             Level::Problem,
             m.word(Msg::DoctorSharedOff),
-            Some(Fix::Agents),
+            Some(Fix::ProjectAccess),
         )
     };
     let suggest = match entry.propose {
@@ -128,7 +128,7 @@ fn workspace(m: &Model) -> Vec<Check> {
             Msg::DoctorSuggest,
             Level::Off,
             m.word(Msg::DoctorSuggestOff),
-            Some(Fix::Agents),
+            Some(Fix::ProjectAccess),
         ),
         true => check(
             Msg::DoctorSuggest,
@@ -309,7 +309,7 @@ fn pointer(m: &Model) -> Check {
             title,
             Level::Unknown,
             m.word(Msg::DoctorNotRead),
-            Some(Fix::Agents),
+            Some(Fix::ProjectAccess),
         );
     };
     match (p.malformed, p.state.as_deref()) {
@@ -317,20 +317,20 @@ fn pointer(m: &Model) -> Check {
             title,
             Level::Problem,
             m.word(Msg::PointerMalformed),
-            Some(Fix::Agents),
+            Some(Fix::ProjectAccess),
         ),
         (_, Some("current")) => check(title, Level::Ok, m.word(Msg::PointerTileOn), None),
         (_, Some("outdated")) => check(
             title,
             Level::Attention,
             m.word(Msg::PointerTileOutdated),
-            Some(Fix::Agents),
+            Some(Fix::ProjectAccess),
         ),
         _ => check(
             title,
             Level::Off,
             m.word(Msg::DoctorPointerOff),
-            Some(Fix::Agents),
+            Some(Fix::ProjectAccess),
         ),
     }
 }
@@ -358,7 +358,7 @@ fn qoder_git(m: &Model) -> Option<Check> {
         Msg::FeatureGitExclude,
         level,
         m.word(words),
-        Some(Fix::Agents),
+        Some(Fix::ProjectAccess),
     ))
 }
 
@@ -589,7 +589,7 @@ fn rules(m: &Model) -> Vec<Check> {
             Level::Attention,
             m.word(Msg::DoctorGateHookIdle)
                 .replace("{hooks}", &names.join(", ")),
-            Some(Fix::Agents),
+            Some(Fix::ProjectAccess),
         )
     } else if guarded == 0 {
         check(
@@ -604,7 +604,7 @@ fn rules(m: &Model) -> Vec<Check> {
             Level::Off,
             m.word(Msg::DoctorGateOff)
                 .replace("{n}", &guarded.to_string()),
-            Some(Fix::Agents),
+            Some(Fix::ProjectAccess),
         )
     } else {
         match gate_hooks {

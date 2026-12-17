@@ -10,7 +10,7 @@ use ui::{button, scale, setting_row, surface};
 /// active agent-confirmed counts per scope.
 pub(crate) fn load_daemon_settings(model: Signal<Model>) {
     let m = model.get_untracked();
-    if !m.live {
+    if !m.live || m.daemon_settings.busy {
         return;
     }
     let epoch = m.epoch;
@@ -42,33 +42,42 @@ pub(crate) fn load_daemon_settings(model: Signal<Model>) {
     );
 }
 
-/// Keeps daemon settings fresh when the operator opens Settings or Agents on a
-/// live daemon connection.
+/// Read once on entering a policy surface or invalidating its observed epoch.
+/// A failed read stays unknown until the next entry or refresh.
 pub(crate) fn watch(model: Signal<Model>) {
-    let ready = computed(move || {
-        let m = model.get();
-        let dest = shell::current(&m);
-        let needed = m.settings
-            || matches!(
-                dest,
-                shell::Destination::Settings | shell::Destination::Agents
-            );
-        (
-            needed
-                && m.live
-                && !m.daemon_settings.busy
-                && m.daemon_settings.loaded_epoch != Some(m.epoch),
-            m.epoch,
-        )
+    let entry = computed(move || {
+        model.with(|m| {
+            let needed = match shell::current(m) {
+                shell::Destination::Settings => {
+                    m.settings_tab == precept_ui_core::SettingsTab::Daemon
+                }
+                shell::Destination::ProjectAccess => true,
+                shell::Destination::GlobalRules => {
+                    m.global_rules_tab == precept_ui_core::GlobalRulesTab::Personal
+                }
+                shell::Destination::Onboarding => {
+                    m.onboarding_step == precept_ui_core::OnboardingStep::Agents
+                }
+                _ => false,
+            };
+            (needed && m.live && !observed(m)).then_some(m.epoch)
+        })
     });
     effect(move || {
-        if ready.get().0 {
+        if entry.get().is_some() {
             untracked(|| load_daemon_settings(model));
         }
     });
 }
 
 pub(crate) fn set_agent_maintain_personal(model: Signal<Model>, enabled: bool) {
+    let m = model.get_untracked();
+    if !observed(&m)
+        || m.daemon_settings.busy
+        || m.daemon_settings.agent_maintain_personal == enabled
+    {
+        return;
+    }
     model.update(|m| m.daemon_settings.busy = true);
     crate::features::profile::call(
         model,
@@ -97,6 +106,15 @@ pub(crate) fn set_agent_maintain_personal(model: Signal<Model>, enabled: bool) {
 }
 
 pub(crate) fn set_agent_maintain_project(model: Signal<Model>, name: String, enabled: bool) {
+    let m = model.get_untracked();
+    if !m.live
+        || m.agents.busy
+        || m.daemon_settings.busy
+        || !active_entry(&m)
+            .is_some_and(|e| e.name == name && e.agents && e.propose && e.agent_maintain != enabled)
+    {
+        return;
+    }
     model.update(|m| {
         m.agents.busy = true;
         m.daemon_settings.busy = true;
@@ -132,135 +150,142 @@ pub(crate) fn set_agent_maintain_project(model: Signal<Model>, name: String, ena
 
 /// Operator switches for letting agents create new advisory rules as
 /// confirmed (off by default; not recommended).
-pub(super) fn agent_trust_surface(model: Signal<Model>) -> impl IntoElement {
-    let personal_row = setting_row(
-        model,
-        word(model, Msg::AgentMaintainPersonalTitle),
-        ui::switch_id(
+pub(crate) fn personal_trust(model: Signal<Model>) -> impl IntoElement {
+    let content = move || {
+        let personal_row = setting_row(
             model,
-            "settings.agent-maintain.personal",
             word(model, Msg::AgentMaintainPersonalTitle),
-            move || model.get().daemon_settings.agent_maintain_personal,
-            move || {
-                let m = model.get();
-                !m.live || m.daemon_settings.busy
-            },
-            move |enabled| set_agent_maintain_personal(model, enabled),
-        ),
-    )
-    .help(word(model, Msg::AgentMaintainPersonalHelp))
-    .divided(false);
+            ui::switch_id(
+                model,
+                "global.agent-maintain.personal",
+                word(model, Msg::AgentMaintainPersonalTitle),
+                move || model.get().daemon_settings.agent_maintain_personal,
+                move || {
+                    let m = model.get();
+                    !observed(&m) || m.daemon_settings.busy
+                },
+                move |enabled| set_agent_maintain_personal(model, enabled),
+            ),
+        )
+        .help(word(model, Msg::AgentMaintainPersonalHelp))
+        .divided(false);
 
-    let personal_meta = dynamic(move || {
-        let m = model.get();
-        let count_text = m.word(Msg::AgentMaintainCount).replace(
-            "{n}",
-            &m.daemon_settings
-                .agent_maintained_personal_count
-                .to_string(),
-        );
-        view()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .pb_2()
-            .child(
-                ui::badge(model, m.word(Msg::AgentMaintainNotRecommended))
-                    .variant(ui::BadgeVariant::Warning),
-            )
-            .child(
-                text(count_text)
-                    .text_size(scale::text::sized(scale::text::CAPTION))
-                    .text_color(move || palette(model).muted),
-            )
-            .into_element()
-    });
-
-    let project_block = dynamic(move || {
-        let m = model.get();
-        let Some(entry) = active_entry(&m) else {
-            return crate::ui::nothing();
-        };
-        let count = m
-            .daemon_settings
-            .agent_maintained_project_counts
-            .get(&entry.name)
-            .copied()
-            .unwrap_or(0);
-        let project_name = entry.name.clone();
-        let can_enable = entry.agents && entry.propose;
-        let on = entry.agent_maintain;
-        let count_text = m
-            .word(Msg::AgentMaintainCount)
-            .replace("{n}", &count.to_string());
-        let mut block = view()
-            .gap_0()
-            .child(
-                setting_row(
-                    model,
-                    word(model, Msg::AgentMaintainProjectTitle),
-                    ui::switch_id(
-                        model,
-                        "settings.agent-maintain.project",
-                        word(model, Msg::AgentMaintainProjectTitle),
-                        move || on,
-                        move || {
-                            let m = model.get();
-                            !m.live
-                                || m.daemon_settings.busy
-                                || m.agents.busy
-                                || !active_entry(&m).is_some_and(|e| e.agents && e.propose)
-                        },
-                        move |enabled| {
-                            set_agent_maintain_project(model, project_name.clone(), enabled)
-                        },
-                    ),
+        let personal_meta = dynamic(move || {
+            let m = model.get();
+            let count_text = m.word(Msg::AgentMaintainCount).replace(
+                "{n}",
+                &m.daemon_settings
+                    .agent_maintained_personal_count
+                    .to_string(),
+            );
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .pb_2()
+                .child(
+                    ui::badge(model, m.word(Msg::AgentMaintainNotRecommended))
+                        .variant(ui::BadgeVariant::Warning),
                 )
-                .help(word(model, Msg::AgentMaintainProjectHelp))
-                .divided(true),
-            )
-            .child(
-                view()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_2()
-                    .pb_1()
-                    .child(
-                        ui::badge(model, m.word(Msg::AgentMaintainNotRecommended))
-                            .variant(ui::BadgeVariant::Warning),
-                    )
-                    .child(
-                        text(count_text)
-                            .text_size(scale::text::sized(scale::text::CAPTION))
-                            .text_color(move || palette(model).muted),
-                    ),
-            );
-        if !can_enable {
-            block = block.child(
-                text(m.word(Msg::AgentMaintainRequiresPropose))
-                    .text_size(scale::text::sized(scale::text::CAPTION))
-                    .text_color(move || palette(model).muted),
-            );
-        }
-        block.into_element()
-    });
+                .child(
+                    text(count_text)
+                        .text_size(scale::text::sized(scale::text::CAPTION))
+                        .text_color(move || palette(model).muted),
+                )
+                .into_element()
+        });
 
+        view().child(personal_row).child(personal_meta)
+    };
+    surface(model)
+        .title_fn(word(model, Msg::PersonalTrust))
+        .child(when(move || model.with(observed), content))
+        .child(when(
+            move || !model.with(observed),
+            move || note(model, Msg::DoctorNotRead),
+        ))
+}
+pub(crate) fn observed(m: &Model) -> bool {
+    m.live && m.daemon_settings.loaded_epoch == Some(m.epoch)
+}
+pub(super) fn agent_trust_surface(model: Signal<Model>) -> impl IntoElement {
+    let summary = move |project: bool| {
+        let target = if project {
+            shell::Destination::ProjectAccess
+        } else {
+            shell::Destination::GlobalRules
+        };
+        let label = move || {
+            let m = model.get();
+            if project {
+                format!(
+                    "{} · {}",
+                    m.word(Msg::AgentMaintainProjectTitle),
+                    m.selected_project
+                        .as_ref()
+                        .map(|name| m.display_name(name))
+                        .unwrap_or_default()
+                )
+                .into()
+            } else {
+                m.word(Msg::AgentMaintainPersonalTitle).into()
+            }
+        };
+        setting_row(
+            model,
+            label,
+            button(model, "")
+                .test_id(if project {
+                    "settings.trust.project"
+                } else {
+                    "settings.trust.personal"
+                })
+                .label_fn(word(model, Msg::ManageTrust))
+                .on_press(move || shell::go(model, target)),
+        )
+        .help(move || {
+            let m = model.get();
+            let d = &m.daemon_settings;
+            if !observed(&m) {
+                return m.word(Msg::DoctorNotRead).into();
+            }
+            let (on, n) = if project {
+                let Some(e) = active_entry(&m) else {
+                    return m.word(Msg::DoctorNotRead).into();
+                };
+                (
+                    e.agent_maintain,
+                    d.agent_maintained_project_counts
+                        .get(&e.name)
+                        .copied()
+                        .unwrap_or(0),
+                )
+            } else {
+                (d.agent_maintain_personal, d.agent_maintained_personal_count)
+            };
+            format!(
+                "{} · {}",
+                m.word(if on { Msg::BuiltinOn } else { Msg::BuiltinOff }),
+                m.word(Msg::AgentMaintainCount)
+                    .replace("{n}", &n.to_string())
+            )
+            .into()
+        })
+        .divided(project)
+    };
     surface(model)
         .title_fn(word(model, Msg::AgentTrustHeading))
-        .child(
-            view()
-                .gap_1()
-                .child(personal_row)
-                .child(personal_meta)
-                .child(project_block),
-        )
+        .child(summary(false))
+        .child(when(
+            move || active_entry(&model.get()).is_some(),
+            move || summary(true),
+        ))
 }
 
 pub(crate) fn save_session_caps(model: Signal<Model>) {
     let m = model.get_untracked();
-    if !m.live || m.daemon_settings.busy {
+    if !observed(&m) || m.daemon_settings.busy {
         return;
     }
     let Some(caps) = m.daemon_settings.session_caps_draft.parse() else {
@@ -289,7 +314,7 @@ pub(crate) fn save_session_caps(model: Signal<Model>) {
 
 pub(crate) fn reset_session_caps(model: Signal<Model>) {
     let m = model.get_untracked();
-    if !m.live || m.daemon_settings.busy {
+    if !observed(&m) || m.daemon_settings.busy {
         return;
     }
     model.update(|m| m.daemon_settings.busy = true);
@@ -332,7 +357,7 @@ fn cap_row(
                 .value(move || read(&model.get().daemon_settings.session_caps_draft).to_owned())
                 .disabled(move || {
                     let m = model.get();
-                    !m.live || m.daemon_settings.busy
+                    !observed(&m) || m.daemon_settings.busy
                 })
                 .on_change(move |v: &str| {
                     model.update(|m| write(&mut m.daemon_settings.session_caps_draft, v.into()))
@@ -426,7 +451,7 @@ pub(super) fn session_caps_surface(model: Signal<Model>) -> impl IntoElement {
                 .variant(ui::ButtonVariant::Primary)
                 .disabled(move || {
                     let m = model.get();
-                    !m.live
+                    !observed(&m)
                         || m.daemon_settings.busy
                         || m.daemon_settings
                             .session_caps_draft
@@ -441,7 +466,7 @@ pub(super) fn session_caps_surface(model: Signal<Model>) -> impl IntoElement {
                 .label_fn(word(model, Msg::SessionCapsReset))
                 .disabled(move || {
                     let m = model.get();
-                    !m.live
+                    !observed(&m)
                         || m.daemon_settings.busy
                         || (m.daemon_settings.session_caps.is_default()
                             && m.daemon_settings.session_caps_draft == SessionCapsDraft::default())

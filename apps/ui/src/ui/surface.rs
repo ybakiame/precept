@@ -43,16 +43,7 @@ impl Surface {
 impl IntoElement for Surface {
     fn into_element(self) -> AnyElement {
         let model = self.model;
-        let mut body = view()
-            .flex_shrink_0()
-            .p_4()
-            .gap_3()
-            .rounded(scale::radius::container)
-            .border_1()
-            .border_color(move || palette(model).hairline)
-            .bg(move || canvas_panel(model))
-            .text_color(move || palette(model).text)
-            .text_size(scale::text::sized(scale::text::BODY));
+        let mut body = list_surface(model).p_4().gap_3();
         if let Some(title) = self.title {
             body = body.child(
                 text(move || title())
@@ -66,15 +57,14 @@ impl IntoElement for Surface {
 
 /// An elevated container without outer padding, for flush hairline-divided rows.
 pub fn list_surface(model: Signal<Model>) -> View {
-    view()
-        .flex_shrink_0()
-        .overflow_hidden()
-        .rounded(scale::radius::container)
-        .border_1()
-        .border_color(move || palette(model).hairline)
-        .bg(move || canvas_panel(model))
-        .text_color(move || palette(model).text)
-        .text_size(scale::text::sized(scale::text::BODY))
+    shared_ui::list::panel_surface(
+        move || super::tokens::surface_palette(model),
+        scale::radius::container,
+        move || canvas_panel(model),
+    )
+    .flex_shrink_0()
+    .text_color(move || palette(model).text)
+    .text_size(scale::text::sized(scale::text::BODY))
 }
 
 /// A titled card of sanitized text lines: the app's read-only content panel.

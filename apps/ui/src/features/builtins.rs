@@ -147,52 +147,56 @@ fn rule_row(
     let spoken_override = m
         .word(Msg::BuiltinOverrideSpoken)
         .replace("{title}", &title);
-    let enabled = entry.is_some_and(|entry| entry.builtins.iter().any(|id| id == rule.id));
+    let global = m.global_rules_tab == precept_ui_core::GlobalRulesTab::Builtins;
+    let enabled =
+        !global && entry.is_some_and(|entry| entry.builtins.iter().any(|id| id == rule.id));
     let default_on = entry.is_some_and(|entry| entry.defaults.iter().any(|id| id == rule.id));
     let choice = entry.map_or(BuiltinOverride::Inherit, |entry| {
         entry.overrides.choice(rule.id)
     });
     let has_project = entry.is_some() && m.project().is_some();
-    let project_choice = ui::tabs(model)
-        .spoken(move || spoken_override.clone().into())
-        .disabled(move || !has_project || !writes_ready(&model.get()))
-        .add_fn_id(
-            format!("rules.builtin.inherit.{}", rule.id),
-            word(
-                model,
-                if default_on {
-                    Msg::BuiltinDefaultOn
-                } else {
-                    Msg::BuiltinDefaultOff
+    let project_choice = || {
+        ui::tabs(model)
+            .spoken(move || spoken_override.clone().into())
+            .disabled(move || !has_project || !writes_ready(&model.get()))
+            .add_fn_id(
+                format!("rules.builtin.inherit.{}", rule.id),
+                word(
+                    model,
+                    if default_on {
+                        Msg::BuiltinDefaultOn
+                    } else {
+                        Msg::BuiltinDefaultOff
+                    },
+                ),
+                move || choice == BuiltinOverride::Inherit,
+                move || {
+                    if choice != BuiltinOverride::Inherit {
+                        set_override(model, rule, BuiltinOverride::Inherit);
+                    }
                 },
-            ),
-            move || choice == BuiltinOverride::Inherit,
-            move || {
-                if choice != BuiltinOverride::Inherit {
-                    set_override(model, rule, BuiltinOverride::Inherit);
-                }
-            },
-        )
-        .add_fn_id(
-            format!("rules.builtin.on.{}", rule.id),
-            word(model, Msg::BuiltinOn),
-            move || choice == BuiltinOverride::On,
-            move || {
-                if choice != BuiltinOverride::On {
-                    set_override(model, rule, BuiltinOverride::On);
-                }
-            },
-        )
-        .add_fn_id(
-            format!("rules.builtin.off.{}", rule.id),
-            word(model, Msg::BuiltinOff),
-            move || choice == BuiltinOverride::Off,
-            move || {
-                if choice != BuiltinOverride::Off {
-                    set_override(model, rule, BuiltinOverride::Off);
-                }
-            },
-        );
+            )
+            .add_fn_id(
+                format!("rules.builtin.on.{}", rule.id),
+                word(model, Msg::BuiltinOn),
+                move || choice == BuiltinOverride::On,
+                move || {
+                    if choice != BuiltinOverride::On {
+                        set_override(model, rule, BuiltinOverride::On);
+                    }
+                },
+            )
+            .add_fn_id(
+                format!("rules.builtin.off.{}", rule.id),
+                word(model, Msg::BuiltinOff),
+                move || choice == BuiltinOverride::Off,
+                move || {
+                    if choice != BuiltinOverride::Off {
+                        set_override(model, rule, BuiltinOverride::Off);
+                    }
+                },
+            )
+    };
     let spoken_details = format!("{} · {key}", m.word(Msg::Details));
     let mut header = view()
         .flex_row()
@@ -278,9 +282,9 @@ fn rule_row(
                                 .text_color(move || palette(model).muted),
                         ),
                 )
-                .child(
+                .children((!global).then(|| {
                     button(model, "")
-                        .test_id("rules.builtin.export")
+                        .test_id(format!("rules.builtin.export.{}", rule.id))
                         .label_fn(word(model, Msg::ExportRule))
                         .size(ButtonSize::Small)
                         .variant(ButtonVariant::Ghost)
@@ -292,8 +296,8 @@ fn rule_row(
                                 model,
                                 ExportTarget::Builtin(export_id.clone()),
                             )
-                        }),
-                ),
+                        })
+                })),
         )
         .child(
             view()
@@ -302,7 +306,7 @@ fn rule_row(
                 .items_center()
                 .gap_x_4()
                 .gap_y_2()
-                .child(
+                .children(global.then(|| {
                     view()
                         .flex_row()
                         .items_center()
@@ -319,9 +323,9 @@ fn rule_row(
                             move || default_on,
                             move || !writes_ready(&model.get()),
                             move |next| toggle_default(model, rule, next),
-                        )),
-                )
-                .child(
+                        ))
+                }))
+                .children((!global).then(|| {
                     view()
                         .flex_row()
                         .flex_wrap()
@@ -332,8 +336,8 @@ fn rule_row(
                                 .text_size(scale::text::sized(scale::text::CAPTION))
                                 .text_color(move || palette(model).muted),
                         )
-                        .child(project_choice),
-                )
+                        .child(project_choice())
+                }))
                 .children((!rule.tags.is_empty()).then(|| {
                     ui::tag_list(
                         model,
@@ -416,11 +420,22 @@ pub(crate) fn recommend_dialog(model: Signal<Model>) -> impl IntoElement {
 
 pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
     let m = model.get();
+    let global = m.global_rules_tab == precept_ui_core::GlobalRulesTab::Builtins;
     let entry = active_entry(&m);
+    if entry.is_none() {
+        return view().child(ui::callout(
+            model,
+            m.word(if global {
+                Msg::MissingDefaults
+            } else {
+                Msg::AgentsNeedsProject
+            }),
+        ));
+    }
     let enabled_ids = entry
         .as_ref()
         .map_or(&[][..], |entry| entry.builtins.as_slice());
-    let enabled_count = enabled_ids.len();
+
     let has_hard_enabled = enabled_ids
         .iter()
         .filter_map(|id| builtins::get(id))
@@ -436,58 +451,40 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
         .collect();
     let rec_pending = !recommended.is_empty();
 
-    let status_bar = view()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .justify_between()
-        .gap_3()
-        .child(
-            view()
-                .flex_1()
-                .min_w(px(200.0))
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .gap_2()
-                .child(
-                    badge(
-                        model,
-                        m.word(Msg::BuiltinCount)
-                            .replace("{on}", &enabled_count.to_string())
-                            .replace("{total}", &builtins::ALL.len().to_string()),
-                    )
-                    .variant(if enabled_count > 0 {
-                        BadgeVariant::Info
-                    } else {
-                        BadgeVariant::Neutral
+    let status_bar = if global {
+        ui::callout(model, m.word(Msg::DefaultsScope))
+            .tone(ui::CalloutTone::Info)
+            .trailing(
+                button(model, "")
+                    .test_id("rules.builtin.enable-recommended")
+                    .label_fn(word(model, Msg::BuiltinEnableRecommended))
+                    .size(ButtonSize::Small)
+                    .variant(ButtonVariant::Primary)
+                    .disabled(move || !rec_pending || !writes_ready(&model.get()))
+                    .on_press(move || {
+                        model.update(|m| m.builtin_recommend_preview = recommended.clone())
                     }),
-                )
-                .child(
-                    text(move || {
-                        let m = model.get();
-                        m.word(if !m.live {
-                            Msg::BuiltinOfflineHelp
-                        } else {
-                            Msg::BuiltinIntro
-                        })
-                    })
-                    .text_size(scale::text::sized(scale::text::CAPTION))
-                    .text_color(move || palette(model).muted),
-                ),
+            )
+            .into_element()
+    } else {
+        let name = m
+            .selected_project
+            .as_ref()
+            .map(|n| sanitize(&m.display_name(n), 64))
+            .unwrap_or_default();
+        ui::callout(
+            model,
+            m.word(Msg::OverridesScope).replace("{workspace}", &name),
         )
-        .child(
+        .trailing(
             button(model, "")
-                .test_id("rules.builtin.enable-recommended")
-                .label_fn(word(model, Msg::BuiltinEnableRecommended))
+                .test_id("rules.builtin.edit-global-defaults")
+                .label_fn(word(model, Msg::EditDefaults))
                 .size(ButtonSize::Small)
-                .variant(ButtonVariant::Primary)
-                .disabled(move || !rec_pending || !writes_ready(&model.get()))
-                .on_press(move || {
-                    model.update(|m| m.builtin_recommend_preview = recommended.clone())
-                }),
-        );
-
+                .on_press(move || shell::global_defaults(model)),
+        )
+        .into_element()
+    };
     let mut out = view()
         .w_full()
         .max_w(px(scale::layout::CONTENT_WIDE))
@@ -502,28 +499,21 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
         );
     }
 
-    if has_hard_enabled && gate_off {
+    if !m.live {
+        out = out.child(ui::callout(model, m.word(Msg::BuiltinOfflineHelp)));
+    }
+    if !global && has_hard_enabled && gate_off {
         out = out.child(
-            list(model).row(
-                list_row(model)
-                    .warning_tint()
-                    .child(
-                        text(m.word(Msg::BuiltinGateOffHint))
-                            .flex_1()
-                            .min_w(px(200.0))
-                            .text_size(scale::text::sized(scale::text::CAPTION))
-                            .text_color(move || palette(model).warning),
-                    )
-                    .child(
-                        button(model, "")
-                            .label_fn(word(model, Msg::OpenAgentsPage))
-                            .size(ButtonSize::Small)
-                            .on_press(move || shell::go(model, shell::Destination::Agents)),
-                    ),
-            ),
+            ui::callout(model, m.word(Msg::BuiltinGateOffHint))
+                .tone(ui::CalloutTone::Warning)
+                .trailing(
+                    button(model, "")
+                        .test_id("rules.builtin.project-access")
+                        .label_fn(word(model, Msg::ProjectAccess))
+                        .on_press(move || shell::go(model, shell::Destination::ProjectAccess)),
+                ),
         );
     }
-
     out.child(category_section(
         model,
         &m,

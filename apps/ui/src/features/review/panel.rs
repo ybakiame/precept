@@ -211,6 +211,7 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
         )
         .child(writes_notice(model))
         .child(page_toolbar(model))
+        .child(super::records::scope_notice(model))
         .child(batch_bar(model))
         .child(
             view()
@@ -276,6 +277,10 @@ pub(crate) fn panel(model: Signal<Model>) -> impl IntoElement {
                     })
                 }),
         )
+        .child(when(
+            move || model.with(|m| m.operator.open && m.operator.mode == ReviewMode::Personal),
+            move || features::settings::personal_trust(model),
+        ))
         .child(unknown_banner(model));
     let content = view()
         .on_layout(move |_: &Bounds<Points>| {

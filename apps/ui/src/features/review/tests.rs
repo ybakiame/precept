@@ -661,6 +661,11 @@ fn review_page_groups_by_scope_filters_opens_decision_sheet_and_localizes() {
     );
     // The inbox has no deprecated-record filter; scoped record lists do.
     assert_eq!(app.screen().count("Show deprecated").unwrap(), 0);
+    assert!(
+        app.screen()
+            .shows("Confirming here affects all projects in this Profile.")
+    );
+    assert_eq!(app.screen().count("id:review.scope.notice").unwrap(), 1);
     // Stable test_ids for scope switcher and filter input.
     assert_eq!(app.screen().count("id:review.scope.personal").unwrap(), 1);
     assert_eq!(app.screen().count("id:review.filter").unwrap(), 1);
@@ -888,4 +893,62 @@ fn agent_confirmed_rules_disclose_provenance_and_one_action_revoke() {
     app.wait_for("Revoke").unwrap();
     app.wait_for("id:review.revoke").unwrap();
     assert!(app.screen().shows("Agent confirmation"));
+}
+
+#[test]
+fn inbox_prefers_the_only_nonempty_scope_on_entry() {
+    let mut m = Model::fixture();
+    m.select(0);
+    m.operator.global = true;
+    m.review_count_personal = Some(0);
+    m.review_count_project = Some(2);
+    assert!(!inbox_personal(&m));
+    m.operator.open = true;
+    m.operator.mode = ReviewMode::Inbox;
+    assert!(inbox_personal(&m));
+    m.operator.open = false;
+    m.operator.global = false;
+    m.review_count_personal = Some(3);
+    assert!(!inbox_personal(&m));
+    m.review_count_project = None;
+    assert!(!inbox_personal(&m));
+    m.review_count_project = Some(0);
+    assert!(inbox_personal(&m));
+    m.selected_project = None;
+    m.review_count_project = Some(1);
+    assert!(inbox_personal(&m));
+}
+
+#[test]
+fn scoped_search_aligns_with_tabs_and_actions_stay_on_the_next_row() {
+    for (root, tab) in [
+        (Root::of::<SelectedListConsole>(), "global.rules.personal"),
+        (Root::of::<EvidenceConsole>(), "rules.project"),
+    ] {
+        let mut cfg = EngineConfig::new(root);
+        cfg.viewport = Size::new(px(960.), px(600.));
+        let mut app = nsh_testing::Headless::start(cfg).unwrap();
+        app.wait_for("id:review.filter").unwrap();
+        assert_eq!(app.screen().count("id:review.filter").unwrap(), 1);
+        let rect = |id: &str| {
+            app.screen()
+                .layout(&format!("id:{id}"))
+                .unwrap()
+                .unwrap()
+                .bounds
+        };
+        let tabs = rect(tab);
+        let search = rect("review.filter");
+        let add = rect("review.add");
+        let refresh = rect("review.refresh");
+        let center = |b: Bounds<Points>| b.origin.y.0 + b.size.height.0 / 2.;
+        assert!(
+            (center(tabs) - center(search)).abs() <= 2.,
+            "{tabs:?} {search:?}"
+        );
+        assert!(search.origin.x.0 >= tabs.origin.x.0 + tabs.size.width.0);
+        assert!(add.origin.y.0 >= search.origin.y.0 + search.size.height.0);
+        assert!(add.origin.x.0 > refresh.origin.x.0);
+        assert!((center(add) - center(refresh)).abs() <= 2.);
+    }
 }

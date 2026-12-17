@@ -207,9 +207,9 @@ fn rules_settings_and_repository_export_apply_after_operator_actions() {
     cfg.viewport = Size::new(px(1180.0), px(780.0));
     let mut app = nsh_testing::Headless::start(cfg).unwrap();
     app.sees("Daemon status").unwrap();
-    app.presses("Rules").unwrap();
+    app.presses("id:nav.rules").unwrap();
     exercise_builtin_controls(&f, &mut app);
-    app.presses("Project conventions · alpha").unwrap();
+    app.presses("id:rules.project").unwrap();
     app.wait_until("row listed", patience::PATIENCE, |s| {
         s.count("role:button[#1 · commit-style · confirmed · r2]")
             .unwrap_or(0)
@@ -293,23 +293,45 @@ fn exercise_builtin_controls(f: &Fixture, app: &mut nsh_testing::Headless) {
     let project = || f.call("project.list", json!({})).unwrap()[0].clone();
 
     app.presses("id:rules.builtin").unwrap();
-    app.sees("0/12 enabled").unwrap();
+    app.presses("id:rules.builtin.edit-global-defaults")
+        .unwrap();
     app.presses(&format!("id:rules.builtin.default.{RULE}"))
         .unwrap();
-    app.sees("1/12 enabled").unwrap();
+    app.wait_until("observed built-in count", patience::PATIENCE, |_| {
+        project()["builtins"]
+            .as_array()
+            .is_some_and(|ids| ids.len() == 1)
+    })
+    .unwrap();
+    app.presses("id:nav.rules").unwrap();
+    app.presses("id:rules.builtin").unwrap();
     assert_eq!(project()["defaults"], json!([RULE]));
     assert_eq!(project()["overrides"], json!({"on":[],"off":[]}));
 
     app.presses(&format!("id:rules.builtin.off.{RULE}"))
         .unwrap();
-    app.sees("0/12 enabled").unwrap();
+    app.wait_until("observed built-in count", patience::PATIENCE, |_| {
+        project()["builtins"]
+            .as_array()
+            .is_some_and(|ids| ids.is_empty())
+    })
+    .unwrap();
+    app.presses("id:rules.builtin.edit-global-defaults")
+        .unwrap();
     assert_eq!(project()["overrides"]["off"], json!([RULE]));
 
     app.presses("id:rules.builtin.enable-recommended").unwrap();
     app.sees("Enable recommended built-in rules").unwrap();
     assert_eq!(project()["defaults"], json!([RULE]));
     app.presses("Enable 3 rules").unwrap();
-    app.sees("3/12 enabled").unwrap();
+    app.wait_until("observed built-in count", patience::PATIENCE, |_| {
+        project()["builtins"]
+            .as_array()
+            .is_some_and(|ids| ids.len() == 3)
+    })
+    .unwrap();
+    app.presses("id:nav.rules").unwrap();
+    app.presses("id:rules.builtin").unwrap();
     assert_eq!(project()["overrides"]["off"], json!([RULE]));
     assert_eq!(
         project()["defaults"].as_array().unwrap().len(),
@@ -317,7 +339,12 @@ fn exercise_builtin_controls(f: &Fixture, app: &mut nsh_testing::Headless) {
     );
 
     app.presses(&format!("id:rules.builtin.on.{RULE}")).unwrap();
-    app.sees("4/12 enabled").unwrap();
+    app.wait_until("observed built-in count", patience::PATIENCE, |_| {
+        project()["builtins"]
+            .as_array()
+            .is_some_and(|ids| ids.len() == 4)
+    })
+    .unwrap();
     assert_eq!(project()["overrides"], json!({"on":[RULE],"off":[]}));
 
     app.presses(&format!("id:rules.builtin.inherit.{RULE}"))

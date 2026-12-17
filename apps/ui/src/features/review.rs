@@ -30,7 +30,21 @@ mod tests;
 use actions::{available, refresh, review, writable};
 pub(crate) use detail::export_dialog;
 pub(crate) use panel::panel;
-pub(crate) use records::rules_tabs;
+pub(crate) use records::{global_tabs, rules_tabs};
+
+fn inbox_personal(m: &Model) -> bool {
+    if m.selected_project.is_none() {
+        return true;
+    }
+    if m.operator.open && m.operator.mode == ReviewMode::Inbox {
+        return m.operator.global;
+    }
+    match (m.review_count_personal, m.review_count_project) {
+        (Some(0), Some(1..)) => false,
+        (Some(1..), Some(0)) => true,
+        _ => m.operator.global,
+    }
+}
 
 pub(crate) fn open(model: Signal<Model>) {
     open_mode(model, ReviewMode::Inbox);
@@ -41,8 +55,7 @@ pub(crate) fn open_mode(model: Signal<Model>, mode: ReviewMode) {
     let mut initial_method: Option<&'static str> = None;
     model.update(|m| {
         let global = match mode {
-            // The inbox keeps its scope, but a project scope needs a project.
-            ReviewMode::Inbox => m.operator.global || m.selected_project.is_none(),
+            ReviewMode::Inbox => inbox_personal(m),
             ReviewMode::Personal => true,
             ReviewMode::Project => false,
         };
@@ -75,7 +88,11 @@ pub(crate) fn open_mode(model: Signal<Model>, mode: ReviewMode) {
         m.rules_builtin_open = false;
         m.settings = false;
         m.setup_open = false;
+        m.sync_open = false;
+        m.assess_page = false;
         m.agents_page = false;
+        m.project_access_page = false;
+        m.global_rules_tab = Default::default();
         m.sessions_page = false;
         m.memory_page = false;
         m.operator.review = None;

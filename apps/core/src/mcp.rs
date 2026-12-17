@@ -267,6 +267,33 @@ impl AgentsPage {
         })
     }
 
+    /// Drop project-bound evidence before issuing reads for another scope.
+    pub fn switch_scope(&mut self, project: Option<String>) {
+        if self.project == project {
+            return;
+        }
+        self.project = project;
+        self.hooks = None;
+        self.mcp = None;
+        self.hooks_error = None;
+        self.mcp_error = None;
+        self.hook_busy = None;
+        self.mcp_busy = None;
+        self.pointer = None;
+        self.pointer_dialog = None;
+        self.pointer_error = None;
+        self.pointer_busy = false;
+        self.exclude = None;
+        self.exclude_dialog = None;
+        self.exclude_error = None;
+        self.exclude_busy = false;
+        self.levels_key = None;
+        self.integrations_key = None;
+        self.activity_key = None;
+        self.next_hooks_read();
+        self.next_mcp_read();
+    }
+
     /// Advances the `integration.hooks` read sequence and returns it.
     pub fn next_hooks_read(&mut self) -> u64 {
         self.hooks_read = self.hooks_read.wrapping_add(1);
@@ -319,12 +346,12 @@ impl AgentsPage {
         current_epoch: u64,
         req_epoch: u64,
         req_read: u64,
-        project: &str,
+        project: Option<&str>,
         result: Result<McpEntries, &'static str>,
     ) -> bool {
         if current_epoch != req_epoch
             || self.mcp_read != req_read
-            || self.project.as_deref() != Some(project)
+            || self.project.as_deref() != project
         {
             return false;
         }
@@ -334,7 +361,7 @@ impl AgentsPage {
                 self.mcp = Some(e);
                 self.mcp_error = None;
                 if self.hooks.is_some() {
-                    self.levels_key = Some((current_epoch, project.to_owned()));
+                    self.levels_key = project.map(|p| (current_epoch, p.to_owned()));
                 }
             }
             Err(code) => {
@@ -398,6 +425,20 @@ pub struct AgentsPage {
 mod tests {
     use super::*;
 
+    #[test]
+    fn switching_to_user_scope_rejects_project_reads_even_after_reselecting() {
+        let mut page = AgentsPage::default();
+        page.switch_scope(Some("alpha".into()));
+        let old = page.next_mcp_read();
+        page.switch_scope(None);
+        assert!(!page.complete_mcp(1, 1, old, Some("alpha"), Ok(sample_mcp("old", true))));
+        let user = page.next_mcp_read();
+        assert!(page.complete_mcp(1, 1, user, None, Ok(sample_mcp("user", true))));
+        page.switch_scope(Some("alpha".into()));
+        assert!(page.mcp.is_none());
+        assert!(!page.complete_mcp(1, 1, old, Some("alpha"), Ok(sample_mcp("old", true))));
+    }
+
     fn sample_mcp(sha: &str, installed: bool) -> McpEntries {
         McpEntries {
             available: true,
@@ -448,7 +489,7 @@ mod tests {
             1,
             1,
             stale_seq,
-            "alpha",
+            Some("alpha"),
             Ok(sample_mcp("digest-stale", false))
         ));
         assert_eq!(page.mcp_busy.as_deref(), Some("claude"));
@@ -465,7 +506,7 @@ mod tests {
             1,
             1,
             latest_seq,
-            "alpha",
+            Some("alpha"),
             Ok(sample_mcp("digest-fresh", true))
         ));
         assert_eq!(page.mcp_busy, None);
@@ -478,7 +519,7 @@ mod tests {
         );
 
         // Even after seq 2 settled, an out-of-order seq 1 error or old snapshot cannot overwrite it.
-        assert!(!page.complete_mcp(1, 1, stale_seq, "alpha", Err("Unavailable")));
+        assert!(!page.complete_mcp(1, 1, stale_seq, Some("alpha"), Err("Unavailable")));
         assert_eq!(
             page.mcp
                 .as_ref()
