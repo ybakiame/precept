@@ -1,7 +1,8 @@
-//! Shared NSH presentation. The underlying tab or radio retains keyboard and accessibility semantics.
+//! Shared desktop presentation. Native controls own keyboard and accessibility behavior.
+#![forbid(unsafe_code)]
 use nsh_core::element::ComponentBuilder;
 use nsh_core::prelude::Styled;
-pub use nsh_ui_theme::{SegmentColors, Selection, mix, motion};
+pub use nsh_ui_theme::{SegmentColors, Selection, SurfacePalette, mix, motion, tint, wash};
 
 /// Center the contents and resolve pointer states from the live palette.
 pub fn segment<C: Styled + ComponentBuilder>(
@@ -90,6 +91,53 @@ pub struct SliderStyle<C, D> {
     pub thickness: f32,
     pub duration: D,
 }
-pub mod picker;
-
 pub mod appearance;
+pub mod callout;
+pub mod chip;
+pub mod chrome;
+pub mod data;
+pub mod icon;
+pub mod keycap;
+pub mod list;
+pub mod markdown;
+pub mod nav;
+mod palette_bridge;
+pub mod picker;
+pub mod setting;
+pub mod status;
+pub mod switch;
+
+pub use palette_bridge::{operator_palette, operator_palette_pair, slider_colors};
+
+/// Host text scale relative to the default typography.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextScale(pub f32);
+
+impl Default for TextScale {
+    fn default() -> Self {
+        Self(1.0)
+    }
+}
+
+/// A type step at the operator's text size: a binding, so every text
+/// follows a change at once. Whole points keep glyphs crisp.
+pub fn scaled_text(points: f32) -> impl Fn() -> nsh_core::prelude::Length + Copy + 'static {
+    move || {
+        let factor = nsh_core::prelude::global::<TextScale>().get().0;
+        nsh_core::prelude::px((points * factor).round()).into()
+    }
+}
+
+/// A live surface palette shared by the bindings in a control.
+pub trait Palette: Fn() -> SurfacePalette + Copy + 'static {}
+impl<P: Fn() -> SurfacePalette + Copy + 'static> Palette for P {}
+
+fn feedback(p: impl Palette) -> nsh_base::ButtonElement {
+    use nsh_core::prelude::*;
+    nsh_base::button()
+        .transition_colors()
+        .duration(|| motion::duration(motion::INSTANT_MS, reduce_motion()))
+        .hover(move |s| s.bg(move || p().text.opacity(wash::HOVER)))
+        .active(move |s| s.bg(move || p().text.opacity(wash::PRESS)))
+        .focus_visible(move |s| s.ring(px(2.)).ring_color(move || p().primary.opacity(0.55)))
+}

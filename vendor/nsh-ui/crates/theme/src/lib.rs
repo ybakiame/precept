@@ -1,4 +1,6 @@
-//! Adaptive interaction colors shared by segmented controls.
+//! Adaptive surfaces and interaction colors shared by NSH controls.
+mod surface;
+pub use surface::{SurfacePalette, tint, wash};
 pub mod motion;
 use nsh_core::prelude::AdaptiveColor;
 
