@@ -47,8 +47,8 @@ pub(super) struct Bridge {
     /// The client label passed to the daemon's activity log and session
     /// attribution (bounded, printable; `--agent` combined with `clientInfo`).
     client: Option<String>,
-    /// The work session this connection started, attached to later calls
-    /// so the daemon's evidence knows which session they belong to.
+    /// Only a successful start/resume selects work for subsequent attribution.
+    /// Looking up another session does not switch the client to that work.
     session: Option<String>,
     /// The folders the binding was last resolved from: an unbound server
     /// resolves them again at a tool call, so a project registered or moved
@@ -348,10 +348,12 @@ impl Bridge {
         }
         if method.starts_with("session.") {
             match (&result, method) {
-                (Ok(v), "session.start" | "session.get") => {
+                (Ok(v), "session.start") => {
                     self.session = v["id"].as_str().map(str::to_owned);
                 }
-                (Ok(_), "session.close") => self.session = None,
+                (Ok(v), "session.close") if v["id"].as_str() == self.session.as_deref() => {
+                    self.session = None;
+                }
                 _ => {}
             }
             return Ok(work_session::session_reply(method, result));

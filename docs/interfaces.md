@@ -1338,7 +1338,10 @@ requests (bounded to 64 characters, printable, never authentication):
 `<agent> · <clientInfo>` when both `--agent` and `clientInfo` are known (truncating
 only the `clientInfo` part), `<agent>` without `clientInfo`, or the `clientInfo`
 name and version without `--agent`. `precept-mcp` also attaches the id of the
-work session it started or read (`session`) for attribution only. It omits this
+work session selected by its latest successful `start_session` (including
+resume or continuation) as `session` for attribution only. Inspecting another
+session does not redirect memory or rule suggestions. Closing the selected
+session clears the label. Closing another session leaves it intact. The bridge omits this
 label when looking up an explicit conversation or targeting another session.
 Successful session operations record the session id returned by the daemon.
 A failed operation never supplies a new session label from its request id.

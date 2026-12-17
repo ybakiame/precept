@@ -1511,3 +1511,67 @@ fn mcp_reconnect_finds_the_intended_session_and_preserves_other_open_work() {
     );
     assert!(hint(&mut mcp, "second").is_null());
 }
+
+#[test]
+fn inspecting_and_closing_other_work_does_not_redirect_memory_or_suggestions() {
+    let f = Fixture::created();
+    f.register(&f.daemon.binding(), "alpha");
+    f.daemon
+        .control("project.propose", json!({"name":"alpha","enabled":true}))
+        .unwrap();
+    let mut mcp = Mcp::start(&f.daemon, "alpha");
+    let mut call = |name: &str, arguments: Value| {
+        let reply = mcp.request("tools/call", json!({"name":name,"arguments":arguments}));
+        assert_eq!(reply["result"]["isError"], false, "{name}");
+        let activity = f
+            .daemon
+            .control("activity.list", json!({"project":"alpha"}))
+            .unwrap();
+        activity["events"][0]["session"].clone()
+    };
+    let other = call(
+        "start_session",
+        json!({"goal":"Reference","conversation_id":"reference"}),
+    );
+    let active = call(
+        "start_session",
+        json!({"goal":"Current","conversation_id":"current"}),
+    );
+    assert!(active.is_string() && other.is_string() && active != other);
+    assert_eq!(call("get_work_session", json!({"session_id":other})), other);
+    assert_eq!(
+        call(
+            "remember",
+            json!({"kind":"lesson","title":"Fixture","body":"Check input length"})
+        ),
+        active
+    );
+    let notes = f
+        .daemon
+        .control("memories.list", json!({"project":"alpha"}))
+        .unwrap();
+    assert_eq!(notes["entries"][0]["session"], active);
+    assert_eq!(
+        call(
+            "close_session",
+            json!({"session_id":other,"expected_rev":1})
+        ),
+        other
+    );
+    assert_eq!(
+        call(
+            "suggest_rule",
+            json!({"scope":"project","key":"length-check","value":"Check input length."})
+        ),
+        active
+    );
+    assert_eq!(
+        call(
+            "close_session",
+            json!({"session_id":active,"expected_rev":1})
+        ),
+        active
+    );
+    assert_eq!(call("get_work_session", json!({"session_id":other})), other);
+    assert!(call("recall", json!({"index":true})).is_null());
+}
