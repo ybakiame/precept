@@ -253,8 +253,8 @@ project set and the Profile; runtime holds credentials and
 endpoint coordinates. Environment roots must be absolute. Durable state never
 uses a cache directory.
 
-Upgrading from 0.8.0 to 0.8.1 requires no manual backup or import. The
-Profile schema stays the same. Each project's activity history upgrades
+Upgrading from 0.8.0 or 0.8.1 to 0.8.2 requires no manual backup or import.
+The Profile schema stays the same. Activity history from 0.8.0 upgrades
 automatically on its first new event. See the [downgrade note](CHANGELOG.md#081)
 if you plan to return to 0.8.0.
 

@@ -3050,7 +3050,7 @@ dependencies = [
 
 [[package]]
 name = "precept-core"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "libc",
  "serde",
@@ -3062,7 +3062,7 @@ dependencies = [
 
 [[package]]
 name = "precept-ipc"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "clap",
  "getrandom 0.4.3",
@@ -3078,7 +3078,7 @@ dependencies = [
 
 [[package]]
 name = "precept-sync"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "age",
  "ed25519-dalek 2.2.0",
@@ -3091,14 +3091,14 @@ dependencies = [
 
 [[package]]
 name = "precept-test-support"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "tempfile",
 ]
 
 [[package]]
 name = "precept-ui"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "nsh-base",
  "nsh-core",
@@ -3120,7 +3120,7 @@ dependencies = [
 
 [[package]]
 name = "precept-ui-client"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "clap",
  "nsh-updater",
@@ -3139,7 +3139,7 @@ dependencies = [
 
 [[package]]
 name = "precept-ui-core"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "nsh-ui-palette",
  "precept-core",

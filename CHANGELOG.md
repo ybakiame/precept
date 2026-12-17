@@ -4,6 +4,25 @@ Precept follows [semantic versioning](https://semver.org/). While the version is
 0.x, a minor release may change the Profile schema or the local interfaces; move
 data between schemas with the versioned Profile export and import.
 
+## 0.8.2
+
+- Desktop separates project permissions and rules from global preferences,
+  project management and agent setup. Search sits beside the rule tabs, and
+  the review inbox opens on the only scope with pending suggestions.
+- Configure user-level MCP entries before adding a project. Desktop previews
+  integration changes before applying them. Qoder, Qoder CN and hooks still
+  require a selected project.
+- Removing the active project no longer disconnects Desktop. Checking WSL
+  again now finishes even when the rescan button disappears.
+- MCP clients can find a unique open session by conversation ID. Reading
+  another session no longer redirects subsequent memory or rule activity.
+- Use `precept session history <project>` to inspect retained Task evidence.
+  `precept stats` now distinguishes memory content reads from index lookups
+  and maintenance. Closing a session with rule checks avoids redundant Git
+  inspection.
+- Upgrading from 0.8.1 keeps the same Profile schema. No manual backup or
+  import is required.
+
 ## 0.8.1
 
 - Windows Setup stops the matching local Precept daemon before replacing
