@@ -492,3 +492,76 @@ fn claim_latency_by_checkout() {
         );
     }
 }
+
+#[test]
+fn close_rechecks_committed_rules_in_the_target_checkout_after_reset_and_rework() {
+    let f = Fixture::created();
+    let root = f.temp.path().join("alpha").canonicalize().unwrap();
+    init_repo(&root);
+    let rule = ".precept/rules/check.md";
+    let commit_rule = |dir: &Path, key: &str, marker: &str| {
+        fs::write(dir.join(rule),format!(
+            "+++\nkey = \"{key}\"\nenforcement = \"verify\"\n[[check]]\nfile = \"README.md\"\ncontains = \"{marker}\"\n+++\nCheck the marker.\n"
+        )).unwrap();
+        git(dir, &["add", "."]);
+        git(dir, &["commit", "-qm", "add marker check"]);
+    };
+    fs::create_dir_all(root.join(".precept/rules")).unwrap();
+    commit_rule(&root, "main-check", "main repo");
+    let linked = f.temp.path().join("experiment");
+    git(
+        &root,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            linked.to_str().unwrap(),
+        ],
+    );
+    fs::write(linked.join("README.md"), "experiment").unwrap();
+    commit_rule(&linked, "linked-check", "experiment");
+    let head = git(&linked, &["rev-parse", "HEAD"]);
+    f.register(&f.daemon.binding(), "alpha");
+    f.daemon
+        .control("project.propose", json!({"name":"alpha","enabled":true}))
+        .unwrap();
+    let agent = f.daemon.credential("agent-alpha.cap");
+    let close = |dir: &Path| {
+        let call = |method: &str, mut p: Value| {
+            if dir == linked {
+                p["worktree"] = json!(dir);
+            }
+            f.daemon.call(&agent, method, p).unwrap()
+        };
+        let started = call("session.start", json!({"goal":"Verify checkout"}));
+        call(
+            "session.close",
+            json!({"id":started["id"],"expected_rev":started["rev"],
+            "claims":[{"check":"Reported by agent","status":"PASS"}]}),
+        )["attached"]
+            .clone()
+    };
+    let check = |dir: &Path, key: &str, status: &str| {
+        let attached = close(dir);
+        assert!(attached.get("unread").is_none());
+        let rules = attached["verified"].as_array().unwrap();
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0]["rule"], key);
+        assert_eq!(rules[0]["status"], status);
+    };
+    check(&root, "main-check", "verified");
+    check(&linked, "linked-check", "verified");
+    fs::write(linked.join("README.md"), "intermediate").unwrap();
+    git(&linked, &["commit", "-qam", "intermediate"]);
+    git(&linked, &["reset", "--mixed", &head]);
+    fs::write(linked.join("README.md"), "reworked").unwrap();
+    check(&linked, "linked-check", "failing");
+    check(&root, "main-check", "verified");
+    fs::write(linked.join(rule), "invalid").unwrap();
+    let unread = close(&linked);
+    assert_eq!(unread["unread"], json!(["rule_checks"]));
+    assert_eq!(unread["verified"], json!([]));
+    git(&linked, &["restore", "--", rule, "README.md"]);
+    check(&linked, "linked-check", "verified");
+}
