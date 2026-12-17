@@ -186,8 +186,40 @@ struct ActorState {
     previous: Option<PreviousCall>,
 }
 
+#[derive(Default, Serialize)]
+pub struct MemoryReads {
+    pub by_id: u64,
+    pub search_bodies: u64,
+    pub index_entries: u64,
+    pub upkeep_entries: u64,
+    pub unclassified_calls: u64,
+}
+
+impl MemoryReads {
+    fn add(&mut self, method: &str, body: &Body) {
+        use crate::diagnostics::RecallResults;
+        match method {
+            "memory.get" => self.by_id += 1,
+            "memory.recall" => match body.diagnostics.as_ref().and_then(|d| d.recall) {
+                Some(RecallResults::Bodies(n)) => {
+                    self.search_bodies = self.search_bodies.saturating_add(n as u64)
+                }
+                Some(RecallResults::Index(n)) => {
+                    self.index_entries = self.index_entries.saturating_add(n as u64)
+                }
+                Some(RecallResults::Upkeep(n)) => {
+                    self.upkeep_entries = self.upkeep_entries.saturating_add(n as u64)
+                }
+                None => self.unclassified_calls += 1,
+            },
+            _ => {}
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Stats {
+    pub memory_reads: MemoryReads,
     pub diagnostics: crate::diagnostics::Totals,
     pub calls: u64,
     pub ok: u64,
@@ -497,6 +529,9 @@ impl Evidence {
                     .rules_omitted
                     .saturating_add(u64::from(body.rules_omitted.unwrap_or(0)));
                 let method = body.method.as_deref().unwrap_or("unknown");
+                if body.outcome == "ok" {
+                    out.memory_reads.add(method, body);
+                }
                 if method == "session.start" && body.outcome == "ok" && body.rules_full.is_some() {
                     out.starts_with_context.calls += 1;
                     out.starts_with_context.response_bytes =
@@ -900,6 +935,8 @@ mod tests {
         assert_eq!(stats.avoidable_calls.update_before_close, 1);
         assert_eq!(stats.avoidable_calls.retry_after_error, 1);
         assert_eq!(stats.by_method["memory.recall"].duration_ms_p50, 5);
+        assert_eq!(stats.memory_reads.unclassified_calls, 1);
+        assert_eq!(stats.memory_reads.search_bodies, 0);
         assert_eq!(stats.by_method["memory.recall"].duration_ms_p90, 42);
         assert_eq!(stats.by_client["claude-code 2.1"].duration_ms_p90, 5);
         assert_eq!(stats.response_bytes, 200);

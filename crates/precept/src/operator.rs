@@ -405,10 +405,22 @@ fn render_stats(value: &Value) -> String {
             stat_number(history, "/acknowledged_constraints"), stat_number(history, "/supported_constraints")
         ));
     }
+    let reads = &value["memory_reads"];
+    if reads.is_object() {
+        out.push_str(&format!(
+            "Memory results in window: {} bodies by ID, {} bodies by search, {} index entries, {} upkeep entries\n",
+            stat_number(reads, "/by_id"), stat_number(reads, "/search_bodies"),
+            stat_number(reads, "/index_entries"), stat_number(reads, "/upkeep_entries")
+        ));
+        let unknown = stat_number(reads, "/unclassified_calls");
+        if unknown > 0 {
+            out.push_str(&format!("Recall calls without result counts: {unknown}\n"));
+        }
+    }
     let reuse = &value["memory_reuse"];
     if reuse.is_object() {
         out.push_str(&format!(
-            "Current notes created in window: {} ({} lessons), {} recalled, {} reaffirmed, {} neither\n",
+            "Current notes created in window: {} ({} lessons), {} matched by search, {} reaffirmed, {} neither\n",
             stat_number(reuse, "/notes"), stat_number(reuse, "/lessons"), stat_number(reuse, "/recalled"),
             stat_number(reuse, "/reaffirmed"), stat_number(reuse, "/neither")
         ));
@@ -1049,6 +1061,7 @@ mod stats_tests {
                 "retry_after_error":1},
             "task_history":{"retained_tasks":2,"archived_tasks":4,"archived_constraints":9},
             "memory_reuse":{"notes":5,"lessons":2,"recalled":3,"reaffirmed":1,"neither":2},
+            "memory_reads":{"by_id":4,"search_bodies":6,"index_entries":2,"upkeep_entries":1,"unclassified_calls":3},
             "workloads":{
                 "short_single_session":{"tasks":1,"sessions":1,"sessions_with_client_usage":0,
                     "avg_rev_tenths":20,"total_claims":1,"total_constraints":2,
@@ -1064,7 +1077,12 @@ mod stats_tests {
         assert!(output.contains("Calls: 3 (2 ok, 1 errors, 3333 bps error rate)"));
         assert!(output.contains("Rules: 4 full, 2 omitted"));
         assert!(output.contains("2 retained, 4 summary-only (9 archived constraints)"));
-        assert!(output.contains("5 (2 lessons), 3 recalled, 1 reaffirmed, 2 neither"));
+        assert!(output.contains("5 (2 lessons), 3 matched by search, 1 reaffirmed, 2 neither"));
+        assert!(
+            output
+                .contains("4 bodies by ID, 6 bodies by search, 2 index entries, 1 upkeep entries")
+        );
+        assert!(output.contains("Recall calls without result counts: 3"));
         assert!(output.contains("Short single-session"));
         assert!(output.contains("Multi-session relay"));
         assert!(output.contains("client-a"));

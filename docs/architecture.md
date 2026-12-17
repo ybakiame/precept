@@ -250,6 +250,11 @@ grant authorization. Repository claims outrank personal confirmation. Missing or
 malformed source data refuses or narrows affected output rather than widening it.
 Private resolution explanations are not exposed wholesale to agents.
 
+Memory recall diagnostics add an optional result mode and count to new
+events. Older events retain their original hashes. An older daemon with a
+strict diagnostics reader can reject an activity file containing newer
+fields on downgrade. Memory ranking and the Profile schema are unchanged.
+
 Evidence uses a format 2 header. On the first append to a valid format 1
 file the daemon atomically writes the new header and retained chain together.
 Existing event hashes remain valid. A format 1 reader rejects the new header,

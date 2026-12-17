@@ -146,7 +146,8 @@ separate design with its own threat model.
   parameter and successful response byte counts, an optional eight-hex Task
   correlation id, full/omitted
   preference-entry counts, optional context section byte counts and a scoped-read
-  flag, bounded session phase timings and a fixed work-state error category
+  flag, the result mode and entry count of successful memory searches
+  (no query, note ids, titles or bodies), bounded session phase timings and a fixed work-state error category
   (never field paths or reasons), for a gate denial the key of the
   committed rule that denied, a stamp (the daemon's release and the commit the
   verified checkout's HEAD names, read by the daemon, never supplied by the

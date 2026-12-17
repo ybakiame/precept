@@ -1368,6 +1368,14 @@ client-reported token/cost usage. `calls_p50`/`calls_p90` and
 `delivered_bytes_p50`/`delivered_bytes_p90` are nearest-rank percentiles of the
 per-Task call and response-byte totals in that bucket (zero for an empty bucket).
 
+`memory_reads` counts results of successful explicit reads in the retained
+event window. `by_id` counts one body per successful `memory.get`, including
+repeated fetches. For `memory.recall`, `search_bodies`, `index_entries` and
+`upkeep_entries` count returned entries by mode. Empty results add zero.
+`unclassified_calls` counts successful recall calls without recorded result
+counts, including calls from 0.8.1. These are separate from briefing and
+hook delivery. Counts do not identify distinct notes or establish use by a model.
+
 Two additional operator-only aggregates use an inclusive creation cutoff
 (`since_ms`), independent of the event window.
 
@@ -1376,7 +1384,8 @@ Two additional operator-only aggregates use an inclusive creation cutoff
   and `supported_constraints` by current state. Summaries contribute only
   `archived_constraints` totals and never enter workload percentiles.
 - `memory_reuse` counts current undisputed, unreplaced `notes`, including
-  `lessons`, and notes ever `recalled` by search, `reaffirmed`, or `neither`.
+  `lessons`, and notes ever `recalled` by search (including index matches),
+  `reaffirmed`, or `neither`.
   Recall and reaffirmation can overlap. These lifetime signals include earlier
   revisions and do not prove a note influenced work. Reading a note by ID does
   not increment search counts. Unreadable memory yields null.

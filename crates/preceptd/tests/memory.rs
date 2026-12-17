@@ -636,3 +636,77 @@ fn memory_upkeep_recoverable_forget_and_tidy_prompt_work_end_to_end() {
             .is_empty()
     );
 }
+
+#[test]
+fn stats_distinguish_explicit_body_reads_from_search_matches_and_indexes() {
+    let mut f = Fixture::created();
+    let binding = f.daemon.binding();
+    for project in ["alpha", "beta"] {
+        f.register(&binding, project);
+    }
+    f.daemon
+        .control("project.propose", json!({"name":"alpha","enabled":true}))
+        .unwrap();
+    let agent = f.daemon.credential("agent-alpha.cap");
+    let call = |method, params| f.daemon.call(&agent, method, params);
+    let stats = |project: &str, since_ms: u64| {
+        f.daemon
+            .control(
+                "activity.stats",
+                json!({"project":project,"since_ms":since_ms}),
+            )
+            .unwrap()
+    };
+    let add = |title: &str| {
+        call(
+            "memory.remember",
+            json!({"kind":"lesson","title":title,"body":"Synthetic guidance"}),
+        )
+        .unwrap()["entry"]["id"]
+            .clone()
+    };
+    let id = add("First fixture");
+    add("Second fixture");
+    for _ in 0..2 {
+        let read = call("memory.get", json!({"id":id})).unwrap();
+        assert_eq!(read["entry"]["recalls"], 0);
+    }
+    assert_eq!(
+        call("memory.get", json!({"id":"0000000000000000"})),
+        Err(Error::NotFound)
+    );
+    call("memory.recall", json!({"index":true})).unwrap();
+    call("memory.recall", json!({"query":"unmatchedterm"})).unwrap();
+    call("memory.recall", json!({"limit":1})).unwrap();
+    let upkeep = call("memory.recall", json!({"upkeep":true})).unwrap();
+    let s = stats("alpha", 0);
+    assert_eq!(
+        s["memory_reads"],
+        json!({"by_id":2,"search_bodies":1,"index_entries":2,
+        "upkeep_entries":upkeep["entries"].as_array().unwrap().len(),"unclassified_calls":0})
+    );
+    assert_eq!(s["memory_reuse"]["recalled"], 2);
+    assert!(!s.to_string().contains(id.as_str().unwrap()));
+    assert_eq!(stats("alpha", u64::MAX)["memory_reads"]["by_id"], 0);
+    assert_eq!(stats("beta", 0)["memory_reads"]["search_bodies"], 0);
+    assert_eq!(stats("alpha", 0)["memory_reads"], s["memory_reads"]);
+    f.restart("replay-reads");
+    let replay = f
+        .daemon
+        .control("activity.stats", json!({"project":"alpha"}))
+        .unwrap();
+    assert_eq!(replay["memory_reads"], s["memory_reads"]);
+    let activity = f
+        .daemon
+        .control("activity.list", json!({"project":"alpha"}))
+        .unwrap();
+    assert_eq!(activity["chain"]["ok"], true);
+    for private in [
+        id.as_str().unwrap(),
+        "First fixture",
+        "Synthetic guidance",
+        "unmatchedterm",
+    ] {
+        assert!(!activity.to_string().contains(private));
+    }
+}

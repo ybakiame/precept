@@ -38,6 +38,15 @@ pub struct ContextSize {
     work_bytes: u64,
 }
 
+/// Counts returned by explicit recall. No note identifiers or search terms.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecallResults {
+    Bodies(usize),
+    Index(usize),
+    Upkeep(usize),
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Diagnostics {
@@ -47,6 +56,8 @@ pub struct Diagnostics {
     pub phases: BTreeMap<Phase, u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     error: Option<WorkError>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recall: Option<RecallResults>,
 }
 
 impl Diagnostics {

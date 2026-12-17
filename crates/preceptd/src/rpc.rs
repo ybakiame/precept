@@ -293,6 +293,7 @@ impl Service {
                 "workloads": session_activity.workloads,
                 "task_history": session_activity.history,
                 "memory_reuse": self.memory.reuse_stats(state, &p.project, since_ms).ok(),
+                "memory_reads": evidence.memory_reads,
                 "coverage": {
                     "total_sessions": session_activity.coverage.total_sessions,
                     "sessions_with_client_usage": session_activity.coverage.sessions_with_client_usage,
@@ -773,6 +774,7 @@ impl Service {
                     }))
                 }
                 "memory.recall" => {
+                    use crate::diagnostics::RecallResults;
                     let caller = p.client.as_deref().and_then(activity::client_label);
                     let mine = p.mine.unwrap_or(false).then_some(caller.as_deref());
                     if p.upkeep.unwrap_or(false) {
@@ -788,6 +790,7 @@ impl Service {
                             p.since_ms,
                             p.limit.unwrap_or(50),
                         )?;
+                        diagnostics.recall = Some(RecallResults::Upkeep(entries.len()));
                         return Ok(json!({"entries": entries, "upkeep": true}));
                     }
                     let entries = self.memory.recall_filtered(
@@ -800,6 +803,7 @@ impl Service {
                         p.limit.unwrap_or(8),
                     )?;
                     if p.index.unwrap_or(false) {
+                        diagnostics.recall = Some(RecallResults::Index(entries.len()));
                         let lines: Vec<_> = entries
                             .iter()
                             .map(|e| {
@@ -816,6 +820,7 @@ impl Service {
                             .collect();
                         Ok(json!({"entries": lines, "index": true}))
                     } else {
+                        diagnostics.recall = Some(RecallResults::Bodies(entries.len()));
                         Ok(
                             json!({"entries": entries.iter().map(|e| e.view(now)).collect::<Vec<_>>()}),
                         )
