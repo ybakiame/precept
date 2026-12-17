@@ -283,3 +283,36 @@ fn context_reads_never_request_a_fingerprint() {
     resolver.context(true).unwrap();
     assert_eq!(*spy.0.borrow(), [false, false]);
 }
+
+#[test]
+fn close_only_reviews_git_for_checks_and_rejects_changed_sources() {
+    struct Spy(std::cell::Cell<usize>);
+    impl WorktreeInspector for Spy {
+        fn inspect(&self, _: &Project, _: bool) -> Result<Worktree> {
+            panic!("check attachment must not request a context fingerprint")
+        }
+        fn reviewed(&self, p: &Project, dir: &str) -> Option<std::collections::BTreeSet<String>> {
+            self.0.set(self.0.get() + 1);
+            fs::remove_file(p.root.join(dir).join("style.md")).unwrap();
+            Some(Default::default())
+        }
+    }
+    let (_temp, mem, _) = fixture();
+    let spy = Spy(std::cell::Cell::new(0));
+    let resolver =
+        ContextResolver::new("alpha", &mem, &mem, &spy, &documents::FileDocuments).unwrap();
+    let root = &mem.roots["alpha"];
+    assert!(resolver.repository_check_rules(root).unwrap().is_empty());
+    assert!(resolver.repository_check_rules(&mem.roots["beta"]).is_err());
+    let dir = root.join(contracts::DIR);
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("style.md");
+    fs::write(&path, "+++\nkey = \"style\"\n+++\nRule text.\n").unwrap();
+    assert!(resolver.repository_check_rules(root).unwrap().is_empty());
+    fs::write(&path, "invalid").unwrap();
+    assert!(resolver.repository_check_rules(root).is_err());
+    assert_eq!(spy.0.get(), 0);
+    fs::write(path,"+++\nkey = \"style\"\nenforcement = \"verify\"\n[[check]]\nfile = \"AGENTS.md\"\n+++\nRule text.\n").unwrap();
+    assert!(resolver.repository_check_rules(root).is_err());
+    assert_eq!(spy.0.get(), 1);
+}

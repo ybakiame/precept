@@ -284,12 +284,43 @@ impl<'a> ContextResolver<'a> {
         self.builtins = builtins;
         self
     }
-    fn snapshot(&self, project: &Project) -> contracts::Snapshot {
-        let snapshot = match &self.root_identity {
+    fn rule_inventory(&self, project: &Project) -> contracts::Snapshot {
+        match &self.root_identity {
             Some(identity) => contracts::Snapshot::read_expected(&project.root, identity),
             None => contracts::Snapshot::read(&project.root),
+        }
+    }
+    fn snapshot(&self, project: &Project) -> contracts::Snapshot {
+        self.rule_inventory(project)
+            .with_reviewed(self.worktree.reviewed(project, contracts::DIR))
+    }
+
+    /// Resolve check evidence without constructing a context response.
+    /// A checkout with no checks needs no Git review or status projection.
+    pub fn repository_check_rules(&self, root: &std::path::Path) -> Result<Vec<Value>> {
+        let project = self.bound_project()?;
+        let snapshot = self.rule_inventory(&project);
+        let (snapshot, rules) = if snapshot.has_checks()? {
+            let reviewed = self
+                .worktree
+                .reviewed(&project, contracts::DIR)
+                .ok_or(Error::AdapterUnavailable)?;
+            let snapshot = snapshot.with_reviewed(Some(reviewed));
+            let projection = contracts::project(
+                &self.project,
+                self.preferences.preferences(&self.project)?,
+                &snapshot,
+                &contracts::SelectorQuery::default(),
+                &self.builtins,
+            )?;
+            (snapshot, projection.repository_rules)
+        } else {
+            (snapshot, Vec::new())
         };
-        snapshot.with_reviewed(self.worktree.reviewed(project, contracts::DIR))
+        if !snapshot.unchanged(root) {
+            return Err(Error::InvalidRecord);
+        }
+        Ok(rules)
     }
     fn bound_project(&self) -> Result<Project> {
         let mut p = self.registry.project(&self.project)?;

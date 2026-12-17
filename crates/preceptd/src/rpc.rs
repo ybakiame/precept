@@ -28,15 +28,11 @@ impl Service {
             Some(wt) => resolver.with_checkout_root(wt.root.clone(), wt.identity.clone()),
             None => resolver.with_root_identity(identity),
         };
-        let context = resolver
+        let rules = resolver
             .with_builtins(self.profiles.builtins(project))
-            .prepare_context(false, &Default::default())
-            .and_then(|prepared| prepared.finish(root));
-        let context = context.ok()?;
-        let rules = context["repository_rules"]
-            .as_array()
-            .into_iter()
-            .flatten()
+            .repository_check_rules(root)
+            .ok()?
+            .iter()
             .filter_map(|r| {
                 let checks = &r["checks"];
                 let total = checks["total"].as_u64()?;

@@ -148,6 +148,19 @@ impl Snapshot {
             _ => vec![],
         })
     }
+    /// Only an intact rule inventory can establish the absence of checks.
+    pub(crate) fn has_checks(&self) -> crate::Result<bool> {
+        match &self.read {
+            Read::Absent => Ok(false),
+            Read::Files(_) if self.invalid().is_empty() => Ok(self
+                .parsed()
+                .iter()
+                .flatten()
+                .any(|(rule, _)| !rule.checks.is_empty())),
+            _ => Err(crate::Error::InvalidRecord),
+        }
+    }
+
     /// Every rule with its file digest, only when all files parse.
     pub(super) fn rules(&self) -> Option<Vec<(RuleFile, String)>> {
         match &self.read {
