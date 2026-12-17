@@ -919,3 +919,40 @@ fn recall_filters_by_original_or_current_author_and_since_ms() {
         .unwrap();
     assert!(future.is_empty());
 }
+
+#[test]
+fn reuse_counts_current_notes_by_creation_without_recording_reads() {
+    let (_t, s) = state();
+    let m = Memory::new();
+    let (e, _) = m
+        .remember(
+            &s,
+            "alpha",
+            Kind::Lesson,
+            "Run tests",
+            "cargo test",
+            None,
+            None,
+            &stamp(),
+        )
+        .unwrap();
+    m.get(&s, "alpha", &e.id).unwrap();
+    let stats = || m.reuse_stats(&s, "alpha", e.created_ms).unwrap();
+    assert_eq!(
+        stats(),
+        serde_json::json!({"notes":1,"lessons":1,"recalled":0,"reaffirmed":0,"neither":1})
+    );
+    assert_eq!(
+        m.reuse_stats(&s, "alpha", e.created_ms + 1).unwrap()["notes"],
+        0
+    );
+    assert_eq!(m.reuse_stats(&s, "beta", 0).unwrap()["notes"], 0);
+    m.recall(&s, "alpha", None, None, 1).unwrap();
+    assert_eq!(stats()["recalled"], 1);
+    assert_eq!(stats()["neither"], 0);
+    m.reaffirm(&s, "alpha", &e.id, None, &stamp()).unwrap();
+    assert_eq!(stats()["reaffirmed"], 1);
+    assert_eq!(m.get(&s, "alpha", &e.id).unwrap().recalls, 1);
+    m.dispute(&s, "alpha", &e.id, "Needs review", None).unwrap();
+    assert_eq!(stats()["notes"], 0);
+}

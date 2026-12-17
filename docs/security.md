@@ -262,10 +262,12 @@ separate design with its own threat model.
   stores only a bounded model label, numeric token/cost fields, a bounded
   printable-ASCII usage-source label and an estimated-cost flag, all explicitly
   client-reported and unverified. Operator `activity.stats` returns only aggregate
-  counts, byte volumes, error rates, coverage, avoidable-call counts and
+  counts (including Task history and memory reuse), byte volumes, error rates, coverage, avoidable-call counts and
   workload/usage totals and percentiles; it does not return model labels,
   usage-source labels, preference values, private paths, session bodies or
-  transcripts.
+  transcripts. Operator-only `sessions.history` exposes project-local Task and
+  session ids, timestamps, statuses, revisions, constraint states and counts.
+  It omits goals, summaries, claims text, client labels and checkout stamps.
 - Project memory follows the same boundary: agents' notes written only where
   the operator allows agent writes, bounded, kept in `memory-<project>.json`
   (0600) in the daemon's private state, never in the Profile or the repository,

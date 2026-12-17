@@ -537,9 +537,75 @@ pub struct SessionCoverage {
     pub sessions_linked_to_task: u64,
 }
 
+// Summaries have no constraint states or per-session evidence.
+#[derive(Default, Serialize)]
+pub struct TaskHistory {
+    pub retained_tasks: usize,
+    pub archived_tasks: usize,
+    pub archived_constraints: usize,
+    pub recorded_constraints: usize,
+    pub acknowledged_constraints: usize,
+    pub supported_constraints: usize,
+}
+
+impl TaskHistory {
+    fn since(file: &FileV3, since_ms: u64) -> Self {
+        let mut history = Self::default();
+        for task in file.tasks.iter().filter(|t| t.created_ms >= since_ms) {
+            history.retained_tasks += 1;
+            for constraint in &task.constraints {
+                match constraint.state {
+                    ConstraintState::Recorded => history.recorded_constraints += 1,
+                    ConstraintState::Acknowledged => history.acknowledged_constraints += 1,
+                    ConstraintState::SupportedByEvidence => history.supported_constraints += 1,
+                }
+            }
+        }
+        for task in file
+            .archived_tasks
+            .iter()
+            .filter(|t| t.created_ms >= since_ms)
+        {
+            history.archived_tasks += 1;
+            history.archived_constraints = history
+                .archived_constraints
+                .saturating_add(task.constraint_count);
+        }
+        history
+    }
+}
+
 pub struct SessionActivityStats {
+    pub history: TaskHistory,
     pub workloads: Workloads,
     pub coverage: SessionCoverage,
+}
+
+/// Prefer full sessions when trimming the oldest summaries alone would suffice.
+/// Leave the archive intact if another session must be evicted anyway.
+pub(super) fn encode_within_limit(
+    file: &mut FileV3,
+    limit: usize,
+) -> Result<Option<Vec<u8>>, Error> {
+    let body = serde_json::to_vec(file).map_err(|_| Error::Unavailable)?;
+    if body.len() <= limit {
+        return Ok(Some(body));
+    }
+    let mut excess = body.len() - limit;
+    for (i, task) in file.archived_tasks.iter().enumerate().rev() {
+        let bytes = serde_json::to_vec(task)
+            .map_err(|_| Error::Unavailable)?
+            .len();
+        // The first element has no preceding comma.
+        excess = excess.saturating_sub(bytes + usize::from(i > 0));
+        if excess == 0 {
+            file.archived_tasks.truncate(i);
+            return serde_json::to_vec(file)
+                .map(Some)
+                .map_err(|_| Error::Unavailable);
+        }
+    }
+    Ok(None)
 }
 
 pub struct Sessions {
@@ -640,8 +706,7 @@ impl Sessions {
             while file.sessions.len() > max_sessions && evict_session(&mut file, keep) {}
             compact_tasks(&mut file, &session_counts);
             prepare_sessions_for_save(&mut file.sessions);
-            let body = serde_json::to_vec(&file).map_err(|_| Error::Unavailable)?;
-            if body.len() as u64 <= MAX_SESSION_FILE {
+            if let Some(body) = encode_within_limit(&mut file, MAX_SESSION_FILE as usize)? {
                 return state.write_bounded(&file_name(project), &body, MAX_SESSION_FILE);
             }
             if !evict_session(&mut file, keep) {
@@ -650,9 +715,13 @@ impl Sessions {
         }
     }
 
-    pub fn list(&self, state: &StateDir, project: &str) -> Result<Vec<Session>, Error> {
+    pub(super) fn history(&self, state: &StateDir, project: &str) -> Result<FileV3, Error> {
         let _held = self.lock.lock().unwrap();
-        let mut file = Self::load(state, project)?;
+        Self::load(state, project)
+    }
+
+    pub fn list(&self, state: &StateDir, project: &str) -> Result<Vec<Session>, Error> {
+        let mut file = self.history(state, project)?;
         file.sessions
             .sort_by_key(|s| std::cmp::Reverse(s.updated_ms));
         Ok(file.sessions)
@@ -796,6 +865,7 @@ impl Sessions {
             workload.delivered_bytes_p90 = nearest_rank(&bytes, 90);
         }
         Ok(SessionActivityStats {
+            history: TaskHistory::since(&file, since_ms),
             workloads,
             coverage,
         })

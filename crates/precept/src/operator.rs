@@ -228,6 +228,8 @@ pub async fn profile(location: &Location, command: Profile) -> Result<Value> {
 }
 #[derive(Subcommand)]
 pub enum Session {
+    /// Show retained and summary-only Task evidence without session text.
+    History { project: String },
     /// Close a stale open work session as abandoned, keeping its full record.
     CloseAsAbandoned {
         project: String,
@@ -394,6 +396,25 @@ fn render_stats(value: &Value) -> String {
             &overall_usage,
         )
     ));
+    let history = &value["task_history"];
+    if history.is_object() {
+        out.push_str(&format!(
+            "Tasks created in window: {} retained, {} summary-only ({} archived constraints)\nRetained constraints: {} recorded, {} acknowledged, {} supported by evidence\n",
+            stat_number(history, "/retained_tasks"), stat_number(history, "/archived_tasks"),
+            stat_number(history, "/archived_constraints"), stat_number(history, "/recorded_constraints"),
+            stat_number(history, "/acknowledged_constraints"), stat_number(history, "/supported_constraints")
+        ));
+    }
+    let reuse = &value["memory_reuse"];
+    if reuse.is_object() {
+        out.push_str(&format!(
+            "Current notes created in window: {} ({} lessons), {} recalled, {} reaffirmed, {} neither\n",
+            stat_number(reuse, "/notes"), stat_number(reuse, "/lessons"), stat_number(reuse, "/recalled"),
+            stat_number(reuse, "/reaffirmed"), stat_number(reuse, "/neither")
+        ));
+    } else {
+        out.push_str("Memory reuse unavailable\n");
+    }
     out.push_str(
         "Workload                 Tasks  Sessions  Avg rev  Claims  Constraints  Delivered KB\n",
     );
@@ -471,18 +492,24 @@ pub async fn stats(
 }
 
 pub async fn session(location: &Location, command: Session) -> Result<Value> {
-    let Session::CloseAsAbandoned {
-        project,
-        id,
-        expected_rev,
-        reason,
-    } = command;
-    control(
-        location,
-        "sessions.abandon",
-        json!({"project":project,"id":id,"expected_rev":expected_rev,"reason":reason}),
-    )
-    .await
+    match command {
+        Session::History { project } => {
+            control(location, "sessions.history", json!({"project":project})).await
+        }
+        Session::CloseAsAbandoned {
+            project,
+            id,
+            expected_rev,
+            reason,
+        } => {
+            control(
+                location,
+                "sessions.abandon",
+                json!({"project":project,"id":id,"expected_rev":expected_rev,"reason":reason}),
+            )
+            .await
+        }
+    }
 }
 
 #[derive(Subcommand)]
@@ -1020,6 +1047,8 @@ mod stats_tests {
         "by_method":{"session.start":{"duration_ms_p50":4,"duration_ms_p90":7}},
         "avoidable_calls":{"update_close_gap_ms_p50":123,"successful_update_close_pairs":2,"duplicate_context_reads":2,"update_before_close":1,
                 "retry_after_error":1},
+            "task_history":{"retained_tasks":2,"archived_tasks":4,"archived_constraints":9},
+            "memory_reuse":{"notes":5,"lessons":2,"recalled":3,"reaffirmed":1,"neither":2},
             "workloads":{
                 "short_single_session":{"tasks":1,"sessions":1,"sessions_with_client_usage":0,
                     "avg_rev_tenths":20,"total_claims":1,"total_constraints":2,
@@ -1034,6 +1063,8 @@ mod stats_tests {
         }));
         assert!(output.contains("Calls: 3 (2 ok, 1 errors, 3333 bps error rate)"));
         assert!(output.contains("Rules: 4 full, 2 omitted"));
+        assert!(output.contains("2 retained, 4 summary-only (9 archived constraints)"));
+        assert!(output.contains("5 (2 lessons), 3 recalled, 1 reaffirmed, 2 neither"));
         assert!(output.contains("Short single-session"));
         assert!(output.contains("Multi-session relay"));
         assert!(output.contains("client-a"));

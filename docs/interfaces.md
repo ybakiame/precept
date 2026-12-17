@@ -899,7 +899,9 @@ refused when all active slots are occupied. Hot sessions are also capped by
 `max_sessions`, with closed or continued sessions evicted oldest-first and their
 completed or abandoned Tasks compacted into `archived_tasks` (at most 100, oldest
 `closed_ms` dropped first). Active open Tasks and their sessions are never silently
-evicted. The serialized file is capped at 4 MiB. This is not a Profile schema
+evicted. If trimming the oldest summaries alone lets the file fit the 4 MiB
+limit, the daemon does so before evicting another detailed session.
+This is not a Profile schema
 migration, and Profile export does not back up Tasks or sessions.
 
 **Handover, constraints and claims.** A conversation works in one session at a
@@ -1008,6 +1010,16 @@ and decision details, takeovers and attached evidence are available through
 `get_work_session`, which returns the full current record for conflict
 recovery and cross-conversation resume. Operator `sessions.list {project}`
 returns every session and `sessions.delete {project, id}` removes one.
+Operator-only `sessions.history {project}` (`precept session history <project>`)
+returns a version 1 JSON index of Tasks. Each entry includes id, status,
+creation and closure times and constraint count. For `detail: retained`,
+`constraint_states` and the retained `sessions` are available. Each session
+lists id, status, revision, reported claim count, observed call count, total
+and passed rule checks and the number of rules marked unavailable at close.
+Missing or unread evidence yields null for the affected counts. A check
+without a recorded pass may have been unavailable. For `detail: summary_only`,
+both arrays are null. The index contains no work text and cannot resume a Task.
+
 An open session is stale when its last update is more than 24 hours old; this is
 a label only, never an automatic status change, and continued sessions are never
 stale. Operator-only `sessions.abandon {project, id, expected_rev, reason}` closes
@@ -1343,6 +1355,19 @@ id or by a session belonging to that Task, and numeric sums of optional
 client-reported token/cost usage. `calls_p50`/`calls_p90` and
 `delivered_bytes_p50`/`delivered_bytes_p90` are nearest-rank percentiles of the
 per-Task call and response-byte totals in that bucket (zero for an empty bucket).
+
+Two additional operator-only aggregates use an inclusive creation cutoff
+(`since_ms`), independent of the event window.
+
+- `task_history` counts `retained_tasks` and summary-only `archived_tasks`. Only
+  retained Tasks contribute to `recorded_constraints`, `acknowledged_constraints`
+  and `supported_constraints` by current state. Summaries contribute only
+  `archived_constraints` totals and never enter workload percentiles.
+- `memory_reuse` counts current undisputed, unreplaced `notes`, including
+  `lessons`, and notes ever `recalled` by search, `reaffirmed`, or `neither`.
+  Recall and reaffirmation can overlap. These lifetime signals include earlier
+  revisions and do not prove a note influenced work. Reading a note by ID does
+  not increment search counts. Unreadable memory yields null.
 
 Each new persisted activity event includes the recording daemon's `build`.
 `by_build` uses the same aggregates as `by_method`, grouped by channel,

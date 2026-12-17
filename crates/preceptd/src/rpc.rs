@@ -291,6 +291,8 @@ impl Service {
                 "by_client": evidence.by_client,
                 "avoidable_calls": evidence.avoidable_calls,
                 "workloads": session_activity.workloads,
+                "task_history": session_activity.history,
+                "memory_reuse": self.memory.reuse_stats(state, &p.project, since_ms).ok(),
                 "coverage": {
                     "total_sessions": session_activity.coverage.total_sessions,
                     "sessions_with_client_usage": session_activity.coverage.sessions_with_client_usage,
@@ -946,7 +948,7 @@ impl Service {
         }
         if matches!(
             request.method.as_str(),
-            "sessions.list" | "sessions.abandon" | "sessions.delete"
+            "sessions.list" | "sessions.history" | "sessions.abandon" | "sessions.delete"
         ) {
             if access != Access::Operator {
                 return Err(Error::Unauthorized);

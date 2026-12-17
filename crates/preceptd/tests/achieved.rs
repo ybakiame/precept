@@ -110,6 +110,14 @@ fn claims_handover_takeover_and_assess_keep_levels_apart() {
     )
     .unwrap();
     assert_eq!(h["status"], "handover");
+    let history = f
+        .daemon
+        .control("sessions.history", json!({"project":"alpha"}))
+        .unwrap();
+    let row = &history["tasks"][0]["sessions"][0];
+    assert_eq!(row["rule_checks"], 1);
+    assert_eq!(row["passed_checks"], 1);
+    assert_eq!(row["unavailable_rules"], 0);
     assert_eq!(h["attached"]["verified"][0]["rule"], "docs");
     assert_eq!(h["attached"]["verified"][0]["status"], "verified");
     assert!(

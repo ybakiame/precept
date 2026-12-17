@@ -474,6 +474,9 @@ fn activity_stats_aggregates_real_delivery_workloads_usage_and_cli_json() {
     assert_eq!(stats["avoidable_calls"]["duplicate_context_reads"], 1);
     assert_eq!(stats["avoidable_calls"]["update_before_close"], 0);
     assert_eq!(stats["avoidable_calls"]["retry_after_error"], 0);
+    assert_eq!(stats["task_history"]["retained_tasks"], 2);
+    assert_eq!(stats["task_history"]["archived_tasks"], 0);
+    assert_eq!(stats["memory_reuse"]["notes"], 0);
     assert_eq!(stats["coverage"]["total_sessions"], 3);
     assert_eq!(stats["coverage"]["sessions_with_client_usage"], 3);
     assert_eq!(stats["coverage"]["sessions_linked_to_task"], 3);
@@ -621,6 +624,36 @@ fn activity_stats_aggregates_real_delivery_workloads_usage_and_cli_json() {
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stdout)
+    );
+    assert_eq!(
+        call("sessions.history", json!({"project":"alpha"})),
+        Err(Error::Unauthorized)
+    );
+    assert_eq!(
+        f.daemon.control(
+            "sessions.history",
+            json!({"project":"alpha","reason":"extra"})
+        ),
+        Err(Error::InvalidRequest)
+    );
+    let history = Process::new(exe("precept"))
+        .arg("--runtime-dir")
+        .arg(&f.daemon.location.runtime_dir)
+        .arg("--endpoint")
+        .arg(&f.daemon.location.endpoint)
+        .args(["session", "history", "alpha"])
+        .output()
+        .unwrap();
+    assert!(history.status.success());
+    let view: Value = serde_json::from_slice(&history.stdout).unwrap();
+    assert_eq!(view["version"], 1);
+    assert_eq!(view["tasks"].as_array().unwrap().len(), 2);
+    assert!(
+        view["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t.get("goal").is_none())
     );
     let cli: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(cli["project"], stats["project"]);

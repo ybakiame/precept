@@ -80,7 +80,7 @@ impl Memory {
             lock: Mutex::new(()),
         }
     }
-    fn load_file(state: &StateDir, project: &str) -> Result<File, Error> {
+    fn read_file(state: &StateDir, project: &str) -> Result<File, Error> {
         let Some(text) = state.read_bounded(&file_name(project), MAX_MEMORY_FILE)? else {
             return Ok(File {
                 format: 1,
@@ -88,13 +88,43 @@ impl Memory {
                 forgotten: Vec::new(),
             });
         };
-        let mut file: File = serde_json::from_str(&text).map_err(|_| Error::InvalidRequest)?;
+        let file: File = serde_json::from_str(&text).map_err(|_| Error::InvalidRequest)?;
         if file.format != 1
             || file.entries.len() > MAX_ENTRIES
             || file.forgotten.len() > MAX_FORGOTTEN
         {
             return Err(Error::InvalidRequest);
         }
+        Ok(file)
+    }
+    pub fn reuse_stats(
+        &self,
+        state: &StateDir,
+        project: &str,
+        since_ms: u64,
+    ) -> Result<Value, Error> {
+        let _held = self.lock.lock().unwrap();
+        let file = Self::read_file(state, project)?;
+        let (mut notes, mut lessons, mut recalled, mut reaffirmed, mut neither) = (0, 0, 0, 0, 0);
+        for entry in file
+            .entries
+            .iter()
+            .filter(|e| e.current() && e.created_ms >= since_ms)
+        {
+            let seen = entry.recalls > 0;
+            let affirmed = entry.ever_reaffirmed || entry.confirmations > 0;
+            notes += 1;
+            lessons += usize::from(entry.kind == Kind::Lesson);
+            recalled += usize::from(seen);
+            reaffirmed += usize::from(affirmed);
+            neither += usize::from(!seen && !affirmed);
+        }
+        Ok(
+            json!({"notes":notes,"lessons":lessons,"recalled":recalled,"reaffirmed":reaffirmed,"neither":neither}),
+        )
+    }
+    fn load_file(state: &StateDir, project: &str) -> Result<File, Error> {
+        let mut file = Self::read_file(state, project)?;
         let before = file.forgotten.len();
         prune_forgotten(&mut file.forgotten, now_ms());
         if file.forgotten.len() != before {

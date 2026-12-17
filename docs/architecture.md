@@ -147,7 +147,8 @@ temporary files are removed. Format 1 and all other session formats are refused.
 The daemon bounds active Tasks by `max_sessions`, hot sessions by `max_sessions`,
 archived Task summaries by 100 and the serialized file by 4 MiB. It compacts only
 completed or abandoned Tasks during routine retention, never silently evicting an
-open Task or one of its sessions.
+open Task or one of its sessions. When trimming the oldest summaries is
+sufficient to meet the byte limit, the daemon preserves full session details.
 
 The daemon's private state contains the registered project set and its Profile
 (`profile.sqlite3`). Each project entry stores its canonical root and persistent filesystem

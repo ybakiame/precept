@@ -2689,4 +2689,54 @@ fn completed_tasks_compact_into_a_bounded_archive() {
             .iter()
             .all(|task| { task["session_count"] == 1 && task["status"] == "done" })
     );
+
+    let history = |since| {
+        sessions
+            .activity_stats(
+                &state,
+                "alpha",
+                since,
+                &Default::default(),
+                &Default::default(),
+            )
+            .unwrap()
+            .history
+    };
+    assert_eq!(history(0).retained_tasks, 1);
+    assert_eq!(history(0).archived_tasks, 100);
+    assert_eq!(history(u64::MAX).archived_tasks, 0);
+
+    let mut file: FileV3 = serde_json::from_value(raw).unwrap();
+    let view = super::api::history_view(&file);
+    let tasks = view["tasks"].as_array().unwrap();
+    assert_eq!(tasks.len(), 101);
+    assert_eq!(tasks[0]["detail"], "retained");
+    assert_eq!(tasks[0]["sessions"][0]["rule_checks"], Value::Null);
+    assert!(tasks[1..].iter().all(|t| t["detail"] == "summary_only"
+        && t["sessions"].is_null()
+        && t["constraint_states"].is_null()));
+    assert!(!view.to_string().contains("Active"));
+    let mut expected = file.clone();
+    expected.archived_tasks.truncate(98);
+    let bytes = serde_json::to_vec(&expected).unwrap();
+    use super::store::encode_within_limit;
+    assert!(encode_within_limit(&mut file, 1).unwrap().is_none());
+    assert_eq!(file.archived_tasks.len(), 100);
+    assert_eq!(
+        encode_within_limit(&mut file, bytes.len())
+            .unwrap()
+            .unwrap(),
+        bytes
+    );
+    assert_eq!(file, expected);
+    expected.archived_tasks.clear();
+    let limit = serde_json::to_vec(&expected).unwrap().len();
+    assert_eq!(
+        encode_within_limit(&mut file, limit)
+            .unwrap()
+            .unwrap()
+            .len(),
+        limit
+    );
+    assert_eq!(file, expected);
 }

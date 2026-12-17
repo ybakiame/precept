@@ -499,6 +499,42 @@ pub(super) fn claim_warnings(
     warnings
 }
 
+/// Keep archived evidence explicitly unknown. Never export free text or stamps.
+pub(super) fn history_view(file: &super::model::FileV3) -> Value {
+    fn session_counts(session: &Session) -> Value {
+        let attachment = session.attached.as_ref();
+        let readable =
+            |source: &str| attachment.filter(|a| !a.unread.iter().any(|key| key == source));
+        let checks = readable("rule_checks").map(|a| &a.verified);
+        let observed = readable("evidence")
+            .map(|a| a.observed.values().copied().fold(0u64, u64::saturating_add));
+        json!({
+            "id": session.id, "status": session.status, "rev": session.rev,
+            "reported_claims": session.claims.len(),
+            "observed_calls": observed,
+            "rule_checks": checks.map(|rules| rules.iter().map(|r| r.total).fold(0u64, u64::saturating_add)),
+            "passed_checks": checks.map(|rules| rules.iter().map(|r| r.passed).fold(0u64, u64::saturating_add)),
+            "unavailable_rules": checks.map(|rules| rules.iter().filter(|r| r.status == "unavailable").count()),
+        })
+    }
+    let retained = file.tasks.iter().map(|task| {
+        let sessions = file.sessions.iter().filter(|s| s.task_id == task.id)
+            .map(session_counts).collect::<Vec<_>>();
+        json!({
+            "id":task.id,"status":task.status,"created_ms":task.created_ms,"closed_ms":task.closed_ms,
+            "constraint_count":task.constraints.len(),"detail":"retained",
+            "constraint_states":task.constraints.iter().map(|c| c.state).collect::<Vec<_>>(),
+            "sessions":sessions
+        })
+    });
+    let archived = file.archived_tasks.iter().map(|task| json!({
+        "id":task.id,"status":task.status,"created_ms":task.created_ms,"closed_ms":task.closed_ms,
+        "constraint_count":task.constraint_count,"detail":"summary_only",
+        "constraint_states":null,"sessions":null
+    }));
+    json!({"version":1,"tasks":retained.chain(archived).collect::<Vec<_>>()})
+}
+
 pub fn handle_operator(
     service: &crate::Service,
     method: &str,
@@ -521,6 +557,9 @@ pub fn handle_operator(
     }
     let state = service.profiles.state_dir();
     match (method, p.id) {
+        ("sessions.history", None) if p.reason.is_none() && p.expected_rev.is_none() => {
+            Ok(history_view(&service.sessions.history(state, &p.project)?))
+        }
         ("sessions.list", None) => {
             let sessions = service.sessions.list(state, &p.project)?;
             // One read of the checkout for every claim's currency.
