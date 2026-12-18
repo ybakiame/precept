@@ -168,6 +168,17 @@ fn validate_v3(file: &mut FileV3) -> Result<(), Error> {
         return Err(Error::Unavailable);
     }
     validate_sessions(&mut file.sessions)?;
+    let sessions: HashMap<_, _> = file.sessions.iter().map(|s| (s.id.as_str(), s)).collect();
+    for session in &file.sessions {
+        let mut current = session;
+        let mut visited = HashSet::new();
+        while let Some(parent) = current.delegated_by.as_deref() {
+            current = sessions.get(parent).ok_or(Error::Unavailable)?;
+            if current.task_id != session.task_id || !visited.insert(parent) {
+                return Err(Error::Unavailable);
+            }
+        }
+    }
     let mut ids = HashSet::new();
     for task in &file.tasks {
         if !valid_task_id(&task.id)
@@ -434,6 +445,14 @@ pub(super) fn persist_migration(
     Ok(())
 }
 
+fn clear_parent(file: &mut FileV3, id: &str) {
+    for session in &mut file.sessions {
+        if session.delegated_by.as_deref() == Some(id) {
+            session.delegated_by = None;
+        }
+    }
+}
+
 fn evict_session(file: &mut FileV3, keep: Option<&str>) -> bool {
     let Some(at) = file.sessions.iter().rposition(|session| {
         Some(session.id.as_str()) != keep
@@ -445,7 +464,8 @@ fn evict_session(file: &mut FileV3, keep: Option<&str>) -> bool {
     }) else {
         return false;
     };
-    file.sessions.remove(at);
+    let removed = file.sessions.remove(at);
+    clear_parent(file, &removed.id);
     true
 }
 
@@ -502,10 +522,10 @@ fn prepare_sessions_for_save(sessions: &mut [Session]) {
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct ClientUsageTotals {
-    pub input_tokens: u64,
-    pub cached_input_tokens: u64,
-    pub output_tokens: u64,
-    pub cost_usd_micros: u64,
+    pub input_tokens: Option<u64>,
+    pub cached_input_tokens: Option<u64>,
+    pub output_tokens: Option<u64>,
+    pub cost_usd_micros: Option<u64>,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -532,6 +552,16 @@ pub struct Workloads {
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SessionCoverage {
+    pub sessions_with_model: u64,
+    pub model_switches: u64,
+    pub multi_model_tasks: u64,
+    pub multi_client_tasks: u64,
+    pub delegated_sessions: u64,
+    pub inclusive_reports: u64,
+    pub sessions_with_token_pair: u64,
+    pub sessions_with_cost: u64,
+    pub decisions: u64,
+    pub decisions_with_reason: u64,
     pub total_sessions: u64,
     pub sessions_with_client_usage: u64,
     pub sessions_linked_to_task: u64,
@@ -754,9 +784,23 @@ impl Sessions {
             .filter(|session| session.started_ms >= since_ms)
         {
             coverage.total_sessions = coverage.total_sessions.saturating_add(1);
-            coverage.sessions_with_client_usage = coverage
-                .sessions_with_client_usage
-                .saturating_add(u64::from(session.client_usage.is_some()));
+            coverage.delegated_sessions += u64::from(session.delegated_by.is_some());
+            for decision in session.decisions.iter().filter(|d| !d.carried) {
+                coverage.decisions += 1;
+                coverage.decisions_with_reason += u64::from(decision.reason.is_some());
+            }
+            if let Some(usage) = &session.client_usage {
+                coverage.sessions_with_model +=
+                    u64::from(usage.model.as_ref().is_some_and(|m| !m.trim().is_empty()));
+                coverage.model_switches += usage.model_changes.len() as u64;
+                coverage.inclusive_reports += u64::from(usage.includes_children == Some(true));
+                if usage.countable() {
+                    coverage.sessions_with_client_usage += 1;
+                    coverage.sessions_with_token_pair +=
+                        u64::from(usage.input_tokens.is_some() && usage.output_tokens.is_some());
+                    coverage.sessions_with_cost += u64::from(usage.cost_usd_micros.is_some());
+                }
+            }
             coverage.sessions_linked_to_task = coverage
                 .sessions_linked_to_task
                 .saturating_add(u64::from(task_ids.contains(session.task_id.as_str())));
@@ -774,6 +818,25 @@ impl Sessions {
             if sessions.is_empty() {
                 continue;
             }
+            let mut models = HashSet::new();
+            let mut clients = HashSet::new();
+            for session in &sessions {
+                if let Some(agent) = &session.agent {
+                    clients.insert(agent.as_str());
+                }
+                if let Some(usage) = &session.client_usage {
+                    models.extend(
+                        usage
+                            .model
+                            .iter()
+                            .chain(&usage.model_changes)
+                            .map(|m| m.trim())
+                            .filter(|m| !m.is_empty()),
+                    );
+                }
+            }
+            coverage.multi_model_tasks += u64::from(models.len() > 1);
+            coverage.multi_client_tasks += u64::from(clients.len() > 1);
             let all_sessions: Vec<&Session> = file
                 .sessions
                 .iter()
@@ -826,22 +889,20 @@ impl Sessions {
                 workload.total_constraints = workload
                     .total_constraints
                     .saturating_add(session.constraints.len() as u64);
-                if let Some(usage) = &session.client_usage {
+                if let Some(usage) = session.client_usage.as_ref().filter(|u| u.countable()) {
                     workload.sessions_with_client_usage =
                         workload.sessions_with_client_usage.saturating_add(1);
                     let totals = &mut workload.client_usage_totals;
-                    totals.input_tokens = totals
-                        .input_tokens
-                        .saturating_add(usage.input_tokens.unwrap_or(0));
-                    totals.cached_input_tokens = totals
-                        .cached_input_tokens
-                        .saturating_add(usage.cached_input_tokens.unwrap_or(0));
-                    totals.output_tokens = totals
-                        .output_tokens
-                        .saturating_add(usage.output_tokens.unwrap_or(0));
-                    totals.cost_usd_micros = totals
-                        .cost_usd_micros
-                        .saturating_add(usage.cost_usd_micros.unwrap_or(0));
+                    for (total, reported) in [
+                        (&mut totals.input_tokens, usage.input_tokens),
+                        (&mut totals.cached_input_tokens, usage.cached_input_tokens),
+                        (&mut totals.output_tokens, usage.output_tokens),
+                        (&mut totals.cost_usd_micros, usage.cost_usd_micros),
+                    ] {
+                        if let Some(value) = reported {
+                            *total = Some(total.unwrap_or_default().saturating_add(value));
+                        }
+                    }
                 }
             }
         }
@@ -976,6 +1037,9 @@ impl Sessions {
             .selector
             .validate()
             .map_err(|_| invalid("selector", "invalid applicability labels"))?;
+        if update.delegated_by.is_some() && update.task_id.is_none() {
+            return Err(invalid("delegated_by", "requires task_id"));
+        }
         let constraints = constraints(
             update.constraints.as_deref().unwrap_or_default(),
             caps.max_constraints,
@@ -1223,6 +1287,7 @@ impl Sessions {
                 abandoned: None,
                 continues_session: Some(old_id.to_owned()),
                 continued_by: None,
+                delegated_by: None,
                 client_usage: None,
             };
             all.sessions.push(session.clone());
@@ -1230,6 +1295,16 @@ impl Sessions {
             return Ok(session);
         }
 
+        if let Some(parent) = &update.delegated_by {
+            let session = all
+                .sessions
+                .iter()
+                .find(|s| &s.id == parent && Some(&s.task_id) == update.task_id.as_ref())
+                .ok_or(Error::NotFound)?;
+            if session.status != "open" {
+                return Err(Error::InvalidTransition);
+            }
+        }
         let attached_task = match update.task_id.as_deref() {
             Some(id) => {
                 let index = all
@@ -1360,6 +1435,12 @@ impl Sessions {
                     && session.agent == agent
             })
         {
+            if update.delegated_by.is_some() && session.delegated_by != update.delegated_by {
+                return Err(invalid(
+                    "delegated_by",
+                    "cannot reparent an existing session",
+                ));
+            }
             if update
                 .task_id
                 .as_deref()
@@ -1498,6 +1579,7 @@ impl Sessions {
             abandoned: None,
             continues_session: None,
             continued_by: None,
+            delegated_by: update.delegated_by,
             client_usage: None,
         };
         all.sessions.push(session.clone());
@@ -1564,6 +1646,12 @@ impl Sessions {
         if update.continues_session.is_some() {
             return Err(invalid(
                 "continues_session",
+                "only allowed when starting a session",
+            ));
+        }
+        if update.delegated_by.is_some() {
+            return Err(invalid(
+                "delegated_by",
                 "only allowed when starting a session",
             ));
         }
@@ -1998,6 +2086,7 @@ impl Sessions {
         if file.sessions.len() == before {
             return Err(Error::NotFound);
         }
+        clear_parent(&mut file, id);
         Self::save(state, project, file, None, SessionCaps::MAX_SESSIONS)
     }
 }

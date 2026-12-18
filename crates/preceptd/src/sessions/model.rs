@@ -497,6 +497,10 @@ impl FileV3 {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClientUsage {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub model_changes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub includes_children: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -511,6 +515,16 @@ pub struct ClientUsage {
     pub source: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cost_estimated: Option<bool>,
+}
+
+impl ClientUsage {
+    pub fn countable(&self) -> bool {
+        self.includes_children != Some(true)
+            && (self.input_tokens.is_some()
+                || self.output_tokens.is_some()
+                || self.cached_input_tokens.is_some()
+                || self.cost_usd_micros.is_some())
+    }
 }
 
 pub fn validate_client_usage(raw: &ClientUsage) -> Result<ClientUsage, Error> {
@@ -550,7 +564,28 @@ pub fn validate_client_usage(raw: &ClientUsage) -> Result<ClientUsage, Error> {
         })
         .transpose()?
         .flatten();
+    if raw.model_changes.len() > 16 {
+        return Err(invalid("client_usage.model_changes", "at most 16 switches"));
+    }
+    let mut previous = model.as_deref();
+    for label in &raw.model_changes {
+        if previous.is_none()
+            || previous == Some(label.as_str())
+            || label.is_empty()
+            || label.trim() != label
+            || label.chars().count() > 80
+            || label.chars().any(char::is_control)
+        {
+            return Err(invalid(
+                "client_usage.model_changes",
+                "supply an initial model and distinct consecutive model labels",
+            ));
+        }
+        previous = Some(label);
+    }
     Ok(ClientUsage {
+        model_changes: raw.model_changes.clone(),
+        includes_children: raw.includes_children,
         model,
         input_tokens: raw.input_tokens,
         cached_input_tokens: raw.cached_input_tokens,
@@ -564,6 +599,8 @@ pub fn validate_client_usage(raw: &ClientUsage) -> Result<ClientUsage, Error> {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Session {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delegated_by: Option<String>,
     pub id: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub task_id: String,
@@ -663,6 +700,8 @@ pub struct Update {
     /// Handover only: explicitly carry any untouched open items at expected_rev.
     #[serde(default, deserialize_with = "present")]
     pub carry_open_items: Option<bool>,
+    #[serde(default, deserialize_with = "present")]
+    pub delegated_by: Option<String>,
     /// Start only: attach to an existing open Task.
     #[serde(default, deserialize_with = "present")]
     pub task_id: Option<String>,

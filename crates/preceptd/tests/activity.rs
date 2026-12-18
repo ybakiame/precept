@@ -663,3 +663,87 @@ fn activity_stats_aggregates_real_delivery_workloads_usage_and_cli_json() {
     assert_eq!(cli["diagnostics"], stats["diagnostics"]);
     assert_eq!(cli["avoidable_calls"], stats["avoidable_calls"]);
 }
+
+#[test]
+fn work_history_reports_separate_relationships_models_and_exclusive_usage() {
+    let f = Fixture::created();
+    let binding = f.daemon.binding();
+    f.register(&binding, "alpha");
+    f.daemon
+        .control("project.propose", json!({"name":"alpha","enabled":true}))
+        .unwrap();
+    let agent = f.daemon.credential("agent-alpha.cap");
+    let call = |method: &str, params: Value| f.daemon.call(&agent, method, params);
+    let parent = call(
+        "session.start",
+        json!({"goal":"Review","client":"client-a"}),
+    )
+    .unwrap();
+    let other = call("session.start", json!({"goal":"Separate"})).unwrap();
+    let start = json!({"task_id":parent["task_id"],"delegated_by":parent["id"],"client":"client-b","goal":"Check"});
+    assert_eq!(
+        call(
+            "session.start",
+            json!({"task_id":other["task_id"],"delegated_by":parent["id"]})
+        ),
+        Err(Error::NotFound)
+    );
+    let child = call("session.start", start.clone()).unwrap();
+    assert_eq!(child["delegated_by"], parent["id"]);
+    for usage in [
+        json!({"model_changes":["b"]}),
+        json!({"model":"a","model_changes":["b","b"]}),
+        json!({"model":"a","model_changes":vec!["b";17]}),
+    ] {
+        assert!(
+            call(
+                "session.close",
+                json!({"id":child["id"],"expected_rev":1,"client_usage":usage})
+            )
+            .is_err()
+        );
+    }
+    call("session.close",json!({"id":child["id"],"expected_rev":1,"client_usage":{"model":"alpha-model","model_changes":["beta-model","alpha-model"],"input_tokens":10,"output_tokens":0}})).unwrap();
+    call("session.close",json!({"id":parent["id"],"expected_rev":1,"client_usage":{"includes_children":true,"input_tokens":100,"cost_usd_micros":90}})).unwrap();
+    assert!(call("session.start", start).is_err());
+    call(
+        "session.close",
+        json!({"id":other["id"],"expected_rev":1,"client_usage":{"model":"gamma-model"}}),
+    )
+    .unwrap();
+    let stats = f
+        .daemon
+        .control("activity.stats", json!({"project":"alpha"}))
+        .unwrap();
+    let c = &stats["coverage"];
+    for (key, n) in [
+        ("multi_model_tasks", 1),
+        ("multi_client_tasks", 1),
+        ("delegated_sessions", 1),
+        ("sessions_with_client_usage", 1),
+        ("sessions_with_model", 2),
+        ("model_switches", 2),
+        ("sessions_with_token_pair", 1),
+        ("sessions_with_cost", 0),
+        ("inclusive_reports", 1),
+    ] {
+        assert_eq!(c[key], n, "{key}");
+    }
+    assert!(!stats.to_string().contains("-model"));
+    let totals = &stats["workloads"]["multi_session_relay"]["client_usage_totals"];
+    assert_eq!(totals["input_tokens"], 10);
+    assert_eq!(totals["output_tokens"], 0);
+    assert!(totals["cost_usd_micros"].is_null());
+    f.daemon
+        .control(
+            "sessions.delete",
+            json!({"project":"alpha","id":parent["id"]}),
+        )
+        .unwrap();
+    let persisted = call("session.get", json!({"id":child["id"]})).unwrap();
+    assert!(persisted.get("delegated_by").is_none());
+    assert_eq!(
+        persisted["client_usage"]["model_changes"],
+        json!(["beta-model", "alpha-model"])
+    );
+}

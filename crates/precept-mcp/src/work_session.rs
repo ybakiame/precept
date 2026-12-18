@@ -37,12 +37,14 @@ fn claim_schema() -> Value {
 fn client_usage_schema() -> Value {
     let integer = json!({"type":"integer","minimum":0});
     json!({"type":"object","properties":{
-        "model":{"type":"string","maxLength":80},
+        "model":{"type":"string","maxLength":80,"description":"Known initial model only. Omit unknowns."},
+        "model_changes":{"type":"array","maxItems":16,"items":{"type":"string","minLength":1,"maxLength":80},"description":"Subsequent models in switch order"},
+        "includes_children":{"type":"boolean","description":"True for inclusive usage (excluded from totals)"},
         "input_tokens":integer,
         "cached_input_tokens":integer,
         "output_tokens":integer,
         "cost_usd_micros":integer,
-        "source":{"type":"string","maxLength":48,"description":"Client-side usage provenance, such as claude_otel, codex_json or self_reported"},
+        "source":{"type":"string","maxLength":48,"description":"Usage source, e.g. self_reported"},
         "cost_estimated":{"type":"boolean","description":"Whether cost is an API-equivalent estimate rather than billed cost"}
     },"additionalProperties":false})
 }
@@ -94,6 +96,7 @@ pub(super) fn tools() -> [Value; 4] {
         json!({"name":"start_session","description":"Start multi-step work and, with include_context true, receive its scoped context in this same reply. Reuse an open session for this conversation_id. Use task_id to join an open Task, resume_session_id for a handover, or continues_session after compaction or at the cap. Record new constraints immediately with update_work_state. Recall relevant_notes before relying on them.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
             "goal":{"type":"string","minLength":1,"maxLength":500,"description":"Required for fresh work. Omit on resume to keep the current goal."},
             "conversation_id":{"type":"string","maxLength":128},
+            "delegated_by":{"type":"string","minLength":16,"maxLength":16,"description":"For delegated work, pass the open parent session id and its task_id"},
             "task_id":{"type":"string","minLength":8,"maxLength":8,"description":"Id of an existing open Task to join"},
             "include_context":{"type":"boolean","default":false,"description":"Return the scoped applicable context slice in this reply"},
             "selector":{"type":"object","properties":{"agent_id":{"type":"string"},"path":{"type":"string"},"language":{"type":"string"},"task_tags":{"type":"array","items":{"type":"string"},"maxItems":64}},"additionalProperties":false},
@@ -109,7 +112,7 @@ pub(super) fn tools() -> [Value; 4] {
             "expected_rev":{"type":"integer","minimum":0},
             "operations":operation_list_schema()
         },"required":["session_id","expected_rev"],"additionalProperties":false}}),
-        json!({"name":"close_session","description":"Use done only after all items are done, deferred or removed. Use handover when another agent or conversation should continue. Batch final item, claim, constraint and decision updates in operations here. Reconcile open items before handover. If refused for untouched items, update them or retry with carry_open_items true at the latest revision. Keep the session open between turns of the same conversation. Pass the latest expected_rev and use claims for any remaining checks. The reply includes attached observations, denials and rule checks.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
+        json!({"name":"close_session","description":"Keep open across turns. Close done after completing or deferring items. For work continuing elsewhere use handover. Reconcile untouched items or retry with carry_open_items true. Batch final operations and claims at latest expected_rev. Report known models, switches and session-only usage via client_usage. Never guess.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
             "session_id":{"type":"string","maxLength":32},
             "outcome":{"type":"string","enum":["done","handover"],"default":"done"},
             "summary":{"type":"string","maxLength":1000},
@@ -252,6 +255,8 @@ fn client_usage(value: &Value) -> Result<(), String> {
     };
     let allowed = [
         "model",
+        "model_changes",
+        "includes_children",
         "input_tokens",
         "cached_input_tokens",
         "output_tokens",
@@ -261,6 +266,36 @@ fn client_usage(value: &Value) -> Result<(), String> {
     ];
     if object.keys().any(|key| !allowed.contains(&key.as_str())) {
         return Err("client_usage contains an unknown field".into());
+    }
+    if object
+        .get("includes_children")
+        .is_some_and(|v| !v.is_boolean())
+    {
+        return Err("client_usage.includes_children must be boolean".into());
+    }
+    if let Some(changes) = object.get("model_changes") {
+        let changes = changes
+            .as_array()
+            .filter(|a| a.len() <= 16)
+            .ok_or("expected at most 16 model changes")?;
+        let mut previous = object
+            .get("model")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or_default();
+        for value in changes {
+            let label = value.as_str().ok_or("expected a model label")?;
+            if previous.is_empty()
+                || label == previous
+                || label.is_empty()
+                || label.trim() != label
+                || label.chars().count() > 80
+                || label.chars().any(char::is_control)
+            {
+                return Err("supply an initial model and distinct consecutive model labels".into());
+            }
+            previous = label;
+        }
     }
     if let Some(model) = object.get("model") {
         string(model, 80, "client_usage.model")?;
@@ -484,6 +519,7 @@ pub(super) fn request(
             "resume_session_id",
             "continues_session",
             "task_id",
+            "delegated_by",
             "include_context",
             "selector",
             "expected_rev",
@@ -591,6 +627,14 @@ pub(super) fn request(
         "start_session" => {
             if args.contains_key("resume_session_id") && args.contains_key("continues_session") {
                 return Err("cannot specify both resume_session_id and continues_session".into());
+            }
+            if let Some(parent) = args.get("delegated_by")
+                && (!args.contains_key("task_id")
+                    || !parent.as_str().is_some_and(|id| {
+                        id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit())
+                    }))
+            {
+                return Err("delegated_by requires a session id and task_id".into());
             }
             if !args.contains_key("goal")
                 && !args.contains_key("resume_session_id")
@@ -893,6 +937,34 @@ mod tests {
 #[cfg(test)]
 mod task_continuity_tests {
     use super::*;
+
+    #[test]
+    fn work_history_reports_are_bounded_and_forwarded() {
+        let args = json!({"task_id":"deadbeef","delegated_by":"0123456789abcdef"});
+        assert_eq!(
+            request("start_session", args.as_object().unwrap())
+                .unwrap()
+                .1["delegated_by"],
+            args["delegated_by"]
+        );
+        let bad = json!({"goal":"Child","delegated_by":"0123456789abcdef"});
+        assert!(request("start_session", bad.as_object().unwrap()).is_err());
+        for usage in [
+            json!({"model_changes":["b"]}),
+            json!({"model":"a","model_changes":["a"]}),
+            json!({"model":"a","model_changes":["b","b"]}),
+            json!({"includes_children":"false"}),
+        ] {
+            assert!(client_usage(&usage).is_err());
+        }
+        let close = json!({"session_id":"ab","expected_rev":1,"client_usage":{"model":"a","model_changes":["b","a"],"includes_children":true}});
+        assert_eq!(
+            request("close_session", close.as_object().unwrap())
+                .unwrap()
+                .1["client_usage"],
+            close["client_usage"]
+        );
+    }
 
     #[test]
     fn task_startup_and_constraint_acknowledgement_pass_through() {

@@ -257,10 +257,18 @@ fn client_usage_line(reported: u64, sessions: u64, usage: &Value) -> String {
     }
     format!(
         "client usage: {} input, {} cached input, {} output tokens; cost {} USD micros",
-        stat_number(usage, "/input_tokens"),
-        stat_number(usage, "/cached_input_tokens"),
-        stat_number(usage, "/output_tokens"),
-        stat_number(usage, "/cost_usd_micros"),
+        usage["input_tokens"]
+            .as_u64()
+            .map_or_else(|| "unknown".to_owned(), |n| n.to_string()),
+        usage["cached_input_tokens"]
+            .as_u64()
+            .map_or_else(|| "unknown".to_owned(), |n| n.to_string()),
+        usage["output_tokens"]
+            .as_u64()
+            .map_or_else(|| "unknown".to_owned(), |n| n.to_string()),
+        usage["cost_usd_micros"]
+            .as_u64()
+            .map_or_else(|| "unknown".to_owned(), |n| n.to_string()),
     )
 }
 
@@ -274,13 +282,8 @@ fn overall_client_usage(value: &Value) -> Value {
     ] {
         let total = ["short_single_session", "multi_session_relay"]
             .into_iter()
-            .map(|key| {
-                stat_number(
-                    value,
-                    &format!("/workloads/{key}/client_usage_totals/{field}"),
-                )
-            })
-            .fold(0_u64, u64::saturating_add);
+            .filter_map(|key| value["workloads"][key]["client_usage_totals"][field].as_u64())
+            .reduce(u64::saturating_add);
         totals.insert(field.into(), total.into());
     }
     Value::Object(totals)
@@ -387,6 +390,21 @@ fn render_stats(value: &Value) -> String {
             "Update to close: median {gap} ms across {pairs} successful pairs\n"
         ));
     }
+    out.push_str(&format!(
+        "Work history: {} delegated sessions, {} sessions with model, {} reported switches, {}/{} decisions with reasons\n\
+         Tasks with multiple models: {}, multiple client labels: {}\n\
+         Usage coverage: {} sessions with input and output, {} with cost, {} inclusive reports excluded\n",
+        stat_number(coverage, "/delegated_sessions"),
+        stat_number(coverage, "/sessions_with_model"),
+        stat_number(coverage, "/model_switches"),
+        stat_number(coverage, "/decisions_with_reason"),
+        stat_number(coverage, "/decisions"),
+        stat_number(coverage, "/multi_model_tasks"),
+        stat_number(coverage, "/multi_client_tasks"),
+        stat_number(coverage, "/sessions_with_token_pair"),
+        stat_number(coverage, "/sessions_with_cost"),
+        stat_number(coverage, "/inclusive_reports")
+    ));
     let overall_usage = overall_client_usage(value);
     out.push_str(&format!(
         "Overall {}\n\n",

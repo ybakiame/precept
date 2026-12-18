@@ -1575,3 +1575,64 @@ fn inspecting_and_closing_other_work_does_not_redirect_memory_or_suggestions() {
     assert_eq!(call("get_work_session", json!({"session_id":other})), other);
     assert!(call("recall", json!({"index":true})).is_null());
 }
+
+#[test]
+fn delegated_mcp_sessions_share_one_task_without_sharing_a_conversation() {
+    let f = Fixture::created();
+    f.register(&f.daemon.binding(), "alpha");
+    f.daemon
+        .control("project.propose", json!({"name":"alpha","enabled":true}))
+        .unwrap();
+    let mut main = Mcp::start_with_agent(&f.daemon, "alpha", "codex");
+    let mut worker = Mcp::start_with_agent(&f.daemon, "alpha", "kimi");
+    let request = |client: &mut Mcp, name: &str, args: Value| {
+        let response = client.request("tools/call", json!({"name":name,"arguments":args}));
+        assert_eq!(response["result"]["isError"], false, "{response}");
+    };
+    let list = || {
+        f.daemon
+            .control("sessions.list", json!({"project":"alpha"}))
+            .unwrap()
+    };
+    request(&mut main, "start_session", json!({"goal":"Review changes"}));
+    let parent = &list()["sessions"][0];
+    request(
+        &mut worker,
+        "start_session",
+        json!({
+            "goal":"Run checks","delegated_by":parent["id"],"task_id":parent["task_id"]
+        }),
+    );
+    let sessions = list();
+    let rows = sessions["sessions"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    let child = rows
+        .iter()
+        .find(|s| s["delegated_by"] == parent["id"])
+        .unwrap();
+    assert_eq!(child["task_id"], parent["task_id"]);
+    assert_ne!(child["conversation"], parent["conversation"]);
+    request(
+        &mut worker,
+        "close_session",
+        json!({
+            "session_id":child["id"],"expected_rev":1,
+            "client_usage":{"model":"first","model_changes":["second"],"source":"self_reported"}
+        }),
+    );
+    request(
+        &mut main,
+        "close_session",
+        json!({
+            "session_id":parent["id"],"expected_rev":1,"client_usage":{"model":"third"}
+        }),
+    );
+    let stats = f
+        .daemon
+        .control("activity.stats", json!({"project":"alpha"}))
+        .unwrap();
+    assert_eq!(stats["coverage"]["delegated_sessions"], 1);
+    assert_eq!(stats["coverage"]["model_switches"], 1);
+    assert_eq!(stats["coverage"]["sessions_with_client_usage"], 0);
+    assert_eq!(stats["workloads"]["multi_session_relay"]["tasks"], 1);
+}
