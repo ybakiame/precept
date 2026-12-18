@@ -262,9 +262,12 @@ separate design with its own threat model.
   agent-reported state transition inside an existing work-state or close batch:
   `acknowledged` remains level `reported`, never `verified`, and only independent
   evidence may support `supported_by_evidence`. Optional close-time `client_usage`
-  stores only a bounded model label, numeric token/cost fields, a bounded
+  stores an initial model label and up to 16 subsequent labels (80 characters each),
+  an inclusive-usage flag, numeric token/cost fields, a bounded
   printable-ASCII usage-source label and an estimated-cost flag, all explicitly
-  client-reported and unverified. Operator `activity.stats` returns only aggregate
+  client-reported and unverified. A delegation reference requires an open parent
+  in the same project and Task at creation. It grants no rights, proves no
+  invocation and never starts a process. Operator `activity.stats` returns only aggregate
   counts (including Task history and memory reuse), byte volumes, error rates, coverage, avoidable-call counts and
   workload/usage totals and percentiles; it does not return model labels,
   usage-source labels, preference values, private paths, session bodies or

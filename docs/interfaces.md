@@ -760,7 +760,7 @@ each rule worded as `context.explain` words it but without its `value`, plus
 2000 rules). It is read-only and operator-only; an agent credential gets
 `Unsupported`, and any other field is `InvalidRequest`.
 
-Work sessions: `start_session {goal?, conversation_id?, task_id?, resume_session_id?,
+Work sessions: `start_session {goal?, conversation_id?, task_id?, delegated_by?, resume_session_id?,
 continues_session?, expected_rev?, items?, constraints?, include_context?, selector?}`,
 `update_work_state {session_id, expected_rev, goal?, operations?}`, `close_session {session_id,
 expected_rev, outcome?, summary?, claims?, operations?, carry_open_items?, client_usage?}` and `get_work_session {session_id}`
@@ -799,6 +799,13 @@ implicit Task as `done` completes that Task in the same write; `handover` keeps 
 open. Operator stale-session abandonment abandons an implicit Task when the closed
 session was its only open session. Tasks are coordination records. MCP has
 no standalone Task creation, delegation or Task lookup tool.
+
+For work spanning conversations, use handover and explicit continuation while
+the problem remains open. For parallel delegated work pass the open parent's
+session id as `delegated_by` together with its `task_id` and a distinct conversation.
+This records a reported relationship on a fresh session. It cannot reparent
+an existing session, resume or continue one. Closing a child does not close
+an open parent. Deleting or evicting the parent clears the reference.
 
 `include_context: true` adds the scoped applicable context slice to the start reply:
 matching full rule bodies, compact indices for other rules, active Task constraints
@@ -969,7 +976,17 @@ characters, naming client-side provenance such as `claude_otel`, `codex_json` or
 `self_reported`) and optional boolean `cost_estimated` (distinguishing an
 API-equivalent subscription estimate from billed cost); it is client-reported,
 persisted on the session for offline correlation and never independently
-verified by Precept. A decision is the agent's report, level `reported`:
+verified by Precept.
+
+Report only known values. With a known initial `model`, optional `model_changes`
+lists up to 16 subsequent model labels in order, each nonempty, trimmed,
+at most 80 characters without controls and different from its predecessor.
+Returning to a previous model is valid. A report replaces the previous report
+for that session on another close. Provide whole-session totals for this
+session alone. Set `includes_children: true` if the numbers include descendants.
+These inclusive reports are excluded from sums to prevent double counting.
+Omit numbers when scope is unknown. No model calls or transcript reads are
+performed. A decision is the agent's report, level `reported`:
 it records a choice and authorizes nothing; the contract files it names are
 where the decision actually lands. At close (either outcome) the
 daemon attaches `attached {at_ms, on, observed, enforced, verified}`: the
@@ -1237,7 +1254,7 @@ persists them.
 | `get_effective_context` | optional booleans `include_documents`, `compact`, optional `conversation_id` and `selector` | compatible confirmed preferences, effective repository contracts, explicit resolution status, work-session summaries, memory index and opt-in allowlisted documents; scoped calls return matching full bodies and `body_omitted` indices for other rules | Read-only |
 | `explain_rule` | string `key`; optional `selector` | every rule of the key with outcome and reason | Read-only |
 | `suggest_rule` | `scope`, `key`, `value`, optional `tags`, `applies_to`, `enforcement`, `replaces` | the rule's id and status (`suggested`, or `confirmed` when the matching opt-in maintain switch is on) | A `suggested` record, or a new `confirmed` advisory rule with provenance when the matching add-only switch is enabled |
-| `start_session`, `update_work_state`, `close_session`, `get_work_session` | goal (optional with `resume_session_id`, `continues_session` or `task_id`), optional `task_id`, `include_context` and `selector`; structured `items` (with `continues`) and `constraints`; `resume_session_id` or `continues_session` with `expected_rev`; ordered single-item `operations` including `claim`, `decide`, `constrain`, `unconstrain` and `ack_constraint`; required `expected_rev` for update/close/resume/continue; close `outcome` (`done`/`handover`), `summary`, final `claims`, optional final `operations`, handover-only `carry_open_items` and optional `client_usage`; session id | `start_session`, `close_session` and `get_work_session` return full session state including `task_id`, `rev`, claims with `level`, `runs` and `currency`, active/superseded decisions, `continues_session`/`continued_by`, `attached`, takeovers; requested starts also return scoped context; `update_work_state` replies compactly with only `rev`, one line per change and warnings | Daemon-private Task/session record, where allowed; a stale `expected_rev` is `Conflict` |
+| `start_session`, `update_work_state`, `close_session`, `get_work_session` | goal (optional with `resume_session_id`, `continues_session` or `task_id`), optional `task_id`, `delegated_by`, `include_context` and `selector`; structured `items` (with `continues`) and `constraints`; `resume_session_id` or `continues_session` with `expected_rev`; ordered single-item `operations` including `claim`, `decide`, `constrain`, `unconstrain` and `ack_constraint`; required `expected_rev` for update/close/resume/continue; close `outcome` (`done`/`handover`), `summary`, final `claims`, optional final `operations`, handover-only `carry_open_items` and optional `client_usage`; session id | `start_session`, `close_session` and `get_work_session` return full session state including `task_id`, `rev`, claims with `level`, `runs` and `currency`, active/superseded decisions, `continues_session`/`continued_by`, `attached`, takeovers; requested starts also return scoped context; `update_work_state` replies compactly with only `rev`, one line per change and warnings | Daemon-private Task/session record, where allowed; a stale `expected_rev` is `Conflict` |
 | `remember`, `recall`, `reaffirm`, `dispute`, `forget` | kind, title, body and optional ids of the note replaced or attempt resolved; query/kind/`mine`/`since_ms`/`upkeep` or note id alone; note id and optional basis or reason as appropriate | the note(s), index lines, upkeep index (id + reason) or status | Daemon-private project memory, where allowed (`recall` counts recalls; fetch by id and `upkeep` do not; agent `forget` is recoverable for 14 days) |
 
 The optional `selector` contains only `agent_id`, `path`, `language`, `task_tags`.
@@ -1364,7 +1381,7 @@ Task without a handover or takeover) and `multi_session_relay`. Each workload
 reports tasks, sessions, sessions with client usage, integer `avg_rev_tenths`,
 claims, constraints, evidence calls and response bytes correlated by direct Task
 id or by a session belonging to that Task, and numeric sums of optional
-client-reported token/cost usage. `calls_p50`/`calls_p90` and
+client-reported token/cost usage. Each sum is null when no eligible session reported that field. `calls_p50`/`calls_p90` and
 `delivered_bytes_p50`/`delivered_bytes_p90` are nearest-rank percentiles of the
 per-Task call and response-byte totals in that bucket (zero for an empty bucket).
 
@@ -1428,7 +1445,17 @@ For adjacent successful update and close pairs in the same session,
 (null without samples). Other sessions may interleave.
 `coverage` reports `total_sessions`,
 `sessions_with_client_usage`, `sessions_linked_to_task`, `total_events`,
-`events_with_response_bytes` and `events_with_request_bytes`. Missing optional
+`events_with_response_bytes` and `events_with_request_bytes`. Only reports with at least one numeric field and without
+`includes_children: true` count toward `sessions_with_client_usage`.
+`sessions_with_token_pair` requires both input and output, and
+`sessions_with_cost` requires a reported cost. Coverage also reports
+`inclusive_reports`, `sessions_with_model`, `model_switches` (within sessions),
+`delegated_sessions`, `decisions` and `decisions_with_reason` (both exclude carried copies).
+`multi_model_tasks` and `multi_client_tasks` count Tasks with multiple distinct
+reported models or client labels respectively. Parallel work and client version
+changes can contribute to these counts without a sequential model switch.
+These counts use retained sessions in the time window, including handovers.
+Missing optional
 telemetry is therefore distinguishable from zero. Model names, usage-provenance
 labels and session content are not included. `precept stats --project NAME
 [--since-hours N] [--json]` calls this method; without `--json` it prints concise

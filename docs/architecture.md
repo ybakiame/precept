@@ -144,6 +144,12 @@ temporary file, and atomically renames it over the original. A parse, validation
 backup or pre-rename write failure leaves the original format 2 file untouched;
 temporary files are removed. Format 1 and all other session formats are refused.
 
+An optional session `delegated_by` edge records a client's attribution to an
+open parent within the same Task at creation. It has no effect on ownership,
+authorization or scheduling. Removing the parent clears the edge. Model changes
+and usage are optional close reports on the retained session. Neither these
+reports nor decision bodies survive compaction into a Task summary.
+
 The daemon bounds active Tasks by `max_sessions`, hot sessions by `max_sessions`,
 archived Task summaries by 100 and the serialized file by 4 MiB. It compacts only
 completed or abandoned Tasks during routine retention, never silently evicting an
