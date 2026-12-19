@@ -1,6 +1,6 @@
 //! Qoder's MCP entry: one project-local `precept` entry in
 //! `.qoder/settings.local.json`, shared by Qoder and Qoder CN, with the
-//! registered root as `cwd` (their client offers no MCP roots), written
+//! registered root as `cwd`, written
 //! through the pinned repository writer. Applying it also removes both
 //! editions' old user-level entries.
 use super::{

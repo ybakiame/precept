@@ -338,7 +338,7 @@ fn one_mcp_entry_per_client_serves_the_project_of_the_session_folder() {
     let nowhere = read(f.temp.path());
     assert!(nowhere.contains("not part of a project registered in Precept"));
     assert!(!nowhere.contains("alpha") && !nowhere.contains("beta"));
-    // A client that offers roots is asked for them, and they decide.
+    // An unsolicited roots reply cannot bind an unregistered launch directory.
     let mut child = std::process::Command::new(&command)
         .args(&args)
         .current_dir(f.temp.path())
@@ -362,18 +362,24 @@ fn one_mcp_entry_per_client_serves_the_project_of_the_session_folder() {
         json!({"jsonrpc":"2.0","method":"notifications/initialized"})
     )
     .unwrap();
-    let ask = next();
-    assert_eq!(ask["method"], "roots/list");
+    writeln!(
+        input,
+        "{}",
+        json!({"jsonrpc":"2.0","method":"notifications/roots/list_changed"})
+    )
+    .unwrap();
     let uri = file_uri(&f.temp.path().join("beta"));
     writeln!(
         input,
         "{}",
-        json!({"jsonrpc":"2.0","id":ask["id"],"result":{"roots":[{"uri":uri}]}})
+        json!({"jsonrpc":"2.0","id":"precept-roots","result":{"roots":[{"uri":uri}]}})
     )
     .unwrap();
     writeln!(input, "{}", json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_effective_context","arguments":{}}})).unwrap();
-    let answer = next().to_string();
-    assert!(answer.contains(r#"\"project\":\"beta\""#), "{answer}");
+    let answer = next();
+    assert_eq!(answer["id"], 3);
+    assert_eq!(answer["result"]["isError"], true);
+    assert!(!answer.to_string().contains("beta"));
     drop(input);
     let _ = child.wait();
 

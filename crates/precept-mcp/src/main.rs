@@ -1,8 +1,7 @@
 //! One stdio bridge for every registered project: it serves the project whose
 //! root holds the session's folder (its launch directory or explicit server
-//! configuration, with legacy MCP roots as a supplement) through that project's
-//! agent capability, and nothing
-//! anywhere else. Only the daemon reads storage/repository data.
+//! configuration) through that project's
+//! agent capability, and nothing anywhere else. Only the daemon reads storage/repository data.
 mod binding;
 mod bridge;
 mod checkout;
@@ -81,10 +80,7 @@ async fn run(args: Args) -> precept_ipc::Result<()> {
         _ => BindingSource::Cwd,
     };
     let mut bridge = Bridge::with_source(args.location, args.agent, source)?;
-    // Until the client names its workspace folders, the working directory
-    // the client started this server in decides.
-    let cwd: Vec<_> = std::env::current_dir().into_iter().collect();
-    bridge.bind(&cwd, source).await;
+    bridge.bind().await;
     let mut input = BufReader::new(tokio::io::stdin());
     let mut output = tokio::io::stdout();
     while let Some(raw) = line(&mut input).await.map_err(|_| Error::Unavailable)? {

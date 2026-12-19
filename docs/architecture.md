@@ -290,10 +290,10 @@ fresh verification or a complete provenance engine.
 
 MCP is project-bound: one server binds to the registered project whose root—or
 a daemon-verified linked Git worktree of that repository—holds the session's
-folder, and serves nothing elsewhere. Launch directory and server configuration
-are primary; MCP roots are a legacy supplement (deprecated in MCP 2026-07-28,
-SEP-2577). Started activity records only the binding source (`roots`, `cwd` or
-`config`), never a path. Linked worktrees are verified strictly
+folder, and serves nothing elsewhere. The process captures its launch directory
+once, including a configured working directory. Client roots cannot rebind it.
+Started activity records only `cwd` or `config`, never a path. Historical
+`roots` values remain readable. Linked worktrees are verified strictly
 from the registered repository's own `.git/worktrees/<name>/gitdir` registry.
 The worktree's `.git` file must point back to that exact entry and the entry's
 `commondir` must point to the registered Git directory. Registry enumeration

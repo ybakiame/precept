@@ -151,7 +151,7 @@ separate design with its own threat model.
   (never field paths or reasons), for a gate denial the key of the
   committed rule that denied, a stamp (the daemon's release and the commit the
   verified checkout's HEAD names, read by the daemon, never supplied by the
-  caller), and for an MCP start its `binding_source` (`roots`, `cwd` or
+  caller), and for an MCP start its `binding_source` (`cwd` or
   `config`), never values, selectors, paths,
   commands, file contents, session bodies, raw conversations or tokens, plus the SHA-256 of the entry before: an edit or a
   removal in the middle is detected and reported, which is integrity, not a
@@ -165,8 +165,7 @@ separate design with its own threat model.
   Operator request carrying the reported file digest, touching only Precept's
   entry and keeping a backup. The same holds for the one `precept` MCP server
   entry in those clients' user configuration, except Qoder and Qoder CN: their
-  MCP entry is project-local (`.qoder/settings.local.json`) because their client
-  does not offer MCP roots. The daemon derives `cwd` from the registered root,
+  MCP entry is project-local (`.qoder/settings.local.json`). The daemon derives `cwd` from the registered root,
   writes through the pinned repository writer with no-follow traversal and an
   expected-byte recheck, then removes the old user-level entry only if its
   separate previewed digest still matches. Hooks and unrelated settings are

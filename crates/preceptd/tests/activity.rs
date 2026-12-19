@@ -205,7 +205,7 @@ fn evidence_names_the_release_and_the_commit_it_happened_on() {
 }
 
 #[test]
-fn mcp_binding_sources_cover_config_cwd_and_roots_without_paths() {
+fn mcp_binding_sources_cover_config_and_cwd_without_paths() {
     let f = Fixture::created();
     let b = f.daemon.binding();
     f.register(&b, "alpha");
@@ -257,17 +257,8 @@ fn mcp_binding_sources_cover_config_cwd_and_roots_without_paths() {
             json!({"jsonrpc":"2.0","method":"notifications/initialized"})
         )
         .unwrap();
-        let ask = next();
-        assert_eq!(ask["method"], "roots/list");
-        let uri = file_uri(&f.temp.path().join("alpha"));
-        writeln!(
-            input,
-            "{}",
-            json!({"jsonrpc":"2.0","id":ask["id"],"result":{"roots":[{"uri":uri}]}})
-        )
-        .unwrap();
         writeln!(input, "{}", json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_effective_context","arguments":{}}})).unwrap();
-        next();
+        assert_eq!(next()["id"], 2);
         drop(input);
         let _ = child.wait();
     }
@@ -277,8 +268,8 @@ fn mcp_binding_sources_cover_config_cwd_and_roots_without_paths() {
         .iter()
         .filter(|event| event["kind"] == "started")
         .collect();
-    assert_eq!(started[0]["binding_source"], "roots");
-    assert_eq!(started[1]["binding_source"], "cwd");
+    assert_eq!(started.len(), 2);
+    assert_eq!(started[0]["binding_source"], "cwd");
     assert!(
         started
             .iter()

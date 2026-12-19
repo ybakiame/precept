@@ -1,5 +1,5 @@
 use crate::{
-    binding::{Binding, UNBOUND, client_label, format_client_label, resolve, root_dirs},
+    binding::{Binding, UNBOUND, client_label, format_client_label, resolve},
     protocol::{
         INSTRUCTIONS, LEGACY, STATELESS, error, info, memory_reply, prompt_get, prompts,
         suggestion_reply, tool_error, tools_for,
@@ -10,9 +10,6 @@ use precept_core::agents::{Agent, BindingSource};
 use precept_ipc::{Access, Client, Error, Location, load_credential};
 use serde_json::{Value, json};
 use std::path::PathBuf;
-
-/// The id of the one request this server sends: `roots/list`.
-const ROOTS_REQUEST: &str = "precept-roots";
 
 /// One random conversation key per `precept-mcp` process: `mcp-<16 lowercase hex>`.
 pub(super) fn conversation_key() -> precept_ipc::Result<String> {
@@ -38,8 +35,6 @@ pub(super) struct Bridge {
     bound: Option<Binding>,
     /// How the current binding was established, never its folder.
     binding_source: BindingSource,
-    /// The client offered MCP roots in `initialize`.
-    roots: bool,
     /// The current binding's "started" evidence was recorded.
     started: bool,
     initialized: bool,
@@ -50,10 +45,8 @@ pub(super) struct Bridge {
     /// Only a successful start/resume selects work for subsequent attribution.
     /// Looking up another session does not switch the client to that work.
     session: Option<String>,
-    /// The folders the binding was last resolved from: an unbound server
-    /// resolves them again at a tool call, so a project registered or moved
-    /// after the server started is served without restarting the client.
-    dirs: Vec<PathBuf>,
+    /// Captured once. Late registration can only resolve this same directory.
+    launch: Option<PathBuf>,
 }
 
 impl Bridge {
@@ -76,13 +69,12 @@ impl Bridge {
             conversation: conversation_key()?,
             bound: None,
             binding_source,
-            roots: false,
             started: false,
             initialized: false,
             ready: false,
             client: format_client_label(agent.map(|a| a.name), None),
             session: None,
-            dirs: Vec::new(),
+            launch: std::env::current_dir().ok(),
         })
     }
 
@@ -305,9 +297,8 @@ impl Bridge {
             Ok(request) => request,
             Err(response) => return response,
         };
-        if self.bound.is_none() && !self.dirs.is_empty() {
-            let dirs = self.dirs.clone();
-            self.bind(&dirs, self.binding_source).await;
+        if self.bound.is_none() {
+            self.bind().await;
         }
         let Some(bound) = &self.bound else {
             return Ok(tool_error(UNBOUND));
@@ -374,34 +365,20 @@ impl Bridge {
         })
     }
 
-    /// Binds to the project of `dirs`; a change of project or worktree is logged.
-    pub(super) async fn bind(&mut self, dirs: &[PathBuf], source: BindingSource) {
-        self.dirs = dirs.to_vec();
-        let next = resolve(&self.location, dirs).await;
-        let before = self
-            .bound
-            .as_ref()
-            .map(|b| (b.project.clone(), b.worktree.clone(), self.binding_source));
-        let after = next
-            .as_ref()
-            .map(|b| (b.project.clone(), b.worktree.clone(), source));
-        self.bound = next;
-        self.binding_source = source;
-        if before != after {
-            self.session = None;
-            match &self.bound {
-                Some(_) => {
-                    diagnose("serving the project of this session's folder");
-                    // Before `initialize` the client is unknown: "started" is
-                    // recorded once it has named itself, or at the first
-                    // tool call of a client that never initializes.
-                    self.started = false;
-                    if self.initialized {
-                        self.record_started().await;
-                    }
-                }
-                None => diagnose("this folder is not a registered project; serving nothing"),
+    pub(super) async fn bind(&mut self) {
+        if self.bound.is_some() {
+            return;
+        }
+        if let Some(dir) = &self.launch {
+            self.bound = resolve(&self.location, dir).await;
+        }
+        if self.bound.is_some() {
+            diagnose("serving the project of the launch directory");
+            if self.ready || self.initialized {
+                self.record_started().await;
             }
+        } else {
+            diagnose("launch directory has no unique registered project");
         }
     }
 
@@ -448,29 +425,16 @@ impl Bridge {
         if !message.is_object() || message.get("jsonrpc") != Some(&json!("2.0")) {
             return Some(error(id, -32600, "Invalid JSON-RPC request"));
         }
-        // The client's answer to our roots/list: its workspace folders.
-        if id == json!(ROOTS_REQUEST) && message.get("method").is_none() {
-            if let Some(result) = message.get("result") {
-                let dirs = root_dirs(result);
-                if !dirs.is_empty() {
-                    self.bind(&dirs, BindingSource::Roots).await;
-                }
-            }
+        // This server sends no requests. Unsolicited replies cannot change scope.
+        if message.get("method").is_none()
+            && (message.get("result").is_some() || message.get("error").is_some())
+        {
             return None;
         }
         if message.get("id").is_none() {
             let method = message.get("method").and_then(Value::as_str);
             if method == Some("notifications/initialized") {
                 self.ready = self.initialized;
-            }
-            // Ask for the workspace folders once ready, and again when they change.
-            if self.roots
-                && matches!(
-                    method,
-                    Some("notifications/initialized" | "notifications/roots/list_changed")
-                )
-            {
-                return Some(json!({"jsonrpc":"2.0","id":ROOTS_REQUEST,"method":"roots/list"}));
             }
             return None;
         }
@@ -502,9 +466,6 @@ impl Bridge {
                     client_label(&params).as_deref(),
                 );
                 self.record_started().await;
-                self.roots = params
-                    .pointer("/capabilities/roots")
-                    .is_some_and(Value::is_object);
                 json!({"protocolVersion":LEGACY,"serverInfo":info(),"capabilities":{"tools":{},"prompts":{}},"instructions":INSTRUCTIONS})
             }
             Some("ping") => json!({}),

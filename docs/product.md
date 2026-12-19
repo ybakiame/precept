@@ -122,9 +122,8 @@ Two channels carry rules to an agent; use both where the harness allows it.
 | Harnesses | Claude Code, Codex, Kimi Code, Antigravity, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI and CodeBuddy, set up by Precept; others with Claude Code's hook format connect themselves through the `precept-connect` skill | Any MCP client | Claude Code, Codex, Kimi Code, Antigravity, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI and CodeBuddy |
 
 The MCP channel binds only when the harness delivers the session folder through
-its launch directory or server configuration; MCP roots are a legacy supplement
-(deprecated in MCP 2026-07-28, SEP-2577). Qoder and Qoder CN do not offer
-roots, so Precept gives each registered project its own local
+its launch directory or server configuration. A process stays with that
+directory for its lifetime. For Qoder and Qoder CN each registered project has a local
 `.qoder/settings.local.json` MCP entry with `cwd` set to that project's root; the
 two editions share this project-local MCP switch while their hooks stay in their
 separate user configuration files.

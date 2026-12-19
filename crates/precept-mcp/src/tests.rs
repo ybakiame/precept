@@ -1,6 +1,6 @@
 use crate::{
     Args,
-    binding::{MAX_CLIENT_LABEL, client_label, format_client_label, root_dirs, root_dirs_in},
+    binding::{MAX_CLIENT_LABEL, client_label, format_client_label},
     bridge::Bridge,
     protocol::{INSTRUCTIONS, info, memory_reply, suggestion_reply, tools, tools_for},
 };
@@ -137,56 +137,6 @@ fn correction_tools_forward_project_bound_requests() {
         assert!(bridge.build_request(&json!(tool), &outside).is_err());
     }
 }
-#[test]
-fn a_windows_client_names_this_wsl_distributions_folders() {
-    let roots = json!({"roots":[
-        {"uri":"file://wsl.localhost/archlinux/home/u/my%20repo"},
-        {"uri":"file://wsl%24/ArchLinux/home/u/other"},
-        {"uri":"file://wsl.localhost/ubuntu/home/u/elsewhere"},
-        {"uri":"file://server/share/repo"},
-        {"uri":"file://localhost/home/u/local"}
-    ]});
-    assert_eq!(
-        root_dirs_in(&roots, Some("archlinux")),
-        vec![
-            std::path::PathBuf::from("/home/u/my repo"),
-            std::path::PathBuf::from("/home/u/other"),
-            std::path::PathBuf::from("/home/u/local"),
-        ]
-    );
-    // Outside WSL a share is another machine's folder.
-    assert_eq!(
-        root_dirs_in(&roots, None),
-        vec![std::path::PathBuf::from("/home/u/local")]
-    );
-}
-
-#[test]
-fn roots_name_local_folders_only() {
-    let dirs = root_dirs(&json!({"roots":[
-        {"uri":"file:///home/u/my%20repo","name":"repo"},
-        {"uri":"https://example.invalid/x"}
-    ]}));
-    assert_eq!(dirs, vec![std::path::PathBuf::from("/home/u/my repo")]);
-    assert!(root_dirs(&json!({})).is_empty());
-    // A Windows drive URI keeps its drive letter, not a leading slash.
-    let dirs = root_dirs(&json!({"roots":[
-        {"uri":"file:///C:/Users/u/repo"},
-        {"uri":"file:///c%3A/Users/u/other"}
-    ]}));
-    if cfg!(windows) {
-        assert_eq!(
-            dirs,
-            vec![
-                std::path::PathBuf::from("C:/Users/u/repo"),
-                std::path::PathBuf::from("c:/Users/u/other")
-            ]
-        );
-    } else {
-        assert_eq!(dirs.len(), 2);
-    }
-}
-
 #[test]
 fn suggestion_replies_say_it_is_not_active_and_whether_to_retry() {
     let ok = suggestion_reply(Ok(json!({"status":"suggested","id":"7"})));
