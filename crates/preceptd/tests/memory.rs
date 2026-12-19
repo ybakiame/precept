@@ -191,7 +191,7 @@ fn session_start_suggests_titles_matching_current_work() {
         json!({"kind":"lesson","title":"Preferred approach","body":"Use the fixtures.","resolves":resolved}),
     );
 
-    // Age two records equally. Only the record with a recall keeps its longer window.
+    // A search alone cannot extend the confirmation window.
     let path = f.temp.path().join("daemon-state/memory-alpha.json");
     let mut state: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     for entry in state["entries"].as_array_mut().unwrap() {
@@ -206,13 +206,9 @@ fn session_start_suggests_titles_matching_current_work() {
         json!({"goal":"Review Compiler, cache!", "items":[{"text":"Check compiling."}]}),
     );
     let notes = starts["relevant_notes"].as_array().unwrap();
-    assert_eq!(notes.len(), 3);
-    assert_eq!(
-        notes[0],
-        json!({"id":used,"kind":"lesson","title":"Compiler cache replay"})
-    );
-    assert_eq!(notes[1]["id"], ascii);
-    assert_eq!(notes[2]["id"], body);
+    assert_eq!(notes.len(), 2);
+    assert_eq!(notes[0]["id"], ascii);
+    assert_eq!(notes[1]["id"], body);
     assert!(call("memory.get", json!({"id":unrelated}))["entry"]["recalls"] == 0);
     let starts = call("session.start", json!({"goal":"检查构建缓存行为"}));
     assert_eq!(
@@ -686,6 +682,16 @@ fn stats_distinguish_explicit_body_reads_from_search_matches_and_indexes() {
         "upkeep_entries":upkeep["entries"].as_array().unwrap().len(),"unclassified_calls":0})
     );
     assert_eq!(s["memory_reuse"]["recalled"], 2);
+    let retained = &s["memory_reuse"]["retained"];
+    assert_eq!(retained["fetch"], 2);
+    assert_eq!(retained["index"], 2);
+    assert_eq!(retained["body"], 1);
+    assert_eq!(retained["with_task"], 0);
+    assert_eq!(
+        stats("alpha", u64::MAX)["memory_reuse"]["retained"]["total"],
+        0
+    );
+    assert_eq!(stats("beta", 0)["memory_reuse"]["retained"]["total"], 0);
     assert!(!s.to_string().contains(id.as_str().unwrap()));
     assert_eq!(stats("alpha", u64::MAX)["memory_reads"]["by_id"], 0);
     assert_eq!(stats("beta", 0)["memory_reads"]["search_bodies"], 0);
@@ -696,6 +702,7 @@ fn stats_distinguish_explicit_body_reads_from_search_matches_and_indexes() {
         .control("activity.stats", json!({"project":"alpha"}))
         .unwrap();
     assert_eq!(replay["memory_reads"], s["memory_reads"]);
+    assert_eq!(&replay["memory_reuse"]["retained"], retained);
     let activity = f
         .daemon
         .control("activity.list", json!({"project":"alpha"}))
@@ -709,4 +716,141 @@ fn stats_distinguish_explicit_body_reads_from_search_matches_and_indexes() {
     ] {
         assert!(!activity.to_string().contains(private));
     }
+}
+
+#[test]
+fn memory_reports_bind_to_the_returned_revision_and_project_session() {
+    let f = Fixture::created();
+    let b = f.daemon.binding();
+    for project in ["alpha", "beta"] {
+        f.register(&b, project);
+        f.daemon
+            .control("project.propose", json!({"name":project,"enabled":true}))
+            .unwrap();
+    }
+    let agent = f.daemon.credential("agent-alpha.cap");
+    let call = |method, params| f.daemon.call(&agent, method, params);
+    let current = || {
+        f.daemon
+            .control("memories.list", json!({"project":"alpha"}))
+            .unwrap()["entries"][0]
+            .clone()
+    };
+    let session = call("session.start", json!({"goal":"Inspect fixture"})).unwrap();
+    let sid = &session["id"];
+    let note = call(
+        "memory.remember",
+        json!({"kind":"lesson","title":"Fixture","body":"Check output","session":sid}),
+    )
+    .unwrap();
+    let id = &note["entry"]["id"];
+    assert_eq!(note["entry"]["revision"], 1);
+    assert!(note["entry"]["confirmed_on"].is_null());
+    assert!(note["entry"].get("events").is_none());
+    assert!(session["task_id"].is_string());
+    assert_eq!(
+        current()["events"][0]["origin"]["task_id"],
+        session["task_id"]
+    );
+    for index in [true, false] {
+        let hit = call("memory.recall", json!({"index":index,"session":sid})).unwrap();
+        assert_eq!(hit["entries"][0]["revision"], 1);
+        assert!(hit["entries"][0].get("events").is_none());
+    }
+    call("memory.get", json!({"id":id,"session":sid})).unwrap();
+    let used = call(
+        "memory.reaffirm",
+        json!({"id":id,"revision":1,"use_only":true,"session":sid}),
+    )
+    .unwrap();
+    assert_eq!(used["entry"]["confirmations"], 0);
+    assert_eq!(used["entry"]["weight"], note["entry"]["weight"]);
+    assert_eq!(used["entry"]["confirmed_ms"], note["entry"]["confirmed_ms"]);
+    let events = current()["events"].as_array().unwrap().clone();
+    assert_eq!(
+        events
+            .iter()
+            .map(|v| v["action"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["used", "fetch", "body", "index", "written"]
+    );
+    for event in events {
+        assert_eq!(
+            event["origin"],
+            json!({"session":sid,"task_id":session["task_id"]})
+        );
+    }
+    for args in [
+        json!({"id":id,"use_only":true}),
+        json!({"id":id,"revision":null}),
+        json!({"id":id,"checkout":{"branch":"override"}}),
+        json!({"id":id,"revision":1,"use_only":true,"basis":"test"}),
+        json!({"id":id,"revision":1,"scope":{"check":"build"}}),
+        json!({"id":id,"revision":1,"basis":"test","scope":{"check":"test","platform":"a/b"}}),
+        json!({"id":id,"revision":1,"basis":"test","scope":{"check":"test","head":"abc"}}),
+    ] {
+        assert_eq!(call("memory.reaffirm", args), Err(Error::InvalidRequest));
+    }
+    let second = call(
+        "session.start",
+        json!({"goal":"Verify fixture","task_id":session["task_id"]}),
+    )
+    .unwrap();
+    assert_ne!(second["id"], *sid);
+    let verify = json!({"id":id,"revision":1,"basis":"checked generated output","scope":{"check":"build","toolchain":"fixture 2.0","dependency":"@fixture/widget@1.0","platform":"test","mode":"debug"},"session":second["id"]});
+    call("memory.reaffirm", verify.clone()).unwrap();
+    assert_eq!(current()["scope"], verify["scope"]);
+    assert_eq!(
+        current()["events"][0]["origin"]["task_id"],
+        session["task_id"]
+    );
+    assert_eq!(current()["events"][0]["origin"]["session"], second["id"]);
+    let edit = call(
+        "memory.remember",
+        json!({"kind":"lesson","title":"Fixture","body":"Check runtime","session":second["id"]}),
+    )
+    .unwrap();
+    assert_eq!(edit["entry"]["revision"], 2);
+    assert!(edit["entry"]["basis"].is_null() && edit["entry"]["scope"].is_null());
+    assert_eq!(edit["entry"]["history"][0]["revision"], 1);
+    assert!(edit["entry"]["history"][0].get("confirmation").is_none());
+    assert_eq!(
+        current()["history"][0]["confirmation"]["scope"],
+        verify["scope"]
+    );
+    assert_eq!(call("memory.reaffirm", verify), Err(Error::Conflict));
+    let foreign = f
+        .daemon
+        .call(
+            &f.daemon.credential("agent-beta.cap"),
+            "session.start",
+            json!({"goal":"Other project"}),
+        )
+        .unwrap();
+    for _ in 0..10 {
+        call("memory.get", json!({"id":id,"session":foreign["id"]})).unwrap();
+    }
+    let saved = current();
+    assert_eq!(saved["events"][0]["origin"], json!({}));
+    assert!(saved["events"].as_array().unwrap().len() <= 8);
+    assert!(
+        saved["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["action"] == "used" && e["revision"] == 1)
+    );
+    let disputed = call(
+        "memory.dispute",
+        json!({"id":id,"reason":"Requires a new check"}),
+    )
+    .unwrap();
+    assert!(disputed["entry"].get("events").is_none());
+    assert_eq!(
+        call(
+            "memory.reaffirm",
+            json!({"id":id,"revision":2,"use_only":true})
+        ),
+        Err(Error::MemoryDisputed)
+    );
 }

@@ -31,6 +31,12 @@ pub fn head(repository: &Repository) -> Option<String> {
     head_and_branch(repository, ".git/HEAD", None).0
 }
 
+/// Return the branch only when the pinned repository still has the sampled commit.
+pub fn branch_at(repository: &Repository, expected: &str) -> Option<String> {
+    let (head, branch) = head_and_branch(repository, ".git/HEAD", None);
+    branch.filter(|name| !name.is_empty() && head.as_deref() == Some(expected))
+}
+
 fn worktree_head_and_branch(main: &Repository, entry: &str) -> (Option<String>, Option<String>) {
     let head_rel = format!(".git/worktrees/{entry}/HEAD");
     let wt_prefix = format!(".git/worktrees/{entry}");

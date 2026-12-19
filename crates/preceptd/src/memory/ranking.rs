@@ -22,11 +22,7 @@ impl Entry {
     }
 
     fn fade_after_days(&self) -> u64 {
-        if self.pinned
-            || self.edited_by_operator
-            || self.ever_reaffirmed
-            || self.confirmations > 0
-            || self.recalls > 0
+        if self.pinned || self.edited_by_operator || self.ever_reaffirmed || self.confirmations > 0
         {
             FADE_AFTER_DAYS
         } else {
@@ -34,7 +30,7 @@ impl Entry {
         }
     }
 
-    /// The entry's weight at `now`: its kind, pin, confirmations, recalls and
+    /// The entry's weight at `now`: its kind, pin, confirmations and
     /// an operator's edit, less fading after [`FADE_AFTER_DAYS`].
     pub fn weight(&self, now: u64) -> f64 {
         let base = self.kind.base();
@@ -42,7 +38,6 @@ impl Entry {
         let fade = (idle_days.saturating_sub(self.fade_after_days()) as f64 * 0.5).min(base);
         base + if self.pinned { 1000.0 } else { 0.0 }
             + 4.0 * f64::from(self.confirmations.min(10))
-            + f64::from(self.recalls.min(20))
             + if self.edited_by_operator { 10.0 } else { 0.0 }
             - fade
     }
@@ -61,6 +56,10 @@ impl Entry {
     /// The entry with its weight and flags, as reads return it.
     pub fn view(&self, now: u64) -> serde_json::Value {
         let mut v = serde_json::to_value(self).unwrap_or_default();
+        v["revision"] = self.revision.into();
+        if self.confirmations == 0 {
+            v["confirmed_on"] = serde_json::Value::Null;
+        }
         v["weight"] = serde_json::json!((self.weight(now) * 10.0).round() / 10.0);
         v["unstable"] = serde_json::json!(self.unstable(now));
         v["fading"] = serde_json::json!(self.fading(now));

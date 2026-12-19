@@ -427,21 +427,28 @@ async fn peer(mut stream: Stream, service: Service, permit: Arc<OwnedSemaphorePe
                     _ => activity::outcome(&result),
                 };
                 let duration_ms = began.elapsed().as_millis() as u64;
-                let task_id = response
-                    .result
-                    .as_ref()
-                    .and_then(|v| v.get("task_id"))
-                    .and_then(Value::as_str)
-                    .and_then(activity::task_id)
-                    .or(request_task_id.clone())
-                    .or_else(|| {
-                        let id = request_session_id.as_deref()?;
-                        service
-                            .sessions
-                            .get(service.profiles.state_dir(), project, id)
-                            .ok()
-                            .map(|session| session.task_id)
-                    });
+                let task_id = if kind == activity::Kind::Memory {
+                    diagnostics
+                        .memory_origin
+                        .as_ref()
+                        .and_then(|o| o.task_id.clone())
+                } else {
+                    response
+                        .result
+                        .as_ref()
+                        .and_then(|v| v.get("task_id"))
+                        .and_then(Value::as_str)
+                        .and_then(activity::task_id)
+                        .or(request_task_id.clone())
+                        .or_else(|| {
+                            let id = request_session_id.as_deref()?;
+                            service
+                                .sessions
+                                .get(service.profiles.state_dir(), project, id)
+                                .ok()
+                                .map(|session| session.task_id)
+                        })
+                };
                 let (rules_full, rules_omitted) = response
                     .result
                     .as_ref()
@@ -450,6 +457,10 @@ async fn peer(mut stream: Stream, service: Service, permit: Arc<OwnedSemaphorePe
                 // A connection can switch sessions. Only a successful response
                 // establishes the target, never an unvalidated request id.
                 let session = match (&result, kind) {
+                    (_, activity::Kind::Memory) => diagnostics
+                        .memory_origin
+                        .as_ref()
+                        .and_then(|o| o.session.clone()),
                     (Ok(v), activity::Kind::Session) => v["id"].as_str().map(str::to_owned),
                     _ => session.clone(),
                 };

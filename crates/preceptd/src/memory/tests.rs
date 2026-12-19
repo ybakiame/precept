@@ -101,6 +101,10 @@ fn weight_follows_kind_pin_confirmations_and_fades() {
         pinned: false,
         confirmations: 0,
         ever_reaffirmed: false,
+        revision: 1,
+        events: vec![],
+        scope: None,
+        checked_in: None,
         recalls: 0,
         created_ms: 0,
         updated_ms: 0,
@@ -128,17 +132,13 @@ fn weight_follows_kind_pin_confirmations_and_fades() {
     let mut old = entry(Kind::Lesson, 100);
     old.recalls = 1;
     assert!(old.fading(now));
-    assert_eq!(old.weight(now), 41.0 - 20.0);
+    assert_eq!(old.weight(now), 40.0 - 35.0);
     let fresh_until = entry(Kind::Lesson, 30);
     assert!(!fresh_until.fading(now));
     let unused = entry(Kind::Lesson, 31);
     assert!(unused.fading(now));
     assert_eq!(unused.weight(now), 39.5);
     for used in [
-        Entry {
-            recalls: 1,
-            ..unused.clone()
-        },
         Entry {
             confirmations: 1,
             ..unused.clone()
@@ -182,7 +182,7 @@ fn replacement_and_dispute_stay_in_history_without_serving() {
                 title,
                 "A synthetic observation.",
                 Some("test agent".into()),
-                None,
+                &Origin::default(),
                 &stamp(),
                 None,
                 replaces,
@@ -206,8 +206,16 @@ fn replacement_and_dispute_stay_in_history_without_serving() {
     assert_eq!(archived.history[0].by.as_deref(), Some("test agent"));
     assert_eq!(archived.body, old.body);
 
-    let dispute =
-        |reason: &str| memory.dispute(&state, "alpha", &new.id, reason, Some("reviewer".into()));
+    let dispute = |reason: &str| {
+        memory.dispute(
+            &state,
+            "alpha",
+            &new.id,
+            reason,
+            Some("reviewer".into()),
+            &Origin::default(),
+        )
+    };
     assert_eq!(dispute(&"x".repeat(241)), Err(Error::InvalidRequest));
     assert_eq!(dispute("bad\u{7}"), Err(Error::InvalidRequest));
     assert_eq!(
@@ -363,7 +371,7 @@ fn recall_ranks_counts_and_the_context_keeps_environment_first() {
 }
 
 #[test]
-fn get_reads_one_note_and_reaffirm_keeps_a_basis_until_correction() {
+fn get_reads_one_note_and_only_the_latest_confirmation_supplies_a_basis() {
     let (_t, s) = state();
     let m = Memory::new();
     let (e, _) = m
@@ -391,7 +399,7 @@ fn get_reads_one_note_and_reaffirm_keeps_a_basis_until_correction() {
     assert_eq!(affirmed.basis.as_deref(), Some("ran it on this machine"));
     let again = m.reaffirm(&s, "alpha", &e.id, None, &stamp()).unwrap();
     assert_eq!(again.confirmations, 2);
-    assert_eq!(again.basis.as_deref(), Some("ran it on this machine"));
+    assert!(again.basis.is_none());
     assert_eq!(
         m.reaffirm(&s, "alpha", &e.id, Some("bad\u{7}"), &stamp())
             .unwrap_err(),
@@ -424,6 +432,10 @@ fn reads_carry_a_verify_notice_after_a_week_without_confirmation() {
         pinned: false,
         confirmations: 0,
         ever_reaffirmed: false,
+        revision: 1,
+        events: vec![],
+        scope: None,
+        checked_in: None,
         recalls: 0,
         created_ms: 0,
         updated_ms: 0,
@@ -575,7 +587,7 @@ fn a_note_records_the_release_and_commit_it_was_written_and_confirmed_on() {
         .unwrap();
     assert_eq!(
         (e.written_on.as_ref(), e.confirmed_on.as_ref()),
-        (Some(&first), Some(&first))
+        (Some(&first), None)
     );
     // A reaffirmation on a later commit moves only the confirmation.
     let later = at("0.4.11", Some("89abcdef0123456789abcdef0123456789abcdef"));
@@ -623,7 +635,7 @@ fn a_lesson_resolves_an_attempt_which_leaves_the_brief_until_the_lesson_goes() {
             title,
             "body",
             None,
-            None,
+            &Origin::default(),
             &stamp(),
             resolves,
             None,
@@ -779,6 +791,10 @@ fn upkeep_orders_six_categories() {
         pinned: false,
         confirmations: 0,
         ever_reaffirmed: false,
+        revision: 1,
+        events: vec![],
+        scope: None,
+        checked_in: None,
         recalls: 0,
         created_ms: now - 2 * DAY_MS,
         updated_ms: now - 2 * DAY_MS,
@@ -896,14 +912,34 @@ fn recall_filters_by_original_or_current_author_and_since_ms() {
     )
     .unwrap();
     let only_claude = m
-        .recall_filtered(&s, "alpha", None, None, Some(Some("claude")), None, 10)
+        .recall_filtered(
+            &s,
+            "alpha",
+            None,
+            None,
+            Some(Some("claude")),
+            None,
+            10,
+            false,
+            &Origin::default(),
+        )
         .unwrap();
     assert_eq!(only_claude.len(), 1);
     assert_eq!(only_claude[0].id, n1.id);
     assert_eq!(
-        m.recall_filtered(&s, "alpha", None, None, Some(Some("codex")), None, 10)
-            .unwrap()
-            .len(),
+        m.recall_filtered(
+            &s,
+            "alpha",
+            None,
+            None,
+            Some(Some("codex")),
+            None,
+            10,
+            false,
+            &Origin::default()
+        )
+        .unwrap()
+        .len(),
         2
     );
     let future = m
@@ -915,6 +951,8 @@ fn recall_filters_by_original_or_current_author_and_since_ms() {
             None,
             Some(n2.updated_ms.saturating_add(60_000)),
             10,
+            false,
+            &Origin::default(),
         )
         .unwrap();
     assert!(future.is_empty());
@@ -939,7 +977,12 @@ fn reuse_counts_current_notes_by_creation_without_recording_reads() {
     m.get(&s, "alpha", &e.id).unwrap();
     let stats = || m.reuse_stats(&s, "alpha", e.created_ms).unwrap();
     assert_eq!(
-        stats(),
+        {
+            let mut result = stats();
+            assert_eq!(result["retained"]["written"], 1);
+            result.as_object_mut().unwrap().remove("retained");
+            result
+        },
         serde_json::json!({"notes":1,"lessons":1,"recalled":0,"reaffirmed":0,"neither":1})
     );
     assert_eq!(
@@ -953,6 +996,76 @@ fn reuse_counts_current_notes_by_creation_without_recording_reads() {
     m.reaffirm(&s, "alpha", &e.id, None, &stamp()).unwrap();
     assert_eq!(stats()["reaffirmed"], 1);
     assert_eq!(m.get(&s, "alpha", &e.id).unwrap().recalls, 1);
-    m.dispute(&s, "alpha", &e.id, "Needs review", None).unwrap();
+    m.dispute(&s, "alpha", &e.id, "Needs review", None, &Origin::default())
+        .unwrap();
     assert_eq!(stats()["notes"], 0);
+}
+
+#[test]
+fn legacy_creation_is_not_a_confirmation_and_traces_yield_to_note_capacity() {
+    let (_temp, state) = state();
+    let memory = Memory::new();
+    let origin = Origin {
+        session: Some("a".repeat(16)),
+        task_id: Some("b".repeat(8)),
+    };
+    let file = "memory-alpha.json";
+    let notes: Vec<_> = (0..MAX_ENTRIES)
+        .map(|i| {
+            serde_json::json!({
+                "id":format!("{i:016x}"),"kind":"lesson","title":format!("Fixture {i}"),
+                "body":"x".repeat(MAX_BODY),"created_ms":1,"updated_ms":1,"confirmed_ms":1,
+                "confirmed_on":stamp(),"written_on":stamp()
+            })
+        })
+        .collect();
+    let old = serde_json::json!({"format":1,"entries":notes});
+    state
+        .write_bounded(file, &serde_json::to_vec(&old).unwrap(), 768 * 1024)
+        .unwrap();
+    let mut doc: serde_json::Value =
+        serde_json::from_str(&state.read_bounded(file, 768 * 1024).unwrap().unwrap()).unwrap();
+    let first = memory.list(&state, "alpha").unwrap().remove(0);
+    assert_eq!(first.revision, 1);
+    assert!(first.events.is_empty());
+    assert!(first.view(now_ms())["confirmed_on"].is_null());
+    for note in doc["entries"].as_array_mut().unwrap() {
+        let mut e: Entry = serde_json::from_value(note.clone()).unwrap();
+        for i in 0..6 {
+            e.record(super::evidence::Action::Index, &origin, i);
+        }
+        *note = serde_json::to_value(&e).unwrap();
+    }
+    let size = serde_json::to_vec(&doc).unwrap().len();
+    assert!(size > 768 * 1024);
+    // Approach the limit with some free space, then force compaction on a search.
+    let mut bytes = size;
+    for e in doc["entries"].as_array_mut().unwrap() {
+        if bytes <= 768 * 1024 {
+            break;
+        }
+        let before = serde_json::to_vec(e).unwrap().len();
+        e.as_object_mut().unwrap().remove("events");
+        bytes -= before - serde_json::to_vec(e).unwrap().len();
+    }
+    state
+        .write_bounded(file, &serde_json::to_vec(&doc).unwrap(), 768 * 1024)
+        .unwrap();
+    let started = std::time::Instant::now();
+    let hits = memory
+        .recall_filtered(&state, "alpha", None, None, None, None, 20, true, &origin)
+        .unwrap();
+    let elapsed = started.elapsed();
+    assert_eq!(hits.len(), 20);
+    let after = memory.list(&state, "alpha").unwrap();
+    assert_eq!(after.len(), MAX_ENTRIES);
+    assert!(
+        after
+            .iter()
+            .all(|e| e.events.len() <= 2 && e.body.len() == MAX_BODY)
+    );
+    let retained = state.read_bounded(file, 768 * 1024).unwrap().unwrap().len();
+    eprintln!(
+        "Synthetic capacity replay: {bytes} bytes before, {retained} after, {elapsed:?} search"
+    );
 }

@@ -69,8 +69,9 @@ it never supersedes a contract, preference, or enabled built-in rule.
 Agents replace or dispute a wrong memory note as soon as the developer
 corrects the underlying belief. Replaced and disputed notes leave routine
 delivery immediately and remain available to the operator, who can restore
-or delete a disputed note. Notes with no recalls or reaffirmations start
-fading earlier. A new or resumed work session suggests up to three notes
+or delete a disputed note. Unpinned notes without reaffirmation or operator edits start
+fading earlier. Search and body delivery alone never increase confidence or
+extend the confirmation window. Reported adoption and verification stay distinct. A new or resumed work session suggests up to three notes
 related to its goal and items for the agent to recall before relying on them.
 
 Repository-owned contract files and reviewed engineering configuration remain the

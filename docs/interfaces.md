@@ -1062,7 +1062,7 @@ search arguments for more notes.
 Project memory: `remember {kind, title, body, resolves?, replaces?}`, `recall
 {query?, kind?, limit?, index?, mine?, since_ms?, upkeep?}` (or `recall {id}`
 alone, which fetches one note's full text through agent `memory.get {id}`
-without counting a recall), `reaffirm {id, basis?}`, `dispute {id, reason}` and
+without counting a recall), `reaffirm {id, revision?, use_only?, basis?, scope?}`, `dispute {id, reason}` and
 `forget {id}` call agent `memory.remember` / `memory.recall` / `memory.get` /
 `memory.reaffirm` / `memory.dispute` / `memory.forget`. Kinds: `environment`
 (facts about this machine), `caution`, `lesson`, `attempt`. Memory is agents'
@@ -1095,10 +1095,10 @@ records it as `resolved_by`, leaves the context's memory (its lesson carries
 what was learned) and stays findable by `recall`; when the lesson is forgotten
 or deleted, the attempt is open again.
 Weight: environment 100, caution 60, lesson 40, attempt 20; pinned +1000; +4
-per confirmation (at most 10); +1 per recall (at most 20); +10 while the last
+per confirmation (at most 10); +10 while the last
 correction is the operator's. Weight fades by 0.5 per day of inactivity past
 the confirmation window, up to the base weight. The window is 30 days for a
-note with no recall or reaffirmation. Recalled, reaffirmed, pinned and
+note without reaffirmation. Reaffirmed, pinned and
 operator-edited notes use 60 days. Three changes in seven days mark a note `unstable` (shown, never
 weighted). `recall` splits the query into terms (its words, lowercase; a run of
 more than two CJK characters also gives its overlapping pairs; at most 32),
@@ -1121,11 +1121,59 @@ most 64 notes, retained for 14 days and purged on the next memory access),
 hidden from agents in briefings, searches and `memory.get`. Agents cannot
 forget pinned or operator-edited notes. Operator deletes
 (`memories.delete`, `memories.delete_batch`, `memories.clear`) remain immediate.
-Every read carries `unverified_days` (days since the
-last confirmation); from 7 days it also carries a `notice` telling the agent
+Full reads include `unverified_days`, measured from the latest confirmation
+or the current text's creation if none exists. At seven days a `notice` asks the agent
 to verify the note against the current code before relying on it. `reaffirm`
 may state a `basis` (at most 300 characters: what verified the note), kept on
-the note until a correction. A caution, lesson or attempt confirmed three times is filed once
+the note for this confirmation only. A new confirmation without a basis
+clears the prior basis. Creation and correction are not confirmations.
+
+Full reads include a positive integer `revision` for the note text. MCP recall
+by ID also shows the last reported evidence when available. Passing the
+revision back on reaffirmation detects changes to the title or body and
+returns `Conflict` for stale reports. For adoption without a
+verification claim use `use_only: true` with the revision and no basis or scope.
+This neither promotes nor confirms. A verification may include `scope` with
+a revision, basis, required `check` (source, build, test or runtime) and optional
+`toolchain`, `dependency`, `platform` and `mode` labels (1–64 ASCII letters,
+digits, spaces or `._@+-`). Scoped package names such as `@org/name@1.0` may
+contain one separator. Omit paths. All are agent reports.
+When text changes, operator history preserves the previous revision’s last
+confirmation and any associated scope and basis. Restoring a body starts
+a fresh revision without carrying confirmation forward.
+The daemon samples the commit, branch, linked checkout flag and bounded
+worktree fingerprint at explicit reaffirmation. The optional `checked_in`
+also indicates whether the caller supplied a revision. A missing field
+means unknown. The report does not establish applicability to another tree.
+Unversioned reaffirmations describe the current note without evidence of
+which revision the caller read. The daemon makes no inference of adoption.
+
+For example, after reading revision 2, an agent that used the advice can
+call `reaffirm` with `{"id":"0123456789abcdef","revision":2,"use_only":true}`.
+If it actually tested the advice, it can report the supporting evidence.
+
+```json
+{
+  "id": "0123456789abcdef",
+  "revision": 2,
+  "basis": "The fixture rendered on the test device.",
+  "scope": {
+    "check": "runtime",
+    "platform": "Android",
+    "dependency": "@example/widget@1.0",
+    "mode": "debug"
+  }
+}
+```
+
+Operator listings include up to eight recent events per note, newest first,
+with revision, time, kind and available project session and Task references.
+Search index and body results, direct body fetches, writes, disputes,
+reported adoption and reaffirmation are distinct. Passive context, correction
+hooks and upkeep do not count. Events represent daemon results before transport,
+with no guarantee of model consumption. Reads cannot displace reports.
+
+A caution, lesson or attempt confirmed three times is filed once
 as a suggested project rule through the agent-suggestion path (key from its
 title, its text as the value, tags `<kind>` and `memory`; only where agents may
 suggest; never confirmed); the note records it as `proposed`.
@@ -1133,8 +1181,8 @@ Agent and operator `context.get` add `memory`: counts by kind, every
 environment note (at most 8) and the five heaviest others that are not fading,
 at most 2.5 KiB of text, resolved attempts left out; the session-start briefing renders it as **Project
 memory** in its own budget of at most 3 KiB after the rules. Operator `memories.list {project}` returns every note with its weight and flags;
-`memories.edit {project, id, title?, body?, pinned?}` (a body change is the
-operator's correction; a taken title is `Conflict`), `memories.restore
+`memories.edit {project, id, title?, body?, pinned?}` (a title or body change is
+an operator correction; a taken title is `Conflict`), `memories.restore
 {project, id, index?}`, `memories.delete {project, id}`, `memories.delete_batch
 {project, ids}` and `memories.clear
 {project}` change it; `memories.forgotten.list {project}` lists non-expired
@@ -1406,6 +1454,11 @@ Two additional operator-only aggregates use an inclusive creation cutoff
   Recall and reaffirmation can overlap. These lifetime signals include earlier
   revisions and do not prove a note influenced work. Reading a note by ID does
   not increment search counts. Unreadable memory yields null.
+  The separate `retained` breakdown counts events dated in the window across
+  all remaining notes including disputes and earlier revisions, excluding
+  forgotten notes. It includes Task and Session link coverage. Four reads
+  and four other events per note survive at most, fewer under file pressure.
+  These totals are lower bounds, with no backfill for older notes.
 
 Each new persisted activity event includes the recording daemon's `build`.
 `by_build` uses the same aggregates as `by_method`, grouped by channel,

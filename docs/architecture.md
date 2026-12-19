@@ -259,7 +259,15 @@ Private resolution explanations are not exposed wholesale to agents.
 Memory recall diagnostics add an optional result mode and count to new
 events. Older events retain their original hashes. An older daemon with a
 strict diagnostics reader can reject an activity file containing newer
-fields on downgrade. Memory ranking and the Profile schema are unchanged.
+fields on downgrade. The Profile schema is unchanged.
+
+Memory revisions and bounded usage events live with the note under the same
+daemon lock and atomic file replacement. Older notes start at revision 1 for
+the retained text, with unknown earlier revision numbers. Strict older readers
+can reject memory files after new fields are written. Delivery changes neither
+weight nor the confirmation window. Only explicit reaffirmation samples the
+bounded Git checkout fingerprint for memory. The stamp describes the checkout
+at report time. It cannot prove that the reported check ran.
 
 Evidence uses a format 2 header. On the first append to a valid format 1
 file the daemon atomically writes the new header and retained chain together.

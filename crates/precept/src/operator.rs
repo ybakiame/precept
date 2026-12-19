@@ -442,6 +442,10 @@ fn render_stats(value: &Value) -> String {
             stat_number(reuse, "/notes"), stat_number(reuse, "/lessons"), stat_number(reuse, "/recalled"),
             stat_number(reuse, "/reaffirmed"), stat_number(reuse, "/neither")
         ));
+        if let Some(events) = reuse.get("retained").filter(|v| v.is_object()) {
+            out.push_str(&format!("Retained memory events in window: {} total, {} linked to tasks, {} linked to sessions, {} reported uses, {} reaffirmations\n",
+                stat_number(events,"/total"),stat_number(events,"/with_task"),stat_number(events,"/with_session"),stat_number(events,"/used"),stat_number(events,"/reaffirmed")));
+        }
     } else {
         out.push_str("Memory reuse unavailable\n");
     }

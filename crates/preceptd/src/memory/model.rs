@@ -18,9 +18,9 @@ pub const BRIEF_RELEVANT: usize = 5;
 pub const BRIEF_BYTES: usize = 2560;
 
 pub(super) const DAY_MS: u64 = 86_400_000;
-/// Confirmation window for used, pinned and operator-edited notes.
+/// Confirmation window for reaffirmed, pinned and operator-edited notes.
 pub const FADE_AFTER_DAYS: u64 = 60;
-/// Confirmation window for notes that have never been recalled or reaffirmed.
+/// Confirmation window for notes that have never been reaffirmed.
 pub const UNUSED_FADE_AFTER_DAYS: u64 = 30;
 /// Age in days after which an un-recalled, un-reaffirmed note appears in upkeep.
 pub const UNUSED_UPKEEP_DAYS: u64 = 14;
@@ -68,6 +68,12 @@ impl Kind {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Earlier {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirmation: Option<super::evidence::Confirmation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<u64>,
     pub body: String,
     pub until_ms: u64,
     pub by: Option<String>,
@@ -89,6 +95,17 @@ pub struct Dispute {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Entry {
+    #[serde(
+        default = "super::evidence::first_revision",
+        skip_serializing_if = "super::evidence::initial"
+    )]
+    pub revision: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<super::evidence::Event>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<super::evidence::Scope>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked_in: Option<super::evidence::Checkout>,
     pub id: String,
     pub kind: Kind,
     pub title: String,
@@ -147,6 +164,9 @@ impl Entry {
     }
 
     pub(super) fn confirm(&mut self, now: u64, stamp: &Stamp) {
+        self.basis = None;
+        self.scope = None;
+        self.checked_in = None;
         self.ever_reaffirmed = true;
         self.confirmations = self.confirmations.saturating_add(1);
         self.confirmed_ms = now;
@@ -157,6 +177,9 @@ impl Entry {
         self.history.insert(
             0,
             Earlier {
+                revision: Some(self.revision),
+                confirmation: None,
+                title: None,
                 body: self.body.clone(),
                 until_ms: now,
                 by,
@@ -178,10 +201,24 @@ impl Entry {
         session: Option<String>,
         now: u64,
         stamp: &Stamp,
-    ) {
+    ) -> Result<(), precept_ipc::Error> {
+        let next = self
+            .revision
+            .checked_add(1)
+            .ok_or(precept_ipc::Error::Capacity)?;
+        let confirmation = (self.confirmations > 0).then(|| super::evidence::Confirmation {
+            confirmed_ms: self.confirmed_ms,
+            confirmed_on: self.confirmed_on.take(),
+            basis: self.basis.take(),
+            scope: self.scope.take(),
+            checked_in: self.checked_in.take(),
+        });
         self.history.insert(
             0,
             Earlier {
+                revision: Some(self.revision),
+                confirmation,
+                title: None,
                 body: std::mem::take(&mut self.body),
                 until_ms: now,
                 by: self.by.take(),
@@ -190,6 +227,9 @@ impl Entry {
             },
         );
         self.history.truncate(MAX_HISTORY);
+        self.revision = next;
+        self.scope = None;
+        self.checked_in = None;
         self.body = body;
         self.by = by;
         self.session = session;
@@ -199,10 +239,11 @@ impl Entry {
         self.updated_ms = now;
         self.confirmed_ms = now;
         self.written_on = Some(stamp.clone());
-        self.confirmed_on = Some(stamp.clone());
+        self.confirmed_on = None;
         self.changes
             .retain(|t| now.saturating_sub(*t) <= UNSTABLE_WINDOW_MS);
         self.changes.push(now);
+        Ok(())
     }
 }
 

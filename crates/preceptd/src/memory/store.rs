@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use super::evidence::{Action, Origin, Report};
 use super::model::{
     BRIEF_BYTES, BRIEF_ENVIRONMENT, BRIEF_RELEVANT, DAY_MS, Dispute, Entry, FORGOTTEN_RETENTION_MS,
     Forgotten, Kind, MAX_BASIS, MAX_BODY, MAX_DISPUTE_REASON, MAX_ENTRIES, MAX_FORGOTTEN,
@@ -90,6 +91,11 @@ impl Memory {
         };
         let file: File = serde_json::from_str(&text).map_err(|_| Error::InvalidRequest)?;
         if file.format != 1
+            || file
+                .entries
+                .iter()
+                .chain(file.forgotten.iter().map(|f| &f.entry))
+                .any(|e| e.revision == 0 || e.events.len() > 8)
             || file.entries.len() > MAX_ENTRIES
             || file.forgotten.len() > MAX_FORGOTTEN
         {
@@ -105,6 +111,21 @@ impl Memory {
     ) -> Result<Value, Error> {
         let _held = self.lock.lock().unwrap();
         let file = Self::read_file(state, project)?;
+        let events: Vec<_> = file
+            .entries
+            .iter()
+            .flat_map(|e| &e.events)
+            .filter(|e| e.at_ms >= since_ms)
+            .collect();
+        let count = |action: Action| events.iter().filter(|e| e.action == action).count();
+        let retained = json!({
+            "total":events.len(),
+            "with_task":events.iter().filter(|e| e.origin.task_id.is_some()).count(),
+            "with_session":events.iter().filter(|e| e.origin.session.is_some()).count(),
+            "index":count(Action::Index),"body":count(Action::Body),"fetch":count(Action::Fetch),
+            "used":count(Action::Used),"reaffirmed":count(Action::Reaffirmed),
+            "written":count(Action::Written),"disputed":count(Action::Disputed)
+        });
         let (mut notes, mut lessons, mut recalled, mut reaffirmed, mut neither) = (0, 0, 0, 0, 0);
         for entry in file
             .entries
@@ -120,7 +141,7 @@ impl Memory {
             neither += usize::from(!seen && !affirmed);
         }
         Ok(
-            json!({"notes":notes,"lessons":lessons,"recalled":recalled,"reaffirmed":reaffirmed,"neither":neither}),
+            json!({"notes":notes,"lessons":lessons,"recalled":recalled,"reaffirmed":reaffirmed,"neither":neither,"retained":retained}),
         )
     }
     fn load_file(state: &StateDir, project: &str) -> Result<File, Error> {
@@ -138,6 +159,27 @@ impl Memory {
     }
     fn save_file(state: &StateDir, project: &str, mut file: File) -> Result<(), Error> {
         prune_forgotten(&mut file.forgotten, now_ms());
+        // Reduce read history first. A burst of reads must not displace a report.
+        for (action_is_read, keep) in [(true, 2), (true, 0), (false, 2), (false, 0)] {
+            match Self::write_file(state, project, &file) {
+                Err(Error::TooLarge) => (),
+                result => return result,
+            }
+            for e in file
+                .entries
+                .iter_mut()
+                .chain(file.forgotten.iter_mut().map(|f| &mut f.entry))
+            {
+                let mut seen = 0;
+                e.events.retain(|event| {
+                    if event.action.read() != action_is_read {
+                        return true;
+                    }
+                    seen += 1;
+                    seen <= keep
+                });
+            }
+        }
         Self::write_file(state, project, &file)
     }
     /// Every entry, heaviest first (the operator's read).
@@ -228,7 +270,19 @@ impl Memory {
         stamp: &Stamp,
     ) -> Result<(Entry, Remembered), Error> {
         self.remember_linked(
-            state, project, kind, title, body, by, session, stamp, None, None,
+            state,
+            project,
+            kind,
+            title,
+            body,
+            by,
+            &Origin {
+                session,
+                task_id: None,
+            },
+            stamp,
+            None,
+            None,
         )
     }
     /// [`Memory::remember`], where a lesson may name the attempt it
@@ -242,7 +296,7 @@ impl Memory {
         title: &str,
         body: &str,
         by: Option<String>,
-        session: Option<String>,
+        origin: &Origin,
         stamp: &Stamp,
         resolves: Option<&str>,
         replaces: Option<&str>,
@@ -277,6 +331,7 @@ impl Memory {
             .iter_mut()
             .find(|e| e.kind == kind && normal(&e.title) == key);
         let author = by.clone();
+        let session = origin.session.clone();
         let (entry, what) = match matching {
             Some(e) => {
                 check_current(e)?;
@@ -289,15 +344,21 @@ impl Memory {
                 }
                 if e.body == body {
                     e.confirm(now, stamp);
+                    e.record(Action::Reaffirmed, origin, now);
                     (e.clone(), Remembered::Reaffirmed)
                 } else {
-                    e.correct(body, by, session, now, stamp);
+                    e.correct(body, by, session, now, stamp)?;
                     e.edited_by_operator = false;
+                    e.record(Action::Written, origin, now);
                     (e.clone(), Remembered::Corrected)
                 }
             }
             None => {
-                let e = Entry {
+                let mut e = Entry {
+                    revision: 1,
+                    events: vec![],
+                    scope: None,
+                    checked_in: None,
                     id: new_id()?,
                     kind,
                     title,
@@ -318,11 +379,12 @@ impl Memory {
                     proposed: None,
                     basis: None,
                     written_on: Some(stamp.clone()),
-                    confirmed_on: Some(stamp.clone()),
+                    confirmed_on: None,
                     resolved_by: None,
                     replaced_by: None,
                     disputed: None,
                 };
+                e.record(Action::Written, origin, now);
                 all.push(e.clone());
                 (e, Remembered::Added)
             }
@@ -353,8 +415,7 @@ impl Memory {
         Self::save_file(state, project, file)?;
         Ok((entry, what))
     }
-    /// An entry is still true: one more confirmation, with the basis that
-    /// verified it when stated (kept until a correction).
+    #[cfg(test)]
     pub fn reaffirm(
         &self,
         state: &StateDir,
@@ -363,12 +424,46 @@ impl Memory {
         basis: Option<&str>,
         stamp: &Stamp,
     ) -> Result<Entry, Error> {
-        let basis = basis.map(|b| text(b, MAX_BASIS)).transpose()?;
-        self.change(state, project, id, |e, now| {
+        self.report(
+            state,
+            project,
+            Report {
+                id: id.into(),
+                basis: basis.map(str::to_owned),
+                ..Default::default()
+            },
+            stamp,
+            &Origin::default(),
+        )
+    }
+
+    pub fn report(
+        &self,
+        state: &StateDir,
+        project: &str,
+        report: Report,
+        stamp: &Stamp,
+        origin: &Origin,
+    ) -> Result<Entry, Error> {
+        report.validate()?;
+        let basis = report
+            .basis
+            .as_deref()
+            .map(|b| text(b, MAX_BASIS))
+            .transpose()?;
+        self.change(state, project, &report.id, |e, now| {
             check_current(e)?;
-            e.confirm(now, stamp);
-            if basis.is_some() {
+            if report.revision.is_some_and(|r| r != e.revision) {
+                return Err(Error::Conflict);
+            }
+            if report.use_only {
+                e.record(Action::Used, origin, now);
+            } else {
+                e.confirm(now, stamp);
                 e.basis = basis;
+                e.scope = report.scope;
+                e.checked_in = report.checkout;
+                e.record(Action::Reaffirmed, origin, now);
             }
             Ok(())
         })
@@ -381,11 +476,13 @@ impl Memory {
         id: &str,
         reason: &str,
         by: Option<String>,
+        origin: &Origin,
     ) -> Result<Entry, Error> {
         let reason = reason.split_whitespace().collect::<Vec<_>>().join(" ");
         let reason = text(&reason, MAX_DISPUTE_REASON)?;
         self.change(state, project, id, |e, now| {
             check_current(e)?;
+            e.record(Action::Disputed, origin, now);
             e.disputed = Some(Dispute {
                 by,
                 at_ms: now,
@@ -397,6 +494,19 @@ impl Memory {
     }
     /// One entry by id, in full (a recall index line's follow-up read);
     /// counts no recall.
+    pub fn fetch(
+        &self,
+        state: &StateDir,
+        project: &str,
+        id: &str,
+        origin: &Origin,
+    ) -> Result<Entry, Error> {
+        self.change(state, project, id, |e, now| {
+            e.record(Action::Fetch, origin, now);
+            Ok(())
+        })
+    }
+    #[cfg(test)]
     pub fn get(&self, state: &StateDir, project: &str, id: &str) -> Result<Entry, Error> {
         if !valid_id(id) {
             return Err(Error::InvalidRequest);
@@ -551,13 +661,16 @@ impl Memory {
         }
         let now = now_ms();
         let e = all.iter_mut().find(|e| e.id == id).ok_or(Error::NotFound)?;
-        if let Some(t) = title {
-            e.title = t;
-        }
-        if let Some(b) = body
-            && b != e.body
-        {
-            e.correct(b, Some("operator".into()), None, now, stamp);
+        let renamed = title.as_ref().is_some_and(|t| t != &e.title);
+        if renamed || body.as_ref().is_some_and(|b| b != &e.body) {
+            let b = body.unwrap_or_else(|| e.body.clone());
+            e.correct(b, Some("operator".into()), None, now, stamp)?;
+            if let Some(t) = title
+                && renamed
+            {
+                e.history[0].title = Some(std::mem::replace(&mut e.title, t));
+            }
+            e.record(Action::Written, &Origin::default(), now);
             e.edited_by_operator = true;
         }
         if let Some(p) = pinned {
@@ -580,7 +693,8 @@ impl Memory {
         self.change(state, project, id, |e, now| {
             if let Some(index) = index {
                 let body = e.history.get(index).ok_or(Error::NotFound)?.body.clone();
-                e.correct(body, Some("operator".into()), None, now, stamp);
+                e.correct(body, Some("operator".into()), None, now, stamp)?;
+                e.record(Action::Written, &Origin::default(), now);
                 e.edited_by_operator = true;
             } else if e.disputed.is_none() {
                 return Err(Error::InvalidRequest);
@@ -625,7 +739,17 @@ impl Memory {
         kind: Option<Kind>,
         limit: usize,
     ) -> Result<Vec<Entry>, Error> {
-        self.recall_filtered(state, project, query, kind, None, None, limit)
+        self.recall_filtered(
+            state,
+            project,
+            query,
+            kind,
+            None,
+            None,
+            limit,
+            false,
+            &Origin::default(),
+        )
     }
     /// Filtered [`Self::recall`]: optional `mine` (Some(caller_label) filters
     /// to notes written or last updated by that label) and `since_ms`
@@ -640,6 +764,8 @@ impl Memory {
         mine: Option<Option<&str>>,
         since_ms: Option<u64>,
         limit: usize,
+        index: bool,
+        origin: &Origin,
     ) -> Result<Vec<Entry>, Error> {
         let query = query
             .map(|q| q.trim().to_lowercase())
@@ -688,6 +814,11 @@ impl Memory {
         let mut hits: Vec<usize> = hits.into_iter().map(|(i, _)| i).collect();
         hits.truncate(limit.clamp(1, 20));
         for i in &hits {
+            all[*i].record(
+                if index { Action::Index } else { Action::Body },
+                origin,
+                now,
+            );
             all[*i].recalls = all[*i].recalls.saturating_add(1);
         }
         let out = hits.iter().map(|i| all[*i].clone()).collect();

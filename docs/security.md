@@ -285,7 +285,12 @@ separate design with its own threat model.
   The daemon excludes expired entries after 14 days and discards them on the
   next memory access. Forgotten notes are invisible to agents. Only the operator
   authorizes restoration or permanent deletion from that list. Agents cannot
-  forget pinned or operator-edited notes. Nothing in memory confirms, enables
+  forget pinned or operator-edited notes. Usage events inherit note deletion
+  and recovery. A report may include toolchain, package, platform and mode.
+  The daemon records the branch and checkout state where available.
+  Usage events contain bounded metadata and no query, body, raw command
+  or private path. Session references are resolved within the project and
+  are attribution hints only. Event history is withheld from agents. Nothing in memory confirms, enables
   or outranks a rule.
 - Preference confirmation binds the exact record/revision/scope. Only confirmed
   applicable values reach effective context; repository contracts remain authoritative.

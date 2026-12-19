@@ -101,28 +101,34 @@ pub(super) fn tools_for(may_propose: bool) -> Value {
         update_work_state,
         close_session,
         get_work_session,
-        {"name":"remember","description":"Save a concise project environment fact, caution, lesson, or attempt. Omit secrets and personal data. Reuse the kind and title to update a note. For a settled correction, use replaces and a distinct title or kind. Dispute unsettled corrections. A lesson can resolve an attempt with resolves.","annotations":changing_annotations,"inputSchema":{"type":"object","properties":{
+        {"name":"remember","description":"Save a project note without secrets or personal data. Same kind and title updates it. For corrections use replaces with a new title or kind. Dispute if unsure.","annotations":changing_annotations,"inputSchema":{"type":"object","properties":{
             "kind":{"type":"string","enum":["environment","caution","lesson","attempt"]},
             "title":{"type":"string","maxLength":120},
             "body":{"type":"string","maxLength":2000},
-            "resolves":{"type":"string","description":"With kind lesson only, the id of the attempt this lesson resolves"},
-            "replaces":{"type":"string","description":"The id of the wrong note to replace. Its history stays visible to the operator."}
+            "resolves":{"type":"string","description":"Attempt ID resolved by this lesson"},
+            "replaces":{"type":"string","description":"Superseded note ID"}
         },"required":["kind","title","body"],"additionalProperties":false}},
-        {"name":"recall","description":"Search project memory by text, kind, author or age. Use index for summaries, id alone for a full note, or upkeep for duplicates, fading notes, unresolved attempts and disputes without counting recalls.","annotations":annotations(true, false, false),"inputSchema":{"type":"object","properties":{
+        {"name":"recall","description":"Search project memory. Use index for summaries, id alone for full text and revision, or upkeep for review.","annotations":annotations(true, false, false),"inputSchema":{"type":"object","properties":{
             "query":{"type":"string","maxLength":200},
             "kind":{"type":"string","enum":["environment","caution","lesson","attempt"]},
             "limit":{"type":"integer","minimum":1,"maximum":50},
             "index":{"type":"boolean","default":false},
-            "mine":{"type":"boolean","default":false,"description":"Only notes written or last updated by this agent label"},
-            "since_ms":{"type":"integer","minimum":0,"description":"Only notes updated at or after this Unix millisecond timestamp"},
-            "upkeep":{"type":"boolean","default":false,"description":"Return the ordered upkeep index (does not count recalls; cannot be combined with query or index)"},
-            "id":{"type":"string","description":"Fetch this note's full text instead of searching"}
+            "mine":{"type":"boolean","default":false,"description":"Written or updated by this agent"},
+            "since_ms":{"type":"integer","minimum":0,"description":"Updated since Unix ms"},
+            "upkeep":{"type":"boolean","default":false,"description":"Uncounted review list. Omit query and index."},
+            "id":{"type":"string"}
         },"additionalProperties":false}},
-        {"name":"reaffirm","description":"Mark a verified memory note as still true. Optionally cite evidence in basis. Disputed notes need operator resolution.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
+        {"name":"reaffirm","description":"Pass the revision from recall. Report verification with basis and optional scope, or use_only=true for adoption without confirmation (revision required, omit basis and scope).","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
             "id":{"type":"string"},
-            "basis":{"type":"string","maxLength":300}
+            "basis":{"type":"string","maxLength":300},
+            "revision":{"type":"integer","minimum":1},"use_only":{"type":"boolean"},
+            "scope":{"type":"object","required":["check"],"additionalProperties":false,"properties":{
+                "check":{"enum":["source","build","test","runtime"],"type":"string"},
+                "toolchain":{"type":"string","maxLength":64},"dependency":{"type":"string","maxLength":64},
+                "platform":{"type":"string","maxLength":64},"mode":{"type":"string","maxLength":64}
+            }}
         },"required":["id"],"additionalProperties":false}},
-        {"name":"dispute","description":"Flag a contradicted memory note when you cannot settle the correction. Explain why. It leaves briefings and searches until the operator restores or deletes it.","annotations":changing_annotations,"inputSchema":{"type":"object","properties":{
+        {"name":"dispute","description":"Explain a conflict and withhold the note pending operator review.","annotations":changing_annotations,"inputSchema":{"type":"object","properties":{
             "id":{"type":"string"},
             "reason":{"type":"string","maxLength":240}
         },"required":["id","reason"],"additionalProperties":false}},
@@ -211,6 +217,23 @@ pub(super) fn memory_reply(method: &str, result: Result<Value, Error>) -> Value 
                     e["id"].as_str().unwrap_or("?"),
                     e["body"].as_str().unwrap_or("")
                 );
+                if let Some(rev) = e["revision"].as_u64() {
+                    out.push_str(&format!(" [revision {rev}]"));
+                }
+                if method == "memory.get" && e["confirmations"].as_u64().unwrap_or(0) > 0 {
+                    let mut report = serde_json::Map::new();
+                    for key in ["basis", "scope", "checked_in", "confirmed_on"] {
+                        if !e[key].is_null() {
+                            report.insert(key.to_owned(), e[key].clone());
+                        }
+                    }
+                    if !report.is_empty() {
+                        out.push_str(&format!(
+                            "\nLast reported evidence (check applicability): {}",
+                            Value::Object(report)
+                        ));
+                    }
+                }
                 if let Some(id) = e["replaced_by"].as_str() {
                     out.push_str(&format!(" — Replaced by {id}."));
                 }
@@ -288,6 +311,9 @@ pub(super) fn memory_reply(method: &str, result: Result<Value, Error>) -> Value 
                         out
                     }
                 }
+                "memory.reaffirm" if v["use_only"] == true => {
+                    "Recorded use without confirmation.".to_owned()
+                }
                 "memory.reaffirm" => "Reaffirmed.".to_owned(),
                 "memory.dispute" => {
                     "Disputed. The developer can restore or delete the note.".to_owned()
@@ -314,6 +340,12 @@ pub(super) fn memory_reply(method: &str, result: Result<Value, Error>) -> Value 
         }
         Err(Error::MemoryProtected) => {
             "The developer pinned or edited this note. If it may be wrong, dispute it."
+        }
+        Err(Error::Conflict) if method == "memory.reaffirm" => {
+            "The note changed. Recall it before reporting on its current revision."
+        }
+        Err(Error::InvalidRequest) if method == "memory.reaffirm" => {
+            "Check revision and basis. Scope requires both and simple labels without paths. Use only requires a revision and no evidence."
         }
         Err(Error::InvalidRequest) if method == "memory.dispute" => {
             "Provide a valid note id and a reason of at most 240 characters, without control characters."

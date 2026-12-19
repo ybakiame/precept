@@ -213,7 +213,7 @@ impl Bridge {
                         ],
                         &[],
                     ),
-                    "reaffirm" => (&["id", "basis"], &["id"]),
+                    "reaffirm" => (&["id", "basis", "revision", "use_only", "scope"], &["id"]),
                     "dispute" => (&["id", "reason"], &["id", "reason"]),
                     _ => (&["id"], &["id"]),
                 };
@@ -221,7 +221,9 @@ impl Bridge {
                 let max_limit = if upkeep { 50 } else { 20 };
                 let typed = args.iter().all(|(k, v)| match k.as_str() {
                     "limit" => v.as_u64().is_some_and(|n| (1..=max_limit).contains(&n)),
-                    "index" | "mine" | "upkeep" => v.is_boolean(),
+                    "revision" => v.as_u64().is_some_and(|r| r > 0),
+                    "scope" => v.is_object(),
+                    "index" | "mine" | "upkeep" | "use_only" => v.is_boolean(),
                     "since_ms" => v.as_u64().is_some(),
                     _ => v.is_string(),
                 });

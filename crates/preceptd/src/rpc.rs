@@ -683,6 +683,53 @@ impl Service {
             if !self.profiles.can_propose(&project) {
                 return Err(Error::Unauthorized);
             }
+            let origin = session
+                .and_then(|id| self.sessions.get(state, &project, id).ok())
+                .map(|s| memory::Origin {
+                    session: Some(s.id),
+                    task_id: activity::task_id(&s.task_id),
+                })
+                .unwrap_or_default();
+            diagnostics.memory_origin = Some(origin.clone());
+            if request.method == "memory.reaffirm" {
+                let mut report: memory::Report = decode(params)?;
+                report.validate()?;
+                let used = report.use_only;
+                let stamp = if used {
+                    crate::stamp::Stamp::default()
+                } else {
+                    let stamp = crate::stamp::Stamp::measured(
+                        &self.profiles,
+                        &project,
+                        checkout,
+                        diagnostics,
+                    );
+                    let branch = match checkout {
+                        Some(wt) => wt.branch.clone().filter(|b| !b.is_empty()),
+                        None => stamp.head.as_deref().and_then(|head| {
+                            precept_core::git_head::branch_at(
+                                &self.profiles.repository(&project).ok()?,
+                                head,
+                            )
+                        }),
+                    };
+                    report.checkout = Some(memory::Checkout {
+                        branch,
+                        linked: checkout.is_some(),
+                        revision_supplied: report.revision.is_some(),
+                    });
+                    stamp
+                };
+                let entry = self
+                    .memory
+                    .report(state, &project, report, &stamp, &origin)?;
+                let entry = if used {
+                    entry
+                } else {
+                    self.promote(&project, entry)
+                };
+                return Ok(json!({"entry":entry.agent_view(memory::now_ms()),"use_only":used}));
+            }
             if request.method == "memory.dispute" {
                 #[derive(Deserialize)]
                 #[serde(deny_unknown_fields)]
@@ -693,8 +740,10 @@ impl Service {
                 }
                 let p: Dispute = decode(params)?;
                 let by = p.client.as_deref().and_then(activity::client_label);
-                let entry = self.memory.dispute(state, &project, &p.id, &p.reason, by)?;
-                return Ok(json!({"entry": entry.view(memory::now_ms())}));
+                let entry = self
+                    .memory
+                    .dispute(state, &project, &p.id, &p.reason, by, &origin)?;
+                return Ok(json!({"entry": entry.agent_view(memory::now_ms())}));
             }
             #[derive(Deserialize)]
             #[serde(deny_unknown_fields)]
@@ -719,8 +768,6 @@ impl Service {
                 since_ms: Option<u64>,
                 #[serde(default)]
                 upkeep: Option<bool>,
-                #[serde(default)]
-                basis: Option<String>,
                 #[serde(default)]
                 client: Option<String>,
                 #[serde(default)]
@@ -754,25 +801,13 @@ impl Service {
                         &title,
                         &body,
                         by,
-                        session.map(str::to_owned),
+                        &origin,
                         &stamp,
                         p.resolves.as_deref(),
                         p.replaces.as_deref(),
                     )?;
                     let entry = self.promote(&project, entry);
-                    Ok(json!({"status": what.as_str(), "entry": entry.view(now)}))
-                }
-                "memory.reaffirm" => {
-                    let id = p.id.ok_or(Error::InvalidRequest)?;
-                    let entry = self.memory.reaffirm(
-                        state,
-                        &project,
-                        &id,
-                        p.basis.as_deref(),
-                        &crate::stamp::Stamp::now_in(&self.profiles, &project, checkout),
-                    )?;
-                    let entry = self.promote(&project, entry);
-                    Ok(json!({"entry": entry.view(now)}))
+                    Ok(json!({"status": what.as_str(), "entry": entry.agent_view(now)}))
                 }
                 "memory.forget" => {
                     let id = p.id.ok_or(Error::InvalidRequest)?;
@@ -811,6 +846,8 @@ impl Service {
                         mine,
                         p.since_ms,
                         p.limit.unwrap_or(8),
+                        p.index.unwrap_or(false),
+                        &origin,
                     )?;
                     if p.index.unwrap_or(false) {
                         diagnostics.recall = Some(RecallResults::Index(entries.len()));
@@ -818,7 +855,7 @@ impl Service {
                             .iter()
                             .map(|e| {
                                 let mut line = json!({
-                                    "id": e.id, "kind": e.kind, "title": e.title,
+                                    "id": e.id, "revision":e.revision,"kind": e.kind, "title": e.title,
                                     "weight": (e.weight(now) * 10.0).round() / 10.0,
                                     "confirmations": e.confirmations, "recalls": e.recalls,
                                 });
@@ -832,14 +869,14 @@ impl Service {
                     } else {
                         diagnostics.recall = Some(RecallResults::Bodies(entries.len()));
                         Ok(
-                            json!({"entries": entries.iter().map(|e| e.view(now)).collect::<Vec<_>>()}),
+                            json!({"entries": entries.iter().map(|e| e.agent_view(now)).collect::<Vec<_>>()}),
                         )
                     }
                 }
                 "memory.get" => {
                     let id = p.id.ok_or(Error::InvalidRequest)?;
-                    let entry = self.memory.get(state, &project, &id)?;
-                    Ok(json!({"entry": entry.view(now)}))
+                    let entry = self.memory.fetch(state, &project, &id, &origin)?;
+                    Ok(json!({"entry": entry.agent_view(now)}))
                 }
                 _ => Err(Error::Unsupported),
             };

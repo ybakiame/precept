@@ -16,7 +16,7 @@ pub struct Stamp {
     /// exactly (no project root, an unborn branch, an unexpected ref).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub head: Option<String>,
-    /// The worktree when a check was claimed: `clean`, or `dirty:` and the
+    /// The worktree at a claim or explicit memory reaffirmation: `clean`, or `dirty:` and the
     /// bounded content fingerprint (absent on other stamps).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<String>,
@@ -47,8 +47,8 @@ impl Stamp {
         }
     }
     /// The stamp with the worktree's state, for a claimed check. Runs Git
-    /// (status and the bounded fingerprint), so only claims and their
-    /// currency use it, never the per-event evidence stamp.
+    /// (status and the bounded fingerprint), so use it for claims, their currency and memory
+    /// verification reports, never the per-event evidence stamp.
     pub fn with_worktree(profiles: &crate::profiles::Profiles, project: &str) -> Self {
         Self::with_worktree_in(profiles, project, None)
     }

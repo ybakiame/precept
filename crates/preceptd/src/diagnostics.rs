@@ -50,6 +50,9 @@ pub enum RecallResults {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Diagnostics {
+    /// Transient result reused by the activity writer. Never part of the diagnostics payload.
+    #[serde(skip)]
+    pub memory_origin: Option<crate::memory::Origin>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     context: Option<ContextSize>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -84,6 +87,7 @@ impl Diagnostics {
     }
 
     pub fn finish(mut self, result: &Result<Value, Error>) -> Option<Self> {
+        self.memory_origin = None;
         if let Err(Error::InvalidWorkState { field, .. }) = result {
             self.error = Some(match field.split(['[', '.']).next().unwrap_or_default() {
                 "items" => WorkError::Items,

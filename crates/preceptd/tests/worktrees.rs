@@ -157,6 +157,48 @@ fn linked_worktree_serves_checkout_state_shares_project_state_and_hooks_work() {
     // Memory is shared with the project.
     assert_eq!(ctx["memory"]["counts"]["caution"], 1);
 
+    let read_note = || {
+        f.daemon
+            .control("memories.list", json!({"project":"alpha"}))
+            .unwrap()["entries"][0]
+            .clone()
+    };
+    let note_id = read_note()["id"].clone();
+    let mut report = |args: Value| {
+        let reply = wt_mcp.request("tools/call", json!({"name":"reaffirm","arguments":args}));
+        assert_eq!(reply["result"]["isError"], false);
+        read_note()
+    };
+    let used = report(json!({"id":note_id,"revision":1,"use_only":true}));
+    assert_eq!(used["confirmations"], 0);
+    let args = json!({"id":note_id,"revision":1,"basis":"Synthetic check","scope":{"check":"source","mode":"fixture"}});
+    let clean = report(args.clone());
+    assert_eq!(clean["confirmed_on"]["head"], wt_head);
+    assert_eq!(clean["checked_in"]["branch"], "feat/wt-test");
+    assert_eq!(clean["checked_in"]["linked"], true);
+    assert_eq!(clean["confirmed_on"]["worktree"], "clean");
+    fs::write(wt_root.join("scratch"), "a").unwrap();
+    let dirty = report(args);
+    assert_eq!(dirty["confirmed_on"]["head"], wt_head);
+    assert!(
+        dirty["confirmed_on"]["worktree"]
+            .as_str()
+            .unwrap()
+            .starts_with("dirty:")
+    );
+    fs::remove_file(wt_root.join("scratch")).unwrap();
+    let read = wt_mcp.request(
+        "tools/call",
+        json!({"name":"recall","arguments":{"id":note_id}}),
+    );
+    let text = read["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(
+        text.contains("[revision 1]")
+            && text.contains("feat/wt-test")
+            && text.contains("Synthetic check")
+    );
+    assert!(!text.contains("events") && !text.contains("task_id"));
+
     // Main checkout still sees main's HEAD and does not have `wt-only`.
     let main_ctx = main_mcp.context(json!({}));
     assert_eq!(main_ctx["repository"]["head"], main_head);
