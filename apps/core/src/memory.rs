@@ -43,6 +43,9 @@ impl Kind {
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct Earlier {
+    pub title: Option<String>,
+    pub confirmation: Option<Confirmation>,
+    pub revision: Option<u64>,
     pub body: String,
     pub until_ms: u64,
     pub by: Option<String>,
@@ -58,7 +61,71 @@ pub struct Dispute {
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Event {
+    pub revision: u64,
+    pub at_ms: u64,
+    pub action: String,
+    pub origin: Origin,
+}
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Origin {
+    pub task_id: Option<String>,
+    pub session: Option<String>,
+}
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Checkout {
+    pub branch: Option<String>,
+    pub linked: bool,
+    pub revision_supplied: bool,
+}
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Scope {
+    pub check: String,
+    pub toolchain: Option<String>,
+    pub dependency: Option<String>,
+    pub platform: Option<String>,
+    pub mode: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Default)]
+pub struct Confirmation {
+    pub basis: Option<String>,
+    pub scope: Option<Scope>,
+    pub checked_in: Option<Checkout>,
+    pub confirmed_ms: Option<u64>,
+    pub confirmed_on: Option<crate::presentation::Stamp>,
+}
+
+impl Confirmation {
+    fn sanitize(&mut self) {
+        if let Some(c) = &mut self.checked_in {
+            c.branch = c.branch.as_deref().map(|s| sanitize(s, 256));
+        }
+        self.basis = self.basis.as_deref().map(|b| block(b, 300));
+        if let Some(s) = &mut self.scope {
+            s.check = sanitize(&s.check, 16);
+            for label in [
+                &mut s.toolchain,
+                &mut s.dependency,
+                &mut s.platform,
+                &mut s.mode,
+            ]
+            .into_iter()
+            .flatten()
+            {
+                *label = sanitize(label, 64);
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct Entry {
+    pub revision: Option<u64>,
+    #[serde(flatten)]
+    pub confirmation: Confirmation,
+    #[serde(default)]
+    pub events: Vec<Event>,
     pub id: String,
     pub kind: Kind,
     pub title: String,
@@ -86,8 +153,7 @@ pub struct Entry {
     /// The release and commit the body was written on, and last confirmed on.
     #[serde(default)]
     pub written_on: Option<crate::presentation::Stamp>,
-    #[serde(default)]
-    pub confirmed_on: Option<crate::presentation::Stamp>,
+
     /// On an attempt: the lesson that resolved it.
     #[serde(default)]
     pub resolved_by: Option<String>,
@@ -130,6 +196,15 @@ pub fn parse(v: serde_json::Value) -> Result<Vec<Entry>, &'static str> {
     for e in &mut list {
         e.id = sanitize(&e.id, 16);
         e.title = sanitize(&e.title, 120);
+        if e.confirmations == 0 {
+            e.confirmation = Confirmation::default();
+        }
+        e.confirmation.sanitize();
+        e.events.truncate(8);
+        for event in &mut e.events {
+            event.origin.session = event.origin.session.as_deref().map(|s| sanitize(s, 16));
+            event.origin.task_id = event.origin.task_id.as_deref().map(|s| sanitize(s, 8));
+        }
         e.body = block(&e.body, 2000);
         e.by = e.by.as_deref().map(|b| sanitize(b, 64));
         e.resolved_by = e.resolved_by.as_deref().map(|id| sanitize(id, 16));
@@ -141,6 +216,10 @@ pub fn parse(v: serde_json::Value) -> Result<Vec<Entry>, &'static str> {
         e.history.truncate(5);
         for h in &mut e.history {
             h.body = block(&h.body, 2000);
+            h.title = h.title.as_deref().map(|s| sanitize(s, 120));
+            if let Some(c) = &mut h.confirmation {
+                c.sanitize();
+            }
             h.by = h.by.as_deref().map(|b| sanitize(b, 64));
         }
     }
@@ -202,13 +281,6 @@ pub fn why(locale: Locale, e: &Entry) -> String {
             w(Msg::MemoryWhyConfirmed)
                 .replace("{n}", &e.confirmations.to_string())
                 .replace("{w}", &(4 * e.confirmations.min(10)).to_string()),
-        );
-    }
-    if e.recalls > 0 {
-        parts.push(
-            w(Msg::MemoryWhyRecalled)
-                .replace("{n}", &e.recalls.to_string())
-                .replace("{w}", &e.recalls.min(20).to_string()),
         );
     }
     if e.edited_by_operator {
@@ -364,8 +436,11 @@ mod tests {
         ]}))
         .unwrap();
         let (attempt, lesson) = (&list[0], &list[1]);
-        assert_eq!(usage(Locale::En, attempt), "never reaffirmed or recalled");
-        assert_eq!(usage(Locale::En, lesson), "reaffirmed 2 · recalled 5");
+        assert_eq!(
+            usage(Locale::En, attempt),
+            "no confirmations or search hits"
+        );
+        assert_eq!(usage(Locale::En, lesson), "reaffirmed 2 · 5 search hits");
         let up = links(&list, attempt);
         assert_eq!(
             (up[0].0.title.as_str(), up[0].1),
@@ -383,7 +458,7 @@ mod tests {
             "id":"0123456789abcdef","kind":"lesson","title":"Run\u{202e} tests","body":"a\nb\u{7}",
             "pinned":true,"confirmations":3,"recalls":2,"created_ms":1,"updated_ms":2,
             "confirmed_ms":2,"edited_by_operator":true,"by":"operator","history":[],
-            "changes":[],"weight":1064.0,"unstable":false,"fading":false,"session":null
+            "changes":[],"weight":1062.0,"unstable":false,"fading":false,"session":null
         }]}))
         .unwrap();
         let e = &list[0];
@@ -400,7 +475,12 @@ mod tests {
         );
         assert_eq!(author(Locale::En, None), "an agent");
         let text = why(Locale::En, e);
-        assert!(text.starts_with("Weight 1064: Lessons 40 · pinned +1000 · 3 confirmations +12 · 2 recalls +2 · edited by you +10"), "{text}");
+        assert!(
+            text.starts_with(
+                "Weight 1062: Lessons 40 · pinned +1000 · 3 confirmations +12 · edited by you +10"
+            ),
+            "{text}"
+        );
         assert!(parse(json!({"entries":"x"})).is_err());
         assert_eq!(rule_key("Run  the Tests!"), "run-the-tests");
         assert_eq!(rule_key("构建路径"), "memory-note");
@@ -423,6 +503,20 @@ mod tests {
         assert!(matches_filter(&list[1], "", StateFilter::History));
         assert!(!matches_filter(&list[1], "", StateFilter::Current));
         assert!(matches_filter(&list[2], "lesson", StateFilter::Pinned));
+    }
+
+    #[test]
+    fn confirmation_stays_with_its_revision_and_legacy_creation_has_no_evidence() {
+        let list=parse(serde_json::json!({"entries":[{"id":"aaaaaaaaaaaaaaaa","title":"fixture","body":"current","kind":"lesson","updated_ms":3,"weight":40.0,
+            "confirmed_on":{"release":"0.8.2"},"confirmed_ms":3,"history":[{"body":"earlier","until_ms":2,"revision":1,
+                "confirmation":{"basis":"old\u{202e} evidence","scope":{"check":"source","dependency":"@example/pkg@2"}}}]}]})).unwrap();
+        assert_eq!(list[0].confirmation, Confirmation::default());
+        let prior = list[0].history[0].confirmation.as_ref().unwrap();
+        assert_eq!(prior.basis.as_deref(), Some("old evidence"));
+        assert_eq!(
+            prior.scope.as_ref().unwrap().dependency.as_deref(),
+            Some("@example/pkg@2")
+        );
     }
 
     #[test]

@@ -398,8 +398,9 @@ first sentence of the note, followed by the author and usage. Disputed rows have
 **Disputed** badge and inline **Keep it** and **Forget…** actions. **History** shows
 replaced and resolved notes. The **Replaced by** link switches an open sheet to the
 newer note. A note's sheet shows its full Markdown body, badges, relative timestamps
-with tooltips, dispute detail, weight explanation (kind, pin, confirmations, recalls, your
-edit, fading), stamps, linked lessons/attempts, a **Pinned** switch, history diffs with
+with tooltips, the full objection, reported basis, delivery eligibility, recent revision and Task
+evidence, weight explanation (kind, pin, confirmations, your edit, fading), stamps,
+linked lessons/attempts, a **Pinned** switch, history diffs with
 **Restore**, and a pinned footer (**Edit…**, **Propose as a rule…**, **Keep it** when
 disputed, and **Forget…** / **Delete…**).
 

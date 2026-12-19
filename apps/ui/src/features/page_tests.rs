@@ -1696,7 +1696,7 @@ fn memory_state_tabs_one_line_gists_and_keyboard_detail() {
     assert!(app.screen().shows("Cautions · 1"));
     assert!(app.screen().shows("— Read the schema first."));
     assert!(app.screen().shows("— Build with cached crates."));
-    assert!(app.screen().shows("recalled 2"));
+    assert!(app.screen().shows("2 search hits"));
     assert!(
         app.screen()
             .texts()

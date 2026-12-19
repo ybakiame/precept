@@ -170,13 +170,17 @@ fn agents_notes_are_shown_restored_pinned_and_deleted() {
             ("caution", "WSL paths", "Builds under /mnt/c are slow"),
             ("environment", "Node", "Node 24 via mise"),
         ] {
-            client
+            let written = client
                 .request(
                     "memory.remember",
                     json!({"kind":kind,"title":title,"body":body,"client":"codex 1.0"}),
                 )
                 .await
                 .unwrap();
+            if body == "Node 22 via mise" {
+                client.request("memory.reaffirm",json!({"id":written["entry"]["id"],"revision":1,
+                    "basis":"Synthetic runtime check","scope":{"check":"runtime","toolchain":"Node 22"}})).await.unwrap();
+            }
         }
     });
     precept_ui::INPUTS
@@ -205,6 +209,9 @@ fn agents_notes_are_shown_restored_pinned_and_deleted() {
     contains(&mut app, "Node 24 via mise");
     contains(&mut app, "Codex 1.0");
     contains(&mut app, "Weight 100: Environment 100");
+    contains(&mut app, "No reaffirmation recorded");
+    contains(&mut app, "Reported basis · Synthetic runtime check");
+    contains(&mut app, "Reported check · Runtime · Node 22");
     app.presses("Restore version 1").unwrap();
     let entries = |f: &Fixture| {
         f.call("memories.list", json!({"project":"alpha"})).unwrap()["entries"]

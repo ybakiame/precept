@@ -297,15 +297,155 @@ fn badges(model: Signal<Model>, m: &Model, e: &Entry) -> AnyElement {
 
 /// The release and commit the note was written and last confirmed on, when
 /// it was kept after stamps existed.
-fn stamps(m: &Model, e: &Entry) -> Option<String> {
+fn evidence(model: Signal<Model>, m: &Model, e: &Entry) -> AnyElement {
     use precept_ui_core::presentation::stamp_words;
-    let written = e.written_on.as_ref()?;
-    let confirmed = e.confirmed_on.as_ref().unwrap_or(written);
-    Some(
-        m.word(Msg::MemoryStamps)
-            .replace("{written}", &stamp_words(written))
-            .replace("{confirmed}", &stamp_words(confirmed)),
-    )
+    let eligible =
+        e.disputed.is_none() && !e.historical() && (!e.fading || e.kind == Kind::Environment);
+    let mut section = view().gap_1p5().test_id("memory.evidence").child(caption(
+        model,
+        format!(
+            "{} · {}",
+            e.revision
+                .map(|r| format!("r{r}"))
+                .unwrap_or_else(|| "—".into()),
+            m.word(if eligible {
+                Msg::MemoryEligible
+            } else {
+                Msg::MemoryWithheld
+            })
+        ),
+    ));
+    if let Some(w) = &e.written_on {
+        section = section.child(caption(
+            model,
+            m.word(Msg::MemoryStamps)
+                .replace("{written}", &stamp_words(w)),
+        ));
+    }
+    if e.confirmations == 0 {
+        section = section.child(caption(model, m.word(Msg::MemoryNoConfirmation).to_owned()));
+    } else {
+        section = section.child(confirmation(model, m, &e.confirmation));
+    }
+    section.into_element()
+}
+
+fn confirmation(
+    model: Signal<Model>,
+    m: &Model,
+    e: &precept_ui_core::memory::Confirmation,
+) -> AnyElement {
+    use precept_ui_core::presentation::stamp_words;
+    let mut section = view().gap_1();
+    if let Some(s) = &e.confirmed_on {
+        let tree = match s.worktree.as_deref() {
+            Some("clean") => m.word(Msg::MemoryClean).to_owned(),
+            Some(dirty) if dirty.starts_with("dirty:") => format!(
+                "{} · {}",
+                m.word(Msg::MemoryDirty),
+                dirty[6..]
+                    .chars()
+                    .filter(char::is_ascii_hexdigit)
+                    .take(8)
+                    .collect::<String>()
+            ),
+            _ => m.word(Msg::MemoryUnknownTree).to_owned(),
+        };
+        let when = e
+            .confirmed_ms
+            .map(|ms| relative_ms(m.locale, ms).absolute)
+            .unwrap_or_default();
+        section = section.child(caption(
+            model,
+            format!(
+                "{} · {tree} · {when}",
+                m.word(Msg::MemoryReaffirmStamp)
+                    .replace("{confirmed}", &stamp_words(s))
+            ),
+        ));
+    }
+    if let Some(c) = &e.checked_in {
+        section = section.child(caption(
+            model,
+            format!(
+                "{} · {}",
+                m.word(if c.linked {
+                    Msg::MemoryLinkedTree
+                } else {
+                    Msg::MemoryMainTree
+                }),
+                c.branch.as_deref().unwrap_or("—")
+            ),
+        ));
+    }
+    if e.checked_in.as_ref().is_none_or(|c| !c.revision_supplied) {
+        section = section.child(caption(model, m.word(Msg::MemoryUnbound).to_owned()));
+    }
+    if let Some(s) = &e.scope {
+        let check = match s.check.as_str() {
+            "source" => m.word(Msg::MemorySourceCheck),
+            "build" => m.word(Msg::MemoryBuildCheck),
+            "test" => m.word(Msg::MemoryTestCheck),
+            "runtime" => m.word(Msg::MemoryRuntimeCheck),
+            _ => "—",
+        };
+        let labels = [
+            Some(check),
+            s.toolchain.as_deref(),
+            s.dependency.as_deref(),
+            s.platform.as_deref(),
+            s.mode.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ");
+        section = section.child(caption(
+            model,
+            format!("{} · {labels}", m.word(Msg::MemoryScope)),
+        ));
+    }
+    if let Some(basis) = &e.basis {
+        section = section.child(caption(
+            model,
+            format!("{} · {basis}", m.word(Msg::MemoryBasis)),
+        ));
+    }
+    section.into_element()
+}
+
+fn recent_events(model: Signal<Model>, m: &Model, e: &Entry) -> AnyElement {
+    let mut section = view()
+        .gap_2()
+        .child(text(m.word(Msg::MemoryEvents)).font_weight(FontWeight::SEMIBOLD));
+    for event in &e.events {
+        let msg = match event.action.as_str() {
+            "written" => Msg::MemoryWriteEvent,
+            "used" => Msg::MemoryUseEvent,
+            "reaffirmed" => Msg::MemoryConfirmEvent,
+            "disputed" => Msg::MemoryDisputeEvent,
+            "index" => Msg::MemoryIndexEvent,
+            "body" => Msg::MemoryBodyEvent,
+            "fetch" => Msg::MemoryFetchEvent,
+            _ => continue,
+        };
+        let when = relative_ms(m.locale, event.at_ms);
+        let origin = m
+            .word(Msg::MemoryOrigin)
+            .replace("{task}", event.origin.task_id.as_deref().unwrap_or("—"))
+            .replace("{session}", event.origin.session.as_deref().unwrap_or("—"));
+        section = section.child(
+            view()
+                .gap_1()
+                .child(time_text(
+                    model,
+                    format!("r{} · {} · {}", event.revision, m.word(msg), when.relative),
+                    when.absolute,
+                ))
+                .child(caption(model, origin)),
+        );
+    }
+    section.into_element()
 }
 
 /// Use on the list; the sheet shows the full usage and weight.
@@ -676,10 +816,10 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
                                     .bg(move || palette(model).warning.opacity(0.08))
                                     .border_1()
                                     .border_color(move || palette(model).warning.opacity(0.30))
-                                    .child(time_text(model, line, when.absolute))
+                                    .child(caption(model, line))
                             }))
                             .child(caption(model, why(m.locale, &e)))
-                            .children(stamps(&m, &e).map(|line| caption(model, line))),
+                            .child(evidence(model, &m, &e)),
                     )
                     .children(
                         replacement_link(model, &m, &e).map(|link| view().flex_row().child(link)),
@@ -742,6 +882,9 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
                             )),
                     );
 
+                if !e.events.is_empty() {
+                    body = body.child(recent_events(model, &m, &e));
+                }
                 if !e.history.is_empty() {
                     let mut list = view()
                         .pt_2()
@@ -768,10 +911,20 @@ fn detail(model: Signal<Model>) -> impl IntoElement {
                                 .replace("{by}", &author(m.locale, h.by.as_deref()))
                                 .replace("{time}", &when.relative),
                         };
+                        let earlier = match h.revision {
+                            Some(r) => format!("r{r} · {earlier}"),
+                            None => earlier,
+                        };
                         list = list.child(
                             view()
                                 .gap_1()
                                 .child(time_text(model, earlier, when.absolute))
+                                .children(
+                                    h.title.as_ref().map(|title| caption(model, title.clone())),
+                                )
+                                .children(
+                                    h.confirmation.as_ref().map(|c| confirmation(model, &m, c)),
+                                )
                                 .child(ui::text_diff(model, h.body.clone(), e.body.clone()))
                                 .child(
                                     view().flex_row().child(
@@ -1333,7 +1486,11 @@ mod tests {
             {"id":"aaaaaaaaaaaaaaaa","kind":"lesson","title":"Old advice","body":"Earlier advice",
              "updated_ms":1,"weight":40.0,"replaced_by":"bbbbbbbbbbbbbbbb"},
             {"id":"bbbbbbbbbbbbbbbb","kind":"lesson","title":"New advice","body":"Current advice",
-             "updated_ms":2,"weight":40.0,"disputed":{"by":"codex","at_ms":3,"reason":"Fixture changed"}}
+             "updated_ms":2,"weight":44.0,"revision":2,"confirmations":1,"basis":"Generated fixture inspected",
+             "checked_in":{"branch":"feature","linked":true,"revision_supplied":true},
+             "scope":{"check":"build","platform":"Linux"},
+             "events":[{"revision":2,"action":"used","origin":{"task_id":"12345678","session":"aaaaaaaaaaaaaaaa"},"at_ms":3}],
+             "disputed":{"by":"codex","at_ms":3,"reason":"Fixture changed"}}
         ]})).unwrap());
         let model = signal(state);
         nsh_core::element::desktop::window()
@@ -1370,6 +1527,13 @@ mod tests {
         app.press("Open memory note New advice").unwrap();
         app.wait_for("Disputed").unwrap();
         app.wait_for("text:Disputed by Codex on Jan 1, 1970 · Fixture changed")
+            .unwrap();
+        app.wait_for("id:memory.evidence").unwrap();
+        app.wait_for("text:Reported basis · Generated fixture inspected")
+            .unwrap();
+        app.wait_for("text:Linked worktree · feature").unwrap();
+        app.wait_for("text:Reported check · Build · Linux").unwrap();
+        app.wait_for("text:Task 12345678 · Session aaaaaaaaaaaaaaaa")
             .unwrap();
         assert!(app.screen().enabled("id:memory.keep-disputed").unwrap());
         app.press("id:memory.forget-disputed").unwrap();
