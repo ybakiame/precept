@@ -16,9 +16,13 @@ pub enum Check {
 #[serde(deny_unknown_fields)]
 pub struct Scope {
     pub check: Check,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub toolchain: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub dependency: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub platform: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
 }
 
@@ -36,15 +40,23 @@ pub struct Report {
     pub id: String,
     #[serde(skip)]
     pub checkout: Option<Checkout>,
-    #[serde(default, deserialize_with = "crate::sessions::model::present")]
-    pub revision: Option<u64>,
-    #[serde(default)]
+    pub revision: u64,
     pub use_only: bool,
     pub basis: Option<String>,
     #[serde(default, deserialize_with = "crate::sessions::model::present")]
     pub scope: Option<Scope>,
     #[serde(rename = "client")]
     pub _client: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Challenge {
+    pub id: String,
+    pub revision: u64,
+    pub reason: String,
+    pub scope: Option<Scope>,
+    pub client: Option<String>,
 }
 
 fn label(value: &str) -> bool {
@@ -70,9 +82,9 @@ fn dependency(value: &str) -> bool {
 
 impl Report {
     pub fn validate(&self) -> Result<(), Error> {
-        if self.revision == Some(0)
-            || (self.use_only
-                && (self.revision.is_none() || self.basis.is_some() || self.scope.is_some()))
+        if self.revision == 0
+            || self.use_only == self.basis.is_some()
+            || (self.use_only && self.scope.is_some())
         {
             return Err(Error::InvalidRequest);
         }
@@ -82,7 +94,7 @@ impl Report {
                 .flatten()
                 .all(|v| label(v))
                 && s.dependency.as_deref().is_none_or(dependency);
-            if !valid || self.basis.is_none() || self.revision.is_none() {
+            if !valid {
                 return Err(Error::InvalidRequest);
             }
         }

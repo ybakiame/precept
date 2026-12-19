@@ -423,7 +423,7 @@ pub(in crate::transfer) fn memory_plan(
             let position = match same {
                 Some(position) => {
                     action = if entries[position].body == body {
-                        "reaffirm"
+                        "unchanged"
                     } else {
                         entries[position].body = body.to_owned();
                         "correct"

@@ -128,7 +128,7 @@ const MEMORY_UPKEEP_BODY: &str = "\
 
 Recall before repeating an attempt or relying on a machine fact. Keep one updated note per durable environment fact, caution or lesson. Use `recall` (`upkeep: true`) to check this session's notes, duplicates, unused or fading notes, unresolved attempts and disputes. Merge, replace, reaffirm or forget as appropriate.
 
-Reaffirm a note you relied on that held. Replace a corrected note with `remember` (`replaces`), or `dispute` it if unsettled. `forget` is recoverable for 14 days. Preserve operator-pinned or edited notes and dispute unverifiable ones. Memory is unreviewed and yields to repository rules, confirmed preferences and current code.";
+Use `reaffirm` with use_only=true for adoption. Verification requires fresh evidence within scope. Replace a corrected note with `remember` (`replaces`), or `dispute` it if unsettled. `forget` is recoverable for 14 days. Preserve operator-pinned or edited notes and leave uncertain or out-of-scope notes alone. Memory is unreviewed and yields to repository rules, confirmed preferences and current code.";
 
 const PREFERENCE_CAPTURE_BODY: &str = "\
 # Suggest lasting preferences instead of keeping them

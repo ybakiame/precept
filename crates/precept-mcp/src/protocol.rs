@@ -10,7 +10,7 @@ pub(super) fn info() -> Value {
 }
 
 /// Sent once in `initialize`: what the server is for and when to call it.
-pub(super) const INSTRUCTIONS: &str = "Precept serves only the registered project containing this session's folder: the developer's confirmed preferences, repository contracts, Tasks, work sessions and memory. For multi-step work where recording is allowed, call start_session(goal, items, include_context: true, selector: ...) before planning or editing; use task_id when joining an open Task, or resume_session_id/continues_session for a handover. This one call returns the applicable context slice, so do not also call get_effective_context for startup. For read-only or single-turn work without a session, call get_effective_context(selector: ...) directly. Scoped reads return full bodies for matching rules and body_omitted index entries for others; use explain_rule for an omitted or conflicting rule. Re-read context after compaction. Current repository files and contracts outrank preferences; report conflicts instead of choosing silently. Where allowed, suggest_rule files lasting preferences or conventions for review; only the developer's opt-in agent-maintained setting confirms new advisory rules directly. Keep the work session current with update_work_state: record user constraints with constrain when stated, acknowledge them with ack_constraint (reported, never verified), and claim checks as they happen. Put final item, claim, constraint and decision updates in close_session operations; use outcome done when finished or handover when another agent or conversation continues. A short fresh task needs only start_session and close_session. Memory holds unreviewed project notes: remember environment facts, cautions, lessons and attempts; recall before repeating attempts, reaffirm what held, and replace or dispute corrected beliefs promptly. Rules and current code always win over memory.";
+pub(super) const INSTRUCTIONS: &str = "Precept serves only the registered project containing this session's folder: the developer's confirmed preferences, repository contracts, Tasks, work sessions and memory. For multi-step work where recording is allowed, call start_session(goal, items, include_context: true, selector: ...) before planning or editing; use task_id when joining an open Task, or resume_session_id/continues_session for a handover. This one call returns the applicable context slice, so do not also call get_effective_context for startup. For read-only or single-turn work without a session, call get_effective_context(selector: ...) directly. Scoped reads return full bodies for matching rules and body_omitted index entries for others; use explain_rule for an omitted or conflicting rule. Re-read context after compaction. Current repository files and contracts outrank preferences; report conflicts instead of choosing silently. Where allowed, suggest_rule files lasting preferences or conventions for review; only the developer's opt-in agent-maintained setting confirms new advisory rules directly. Keep the work session current with update_work_state: record user constraints with constrain when stated, acknowledge them with ack_constraint (reported, never verified), and claim checks as they happen. Put final item, claim, constraint and decision updates in close_session operations; use outcome done when finished or handover when another agent or conversation continues. A short fresh task needs only start_session and close_session. Memory holds unreviewed project notes: remember environment facts, cautions, lessons and attempts; recall before repeating attempts, report adoption with use_only=true, and replace or dispute corrected beliefs promptly. Rules and current code always win over memory.";
 
 pub(super) fn prompts() -> Value {
     json!([
@@ -36,7 +36,7 @@ Tidy this project's Precept memory now using the memory tools:
    - **Reaffirm** notes you verified still hold with `reaffirm` (state what verified it in `basis`).
    - **Resolve** an open `attempt` whose answer is now known by recording a `lesson` with `resolves: \"<attempt_id>\"`.
    - **Forget** obsolete agent notes that are no longer relevant with `forget` (agent forgetting is recoverable by the developer for 14 days).
-   - **Never forget** a note the developer pinned, edited or confirmed, or any note you cannot verify/judge: call `dispute` with a brief reason instead so the developer can settle it.
+   - **Never forget** a note the developer pinned, edited or confirmed, or any note you cannot verify/judge: leave it alone unless directly contradicted in the same scope, then call `dispute`.
 4. Finish with a concise summary of what you reaffirmed, merged, replaced, resolved, disputed or forgot.";
     Some(json!({
         "description": "Review and tidy this project's Precept memory using the upkeep index.",
@@ -118,7 +118,7 @@ pub(super) fn tools_for(may_propose: bool) -> Value {
             "upkeep":{"type":"boolean","default":false,"description":"Uncounted review list. Omit query and index."},
             "id":{"type":"string"}
         },"additionalProperties":false}},
-        {"name":"reaffirm","description":"Pass the revision from recall. Report verification with basis and optional scope, or use_only=true for adoption without confirmation (revision required, omit basis and scope).","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
+        {"name":"reaffirm","description":"Adopt without testing: use_only=true, no basis or scope. Fresh verification: false, new basis and matching scope.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
             "id":{"type":"string"},
             "basis":{"type":"string","maxLength":300},
             "revision":{"type":"integer","minimum":1},"use_only":{"type":"boolean"},
@@ -127,12 +127,12 @@ pub(super) fn tools_for(may_propose: bool) -> Value {
                 "toolchain":{"type":"string","maxLength":64},"dependency":{"type":"string","maxLength":64},
                 "platform":{"type":"string","maxLength":64},"mode":{"type":"string","maxLength":64}
             }}
-        },"required":["id"],"additionalProperties":false}},
-        {"name":"dispute","description":"Explain a conflict and withhold the note pending operator review.","annotations":changing_annotations,"inputSchema":{"type":"object","properties":{
+        },"required":["id","revision","use_only"],"additionalProperties":false}},
+        {"name":"dispute","description":"Withhold only for direct contradiction in the same scope. Include stored scope if present.","annotations":changing_annotations,"inputSchema":{"type":"object","properties":{
             "id":{"type":"string"},
-            "reason":{"type":"string","maxLength":240}
-        },"required":["id","reason"],"additionalProperties":false}},
-        {"name":"forget","description":"Remove an obsolete note. The operator can recover it for 14 days. Keep confirmed notes and dispute uncertain ones.","annotations":changing_annotations,"inputSchema":{"type":"object","properties":{
+            "revision":{"type":"integer","minimum":1},"scope":{"type":"object"},"reason":{"type":"string","maxLength":240}
+        },"required":["id","revision","reason"],"additionalProperties":false}},
+        {"name":"forget","description":"Remove an obsolete note. The operator can recover it for 14 days. Keep uncertain notes.","annotations":changing_annotations,"inputSchema":{"type":"object","properties":{
             "id":{"type":"string"}
         },"required":["id"],"additionalProperties":false}}
     ]);
@@ -233,6 +233,9 @@ pub(super) fn memory_reply(method: &str, result: Result<Value, Error>) -> Value 
                             Value::Object(report)
                         ));
                     }
+                }
+                if method == "memory.get" {
+                    out.push_str("\nDifferent target or insufficient evidence: leave unchanged. Adoption alone: reaffirm(use_only=true), omit basis and scope. Only a fresh matching check can verify or contradict this note.");
                 }
                 if let Some(id) = e["replaced_by"].as_str() {
                     out.push_str(&format!(" — Replaced by {id}."));
@@ -341,8 +344,8 @@ pub(super) fn memory_reply(method: &str, result: Result<Value, Error>) -> Value 
         Err(Error::MemoryProtected) => {
             "The developer pinned or edited this note. If it may be wrong, dispute it."
         }
-        Err(Error::Conflict) if method == "memory.reaffirm" => {
-            "The note changed. Recall it before reporting on its current revision."
+        Err(Error::Conflict) if matches!(method, "memory.reaffirm" | "memory.dispute") => {
+            "Revision or scope differs. Recall again. Leave unrelated evidence unchanged."
         }
         Err(Error::InvalidRequest) if method == "memory.reaffirm" => {
             "Check revision and basis. Scope requires both and simple labels without paths. Use only requires a revision and no evidence."

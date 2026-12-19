@@ -171,7 +171,7 @@ fn linked_worktree_serves_checkout_state_shares_project_state_and_hooks_work() {
     };
     let used = report(json!({"id":note_id,"revision":1,"use_only":true}));
     assert_eq!(used["confirmations"], 0);
-    let args = json!({"id":note_id,"revision":1,"basis":"Synthetic check","scope":{"check":"source","mode":"fixture"}});
+    let args = json!({"id":note_id,"revision":1,"use_only":false,"basis":"Synthetic check","scope":{"check":"source","mode":"fixture"}});
     let clean = report(args.clone());
     assert_eq!(clean["confirmed_on"]["head"], wt_head);
     assert_eq!(clean["checked_in"]["branch"], "feat/wt-test");

@@ -290,14 +290,14 @@ impl Forgotten {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Remembered {
     Added,
-    Reaffirmed,
+    Unchanged,
     Corrected,
 }
 impl Remembered {
     pub fn as_str(&self) -> &'static str {
         match self {
             Remembered::Added => "added",
-            Remembered::Reaffirmed => "reaffirmed",
+            Remembered::Unchanged => "unchanged",
             Remembered::Corrected => "corrected",
         }
     }

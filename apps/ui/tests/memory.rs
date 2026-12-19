@@ -179,7 +179,7 @@ fn agents_notes_are_shown_restored_pinned_and_deleted() {
                 .unwrap();
             if body == "Node 22 via mise" {
                 client.request("memory.reaffirm",json!({"id":written["entry"]["id"],"revision":1,
-                    "basis":"Synthetic runtime check","scope":{"check":"runtime","toolchain":"Node 22"}})).await.unwrap();
+                    "use_only":false,"basis":"Synthetic runtime check","scope":{"check":"runtime","toolchain":"Node 22"}})).await.unwrap();
             }
         }
     });
@@ -309,7 +309,7 @@ fn agents_notes_are_shown_restored_pinned_and_deleted() {
                 .request(
                     "memory.dispute",
                     json!({
-                        "id": id, "reason":"The fixture changed", "client":"codex 1.0"
+                        "id": id, "revision":1,"reason":"The fixture changed", "client":"codex 1.0"
                     }),
                 )
                 .await

@@ -414,7 +414,7 @@ fn project_memory_travels_only_when_asked_and_environment_only_when_asked_too() 
         .call(
             &agent,
             "memory.dispute",
-            json!({"id":new_caution,"reason":"A fixture contradicts the note."}),
+            json!({"id":new_caution,"revision":1,"reason":"A fixture contradicts the note."}),
         )
         .unwrap();
     src.daemon
@@ -458,8 +458,11 @@ fn project_memory_travels_only_when_asked_and_environment_only_when_asked_too() 
             assert_eq!(out["preflight"]["memory"]["environment"]["omitted"], true);
             assert_eq!(out["preflight"]["memory"]["notes"][0]["action"], "add");
         } else {
-            assert_eq!(out["memory"]["alpha"], json!({"reaffirmed":2}));
-            assert_eq!(out["preflight"]["memory"]["notes"][0]["action"], "reaffirm");
+            assert_eq!(out["memory"]["alpha"], json!({"unchanged":2}));
+            assert_eq!(
+                out["preflight"]["memory"]["notes"][0]["action"],
+                "unchanged"
+            );
         }
     }
     let entries = dst
@@ -485,7 +488,7 @@ fn project_memory_travels_only_when_asked_and_environment_only_when_asked_too() 
         ],
     );
     assert!(ok, "{out}");
-    assert_eq!(out["memory"]["alpha"], json!({"added":1,"reaffirmed":2}));
+    assert_eq!(out["memory"]["alpha"], json!({"added":1,"unchanged":2}));
     assert_eq!(out["preflight"]["memory"]["environment"]["included"], true);
     assert_eq!(
         out["preflight"]["memory"]["environment"]["included_count"],

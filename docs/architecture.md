@@ -265,7 +265,9 @@ Memory revisions and bounded usage events live with the note under the same
 daemon lock and atomic file replacement. Older notes start at revision 1 for
 the retained text, with unknown earlier revision numbers. Strict older readers
 can reject memory files after new fields are written. Delivery changes neither
-weight nor the confirmation window. Only explicit reaffirmation samples the
+weight nor the confirmation window. Duplicate bodies preserve evidence.
+The daemon checks report revisions and existing evidence scope under the
+same lock as the mutation. Only explicit reaffirmation samples the
 bounded Git checkout fingerprint for memory. The stamp describes the checkout
 at report time. It cannot prove that the reported check ran.
 

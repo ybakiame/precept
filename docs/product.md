@@ -66,7 +66,8 @@ resolution, never silently resolved. Session constraints may narrow work but nev
 override contracts or grant permissions. Project memory is descriptive context:
 it never supersedes a contract, preference, or enabled built-in rule.
 
-Agents replace or dispute a wrong memory note as soon as the developer
+Using advice does not verify it. Missing evidence for another platform or
+version leaves the original note intact. Agents replace or dispute a wrong memory note as soon as the developer
 corrects the underlying belief. Replaced and disputed notes leave routine
 delivery immediately and remain available to the operator, who can restore
 or delete a disputed note. Unpinned notes without reaffirmation or operator edits start

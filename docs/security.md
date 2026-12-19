@@ -288,6 +288,7 @@ separate design with its own threat model.
   forget pinned or operator-edited notes. Usage events inherit note deletion
   and recovery. A report may include toolchain, package, platform and mode.
   The daemon records the branch and checkout state where available.
+  Matching labels cannot prove the agent tested the target or reported honestly.
   Usage events contain bounded metadata and no query, body, raw command
   or private path. Session references are resolved within the project and
   are attribution hints only. Event history is withheld from agents. Nothing in memory confirms, enables

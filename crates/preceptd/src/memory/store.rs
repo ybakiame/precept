@@ -255,7 +255,7 @@ impl Memory {
         Self::save_file(state, project, file)
     }
     /// Adds an entry, or updates the one of the same kind and title: the same
-    /// body reaffirms it, another body corrects it. Past the bound, the
+    /// body leaves it unchanged, another body corrects it. Past the bound, the
     /// lightest unpinned entry goes.
     #[allow(clippy::too_many_arguments)]
     pub fn remember(
@@ -343,9 +343,7 @@ impl Memory {
                     });
                 }
                 if e.body == body {
-                    e.confirm(now, stamp);
-                    e.record(Action::Reaffirmed, origin, now);
-                    (e.clone(), Remembered::Reaffirmed)
+                    (e.clone(), Remembered::Unchanged)
                 } else {
                     e.correct(body, by, session, now, stamp)?;
                     e.edited_by_operator = false;
@@ -421,7 +419,7 @@ impl Memory {
         state: &StateDir,
         project: &str,
         id: &str,
-        basis: Option<&str>,
+        basis: &str,
         stamp: &Stamp,
     ) -> Result<Entry, Error> {
         self.report(
@@ -429,7 +427,8 @@ impl Memory {
             project,
             Report {
                 id: id.into(),
-                basis: basis.map(str::to_owned),
+                revision: self.get(state, project, id)?.revision,
+                basis: Some(basis.to_owned()),
                 ..Default::default()
             },
             stamp,
@@ -453,7 +452,9 @@ impl Memory {
             .transpose()?;
         self.change(state, project, &report.id, |e, now| {
             check_current(e)?;
-            if report.revision.is_some_and(|r| r != e.revision) {
+            if report.revision != e.revision
+                || (!report.use_only && e.scope.is_some() && report.scope != e.scope)
+            {
                 return Err(Error::Conflict);
             }
             if report.use_only {
@@ -473,15 +474,21 @@ impl Memory {
         &self,
         state: &StateDir,
         project: &str,
-        id: &str,
-        reason: &str,
+        challenge: super::Challenge,
         by: Option<String>,
         origin: &Origin,
     ) -> Result<Entry, Error> {
-        let reason = reason.split_whitespace().collect::<Vec<_>>().join(" ");
+        let reason = challenge
+            .reason
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         let reason = text(&reason, MAX_DISPUTE_REASON)?;
-        self.change(state, project, id, |e, now| {
+        self.change(state, project, &challenge.id, |e, now| {
             check_current(e)?;
+            if challenge.revision != e.revision || challenge.scope != e.scope {
+                return Err(Error::Conflict);
+            }
             e.record(Action::Disputed, origin, now);
             e.disputed = Some(Dispute {
                 by,

@@ -105,7 +105,7 @@ fn prompt_correction_matches_locally_and_sends_only_a_title_index_read() {
         .call(
             &agent,
             "memory.dispute",
-            json!({"id":disputed,"reason":"Synthetic disagreement."}),
+            json!({"id":disputed,"revision":1,"reason":"Synthetic disagreement."}),
         )
         .unwrap();
     // The hook's index remains available after note writes are switched off.

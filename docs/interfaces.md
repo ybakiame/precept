@@ -1062,7 +1062,7 @@ search arguments for more notes.
 Project memory: `remember {kind, title, body, resolves?, replaces?}`, `recall
 {query?, kind?, limit?, index?, mine?, since_ms?, upkeep?}` (or `recall {id}`
 alone, which fetches one note's full text through agent `memory.get {id}`
-without counting a recall), `reaffirm {id, revision?, use_only?, basis?, scope?}`, `dispute {id, reason}` and
+without counting a recall), `reaffirm {id, revision, use_only, basis?, scope?}`, `dispute {id, revision, reason, scope?}` and
 `forget {id}` call agent `memory.remember` / `memory.recall` / `memory.get` /
 `memory.reaffirm` / `memory.dispute` / `memory.forget`. Kinds: `environment`
 (facts about this machine), `caution`, `lesson`, `attempt`. Memory is agents'
@@ -1072,7 +1072,7 @@ daemon's private state (`memory-<project>.json`) and never in the Profile.
 Bounds: title 120 characters, body 2000, 300 notes per project (past it the
 lightest unpinned, undisputed note eligible for eviction goes). `remember` with a kind and title (compared without
 case or repeated spaces) already kept updates that note: the same body
-reaffirms it (one more confirmation), another body corrects it (the earlier
+leaves it unchanged (`unchanged`, including on import). Another body corrects it (the earlier
 body joins its history, at most five; confirmations restart; a pin stays).
 When the developer corrects a belief, use `replaces` with the wrong note's id
 and a distinct kind or title for the new note. The daemon stores the new note
@@ -1124,13 +1124,13 @@ forget pinned or operator-edited notes. Operator deletes
 Full reads include `unverified_days`, measured from the latest confirmation
 or the current text's creation if none exists. At seven days a `notice` asks the agent
 to verify the note against the current code before relying on it. `reaffirm`
-may state a `basis` (at most 300 characters: what verified the note), kept on
-the note for this confirmation only. A new confirmation without a basis
-clears the prior basis. Creation and correction are not confirmations.
+requires an explicit choice. Verification (`use_only: false`) requires a fresh
+`basis` of up to 300 characters. Creation, duplicate writes, imports and
+corrections never count as confirmations.
 
 Full reads include a positive integer `revision` for the note text. MCP recall
 by ID also shows the last reported evidence when available. Passing the
-revision back on reaffirmation detects changes to the title or body and
+required revision back on reaffirmation or dispute detects changes to the title or body and
 returns `Conflict` for stale reports. For adoption without a
 verification claim use `use_only: true` with the revision and no basis or scope.
 This neither promotes nor confirms. A verification may include `scope` with
@@ -1145,8 +1145,11 @@ The daemon samples the commit, branch, linked checkout flag and bounded
 worktree fingerprint at explicit reaffirmation. The optional `checked_in`
 also indicates whether the caller supplied a revision. A missing field
 means unknown. The report does not establish applicability to another tree.
-Unversioned reaffirmations describe the current note without evidence of
-which revision the caller read. The daemon makes no inference of adoption.
+After a note has scoped evidence, verification and dispute require the same
+structured scope, including check kind and all supplied labels. A dispute on
+an unscoped note omits scope. A mismatch returns `Conflict` without changing
+the note. Different targets and missing evidence alone do not justify a
+dispute. The daemon makes no inference of adoption.
 
 For example, after reading revision 2, an agent that used the advice can
 call `reaffirm` with `{"id":"0123456789abcdef","revision":2,"use_only":true}`.
@@ -1156,6 +1159,7 @@ If it actually tested the advice, it can report the supporting evidence.
 {
   "id": "0123456789abcdef",
   "revision": 2,
+  "use_only": false,
   "basis": "The fixture rendered on the test device.",
   "scope": {
     "check": "runtime",
@@ -1303,7 +1307,7 @@ persists them.
 | `explain_rule` | string `key`; optional `selector` | every rule of the key with outcome and reason | Read-only |
 | `suggest_rule` | `scope`, `key`, `value`, optional `tags`, `applies_to`, `enforcement`, `replaces` | the rule's id and status (`suggested`, or `confirmed` when the matching opt-in maintain switch is on) | A `suggested` record, or a new `confirmed` advisory rule with provenance when the matching add-only switch is enabled |
 | `start_session`, `update_work_state`, `close_session`, `get_work_session` | goal (optional with `resume_session_id`, `continues_session` or `task_id`), optional `task_id`, `delegated_by`, `include_context` and `selector`; structured `items` (with `continues`) and `constraints`; `resume_session_id` or `continues_session` with `expected_rev`; ordered single-item `operations` including `claim`, `decide`, `constrain`, `unconstrain` and `ack_constraint`; required `expected_rev` for update/close/resume/continue; close `outcome` (`done`/`handover`), `summary`, final `claims`, optional final `operations`, handover-only `carry_open_items` and optional `client_usage`; session id | `start_session`, `close_session` and `get_work_session` return full session state including `task_id`, `rev`, claims with `level`, `runs` and `currency`, active/superseded decisions, `continues_session`/`continued_by`, `attached`, takeovers; requested starts also return scoped context; `update_work_state` replies compactly with only `rev`, one line per change and warnings | Daemon-private Task/session record, where allowed; a stale `expected_rev` is `Conflict` |
-| `remember`, `recall`, `reaffirm`, `dispute`, `forget` | kind, title, body and optional ids of the note replaced or attempt resolved; query/kind/`mine`/`since_ms`/`upkeep` or note id alone; note id and optional basis or reason as appropriate | the note(s), index lines, upkeep index (id + reason) or status | Daemon-private project memory, where allowed (`recall` counts recalls; fetch by id and `upkeep` do not; agent `forget` is recoverable for 14 days) |
+| `remember`, `recall`, `reaffirm`, `dispute`, `forget` | kind, title, body and optional ids of the note replaced or attempt resolved; query/kind/`mine`/`since_ms`/`upkeep` or note id alone; revision and explicit adoption or verification with basis, or revision and dispute reason, with matching scope for scoped evidence | the note(s), index lines, upkeep index (id + reason) or status | Daemon-private project memory, where allowed (`recall` counts recalls; fetch by id and `upkeep` do not; agent `forget` is recoverable for 14 days) |
 
 The optional `selector` contains only `agent_id`, `path`, `language`, `task_tags`.
 These are caller-supplied applicability labels, never authentication or permission

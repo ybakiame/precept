@@ -228,15 +228,12 @@ fn memory_plans_are_selective_sequential_and_redacted() {
     let plan = memory_plan(&export, &observation, &observation.projects);
     assert_eq!(plan["notes"][0]["action"], "correct");
     assert_eq!(plan["notes"][0]["pin_change"], true);
-    assert_eq!(plan["notes"][1]["action"], "reaffirm");
+    assert_eq!(plan["notes"][1]["action"], "unchanged");
     assert_eq!(plan["notes"][2]["action"], "add");
     assert_eq!(plan["notes"][3]["skip_reason"], "not_served");
     assert_eq!(plan["environment"]["included_count"], 1);
     assert_eq!(plan["projects"]["alpha"]["planned"]["correct"], 1);
-    assert_eq!(
-        plan["projects"]["alpha"]["planned"]["reaffirmed"],
-        json!(null)
-    );
+    assert_eq!(plan["projects"]["alpha"]["planned"]["unchanged"], json!(1));
     let redacted = serde_json::to_string(&plan).unwrap();
     assert!(!redacted.contains("private-"));
     assert!(!redacted.contains("Private title"));

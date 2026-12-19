@@ -7,7 +7,7 @@
 //! Agent writes need the operator's per-project permission for agent writes.
 
 mod evidence;
-pub use evidence::{Checkout, Origin, Report};
+pub use evidence::{Challenge, Checkout, Origin, Report};
 mod model;
 mod ranking;
 mod store;

@@ -44,7 +44,7 @@ fn replacement_and_dispute_change_delivery_without_erasing_operator_history() {
         ("memory.remember", replacement.clone()),
         (
             "memory.dispute",
-            json!({"id":other_id,"reason":"The test contradicts it."}),
+            json!({"id":other_id,"revision":1,"reason":"The test contradicts it."}),
         ),
     ] {
         assert_eq!(f.daemon.call(&beta, method, params), Err(Error::NotFound));
@@ -69,8 +69,7 @@ fn replacement_and_dispute_change_delivery_without_erasing_operator_history() {
         )
         .unwrap();
     assert_eq!(pinned["entry"]["pinned"], true);
-    let dispute =
-        json!({"id":other_id,"reason":"  Fixture test\n disagrees. ","client":"fixture reviewer"});
+    let dispute = json!({"id":other_id,"revision":1,"reason":"  Fixture test\n disagrees. ","client":"fixture reviewer"});
     let disputed = call("memory.dispute", dispute.clone()).unwrap();
     assert_eq!(disputed["entry"]["body"], other["body"]);
     assert_eq!(disputed["entry"]["disputed"]["by"], "fixture reviewer");
@@ -80,7 +79,10 @@ fn replacement_and_dispute_change_delivery_without_erasing_operator_history() {
     );
     assert!(disputed["entry"]["disputed"]["at_ms"].as_u64().unwrap() > 0);
     assert_eq!(
-        call("memory.reaffirm", json!({"id":other_id})),
+        call(
+            "memory.reaffirm",
+            json!({"id":other_id,"revision":1,"use_only":false,"basis":"Fresh test"})
+        ),
         Err(Error::MemoryDisputed)
     );
     assert_eq!(
@@ -170,7 +172,7 @@ fn session_start_suggests_titles_matching_current_work() {
     let disputed = add("caution", "Cache eviction", "The behavior is under review.");
     call(
         "memory.dispute",
-        json!({"id":disputed,"reason":"The checks disagree."}),
+        json!({"id":disputed,"revision":1,"reason":"The checks disagree."}),
     );
     let replaced = add(
         "lesson",
@@ -245,7 +247,7 @@ fn agents_keep_project_memory_and_the_operator_governs_it() {
     let id = added["entry"]["id"].as_str().unwrap().to_owned();
     assert_eq!(
         call("memory.remember", node).unwrap()["status"],
-        "reaffirmed"
+        "unchanged"
     );
     call(
         "memory.remember",
@@ -289,7 +291,7 @@ fn agents_keep_project_memory_and_the_operator_governs_it() {
     // A reaffirmation may state what verified the note.
     let affirmed = call(
         "memory.reaffirm",
-        json!({"id":note_id,"basis":"checked on this machine"}),
+        json!({"id":note_id,"revision":1,"use_only":false,"basis":"checked on this machine"}),
     )
     .unwrap();
     assert_eq!(affirmed["entry"]["basis"], "checked on this machine");
@@ -393,10 +395,26 @@ fn a_note_that_keeps_holding_is_filed_once_as_a_suggested_rule() {
             .unwrap()
             .clone()
     };
-    call("memory.reaffirm", json!({"id":id})).unwrap();
-    call("memory.remember", lesson.clone()).unwrap();
+    call(
+        "memory.reaffirm",
+        json!({"id":id,"revision":1,"use_only":false,"basis":"Fresh test"}),
+    )
+    .unwrap();
+    assert_eq!(
+        call("memory.remember", lesson.clone()).unwrap()["status"],
+        "unchanged"
+    );
+    call(
+        "memory.reaffirm",
+        json!({"id":id,"revision":1,"use_only":false,"basis":"Second test"}),
+    )
+    .unwrap();
     assert!(suggested().is_empty(), "two confirmations are not enough");
-    let third = call("memory.reaffirm", json!({"id":id})).unwrap();
+    let third = call(
+        "memory.reaffirm",
+        json!({"id":id,"revision":1,"use_only":false,"basis":"Fresh test"}),
+    )
+    .unwrap();
     assert!(third["entry"]["proposed"].is_string());
     let records = suggested();
     assert_eq!(records.len(), 1);
@@ -405,7 +423,11 @@ fn a_note_that_keeps_holding_is_filed_once_as_a_suggested_rule() {
     assert_eq!(records[0]["origin"], "agent");
     assert_eq!(records[0]["tags"], json!(["lesson", "memory"]));
     // Once: more confirmations file nothing more.
-    call("memory.reaffirm", json!({"id":id})).unwrap();
+    call(
+        "memory.reaffirm",
+        json!({"id":id,"revision":1,"use_only":false,"basis":"Fresh test"}),
+    )
+    .unwrap();
     assert_eq!(suggested().len(), 1);
     // Environment notes stay memory.
     let env = json!({"kind":"environment","title":"Node","body":"Node 22"});
@@ -414,7 +436,11 @@ fn a_note_that_keeps_holding_is_filed_once_as_a_suggested_rule() {
         .unwrap()
         .to_owned();
     for _ in 0..4 {
-        call("memory.reaffirm", json!({"id":env_id})).unwrap();
+        call(
+            "memory.reaffirm",
+            json!({"id":env_id,"revision":1,"use_only":false,"basis":"Fresh test"}),
+        )
+        .unwrap();
     }
     assert_eq!(suggested().len(), 1);
 }
@@ -450,7 +476,11 @@ fn a_lesson_marks_the_attempt_it_resolves_and_recall_shows_the_counts() {
         .as_str()
         .unwrap()
         .to_owned();
-    call("memory.reaffirm", json!({"id":lesson})).unwrap();
+    call(
+        "memory.reaffirm",
+        json!({"id":lesson,"revision":1,"use_only":false,"basis":"Fresh test"}),
+    )
+    .unwrap();
     let lines =
         call("memory.recall", json!({"query":"screenshots","index":true})).unwrap()["entries"]
             .clone();
@@ -783,11 +813,13 @@ fn memory_reports_bind_to_the_returned_revision_and_project_session() {
     for args in [
         json!({"id":id,"use_only":true}),
         json!({"id":id,"revision":null}),
+        json!({"id":id,"revision":1,"use_only":false}),
+        json!({"id":id,"revision":1,"basis":"No explicit decision"}),
         json!({"id":id,"checkout":{"branch":"override"}}),
         json!({"id":id,"revision":1,"use_only":true,"basis":"test"}),
         json!({"id":id,"revision":1,"scope":{"check":"build"}}),
-        json!({"id":id,"revision":1,"basis":"test","scope":{"check":"test","platform":"a/b"}}),
-        json!({"id":id,"revision":1,"basis":"test","scope":{"check":"test","head":"abc"}}),
+        json!({"id":id,"revision":1,"use_only":false,"basis":"test","scope":{"check":"test","platform":"a/b"}}),
+        json!({"id":id,"revision":1,"use_only":false,"basis":"test","scope":{"check":"test","head":"abc"}}),
     ] {
         assert_eq!(call("memory.reaffirm", args), Err(Error::InvalidRequest));
     }
@@ -797,14 +829,44 @@ fn memory_reports_bind_to_the_returned_revision_and_project_session() {
     )
     .unwrap();
     assert_ne!(second["id"], *sid);
-    let verify = json!({"id":id,"revision":1,"basis":"checked generated output","scope":{"check":"build","toolchain":"fixture 2.0","dependency":"@fixture/widget@1.0","platform":"test","mode":"debug"},"session":second["id"]});
+    let verify = json!({"id":id,"revision":1,"use_only":false,"basis":"checked generated output","scope":{"check":"build","toolchain":"fixture 2.0","dependency":"@fixture/widget@1.0","platform":"test","mode":"debug"},"session":second["id"]});
     call("memory.reaffirm", verify.clone()).unwrap();
+    let before = current();
+    let duplicate = call(
+        "memory.remember",
+        json!({"kind":"lesson","title":"Fixture","body":"Check output"}),
+    )
+    .unwrap();
+    assert_eq!(duplicate["status"], "unchanged");
+    assert_eq!(current(), before);
+    for scope in [json!({"check":"build","platform":"iOS"}), Value::Null] {
+        let mut wrong = verify.clone();
+        let mut dispute = json!({"id":id,"revision":1,"reason":"Different target"});
+        if scope.is_null() {
+            wrong.as_object_mut().unwrap().remove("scope");
+        } else {
+            wrong["scope"] = scope.clone();
+            dispute["scope"] = scope;
+        }
+        assert_eq!(call("memory.reaffirm", wrong), Err(Error::Conflict));
+        assert_eq!(call("memory.dispute", dispute), Err(Error::Conflict));
+    }
+    assert_eq!(current(), before);
     assert_eq!(current()["scope"], verify["scope"]);
     assert_eq!(
         current()["events"][0]["origin"]["task_id"],
         session["task_id"]
     );
     assert_eq!(current()["events"][0]["origin"]["session"], second["id"]);
+    let dispute = call(
+        "memory.dispute",
+        json!({"id":id,"revision":1,"scope":verify["scope"],"reason":"Conflicting output"}),
+    )
+    .unwrap();
+    assert_eq!(dispute["entry"]["scope"], verify["scope"]);
+    f.daemon
+        .control("memories.restore", json!({"project":"alpha","id":id}))
+        .unwrap();
     let edit = call(
         "memory.remember",
         json!({"kind":"lesson","title":"Fixture","body":"Check runtime","session":second["id"]}),
@@ -840,9 +902,16 @@ fn memory_reports_bind_to_the_returned_revision_and_project_session() {
             .iter()
             .any(|e| e["action"] == "used" && e["revision"] == 1)
     );
+    assert_eq!(
+        call(
+            "memory.dispute",
+            json!({"id":id,"revision":1,"reason":"Stale observation"})
+        ),
+        Err(Error::Conflict)
+    );
     let disputed = call(
         "memory.dispute",
-        json!({"id":id,"reason":"Requires a new check"}),
+        json!({"id":id,"revision":2,"reason":"Requires a new check"}),
     )
     .unwrap();
     assert!(disputed["entry"].get("events").is_none());

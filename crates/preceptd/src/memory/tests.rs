@@ -17,7 +17,7 @@ fn state() -> (precept_test_support::TempDir, StateDir) {
 }
 
 #[test]
-fn same_body_reaffirms_changed_body_corrects_and_keeps_history() {
+fn same_body_is_unchanged_changed_body_corrects_and_keeps_history() {
     let (_t, s) = state();
     let m = Memory::new();
     let (e, what) = m
@@ -45,9 +45,9 @@ fn same_body_reaffirms_changed_body_corrects_and_keeps_history() {
             &stamp(),
         )
         .unwrap();
-    assert_eq!(what, Remembered::Reaffirmed);
+    assert_eq!(what, Remembered::Unchanged);
     assert_eq!(again.id, e.id);
-    assert_eq!(again.confirmations, 1);
+    assert_eq!(again.confirmations, 0);
     m.edit(&s, "alpha", &e.id, None, None, Some(true), &stamp())
         .unwrap();
     let (fixed, what) = m
@@ -210,8 +210,13 @@ fn replacement_and_dispute_stay_in_history_without_serving() {
         memory.dispute(
             &state,
             "alpha",
-            &new.id,
-            reason,
+            Challenge {
+                id: new.id.clone(),
+                revision: new.revision,
+                reason: reason.into(),
+                scope: None,
+                client: None,
+            },
             Some("reviewer".into()),
             &Origin::default(),
         )
@@ -228,7 +233,7 @@ fn replacement_and_dispute_stay_in_history_without_serving() {
     );
     assert_eq!(dispute("Another reason"), Err(Error::MemoryDisputed));
     assert_eq!(
-        memory.reaffirm(&state, "alpha", &new.id, None, &stamp()),
+        memory.reaffirm(&state, "alpha", &new.id, "Fresh check", &stamp()),
         Err(Error::MemoryDisputed)
     );
     assert_eq!(
@@ -393,15 +398,17 @@ fn get_reads_one_note_and_only_the_latest_confirmation_supplies_a_basis() {
         Error::NotFound
     );
     let affirmed = m
-        .reaffirm(&s, "alpha", &e.id, Some("ran it on this machine"), &stamp())
+        .reaffirm(&s, "alpha", &e.id, "ran it on this machine", &stamp())
         .unwrap();
     assert_eq!(affirmed.confirmations, 1);
     assert_eq!(affirmed.basis.as_deref(), Some("ran it on this machine"));
-    let again = m.reaffirm(&s, "alpha", &e.id, None, &stamp()).unwrap();
+    let again = m
+        .reaffirm(&s, "alpha", &e.id, "Fresh check", &stamp())
+        .unwrap();
     assert_eq!(again.confirmations, 2);
-    assert!(again.basis.is_none());
+    assert_eq!(again.basis.as_deref(), Some("Fresh check"));
     assert_eq!(
-        m.reaffirm(&s, "alpha", &e.id, Some("bad\u{7}"), &stamp())
+        m.reaffirm(&s, "alpha", &e.id, "bad\u{7}", &stamp())
             .unwrap_err(),
         Error::InvalidRequest
     );
@@ -591,7 +598,9 @@ fn a_note_records_the_release_and_commit_it_was_written_and_confirmed_on() {
     );
     // A reaffirmation on a later commit moves only the confirmation.
     let later = at("0.4.11", Some("89abcdef0123456789abcdef0123456789abcdef"));
-    let e = m.reaffirm(&s, "alpha", &e.id, None, &later).unwrap();
+    let e = m
+        .reaffirm(&s, "alpha", &e.id, "Fresh check", &later)
+        .unwrap();
     assert_eq!(e.written_on, Some(first.clone()));
     assert_eq!(e.confirmed_on, Some(later.clone()));
     // A correction is written now; the earlier body keeps its own stamp.
@@ -993,11 +1002,24 @@ fn reuse_counts_current_notes_by_creation_without_recording_reads() {
     m.recall(&s, "alpha", None, None, 1).unwrap();
     assert_eq!(stats()["recalled"], 1);
     assert_eq!(stats()["neither"], 0);
-    m.reaffirm(&s, "alpha", &e.id, None, &stamp()).unwrap();
+    m.reaffirm(&s, "alpha", &e.id, "Fresh check", &stamp())
+        .unwrap();
     assert_eq!(stats()["reaffirmed"], 1);
     assert_eq!(m.get(&s, "alpha", &e.id).unwrap().recalls, 1);
-    m.dispute(&s, "alpha", &e.id, "Needs review", None, &Origin::default())
-        .unwrap();
+    m.dispute(
+        &s,
+        "alpha",
+        Challenge {
+            id: e.id.clone(),
+            revision: e.revision,
+            reason: "Needs review".into(),
+            scope: None,
+            client: None,
+        },
+        None,
+        &Origin::default(),
+    )
+    .unwrap();
     assert_eq!(stats()["notes"], 0);
 }
 

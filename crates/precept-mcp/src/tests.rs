@@ -124,7 +124,7 @@ fn correction_tools_forward_project_bound_requests() {
         (
             "dispute",
             "memory.dispute",
-            json!({"id":"1234567890abcdef","reason":"A test disagrees."}),
+            json!({"id":"1234567890abcdef","revision":1,"reason":"A test disagrees."}),
         ),
         ("recall", "memory.get", json!({"id":"1234567890abcdef"})),
     ] {

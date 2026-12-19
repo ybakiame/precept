@@ -716,7 +716,7 @@ impl Service {
                     report.checkout = Some(memory::Checkout {
                         branch,
                         linked: checkout.is_some(),
-                        revision_supplied: report.revision.is_some(),
+                        revision_supplied: true,
                     });
                     stamp
                 };
@@ -731,18 +731,9 @@ impl Service {
                 return Ok(json!({"entry":entry.agent_view(memory::now_ms()),"use_only":used}));
             }
             if request.method == "memory.dispute" {
-                #[derive(Deserialize)]
-                #[serde(deny_unknown_fields)]
-                struct Dispute {
-                    id: String,
-                    reason: String,
-                    client: Option<String>,
-                }
-                let p: Dispute = decode(params)?;
+                let p: memory::Challenge = decode(params)?;
                 let by = p.client.as_deref().and_then(activity::client_label);
-                let entry = self
-                    .memory
-                    .dispute(state, &project, &p.id, &p.reason, by, &origin)?;
+                let entry = self.memory.dispute(state, &project, p, by, &origin)?;
                 return Ok(json!({"entry": entry.agent_view(memory::now_ms())}));
             }
             #[derive(Deserialize)]
@@ -806,7 +797,11 @@ impl Service {
                         p.resolves.as_deref(),
                         p.replaces.as_deref(),
                     )?;
-                    let entry = self.promote(&project, entry);
+                    let entry = if what == memory::Remembered::Unchanged {
+                        entry
+                    } else {
+                        self.promote(&project, entry)
+                    };
                     Ok(json!({"status": what.as_str(), "entry": entry.agent_view(now)}))
                 }
                 "memory.forget" => {

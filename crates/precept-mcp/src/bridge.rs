@@ -213,8 +213,14 @@ impl Bridge {
                         ],
                         &[],
                     ),
-                    "reaffirm" => (&["id", "basis", "revision", "use_only", "scope"], &["id"]),
-                    "dispute" => (&["id", "reason"], &["id", "reason"]),
+                    "reaffirm" => (
+                        &["id", "basis", "revision", "use_only", "scope"],
+                        &["id", "revision", "use_only"],
+                    ),
+                    "dispute" => (
+                        &["id", "reason", "revision", "scope"],
+                        &["id", "reason", "revision"],
+                    ),
                     _ => (&["id"], &["id"]),
                 };
                 let upkeep = args.get("upkeep").and_then(Value::as_bool).unwrap_or(false);
