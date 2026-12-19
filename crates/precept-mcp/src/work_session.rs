@@ -93,7 +93,7 @@ pub(super) fn tools() -> [Value; 4] {
             "delegated_by":{"type":"string","minLength":16,"maxLength":16,"description":"For delegated work, pass the open parent session id and its task_id"},
             "task_id":{"type":"string","minLength":8,"maxLength":8,"description":"Id of an existing open Task to join"},
             "include_context":{"type":"boolean","default":false,"description":"Return the scoped applicable context slice in this reply"},
-            "selector":{"type":"object","properties":{"agent_id":{"type":"string"},"path":{"type":"string"},"language":{"type":"string"},"task_tags":{"type":"array","items":{"type":"string"},"maxItems":64}},"additionalProperties":false},
+            "selector":crate::protocol::selector_schema(),
             "resume_session_id":{"type":"string","maxLength":32,"description":"Id of an open or waiting handover to resume (requires expected_rev); conversation_id also rebinds it to that conversation"},
             "continues_session":{"type":"string","maxLength":32,"description":"Id of an open or handed-over session to continue into a new session (requires expected_rev)"},
             "expected_rev":{"type":"integer","minimum":0,"description":"Required when resume_session_id or continues_session is supplied"},
@@ -564,11 +564,7 @@ pub(super) fn request(
         if args.get("include_context").and_then(Value::as_bool) != Some(true) {
             return Err("selector requires include_context: true".into());
         }
-        if !serde_json::from_value::<precept_core::contracts::SelectorQuery>(selector.clone())
-            .is_ok_and(|query| query.validate().is_ok())
-        {
-            return Err("selector is invalid".into());
-        }
+        crate::protocol::validate_selector(selector)?;
     }
     if let Some(value) = args.get("items") {
         items(value, "items")?;

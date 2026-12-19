@@ -512,3 +512,28 @@ fn recall_limits_distinguish_search_from_upkeep_and_explain_recovery() {
         );
     }
 }
+
+#[test]
+fn selector_guidance_is_consistent_across_context_tools() {
+    use crate::protocol::{selector_schema, validate_selector};
+    let list = tools();
+    for name in ["get_effective_context", "explain_rule", "start_session"] {
+        let tool = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == name)
+            .unwrap();
+        assert_eq!(
+            tool["inputSchema"]["properties"]["selector"],
+            selector_schema()
+        );
+    }
+    for path in [".", "./src", "../other", "src/*", "/private/example"] {
+        let hint = validate_selector(&json!({"path":path})).unwrap_err();
+        assert!(hint.contains("omit path") && !hint.contains("private"));
+    }
+    assert!(validate_selector(&json!({"path":"src/lib.rs"})).is_ok());
+    assert!(validate_selector(&json!({"task_tags":["release"]})).is_ok());
+    assert!(validate_selector(&json!({"project":"other"})).is_err());
+}

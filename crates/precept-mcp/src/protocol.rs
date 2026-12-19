@@ -66,14 +66,24 @@ pub(super) fn tools() -> Value {
     tools_for(true)
 }
 
+pub(super) fn validate_selector(value: &Value) -> Result<(), &'static str> {
+    let selector = serde_json::from_value::<precept_core::contracts::SelectorQuery>(value.clone())
+        .map_err(|_| "Use a selector object with optional agent_id, language, path and task_tags (array of strings).")?;
+    selector.validate().map_err(|_| "Use nonempty trimmed labels and up to 64 task tags. Use a repository-relative path like src/lib.rs without dot segments or globs, or omit path for project-wide work.")
+}
+
+pub(super) fn selector_schema() -> Value {
+    json!({"type":"object","properties":{
+        "agent_id":{"type":"string"},"path":{"type":"string","description":"Repository-relative, e.g. src/lib.rs. Omit for project-wide work. No dot segments or globs."},"language":{"type":"string"},
+        "task_tags":{"type":"array","items":{"type":"string"},"maxItems":64}
+    },"additionalProperties":false})
+}
+
 pub(super) fn tools_for(may_propose: bool) -> Value {
     let read_annotations = annotations(true, false, true);
     let write_annotations = annotations(false, false, false);
     let changing_annotations = annotations(false, true, false);
-    let selector = json!({"type":"object","properties":{
-        "agent_id":{"type":"string"},"path":{"type":"string"},"language":{"type":"string"},
-        "task_tags":{"type":"array","items":{"type":"string"},"maxItems":64}
-    },"additionalProperties":false});
+    let selector = selector_schema();
     let mut tools = vec![
         json!({"name":"get_effective_context","description":"Read applicable rules and work summaries. Use selector to limit full text and compact for a smaller reply. Selectors never grant access.","annotations":read_annotations,"inputSchema":{"type":"object","properties":{"conversation_id":{"type":"string","minLength":1,"maxLength":128,"description":"Original conversation key for an open-session hint"},"include_documents":{"type":"boolean","default":false},"compact":{"type":"boolean","default":false},"selector":selector},"additionalProperties":false}}),
         json!({"name":"explain_rule","description":"Explain missing, omitted or conflicting rules for a key.","annotations":read_annotations,"inputSchema":{"type":"object","properties":{"key":{"type":"string","maxLength":120},"selector":selector},"required":["key"],"additionalProperties":false}}),

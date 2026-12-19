@@ -128,13 +128,9 @@ impl Bridge {
                     params["conversation"] = json!(id.trim());
                 }
                 if let Some(selector) = args.get("selector") {
-                    let valid = serde_json::from_value::<precept_core::contracts::SelectorQuery>(
-                        selector.clone(),
-                    )
-                    .is_ok_and(|q| q.validate().is_ok());
-                    if !valid {
+                    if let Err(hint) = crate::protocol::validate_selector(selector) {
                         diagnose("get_effective_context refused: invalid selector");
-                        return Err(Ok(tool_error("Invalid selector")));
+                        return Err(Ok(tool_error(hint)));
                     }
                     params["selector"] = selector.clone();
                 }
@@ -153,13 +149,9 @@ impl Bridge {
                 }
                 let mut params = json!({"key":args["key"]});
                 if let Some(selector) = args.get("selector") {
-                    let valid = serde_json::from_value::<precept_core::contracts::SelectorQuery>(
-                        selector.clone(),
-                    )
-                    .is_ok_and(|q| q.validate().is_ok());
-                    if !valid {
+                    if let Err(hint) = crate::protocol::validate_selector(selector) {
                         diagnose("explain_rule refused: invalid selector");
-                        return Err(Ok(tool_error("Invalid selector")));
+                        return Err(Ok(tool_error(hint)));
                     }
                     params["selector"] = selector.clone();
                 }
