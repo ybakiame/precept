@@ -996,7 +996,11 @@ impl Service {
         }
         if matches!(
             request.method.as_str(),
-            "sessions.list" | "sessions.history" | "sessions.abandon" | "sessions.delete"
+            "sessions.list"
+                | "sessions.decisions"
+                | "sessions.history"
+                | "sessions.abandon"
+                | "sessions.delete"
         ) {
             if access != Access::Operator {
                 return Err(Error::Unauthorized);

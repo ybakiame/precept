@@ -230,6 +230,19 @@ pub async fn profile(location: &Location, command: Profile) -> Result<Value> {
 pub enum Session {
     /// Show retained and summary-only Task evidence without session text.
     History { project: String },
+    /// Browse reported decisions in retained closed sessions, five per page.
+    Decisions {
+        project: String,
+        /// Match part of a goal, decision or reason, ignoring case.
+        #[arg(long)]
+        query: Option<String>,
+        /// Include decisions recorded on other or unknown commits.
+        #[arg(long)]
+        all_revisions: bool,
+        /// Continue with next_cursor and the same project and options.
+        #[arg(long)]
+        cursor: Option<String>,
+    },
     /// Close a stale open work session as abandoned, keeping its full record.
     CloseAsAbandoned {
         project: String,
@@ -527,6 +540,21 @@ pub async fn stats(
 
 pub async fn session(location: &Location, command: Session) -> Result<Value> {
     match command {
+        Session::Decisions {
+            project,
+            query,
+            all_revisions,
+            cursor,
+        } => {
+            let mut params = json!({"project":project,"all_revisions":all_revisions});
+            if let Some(q) = query {
+                params["query"] = q.into();
+            }
+            if let Some(token) = cursor {
+                params["cursor"] = token.into();
+            }
+            control(location, "sessions.decisions", params).await
+        }
         Session::History { project } => {
             control(location, "sessions.history", json!({"project":project})).await
         }

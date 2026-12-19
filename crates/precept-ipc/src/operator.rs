@@ -52,6 +52,7 @@ pub const CONTROL_METHODS: &[&str] = &[
     "import.scan",
     "sessions.list",
     "sessions.history",
+    "sessions.decisions",
     "sessions.abandon",
     "memories.list",
     "memories.edit",

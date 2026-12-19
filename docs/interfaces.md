@@ -234,6 +234,37 @@ full-text pointer. Rule bodies are omitted from the briefing and remain availabl
 on demand in `get_effective_context` under `repository_rules[].text`; shortened
 index metadata is marked `index cut`.
 
+### Decision lookup
+
+`precept session decisions <project> [--query <text>] [--all-revisions] [--cursor <token>]`
+calls Operator-only `sessions.decisions {project, query?, all_revisions?, cursor?}`.
+Omit the query to browse or supply a single substring of the session goal,
+decision text or reason. The query must contain non-whitespace text, at most
+120 characters and no control characters. Matching trims the query and
+lowercases both sides. Text search cannot infer synonyms.
+
+Only retained closed sessions without abandonment qualify. Results omit
+carried copies and decisions marked superseded or landed in that session.
+The record is an agent report. An independent session can contradict it.
+Check the current project and any conflicting sources before acting.
+
+By default the decision's recorded HEAD must match the registered project's
+current HEAD. The CLI working directory and the session closing commit do
+not select a checkout. Set `all_revisions: true` to include different and
+unknown commits. A matching commit does not establish worktree equivalence.
+
+The version 1 reply contains `project`, `level: "reported"`, nullable
+`current_head`, `total` matching decisions in scope, `excluded_revisions`
+matching decisions outside the revision filter, `decisions` and `next_cursor`.
+Each entry has `task_id`, `session_id`, session `rev`, `goal`, `decision_id`,
+`text`, nullable `reason`, `at_ms`, nullable recorded `head` and
+`revision_relation` (`same`, `different` or `unknown`). Pages return up to
+five entries ordered by newest decision time, then session and decision id.
+Repeat the same request with `next_cursor` as `cursor` until it is null.
+Restart without a cursor on `Conflict` after a result or checkout change.
+A malformed cursor returns `InvalidRequest`. Exhaustion applies only to this
+search of retained records. It cannot prove a decision was never made.
+
 ### AGENTS.md pointer
 
 Operator-only `integration.pointer {project}` reports the served project's

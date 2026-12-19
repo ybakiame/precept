@@ -540,6 +540,9 @@ pub fn handle_operator(
     method: &str,
     params: Value,
 ) -> precept_ipc::Result<Value> {
+    if method == "sessions.decisions" {
+        return super::decisions::lookup(service, params);
+    }
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct P {

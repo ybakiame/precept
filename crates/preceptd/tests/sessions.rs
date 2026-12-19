@@ -1636,3 +1636,215 @@ fn delegated_mcp_sessions_share_one_task_without_sharing_a_conversation() {
     assert_eq!(stats["coverage"]["sessions_with_client_usage"], 0);
     assert_eq!(stats["workloads"]["multi_session_relay"]["tasks"], 1);
 }
+
+#[test]
+fn operator_decision_pages_are_project_and_revision_bound() {
+    let f = Fixture::created();
+    let binding = f.daemon.binding();
+    let git = |args: &[&str]| {
+        assert!(
+            Process::new("git")
+                .current_dir(f.temp.path().join("alpha"))
+                .args([
+                    "-c",
+                    "user.name=Fixture",
+                    "-c",
+                    "user.email=test@example.invalid"
+                ])
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        );
+    };
+    git(&["init", "-q"]);
+    git(&["commit", "--allow-empty", "-qm", "initial"]);
+    for project in ["alpha", "beta"] {
+        f.register(&binding, project);
+        f.daemon
+            .control("project.propose", json!({"name":project,"enabled":true}))
+            .unwrap();
+    }
+    let agent = f.daemon.credential("agent-alpha.cap");
+    let record = |project: &str, goal: &str| {
+        let cap = f.daemon.credential(&format!("agent-{project}.cap"));
+        let session = f
+            .daemon
+            .call(&cap, "session.start", json!({"goal":goal}))
+            .unwrap();
+        f.daemon.call(&cap,"session.close",json!({"id":session["id"],"expected_rev":1,
+            "summary":"Unrelated private summary",
+            "operations":[
+                {"op":"decide","decision":{"id":"old","text":"Superseded option"}},
+                {"op":"decide","decision":{"id":"new","text":"Defer rollout","reason":"Keyboard unavailable","supersedes":"old"}}
+            ]})).unwrap();
+    };
+    let method = "sessions.decisions";
+    let lookup = |args: Value| f.daemon.control(method, args);
+    record("beta", "Foreign review");
+    for _ in 0..6 {
+        record("alpha", "Delivery review");
+    }
+    assert_eq!(
+        f.daemon.call(&agent, method, json!({"project":"alpha"})),
+        Err(Error::Unauthorized)
+    );
+    for invalid in [
+        json!({"query":""}),
+        json!({"query":null}),
+        json!({"query":"a\nb"}),
+        json!({"query":"a".repeat(121)}),
+        json!({"cursor":"invalid"}),
+        json!({"cursor":null}),
+        json!({"older":true}),
+        json!({"all_revisions":1}),
+    ] {
+        let mut args = invalid;
+        args["project"] = json!("alpha");
+        assert_eq!(lookup(args), Err(Error::InvalidRequest));
+    }
+    let first = lookup(json!({"project":"alpha","query":"KEYboard"})).unwrap();
+    assert_eq!(first["total"], 6);
+    assert_eq!(first["level"], "reported");
+    assert_eq!(first["decisions"].as_array().unwrap().len(), 5);
+    assert_eq!(first["decisions"][0]["revision_relation"], "same");
+    assert_eq!(first["decisions"][0]["reason"], "Keyboard unavailable");
+    for private in [
+        "Superseded option",
+        "Foreign review",
+        "Unrelated private summary",
+    ] {
+        assert!(!first.to_string().contains(private));
+    }
+    let cursor = &first["next_cursor"];
+    let next = json!({"project":"alpha","query":"keyboard","cursor":cursor});
+    let second = lookup(next.clone()).unwrap();
+    assert_eq!(second["decisions"].as_array().unwrap().len(), 1);
+    assert!(second["next_cursor"].is_null());
+    let last = &second["decisions"][0]["session_id"];
+    assert!(
+        first["decisions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|d| &d["session_id"] != last)
+    );
+    for invalid in [
+        json!({"project":"alpha","cursor":cursor}),
+        json!({"project":"beta","query":"keyboard","cursor":cursor}),
+        json!({"project":"alpha","query":"keyboard","cursor":cursor,"all_revisions":true}),
+    ] {
+        assert_eq!(lookup(invalid), Err(Error::Conflict));
+    }
+    // Run from a linked worktree on a different commit. Operator lookup
+    // still compares against the checkout registered for alpha.
+    git(&["worktree", "add", "--detach", "-q", "../linked", "HEAD"]);
+    let linked = f.temp.path().join("linked");
+    assert!(
+        Process::new("git")
+            .current_dir(&linked)
+            .args([
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "--allow-empty",
+                "-qm",
+                "linked"
+            ])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let output = Process::new(exe("precept"))
+        .current_dir(&linked)
+        .arg("--runtime-dir")
+        .arg(&f.daemon.location.runtime_dir)
+        .arg("--endpoint")
+        .arg(&f.daemon.location.endpoint)
+        .args([
+            "session",
+            "decisions",
+            "alpha",
+            "--query",
+            "keyboard",
+            "--cursor",
+            cursor.as_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+        second
+    );
+    f.daemon
+        .control("sessions.delete", json!({"project":"alpha","id":last}))
+        .unwrap();
+    assert_eq!(lookup(next), Err(Error::Conflict));
+    assert_eq!(
+        lookup(json!({"project":"alpha","query":"rollout"})).unwrap()["total"],
+        5
+    );
+    record("alpha", "Delivery review");
+    let page = lookup(json!({"project":"alpha","query":"Delivery"})).unwrap();
+    assert_eq!(page["total"], 6);
+    git(&["commit", "--allow-empty", "-qm", "advance"]);
+    assert_eq!(
+        lookup(json!({"project":"alpha","query":"Delivery","cursor":page["next_cursor"]})),
+        Err(Error::Conflict)
+    );
+    let current = lookup(json!({"project":"alpha"})).unwrap();
+    assert_eq!(current["total"], 0);
+    assert_eq!(current["excluded_revisions"], 6);
+    for (project, relation, count) in [("alpha", "different", 6), ("beta", "unknown", 1)] {
+        let previous = lookup(json!({"project":project,"all_revisions":true})).unwrap();
+        assert_eq!(previous["total"], count);
+        assert_eq!(previous["decisions"][0]["revision_relation"], relation);
+    }
+}
+
+#[test]
+fn operator_lookup_does_not_promote_carried_or_landed_decisions() {
+    let f = Fixture::created();
+    f.register(&f.daemon.binding(), "alpha");
+    f.daemon
+        .control("project.propose", json!({"name":"alpha","enabled":true}))
+        .unwrap();
+    let agent = f.daemon.credential("agent-alpha.cap");
+    let call = |method: &str, params: Value| f.daemon.call(&agent, method, params).unwrap();
+    let lookup = || {
+        f.daemon
+            .control(
+                "sessions.decisions",
+                json!({"project":"alpha","all_revisions":true}),
+            )
+            .unwrap()
+    };
+    let start = call("session.start", json!({"goal":"Release planning"}));
+    let previous = call(
+        "session.update",
+        json!({"id":start["id"],"expected_rev":1,"operations":[
+            {"op":"decide","decision":{"id":"carry","text":"Retest later"}}
+        ]}),
+    );
+    assert_eq!(lookup()["total"], 0);
+    let next = call(
+        "session.start",
+        json!({"continues_session":previous["id"],"expected_rev":previous["rev"]}),
+    );
+    assert_eq!(next["decisions"][0]["carried"], true);
+    call(
+        "session.close",
+        json!({"id":next["id"],"expected_rev":next["rev"],"operations":[
+            {"op":"decide","decision":{"id":"publish","text":"Document procedure","files":["AGENTS.md"]}},
+            {"op":"land","id":"publish"},
+            {"op":"decide","decision":{"id":"keep","text":"Wait for review"}}
+        ]}),
+    );
+    let result = lookup();
+    assert_eq!(result["total"], 1);
+    assert_eq!(result["decisions"][0]["decision_id"], "keep");
+    assert!(result["decisions"][0]["reason"].is_null());
+}

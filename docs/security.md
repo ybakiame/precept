@@ -273,6 +273,12 @@ separate design with its own threat model.
   transcripts. Operator-only `sessions.history` exposes project-local Task and
   session ids, timestamps, statuses, revisions, constraint states and counts.
   It omits goals, summaries, claims text, client labels and checkout stamps.
+  A separate Operator read, `sessions.decisions`, returns goals, decision
+  text, reasons and source metadata on explicit request. Treat the output as
+  private, untrusted reports. Avoid sensitive query terms in shell history.
+  The daemon reads the selected project's retained records on each call.
+  It stores no search index, query log or result cache. Agent capabilities
+  cannot call this method.
 - Project memory follows the same boundary: agents' notes written only where
   the operator allows agent writes, bounded, kept in `memory-<project>.json`
   (0600) in the daemon's private state, never in the Profile or the repository,

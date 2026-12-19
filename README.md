@@ -48,6 +48,11 @@ saves a personal or project suggestion or a reviewed `.precept/rules/` file:
   for your review), work-session tools and project memory (`remember`, `recall`,
   `reaffirm`, `forget`). Work sessions use one goal plus structured milestone/task
   items, single-item CAS updates and full-state reads for parallel agents.
+- Find a past decision with `precept session decisions <project> --query "keyboard"`.
+  Omit the query to browse. Results show reported reasons and source sessions
+  for the registered checkout's current commit. Use `--all-revisions` to include
+  other and unknown commits. [Decision lookup](docs/interfaces.md#decision-lookup)
+  explains pagination and coverage.
 - Session-start briefings with a bounded index entry for every applicable
   repository rule and enabled built-in rule, full rule text on demand through
   MCP, an opt-in pre-tool gate and stale-document warning through harness hooks,
