@@ -409,7 +409,7 @@ fn memory(context: &Value) -> String {
         .map(|(k, label)| format!("{label} {}", count(k)))
         .collect();
     let mut out = format!(
-        "\n## Project memory\n\nAgents' notes on this project, unreviewed: repository rules, confirmed preferences and the current code win. {}. Call `recall` with a note ID for its text, `reaffirm` with use_only=true for adoption, and `remember` what you learn. When the developer corrects a belief, replace its note with `remember` (`replaces`) or `dispute` it right away.\n",
+        "\n## Project memory\n\nUnreviewed notes. Repository rules, confirmed preferences and current code win. {}.\n\nThis list can omit matches. When a task depends on prior work, search `recall` with `index: true` and a `query` using the topic, package@version, platform and mode as known. Check the scope, then fetch by ID before relying on a note. Use `reaffirm` with use_only=true only when acting on advice. Record lessons with `remember`. For developer corrections, replace (`replaces`) or `dispute` promptly.\n",
         counts.join(" · ")
     );
     let line = |e: &Value| {
@@ -434,7 +434,7 @@ fn memory(context: &Value) -> String {
     };
     for (field, heading) in [
         ("environment", "Environment"),
-        ("relevant", "Most relevant"),
+        ("relevant", "Selected notes"),
     ] {
         let entries = m
             .get(field)
@@ -756,7 +756,8 @@ mod memory_tests {
         assert!(text.contains("Environment 1 · Cautions 1 · Lessons 0 · Attempts 3"));
         assert!(text.contains("- **Node** _pinned_ (`a1`)"));
         assert!(text.contains("- [caution] **WSL paths** _changed often lately_ (`b2`)"));
-        assert!(text.find("### Environment") < text.find("### Most relevant"));
+        assert!(text.find("### Environment").unwrap() < text.find("### Selected notes").unwrap());
+        assert!(text.contains("index: true") && text.contains("package@version"));
         assert!(memory(&json!({"memory":{"counts":{}}})).is_empty());
         let b = blocked(&json!({"gate_denials":[
             {"rule":"no-force-push","count":3,"last_ms":1_763_640_000_000u64},
@@ -771,6 +772,7 @@ mod memory_tests {
             .collect();
         let big = memory(&json!({"memory":{"counts":{"environment":40},"environment":many}}));
         assert!(big.len() <= MEMORY_BYTES);
+        assert!(big.contains("can omit matches") && !big.contains("t39 "));
     }
 }
 

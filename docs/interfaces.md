@@ -1056,8 +1056,11 @@ Agent session calls
 are in the activity log as `session`.
 
 Context and briefings carry a bounded memory index with counts, note IDs,
-titles, kinds and flags. Use `recall {id}` for a note body or `recall` with
-search arguments for more notes.
+titles, kinds and flags. The selection is independent of the current task.
+For work that depends on prior results, search beyond the briefing with
+`recall {index: true, query: "widget@2 Android release runtime"}`, adapting
+the terms to the task. Check the reported scope and use `recall {id}` for
+the selected note's text and evidence.
 
 Project memory: `remember {kind, title, body, resolves?, replaces?}`, `recall
 {query?, kind?, limit?, index?, mine?, since_ms?, upkeep?}` (or `recall {id}`
