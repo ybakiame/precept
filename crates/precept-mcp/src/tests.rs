@@ -443,12 +443,13 @@ fn recall_index_shows_reported_scope_without_body_or_basis() {
     let reply = memory_reply(
         "memory.recall",
         Ok(json!({"index":true,"entries":[
-            {"id":"a","title":"First","kind":"lesson","scope":{"platform":"Android","dependency":"@org/widget@2"},"basis":"private basis","body":"private text"},
+            {"id":"a","title":"First","kind":"lesson","scope":{"platform":"Android","dependency":"@org/widget@2","mode":"release","check":"runtime","toolchain":"SDK 17","unknown":"private"},"basis":"private basis","body":"private text"},
             {"id":"b","title":"Second","kind":"lesson"}
         ]})),
     );
     let text = reply["content"][0]["text"].as_str().unwrap();
-    assert!(text.contains("Android") && text.contains("@org/widget@2"));
+    assert!(text.contains("scope dependency=@org/widget@2, platform=Android, mode=release, check=runtime, toolchain=SDK 17"));
+    assert!(text.contains("Match scope before weight"));
     assert!(text.contains("\n- [lesson] Second"));
     assert!(!text.contains("private"));
 }

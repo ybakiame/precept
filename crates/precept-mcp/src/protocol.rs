@@ -123,7 +123,7 @@ pub(super) fn tools_for(may_propose: bool) -> Value {
             "resolves":{"type":"string","description":"Attempt ID resolved by this lesson"},
             "replaces":{"type":"string","description":"Superseded note ID"}
         },"required":["kind","title","body"],"additionalProperties":false}}),
-        json!({"name":"recall","description":"Search past work by topic, package@version, platform and mode. Start with index=true for scope. Fetch evidence with id alone.","annotations":annotations(true, false, false),"inputSchema":{"type":"object","properties":{
+        json!({"name":"recall","description":"Search prior work with index=true. Query by topic, package@version, platform, mode and check (source/build/test/runtime). Fetch matching evidence by id alone.","annotations":annotations(true, false, false),"inputSchema":{"type":"object","properties":{
             "query":{"type":"string","maxLength":200},
             "kind":{"type":"string","enum":["environment","caution","lesson","attempt"]},
             "limit":{"type":"integer","minimum":1,"maximum":50,"description":"1-20 (default 8). With upkeep=true: 1-50 (default 50)."},
@@ -290,7 +290,7 @@ pub(super) fn memory_reply(method: &str, result: Result<Value, Error>) -> Value 
                         "No memory notes match.".to_owned()
                     } else if v["index"] == json!(true) {
                         let mut out = String::from(
-                            "Memory index (agents' notes, unreviewed; fetch a note's full text with recall id=...):\n",
+                            "Memory index (unreviewed). Match scope before weight. Skip conflicting targets. Fetch selected evidence with recall id=...\n",
                         );
                         for e in &entries {
                             out.push_str(&format!(
@@ -300,8 +300,21 @@ pub(super) fn memory_reply(method: &str, result: Result<Value, Error>) -> Value 
                                 e["id"].as_str().unwrap_or("?"),
                                 e["weight"]
                             ));
-                            if let Some(scope) = e.get("scope").filter(|s| s.is_object()) {
-                                out.push_str(&format!(" scope {scope}"));
+                            if let Some(scope) = e.get("scope") {
+                                // Scope labels exclude commas and equals signs.
+                                let labels =
+                                    ["dependency", "platform", "mode", "check", "toolchain"]
+                                        .into_iter()
+                                        .filter_map(|key| {
+                                            scope[key]
+                                                .as_str()
+                                                .map(|value| format!("{key}={value}"))
+                                        })
+                                        .collect::<Vec<_>>();
+                                if !labels.is_empty() {
+                                    out.push_str(" scope ");
+                                    out.push_str(&labels.join(", "));
+                                }
                             }
                             out.push('\n');
                         }
