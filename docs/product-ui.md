@@ -404,6 +404,15 @@ linked lessons/attempts, a **Pinned** switch, history diffs with
 **Restore**, and a pinned footer (**Edit…**, **Propose as a rule…**, **Keep it** when
 disputed, and **Forget…** / **Delete…**).
 
+**Decision history** on the Sessions toolbar switches the session list to a
+read-only search of the selected project. The first page covers the registered
+checkout's current commit. **All revisions** includes other and unknown commits.
+Type a goal, decision or reason and press Enter or **Search**. Each page shows
+up to five reported decisions with the source goal, recorded time, commit
+relation and reason when present. A row opens its source session in the existing
+sheet. Refresh when the source is unavailable. Changing projects or connections
+clears the search. No query is sent to a model or stored in preferences.
+
 **Activity → Sessions** shows recent agent activity
 below the work sessions. Each hairline row shows relative time, what happened, the
 agent and source, and any exception outcome. The event tooltip includes absolute

@@ -1,6 +1,7 @@
 //! Sessions: the selected project's work sessions, as agents recorded them
 //! (goal, doing / next / done, summary). Operators can close stale sessions as
 //! abandoned or delete them; agents write them through MCP where allowed.
+mod history;
 use crate::*;
 use precept_ui_core::presentation::relative_ms;
 use precept_ui_core::work::Concern;
@@ -28,12 +29,16 @@ pub(crate) fn load(model: Signal<Model>, project: String) {
             s.delete = None;
             s.abandon = None;
             s.show_closed = false;
+            s.history.clear();
         }
         s.project = Some(project.clone());
         s.busy = true;
         s.error = None;
         s.loaded_key = None;
     });
+    if model.with(|m| m.sessions.history.visible) {
+        history::read(model, precept_ui_core::work::history::Move::First);
+    }
     let epoch = model.get().epoch;
     let project_name = project.clone();
     super::profile::call(
@@ -162,6 +167,9 @@ pub(crate) fn watch(model: Signal<Model>) {
     });
     effect(move || {
         let (shown, on_sessions_page, epoch, project) = ready.get();
+        if !shown || !on_sessions_page || project.is_none() {
+            untracked(|| model.update(|m| m.sessions.history.clear()));
+        }
         if !shown {
             untracked(|| model.update(|m| m.sessions.loaded_key = None));
             return;
@@ -1161,7 +1169,9 @@ pub(crate) fn controls(model: Signal<Model>) -> impl IntoElement {
             .text_color(move || palette(model).muted),
         )
         .child(when(
-            move || model.with(|m| counts(m).is_some_and(|(_, c)| c > 0)),
+            move || {
+                model.with(|m| !m.sessions.history.visible && counts(m).is_some_and(|(_, c)| c > 0))
+            },
             move || {
                 button(model, "")
                     .test_id("sessions.toggle-closed")
@@ -1182,6 +1192,7 @@ pub(crate) fn controls(model: Signal<Model>) -> impl IntoElement {
                     })
             },
         ))
+        .child(history::toggle(model))
 }
 
 /// The Sessions page and its detail sheet.
@@ -1192,12 +1203,16 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
                 m.sessions.list.clone(),
                 m.sessions.error.clone(),
                 m.sessions.show_closed,
+                m.sessions.history.visible,
                 m.locale,
             )
         })
     });
     let session_list = dynamic(move || {
-        let (items, error, show_closed, _) = state.get();
+        let (items, error, show_closed, history, _) = state.get();
+        if history {
+            return history::panel(model).into_element();
+        }
         let m = model.get_untracked();
         if let Some(code) = error {
             return text(m.failure_words(&code))

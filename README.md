@@ -48,7 +48,8 @@ saves a personal or project suggestion or a reviewed `.precept/rules/` file:
   for your review), work-session tools and project memory (`remember`, `recall`,
   `reaffirm`, `forget`). Work sessions use one goal plus structured milestone/task
   items, single-item CAS updates and full-state reads for parallel agents.
-- Find a past decision with `precept session decisions <project> --query "keyboard"`.
+- In Desktop, open **Activity → Sessions → Decision history** to search reported
+  decisions and inspect their source sessions. From the CLI, find a decision with `precept session decisions <project> --query "keyboard"`.
   Omit the query to browse. Results show reported reasons and source sessions
   for the registered checkout's current commit. Use `--all-revisions` to include
   other and unknown commits. [Decision lookup](docs/interfaces.md#decision-lookup)

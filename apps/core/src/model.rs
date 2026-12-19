@@ -277,6 +277,7 @@ impl Model {
         self.agents.next_mcp_read();
         self.daemon_settings = Default::default();
         self.sessions.loaded_key = None;
+        self.sessions.history.clear();
         self.memory.loaded_key = None;
         self.assess.loaded_key = None;
         self.resolution.loaded_key = None;

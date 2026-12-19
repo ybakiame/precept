@@ -299,7 +299,9 @@ fn an_agents_work_session_is_shown_and_deleted() {
             .await
             .unwrap();
         client
-            .request("session.close", json!({"id":a["id"],"expected_rev":1}))
+            .request("session.close", json!({"id":a["id"],"expected_rev":1,"operations":(0..6).map(|i|json!({
+                "op":"decide","decision":{"id":format!("d{i}"),"text":format!("Review candidate {i}"),"reason":format!("Device prerequisite {i}")}
+            })).collect::<Vec<_>>()}))
             .await
             .unwrap();
         let b = client
@@ -345,6 +347,27 @@ fn an_agents_work_session_is_shown_and_deleted() {
         &format!("continued in {}/a11y (Next)", &second[..8]),
     );
     app.presses("Close detail").unwrap();
+
+    app.presses("id:sessions.history").unwrap();
+    contains(&mut app, "No matching decisions");
+    app.presses("id:history.all").unwrap();
+    contains(&mut app, "1–5 of 6");
+    app.presses("id:history.next").unwrap();
+    contains(&mut app, "6–6 of 6");
+    app.presses("id:history.previous").unwrap();
+    contains(&mut app, "1–5 of 6");
+    app.type_text("id:history.query", "prerequisite 3").unwrap();
+    app.press_key("enter").unwrap();
+    contains(&mut app, "1–1 of 1");
+    app.presses("id:history.search").unwrap();
+    contains(&mut app, "1–1 of 1");
+    contains(&mut app, "Review candidate 3");
+    assert!(!app.screen().shows("Review candidate 2"));
+    app.presses("id:history.source.1").unwrap();
+    contains(&mut app, "Developer decisions, as the agent reported them");
+    app.presses("Close detail").unwrap();
+    app.presses("id:sessions.history").unwrap();
+    contains(&mut app, "Polish the shell");
 
     let stale = tokio_runtime(|| async {
         let credential = precept_ipc::load_credential(&f.location, &cap).unwrap();

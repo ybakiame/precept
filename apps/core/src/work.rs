@@ -2,6 +2,7 @@
 //! structured coordination notes. Parsed and bounded here; the Sessions page
 //! shows the items and the operator can delete a session.
 use crate::presentation::sanitize;
+pub mod history;
 use serde::Deserialize;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -334,6 +335,7 @@ pub fn parse(v: serde_json::Value) -> Result<Vec<WorkSession>, &'static str> {
 /// The Sessions page's state.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SessionsPage {
+    pub history: history::History,
     /// The project the loaded list belongs to.
     pub project: Option<String>,
     pub list: Option<Vec<WorkSession>>,
