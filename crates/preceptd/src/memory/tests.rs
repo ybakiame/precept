@@ -928,7 +928,7 @@ fn recall_filters_by_original_or_current_author_and_since_ms() {
             None,
             Some(Some("claude")),
             None,
-            10,
+            Some(10),
             false,
             &Origin::default(),
         )
@@ -943,7 +943,7 @@ fn recall_filters_by_original_or_current_author_and_since_ms() {
             None,
             Some(Some("codex")),
             None,
-            10,
+            Some(10),
             false,
             &Origin::default()
         )
@@ -959,7 +959,7 @@ fn recall_filters_by_original_or_current_author_and_since_ms() {
             None,
             None,
             Some(n2.updated_ms.saturating_add(60_000)),
-            10,
+            Some(10),
             false,
             &Origin::default(),
         )
@@ -1075,7 +1075,17 @@ fn legacy_creation_is_not_a_confirmation_and_traces_yield_to_note_capacity() {
         .unwrap();
     let started = std::time::Instant::now();
     let hits = memory
-        .recall_filtered(&state, "alpha", None, None, None, None, 20, true, &origin)
+        .recall_filtered(
+            &state,
+            "alpha",
+            None,
+            None,
+            None,
+            None,
+            Some(20),
+            true,
+            &origin,
+        )
         .unwrap();
     let elapsed = started.elapsed();
     assert_eq!(hits.len(), 20);

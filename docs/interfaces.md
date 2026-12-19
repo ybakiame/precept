@@ -1100,14 +1100,29 @@ correction is the operator's. Weight fades by 0.5 per day of inactivity past
 the confirmation window, up to the base weight. The window is 30 days for a
 note without reaffirmation. Reaffirmed, pinned and
 operator-edited notes use 60 days. Three changes in seven days mark a note `unstable` (shown, never
-weighted). `recall` splits the query into terms (its words, lowercase; a run of
-more than two CJK characters also gives its overlapping pairs; at most 32),
-returns notes matching at least one term, ranked by matched terms (a title match
-counting double) and then weight, at most 20, and counts a recall for each
-returned note. With `index: true` the matches come back as one-line summaries
-(`id`, `kind`, `title`, `weight`, `confirmations`, `recalls` with this read
-counted, and `resolved_by` on a resolved attempt; no body) for the agent to pick from before
-fetching full text by id. `mine: true` filters to notes written or last updated
+weighted).
+
+`recall` splits the query into lowercase words (at most 32 distinct terms).
+A run of more than two CJK characters also gives its overlapping pairs.
+Search includes the current title, body and reported scope. A term scores
+two points for a title match or an exact scope word, one for a body-only
+match. Scope words include check kind, platform, mode, toolchain and
+dependency. A dependency such as `@org/widget@2` also matches the name
+`@org/widget` and version `2` separately. In prose, terms starting with a
+digit or containing `@` match whole tokens to avoid matching a longer
+version. Other words use substring matching. Ties favor more scope matches,
+then more distinct matched terms, then note weight. Matching a reported
+scope does not verify the advice.
+
+With a query, at least one term must match. For default body searches
+where one note's scope matches every term of a multi-term query, only notes
+matching all terms across the searchable fields are returned. Supply a
+`limit` or use `index: true` to include partial matches. Normal searches
+default to eight results and return at most 20. Each returned note counts
+one recall. Index summaries include `id`, `revision`, `kind`, `title`,
+`weight`, `confirmations`, `recalls` including this read, reported `scope`
+when present, and `resolved_by` on resolved attempts. Agents can select
+a note and fetch its full text by id. `mine: true` filters to notes written or last updated
 by this agent label; `since_ms` filters to notes updated at or after that Unix
 millisecond timestamp. With `upkeep: true` (cannot combine with `query` or
 `index`; does not count recalls; `limit` up to 50), `recall` returns an ordered

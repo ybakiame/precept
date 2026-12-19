@@ -753,7 +753,7 @@ impl Memory {
             kind,
             None,
             None,
-            limit,
+            Some(limit),
             false,
             &Origin::default(),
         )
@@ -770,7 +770,7 @@ impl Memory {
         kind: Option<Kind>,
         mine: Option<Option<&str>>,
         since_ms: Option<u64>,
-        limit: usize,
+        limit: Option<usize>,
         index: bool,
         origin: &Origin,
     ) -> Result<Vec<Entry>, Error> {
@@ -785,9 +785,7 @@ impl Memory {
         let all = &mut file.entries;
         let now = now_ms();
         let terms = query.as_deref().map(terms).unwrap_or_default();
-        // Each entry's score: matched terms, a title match counting double;
-        // with a query, an entry must match at least one term.
-        let mut hits: Vec<(usize, usize)> = all
+        let mut hits: Vec<_> = all
             .iter()
             .enumerate()
             .filter(|(_, e)| {
@@ -797,29 +795,27 @@ impl Memory {
                     && since_ms.is_none_or(|ts| e.updated_ms >= ts)
             })
             .filter_map(|(i, e)| {
-                if terms.is_empty() {
-                    return Some((i, 0));
-                }
-                let (title, body) = (e.title.to_lowercase(), e.body.to_lowercase());
-                let score: usize = terms
-                    .iter()
-                    .map(|t| {
-                        if title.contains(t.as_str()) {
-                            2
-                        } else {
-                            usize::from(body.contains(t.as_str()))
-                        }
-                    })
-                    .sum();
-                (score > 0).then_some((i, score))
+                let score = e.recall_score(&terms);
+                (terms.is_empty() || score.points > 0).then_some((i, score))
             })
             .collect();
         hits.sort_by(|a, b| {
             b.1.cmp(&a.1)
                 .then(all[b.0].weight(now).total_cmp(&all[a.0].weight(now)))
         });
+        // Narrow only implicit body searches with a complete multi-label match.
+        // An explicit limit or the index still exposes partial alternatives.
+        if !index
+            && limit.is_none()
+            && terms.len() > 1
+            && hits
+                .first()
+                .is_some_and(|(_, score)| score.scoped == terms.len())
+        {
+            hits.retain(|(_, score)| score.matched == terms.len());
+        }
         let mut hits: Vec<usize> = hits.into_iter().map(|(i, _)| i).collect();
-        hits.truncate(limit.clamp(1, 20));
+        hits.truncate(limit.unwrap_or(8).clamp(1, 20));
         for i in &hits {
             all[*i].record(
                 if index { Action::Index } else { Action::Body },

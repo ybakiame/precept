@@ -840,7 +840,7 @@ impl Service {
                         p.kind,
                         mine,
                         p.since_ms,
-                        p.limit.unwrap_or(8),
+                        p.limit,
                         p.index.unwrap_or(false),
                         &origin,
                     )?;
@@ -854,6 +854,7 @@ impl Service {
                                     "weight": (e.weight(now) * 10.0).round() / 10.0,
                                     "confirmations": e.confirmations, "recalls": e.recalls,
                                 });
+                                if let Some(scope) = &e.scope { line["scope"] = json!(scope); }
                                 if let Some(lesson) = &e.resolved_by {
                                     line["resolved_by"] = json!(lesson);
                                 }

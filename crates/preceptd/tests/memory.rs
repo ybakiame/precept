@@ -923,3 +923,105 @@ fn memory_reports_bind_to_the_returned_revision_and_project_session() {
         Err(Error::MemoryDisputed)
     );
 }
+
+#[test]
+fn scoped_recall_ranks_current_evidence_and_counts_only_delivered_matches() {
+    let f = Fixture::created();
+    let binding = f.daemon.binding();
+    f.register(&binding, "alpha");
+    f.register(&binding, "beta");
+    f.daemon
+        .control("project.propose", json!({"name":"alpha","enabled":true}))
+        .unwrap();
+    let agent = f.daemon.credential("agent-alpha.cap");
+    let call = |method, params| f.daemon.call(&agent, method, params).unwrap();
+    let add = |title, dependency, platform, mode, check| {
+        let note = call(
+            "memory.remember",
+            json!({"kind":"lesson","title":title,"body":"Recorded channel XYZ2Z"}),
+        );
+        let id = note["entry"]["id"].clone();
+        call(
+            "memory.reaffirm",
+            json!({"id":id,"revision":1,"use_only":false,"basis":"Synthetic run",
+            "scope":{"dependency":dependency,"platform":platform,"mode":mode,"toolchain":"SDK 17","check":check}}),
+        );
+        id
+    };
+    add(
+        "Different version",
+        "@org/prism@20",
+        "Android",
+        "release",
+        "runtime",
+    );
+    add(
+        "Other platform",
+        "@org/prism@2",
+        "Desktop",
+        "release",
+        "runtime",
+    );
+    add("Build only", "@org/prism@2", "Android", "release", "build");
+    add("Other mode", "@org/prism@2", "Android", "debug", "runtime");
+    let target = add(
+        "Device result",
+        "@org/prism@2",
+        "Android",
+        "release",
+        "runtime",
+    );
+    let query = "@ORG/PRISM@2 android release runtime";
+    let recall = |args| {
+        call("memory.recall", args)["entries"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    for q in [
+        query,
+        "@org/prism 2 Android release runtime",
+        "SDK 17 @org/prism@2 Android runtime release",
+    ] {
+        let hits = recall(json!({"query":q}));
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0]["id"], target);
+    }
+    let lines = recall(json!({"query":query,"index":true}));
+    assert_eq!(lines.len(), 5);
+    assert_eq!(lines[0]["id"], target);
+    assert_eq!(lines[0]["scope"]["platform"], "Android");
+    assert_eq!(lines[0]["recalls"], 4);
+    assert!(lines[1..].iter().all(|line| line["recalls"] == 1));
+    assert!(
+        lines
+            .iter()
+            .all(|line| line.get("body").is_none() && line.get("basis").is_none())
+    );
+    assert_eq!(recall(json!({"query":query,"limit":5})).len(), 5);
+    assert_eq!(recall(json!({"query":"@org/prism@2"})).len(), 4);
+    assert!(recall(json!({"query":"@org/prism@200"})).is_empty());
+    assert_eq!(
+        f.daemon.call(
+            &f.daemon.credential("agent-beta.cap"),
+            "memory.recall",
+            json!({"query":query})
+        ),
+        Err(Error::Unauthorized)
+    );
+    f.daemon
+        .control("project.propose", json!({"name":"beta","enabled":true}))
+        .unwrap();
+    let other = f.daemon.credential("agent-beta.cap");
+    assert_eq!(
+        f.daemon
+            .call(&other, "memory.recall", json!({"query":query}))
+            .unwrap()["entries"],
+        json!([])
+    );
+    call(
+        "memory.remember",
+        json!({"kind":"lesson","title":"Device result","body":"Updated advice"}),
+    );
+    assert_eq!(recall(json!({"query":"@org/prism@2"})).len(), 3);
+}

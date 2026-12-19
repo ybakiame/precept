@@ -108,7 +108,7 @@ pub(super) fn tools_for(may_propose: bool) -> Value {
             "resolves":{"type":"string","description":"Attempt ID resolved by this lesson"},
             "replaces":{"type":"string","description":"Superseded note ID"}
         },"required":["kind","title","body"],"additionalProperties":false}},
-        {"name":"recall","description":"Search project memory. Use index for summaries, id alone for full text and revision, or upkeep for review.","annotations":annotations(true, false, false),"inputSchema":{"type":"object","properties":{
+        {"name":"recall","description":"Search memory by topic or package@version and platform. Prefer index for scope, id for text, upkeep for review.","annotations":annotations(true, false, false),"inputSchema":{"type":"object","properties":{
             "query":{"type":"string","maxLength":200},
             "kind":{"type":"string","enum":["environment","caution","lesson","attempt"]},
             "limit":{"type":"integer","minimum":1,"maximum":50},
@@ -295,12 +295,16 @@ pub(super) fn memory_reply(method: &str, result: Result<Value, Error>) -> Value 
                         );
                         for e in &entries {
                             out.push_str(&format!(
-                                "- [{}] {} ({} weight {})\n",
+                                "- [{}] {} ({} weight {})",
                                 e["kind"].as_str().unwrap_or("?"),
                                 e["title"].as_str().unwrap_or("?"),
                                 e["id"].as_str().unwrap_or("?"),
                                 e["weight"]
                             ));
+                            if let Some(scope) = e.get("scope").filter(|s| s.is_object()) {
+                                out.push_str(&format!(" scope {scope}"));
+                            }
+                            out.push('\n');
                         }
                         out
                     } else {

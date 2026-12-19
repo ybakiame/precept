@@ -495,3 +495,18 @@ fn tools_list_hides_write_tools_when_propose_is_off_and_measures_byte_reduction(
         update["inputSchema"]["properties"]["operations"]
     );
 }
+
+#[test]
+fn recall_index_shows_reported_scope_without_body_or_basis() {
+    let reply = memory_reply(
+        "memory.recall",
+        Ok(json!({"index":true,"entries":[
+            {"id":"a","title":"First","kind":"lesson","scope":{"platform":"Android","dependency":"@org/widget@2"},"basis":"private basis","body":"private text"},
+            {"id":"b","title":"Second","kind":"lesson"}
+        ]})),
+    );
+    let text = reply["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("Android") && text.contains("@org/widget@2"));
+    assert!(text.contains("\n- [lesson] Second"));
+    assert!(!text.contains("private"));
+}

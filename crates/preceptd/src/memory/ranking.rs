@@ -102,3 +102,83 @@ pub(super) fn terms(query: &str) -> Vec<String> {
     out.truncate(32);
     out
 }
+
+impl super::evidence::Scope {
+    fn matches_term(&self, term: &str) -> bool {
+        use super::evidence::Check;
+        let check = match self.check {
+            Check::Source => "source",
+            Check::Build => "build",
+            Check::Test => "test",
+            Check::Runtime => "runtime",
+        };
+        let matches = |label: &str| {
+            label
+                .split_whitespace()
+                .any(|word| word.eq_ignore_ascii_case(term))
+        };
+        if check == term
+            || [&self.platform, &self.mode, &self.toolchain]
+                .into_iter()
+                .filter_map(Option::as_deref)
+                .any(matches)
+        {
+            return true;
+        }
+        self.dependency.as_deref().is_some_and(|label| {
+            matches(label)
+                || label.rsplit_once('@').is_some_and(|(name, version)| {
+                    !name.is_empty()
+                        && !version.is_empty()
+                        && (name.eq_ignore_ascii_case(term) || version.eq_ignore_ascii_case(term))
+                })
+        })
+    }
+}
+
+/// Compare lexical relevance, then structured evidence and distinct coverage.
+#[derive(Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct RecallScore {
+    pub points: usize,
+    pub scoped: usize,
+    pub matched: usize,
+}
+
+fn text_match(text: &str, term: &str) -> bool {
+    // Do not count a version inside a larger version or an opaque identifier.
+    if term.starts_with(|c: char| c.is_ascii_digit()) || term.contains('@') {
+        return text
+            .split(|c: char| !c.is_alphanumeric() && !"._@+-/".contains(c))
+            .any(|word| word.trim_end_matches('.') == term);
+    }
+    text.contains(term)
+}
+
+impl Entry {
+    /// A scope label is an exact search hint. Never consult previous revisions.
+    pub(super) fn recall_score(&self, terms: &[String]) -> RecallScore {
+        if terms.is_empty() {
+            return RecallScore::default();
+        }
+        let (title, body) = (self.title.to_lowercase(), self.body.to_lowercase());
+        let mut score = RecallScore::default();
+        for term in terms {
+            if self
+                .scope
+                .as_ref()
+                .is_some_and(|scope| scope.matches_term(term))
+            {
+                score.scoped += 1;
+                score.points += 2;
+            } else if text_match(&title, term) {
+                score.points += 2;
+            } else if text_match(&body, term) {
+                score.points += 1;
+            } else {
+                continue;
+            }
+            score.matched += 1;
+        }
+        score
+    }
+}
