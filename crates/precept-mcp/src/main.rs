@@ -27,6 +27,9 @@ fn agent(name: &str) -> Result<&'static Agent, String> {
 
 #[derive(Parser)]
 struct Args {
+    /// Trace MCP stages and result counts on stderr without arguments or note contents.
+    #[arg(long)]
+    trace_mcp: bool,
     #[command(flatten)]
     location: Location,
     /// The harness this server runs for, by its catalog name (`claude`,
@@ -80,6 +83,7 @@ async fn run(args: Args) -> precept_ipc::Result<()> {
         _ => BindingSource::Cwd,
     };
     let mut bridge = Bridge::with_source(args.location, args.agent, source)?;
+    bridge.trace = args.trace_mcp;
     bridge.bind().await;
     let mut input = BufReader::new(tokio::io::stdin());
     let mut output = tokio::io::stdout();

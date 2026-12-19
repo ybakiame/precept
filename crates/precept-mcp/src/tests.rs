@@ -18,7 +18,7 @@ fn server_metadata_uses_the_package_version() {
 
 #[test]
 fn initialize_instructions_cover_current_writes_within_a_static_byte_budget() {
-    const MAX_INSTRUCTION_BYTES: usize = 2048;
+    const MAX_INSTRUCTION_BYTES: usize = 1280;
 
     assert!(
         INSTRUCTIONS.len() <= MAX_INSTRUCTION_BYTES,
@@ -388,8 +388,8 @@ fn tools_expose_spec_annotations_and_prompts_expose_tidy_memory() {
 
 #[test]
 fn tools_list_hides_write_tools_when_propose_is_off_and_measures_byte_reduction() {
-    const FULL_LIST_BUDGET: usize = 24 * 1024;
-    const READ_ONLY_LIST_BUDGET: usize = 4 * 1024;
+    const FULL_LIST_BUDGET: usize = 21 * 1024;
+    const READ_ONLY_LIST_BUDGET: usize = 2 * 1024;
 
     let full = tools_for(true);
     let read_only = tools_for(false);
@@ -401,15 +401,7 @@ fn tools_list_hides_write_tools_when_propose_is_off_and_measures_byte_reduction(
         .iter()
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
-    assert_eq!(
-        names,
-        [
-            "get_effective_context",
-            "explain_rule",
-            "get_work_session",
-            "recall"
-        ]
-    );
+    assert_eq!(names, ["get_effective_context", "explain_rule",]);
 
     let full_bytes = serde_json::to_vec(&json!({"tools":full})).unwrap().len();
     let read_only_bytes = serde_json::to_vec(&json!({"tools":read_only}))
@@ -459,4 +451,64 @@ fn recall_index_shows_reported_scope_without_body_or_basis() {
     assert!(text.contains("Android") && text.contains("@org/widget@2"));
     assert!(text.contains("\n- [lesson] Second"));
     assert!(!text.contains("private"));
+}
+
+#[test]
+fn recall_limits_distinguish_search_from_upkeep_and_explain_recovery() {
+    let bridge = Bridge::new(
+        Location {
+            runtime_dir: "/r".into(),
+            endpoint: "/r/c".into(),
+        },
+        None,
+    )
+    .unwrap();
+    let list = tools();
+    let schema = &list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "recall")
+        .unwrap()["inputSchema"];
+    assert_eq!(schema["properties"]["limit"]["maximum"], 50);
+    assert_eq!(schema["if"]["required"], json!(["upkeep"]));
+    assert_eq!(schema["if"]["properties"]["upkeep"]["const"], true);
+    assert_eq!(schema["else"]["properties"]["limit"]["maximum"], 20);
+    for args in [
+        json!({"limit":1}),
+        json!({"index":true,"limit":20}),
+        json!({"upkeep":true,"limit":50}),
+    ] {
+        assert_eq!(
+            bridge.build_request(&json!("recall"), &args).unwrap().0,
+            "memory.recall"
+        );
+    }
+    for args in [
+        json!({"limit":0}),
+        json!({"limit":21}),
+        json!({"index":true,"limit":21}),
+        json!({"upkeep":true,"limit":51}),
+    ] {
+        let reply = bridge
+            .build_request(&json!("recall"), &args)
+            .unwrap_err()
+            .unwrap();
+        assert_eq!(reply["isError"], true);
+        let hint = reply["content"][0]["text"].as_str().unwrap();
+        assert!(hint.contains("1-20") && hint.contains("1-50"));
+    }
+    for args in [
+        json!({"query":"x".repeat(201)}),
+        json!({"id":"x","index":true}),
+        json!({"upkeep":true,"query":"x"}),
+    ] {
+        assert_eq!(
+            bridge
+                .build_request(&json!("recall"), &args)
+                .unwrap_err()
+                .unwrap()["isError"],
+            true
+        );
+    }
 }

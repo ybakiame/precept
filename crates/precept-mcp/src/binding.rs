@@ -1,4 +1,4 @@
-use precept_ipc::{Access, Client, Credential, Location, load_credential};
+use precept_ipc::{Access, Client, Location, load_credential};
 use serde_json::Value;
 use std::path::PathBuf;
 
@@ -50,11 +50,10 @@ pub(super) fn format_client_label(agent: Option<&str>, info: Option<&str>) -> Op
 /// What every tool says outside a registered project.
 pub(super) const UNBOUND: &str = "This folder is not part of a project registered in Precept (or a linked Git worktree of one, or its agent access is off), so Precept has nothing for it. Continue without Precept.";
 
-/// The bound project, its loaded credential, and (when the session folder
+/// The bound project and (when the session folder
 /// lies in a daemon-verified linked Git worktree) that worktree's canonical root.
 pub(super) struct Binding {
     pub(super) project: String,
-    pub(super) credential: Credential,
     pub(super) worktree: Option<PathBuf>,
 }
 
@@ -103,7 +102,6 @@ pub(super) async fn resolve(location: &Location, dir: &std::path::Path) -> Optio
             let worktree = checkout.linked.then_some(checkout.root);
             found = Some(Binding {
                 project: name,
-                credential,
                 worktree,
             });
         }

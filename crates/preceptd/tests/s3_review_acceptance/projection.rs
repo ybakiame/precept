@@ -55,7 +55,7 @@ impl Mcp {
         let request = json!({
             "jsonrpc":"2.0","id":1,"method":"tools/call",
             "params":{
-                "_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"},
+                "_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},
                 "name":"get_effective_context","arguments":{}
             }
         });

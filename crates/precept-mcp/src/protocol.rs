@@ -9,8 +9,8 @@ pub(super) fn info() -> Value {
     json!({"name":"precept","version":env!("CARGO_PKG_VERSION")})
 }
 
-/// Sent once in `initialize`: what the server is for and when to call it.
-pub(super) const INSTRUCTIONS: &str = "Precept serves only the registered project containing this session's folder: the developer's confirmed preferences, repository contracts, Tasks, work sessions and memory. For multi-step work where recording is allowed, call start_session(goal, items, include_context: true, selector: ...) before planning or editing; use task_id when joining an open Task, or resume_session_id/continues_session for a handover. This one call returns the applicable context slice, so do not also call get_effective_context for startup. For read-only or single-turn work without a session, call get_effective_context(selector: ...) directly. Scoped reads return full bodies for matching rules and body_omitted index entries for others; use explain_rule for an omitted or conflicting rule. Re-read context after compaction. Current repository files and contracts outrank preferences; report conflicts instead of choosing silently. Where allowed, suggest_rule files lasting preferences or conventions for review; only the developer's opt-in agent-maintained setting confirms new advisory rules directly. Keep the work session current with update_work_state: record user constraints with constrain when stated, acknowledge them with ack_constraint (reported, never verified), and claim checks as they happen. Put final item, claim, constraint and decision updates in close_session operations; use outcome done when finished or handover when another agent or conversation continues. A short fresh task needs only start_session and close_session. Memory holds unreviewed project notes: remember environment facts, cautions, lessons and attempts; recall before repeating attempts, report adoption with use_only=true, and replace or dispute corrected beliefs promptly. Rules and current code always win over memory.";
+/// Stable guidance for both discovery and legacy initialization.
+pub(super) const INSTRUCTIONS: &str = "Precept serves the launch project. Repository contracts and code outrank preferences, sessions and unreviewed memory. Report conflicts. Use only listed tools. For read-only work call get_effective_context(selector: ...) directly. Select by path, language or task tags. Use explain_rule for body_omitted index entries. For multi-step work when permitted call start_session(goal, items, include_context: true, selector: ...) before editing. This returns context, so do not also call get_effective_context for startup. Re-read after compaction. Join an open Task by task_id. Resume handovers with resume_session_id or continues_session. Record constraints as stated with constrain, acknowledge via ack_constraint (reported, never verified), and claim checks as run. Batch final changes in close_session operations. Before relying on past work search recall by topic or package@version and platform, then fetch the matching ID. Adoption alone uses use_only=true. Replace or dispute corrected notes promptly. Omit secrets and private data.";
 
 pub(super) fn prompts() -> Value {
     json!([
@@ -74,16 +74,21 @@ pub(super) fn tools_for(may_propose: bool) -> Value {
         "agent_id":{"type":"string"},"path":{"type":"string"},"language":{"type":"string"},
         "task_tags":{"type":"array","items":{"type":"string"},"maxItems":64}
     },"additionalProperties":false});
+    let mut tools = vec![
+        json!({"name":"get_effective_context","description":"Read applicable rules and work summaries. Use selector to limit full text and compact for a smaller reply. Selectors never grant access.","annotations":read_annotations,"inputSchema":{"type":"object","properties":{"conversation_id":{"type":"string","minLength":1,"maxLength":128,"description":"Original conversation key for an open-session hint"},"include_documents":{"type":"boolean","default":false},"compact":{"type":"boolean","default":false},"selector":selector},"additionalProperties":false}}),
+        json!({"name":"explain_rule","description":"Explain missing, omitted or conflicting rules for a key.","annotations":read_annotations,"inputSchema":{"type":"object","properties":{"key":{"type":"string","maxLength":120},"selector":selector},"required":["key"],"additionalProperties":false}}),
+    ];
+    if !may_propose {
+        return Value::Array(tools);
+    }
     let [
         start_session,
         update_work_state,
         close_session,
         get_work_session,
     ] = work_session::tools();
-    let tools = json!([
-        {"name":"get_effective_context","description":"Read the developer's confirmed preferences and applicable rules, plus Task, session and memory summaries. For read-only work, pass a path, language or task_tags selector: matching rules keep full bodies and others become body_omitted index entries. Use get_work_session for full work state, recall for note bodies and explain_rule for omitted rules. Selector labels never grant authorization.","annotations":read_annotations,"inputSchema":{"type":"object","properties":{"conversation_id":{"type":"string","minLength":1,"maxLength":128,"description":"Original conversation key for an open-session hint"},"include_documents":{"type":"boolean","default":false},"compact":{"type":"boolean","default":false},"selector":selector},"additionalProperties":false}},
-        {"name":"explain_rule","description":"Show which rules for a key apply and why others do not. Use for missing or conflicting rules. Read-only.","annotations":read_annotations,"inputSchema":{"type":"object","properties":{"key":{"type":"string","maxLength":120},"selector":selector},"required":["key"],"additionalProperties":false}},
-        {"name":"suggest_rule","description":"Suggest a lasting preference or verified convention for operator review. Use a kebab-case key and omit one-off instructions and private data. Updates and hard or verify rules always need review. Only new advisory rules can take effect immediately under the matching agent-maintained setting. To update a confirmed rule, pass replaces with its ID from get_effective_context and keep its scope (the key can be omitted).","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
+    tools.extend([
+        json!({"name":"suggest_rule","description":"Propose a lasting rule. Replacements require review and the same scope. Only new advisory rules can auto-confirm with operator opt-in.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
             "scope":{"type":"string","enum":["project","personal"]},
             "key":{"type":"string","maxLength":120},
             "value":{"type":"string","maxLength":4096,"description":"State when the rule applies, what to check or do, and permitted alternatives where helpful."},
@@ -96,29 +101,29 @@ pub(super) fn tools_for(may_propose: bool) -> Value {
             },"additionalProperties":false},
             "enforcement":{"type":"string","enum":["advisory","verify","hard"]},
             "replaces":{"type":"integer","minimum":1,"description":"The id of the confirmed rule this updates (same scope); key may then be left out"}
-        },"required":["scope","value"],"additionalProperties":false}},
+        },"required":["scope","value"],"additionalProperties":false}}),
         start_session,
         update_work_state,
         close_session,
         get_work_session,
-        {"name":"remember","description":"Save a project note without secrets or personal data. Same kind and title updates it. For corrections use replaces with a new title or kind. Dispute if unsure.","annotations":changing_annotations,"inputSchema":{"type":"object","properties":{
+        json!({"name":"remember","description":"Save a durable project note. Same kind and title updates it. For corrections use replaces with a distinct title or kind.","annotations":changing_annotations,"inputSchema":{"type":"object","properties":{
             "kind":{"type":"string","enum":["environment","caution","lesson","attempt"]},
             "title":{"type":"string","maxLength":120},
             "body":{"type":"string","maxLength":2000},
             "resolves":{"type":"string","description":"Attempt ID resolved by this lesson"},
             "replaces":{"type":"string","description":"Superseded note ID"}
-        },"required":["kind","title","body"],"additionalProperties":false}},
-        {"name":"recall","description":"Search memory by topic or package@version and platform. Prefer index for scope, id for text, upkeep for review.","annotations":annotations(true, false, false),"inputSchema":{"type":"object","properties":{
+        },"required":["kind","title","body"],"additionalProperties":false}}),
+        json!({"name":"recall","description":"Search past work by topic, package@version, platform and mode. Start with index=true for scope. Fetch evidence with id alone.","annotations":annotations(true, false, false),"inputSchema":{"type":"object","properties":{
             "query":{"type":"string","maxLength":200},
             "kind":{"type":"string","enum":["environment","caution","lesson","attempt"]},
-            "limit":{"type":"integer","minimum":1,"maximum":50},
+            "limit":{"type":"integer","minimum":1,"maximum":50,"description":"1-20 (default 8). With upkeep=true: 1-50 (default 50)."},
             "index":{"type":"boolean","default":false},
             "mine":{"type":"boolean","default":false,"description":"Written or updated by this agent"},
             "since_ms":{"type":"integer","minimum":0,"description":"Updated since Unix ms"},
             "upkeep":{"type":"boolean","default":false,"description":"Uncounted review list. Omit query and index."},
             "id":{"type":"string"}
-        },"additionalProperties":false}},
-        {"name":"reaffirm","description":"Adopt without testing: use_only=true, no basis or scope. Fresh verification: false, new basis and matching scope.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
+        },"if":{"required":["upkeep"],"properties":{"upkeep":{"const":true}}},"else":{"properties":{"limit":{"maximum":20}}},"additionalProperties":false}}),
+        json!({"name":"reaffirm","description":"Adopt without testing: use_only=true, no basis or scope. Fresh verification: false, new basis and matching scope.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
             "id":{"type":"string"},
             "basis":{"type":"string","maxLength":300},
             "revision":{"type":"integer","minimum":1},"use_only":{"type":"boolean"},
@@ -127,32 +132,16 @@ pub(super) fn tools_for(may_propose: bool) -> Value {
                 "toolchain":{"type":"string","maxLength":64},"dependency":{"type":"string","maxLength":64},
                 "platform":{"type":"string","maxLength":64},"mode":{"type":"string","maxLength":64}
             }}
-        },"required":["id","revision","use_only"],"additionalProperties":false}},
-        {"name":"dispute","description":"Withhold only for direct contradiction in the same scope. Include stored scope if present.","annotations":changing_annotations,"inputSchema":{"type":"object","properties":{
+        },"required":["id","revision","use_only"],"additionalProperties":false}}),
+        json!({"name":"dispute","description":"Withhold only for direct contradiction in the same scope. Include stored scope if present.","annotations":changing_annotations,"inputSchema":{"type":"object","properties":{
             "id":{"type":"string"},
             "revision":{"type":"integer","minimum":1},"scope":{"type":"object"},"reason":{"type":"string","maxLength":240}
-        },"required":["id","revision","reason"],"additionalProperties":false}},
-        {"name":"forget","description":"Remove an obsolete note. The operator can recover it for 14 days. Keep uncertain notes.","annotations":changing_annotations,"inputSchema":{"type":"object","properties":{
+        },"required":["id","revision","reason"],"additionalProperties":false}}),
+        json!({"name":"forget","description":"Remove an obsolete note. The operator can recover it for 14 days. Keep uncertain notes.","annotations":changing_annotations,"inputSchema":{"type":"object","properties":{
             "id":{"type":"string"}
-        },"required":["id"],"additionalProperties":false}}
+        },"required":["id"],"additionalProperties":false}})
     ]);
-    if may_propose {
-        return tools;
-    }
-    Value::Array(
-        tools
-            .as_array()
-            .expect("tool schemas are an array")
-            .iter()
-            .filter(|tool| {
-                matches!(
-                    tool["name"].as_str(),
-                    Some("get_effective_context" | "explain_rule" | "get_work_session" | "recall")
-                )
-            })
-            .cloned()
-            .collect(),
-    )
+    Value::Array(tools)
 }
 
 pub(super) fn error(id: Value, code: i64, message: &str) -> Value {
@@ -332,8 +321,11 @@ pub(super) fn memory_reply(method: &str, result: Result<Value, Error>) -> Value 
             };
             return json!({"content":[{"type":"text","text":text}],"isError":false});
         }
+        Err(Error::Unauthorized) if matches!(method, "memory.recall" | "memory.get") => {
+            "Project permissions do not allow memory access. Continue without notes and refresh the tool list."
+        }
         Err(Error::Unauthorized) => {
-            "The developer has not allowed this project's agents to write (Precept, Agents page). Do not retry; mention the note in your reply instead."
+            "Project permissions do not allow memory changes. Do not retry."
         }
         Err(Error::NotFound) => "No memory note has that id; recall to find it.",
         Err(Error::MemoryReplaced) => {
@@ -350,6 +342,9 @@ pub(super) fn memory_reply(method: &str, result: Result<Value, Error>) -> Value 
         }
         Err(Error::Conflict) if matches!(method, "memory.reaffirm" | "memory.dispute") => {
             "Revision or scope differs. Recall again. Leave unrelated evidence unchanged."
+        }
+        Err(Error::InvalidRequest) if matches!(method, "memory.recall" | "memory.get") => {
+            "Use a returned id alone or search with query up to 200 characters and limit 1-20. Upkeep allows 1-50 without query or index."
         }
         Err(Error::InvalidRequest) if method == "memory.reaffirm" => {
             "Check revision and basis. Scope requires both and simple labels without paths. Use only requires a revision and no evidence."

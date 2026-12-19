@@ -313,15 +313,7 @@ fn project_capabilities_and_tools_list_follow_the_grant_without_activity() {
         .iter()
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
-    assert_eq!(
-        off_names,
-        [
-            "get_effective_context",
-            "explain_rule",
-            "get_work_session",
-            "recall"
-        ]
-    );
+    assert_eq!(off_names, ["get_effective_context", "explain_rule",]);
 
     f.daemon
         .control("project.propose", json!({"name":"alpha","enabled":true}))
@@ -335,6 +327,21 @@ fn project_capabilities_and_tools_list_follow_the_grant_without_activity() {
     let on = mcp.request("tools/list", json!({}));
     let on_tools = on["result"]["tools"].as_array().unwrap();
     assert_eq!(on_tools.len(), 12);
+    assert_eq!(
+        mcp.request("prompts/list", json!({}))["result"]["prompts"][0]["name"],
+        "tidy-memory"
+    );
+    f.daemon
+        .control("project.propose", json!({"name":"alpha","enabled":false}))
+        .unwrap();
+    assert_eq!(
+        mcp.request("tools/list", json!({}))["result"],
+        off["result"]
+    );
+    assert_eq!(
+        mcp.request("prompts/list", json!({}))["result"]["prompts"],
+        json!([])
+    );
     let off_bytes = serde_json::to_vec(&off["result"]["tools"]).unwrap().len();
     let on_bytes = serde_json::to_vec(&on["result"]["tools"]).unwrap().len();
     assert!(

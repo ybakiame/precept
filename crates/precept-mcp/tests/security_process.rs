@@ -229,7 +229,7 @@ impl Bridge {
         )
     }
     fn call(&mut self, name: &str, arguments: Value) -> Value {
-        self.request(json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"},"name":name,"arguments":arguments}})).unwrap()
+        self.request(json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":name,"arguments":arguments}})).unwrap()
     }
     fn value(response: &Value) -> Value {
         assert_ne!(
@@ -421,9 +421,11 @@ fn real_stdio_two_schema_versions_and_notifications_remain_compatible() {
                 .request(json!({"jsonrpc":"2.0","method":"notifications/initialized"}))
                 .is_none()
         );
+        let incomplete = bridge.request(json!({"jsonrpc":"2.0","id":4,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/clientCapabilities":{}}}})).unwrap();
+        assert_eq!(incomplete["error"]["code"], -32602);
         let stateless = bridge
-            .request(json!({"jsonrpc":"2.0","id":2,"method":"ping","params":{
-                "_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}
+            .request(json!({"jsonrpc":"2.0","id":2,"method":"server/discover","params":{
+                "_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}
             }}))
             .unwrap();
         assert_eq!(
@@ -434,17 +436,12 @@ fn real_stdio_two_schema_versions_and_notifications_remain_compatible() {
             .request(json!({"jsonrpc":"2.0","id":3,"method":"tools/list"}))
             .unwrap();
         let tools = listing["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 4);
+        assert_eq!(tools.len(), 2);
         let names: std::collections::BTreeSet<_> =
             tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(
             names,
-            std::collections::BTreeSet::from([
-                "get_effective_context",
-                "explain_rule",
-                "get_work_session",
-                "recall"
-            ])
+            std::collections::BTreeSet::from(["get_effective_context", "explain_rule",])
         );
         for tool in tools {
             assert_eq!(tool["inputSchema"]["additionalProperties"], false);
@@ -517,6 +514,76 @@ fn bound_ipc_agents_cannot_list_or_escalate_after_restart_and_rotation() {
             Bridge::value(&bridge.call("get_effective_context", json!({})))["project"],
             "alpha"
         );
+    }
+    f.unchanged();
+}
+
+#[test]
+fn stateless_discovery_and_version_errors_do_not_require_initialization() {
+    let f = Fixture::new();
+    let mut bridge = Bridge::new(&f, "alpha");
+    let meta = json!({"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}});
+    let mut request = |method: &str, params: Value| {
+        bridge
+            .request(json!({"jsonrpc":"2.0","id":"test","method":method,"params":params}))
+            .unwrap()
+    };
+    let discovery = request("server/discover", json!({"_meta":meta}));
+    let result = &discovery["result"];
+    assert_eq!(
+        result["supportedVersions"],
+        json!(["2026-07-28", "2025-11-25"])
+    );
+    assert_eq!(result["resultType"], "complete");
+    assert_eq!(result["capabilities"], json!({"tools":{},"prompts":{}}));
+    assert_eq!(result["cacheScope"], "private");
+    for method in ["tools/list", "prompts/list"] {
+        let result = request(method, json!({"_meta":meta}));
+        assert_eq!(result["result"]["ttlMs"], 0);
+        assert_eq!(result["result"]["cacheScope"], "private");
+        assert_eq!(result["result"]["resultType"], "complete");
+        assert_eq!(result, request(method, json!({"_meta":meta})));
+    }
+    assert_eq!(
+        request("prompts/list", json!({"_meta":meta}))["result"]["prompts"],
+        json!([])
+    );
+    assert_eq!(
+        request("prompts/get", json!({"_meta":meta,"name":"tidy-memory"}))["error"]["code"],
+        -32602
+    );
+    assert_eq!(
+        request("ping", json!({"_meta":meta}))["error"]["code"],
+        -32601
+    );
+    let bad = request(
+        "tools/call",
+        json!({"_meta":meta,"name":"recall","arguments":[]}),
+    );
+    assert_eq!(bad["id"], "test");
+    assert_eq!(bad["error"]["code"], -32602);
+    assert_eq!(
+        request(
+            "tools/list",
+            json!({"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}})
+        )["error"]["code"],
+        -32602
+    );
+    let wrong = request(
+        "tools/list",
+        json!({"_meta":{"io.modelcontextprotocol/protocolVersion":"unknown"}}),
+    );
+    assert_eq!(wrong["error"]["code"], -32022);
+    assert_eq!(
+        wrong["error"]["data"],
+        json!({"supported":result["supportedVersions"],"requested":"unknown"})
+    );
+    for params in [
+        json!({}),
+        json!({"_meta":[]}),
+        json!({"_meta":{"io.modelcontextprotocol/clientCapabilities":{}}}),
+    ] {
+        assert_eq!(request("tools/list", params)["error"]["code"], -32602);
     }
     f.unchanged();
 }

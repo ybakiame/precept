@@ -100,7 +100,7 @@ impl Mcp {
     }
     pub fn request(&mut self, method: &str, params: Value) -> Value {
         let mut params = params;
-        params["_meta"] = json!({"io.modelcontextprotocol/protocolVersion":"2026-07-28"});
+        params["_meta"] = json!({"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}});
         writeln!(
             self.child.stdin.as_mut().unwrap(),
             "{}",

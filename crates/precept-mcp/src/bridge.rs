@@ -25,12 +25,13 @@ pub(super) fn conversation_key() -> precept_ipc::Result<String> {
 }
 
 pub(super) struct Bridge {
+    pub(super) trace: bool,
     location: Location,
     /// The harness named by `--agent`, when configured.
     agent: Option<&'static Agent>,
     /// Per-process conversation key used when a tool call omits `conversation_id`.
     conversation: String,
-    /// The served project, credential and optional linked worktree; `None`
+    /// The served project and optional linked worktree; `None`
     /// serves nothing. Tool calls reload the project's current capability.
     bound: Option<Binding>,
     /// How the current binding was established, never its folder.
@@ -64,6 +65,7 @@ impl Bridge {
         binding_source: BindingSource,
     ) -> precept_ipc::Result<Self> {
         Ok(Self {
+            trace: false,
             location,
             agent,
             conversation: conversation_key()?,
@@ -86,8 +88,8 @@ impl Bridge {
         let Some(args) = args.as_object() else {
             return Err(Err(error(
                 Value::Null,
-                -32700,
-                "Malformed input: ValueError",
+                -32602,
+                "arguments must be an object",
             )));
         };
         let (method, params) = match name.as_str() {
@@ -217,8 +219,18 @@ impl Bridge {
                 };
                 let upkeep = args.get("upkeep").and_then(Value::as_bool).unwrap_or(false);
                 let max_limit = if upkeep { 50 } else { 20 };
+                if tool == "recall"
+                    && args
+                        .get("limit")
+                        .is_some_and(|v| !v.as_u64().is_some_and(|n| (1..=max_limit).contains(&n)))
+                {
+                    diagnose("recall refused: invalid limit");
+                    return Err(Ok(tool_error(
+                        "Use limit 1-20 for search or index, 1-50 for upkeep. Omit limit for the default.",
+                    )));
+                }
                 let typed = args.iter().all(|(k, v)| match k.as_str() {
-                    "limit" => v.as_u64().is_some_and(|n| (1..=max_limit).contains(&n)),
+                    "limit" => true, // Range checked above for recall.
                     "revision" => v.as_u64().is_some_and(|r| r > 0),
                     "scope" => v.is_object(),
                     "index" | "mine" | "upkeep" | "use_only" => v.is_boolean(),
@@ -235,9 +247,17 @@ impl Bridge {
                     || required.iter().any(|k| !args.contains_key(*k))
                     || !typed
                     || !exclusive
+                    || args
+                        .get("query")
+                        .and_then(Value::as_str)
+                        .is_some_and(|q| q.chars().count() > 200)
                 {
                     diagnose("memory tool refused: invalid arguments");
-                    return Err(Ok(tool_error("Invalid arguments: see the tool's schema")));
+                    return Err(Ok(tool_error(if tool == "recall" {
+                        "Use id alone, search with query (up to 200 characters), or upkeep=true without query or index. Check field names and types."
+                    } else {
+                        "Invalid arguments: see the tool's schema"
+                    })));
                 }
                 (
                     match tool {
@@ -263,11 +283,7 @@ impl Bridge {
             },
             _ => {
                 diagnose("unknown tool requested");
-                return Err(Err(error(
-                    Value::Null,
-                    -32602,
-                    &format!("Unknown tool: {}", name.as_str().unwrap_or("None")),
-                )));
+                return Err(Err(error(Value::Null, -32602, "Unknown tool")));
             }
         };
         let mut params = params;
@@ -297,9 +313,6 @@ impl Bridge {
             Ok(request) => request,
             Err(response) => return response,
         };
-        if self.bound.is_none() {
-            self.bind().await;
-        }
         let Some(bound) = &self.bound else {
             return Ok(tool_error(UNBOUND));
         };
@@ -308,25 +321,27 @@ impl Bridge {
         if let Some(worktree) = &bound.worktree {
             params["worktree"] = json!(worktree);
         }
-        let credential = self
-            .location
-            .credential_path(Some(&project))
-            .and_then(|path| load_credential(&self.location, &path));
-        let result = match credential {
-            Ok(credential)
-                if credential.access
-                    == (Access::Agent {
-                        project: project.clone(),
-                    }) =>
-            {
-                match Client::connect(&self.location, &credential).await {
-                    Ok(mut client) => client.request(method, params).await,
-                    Err(e) => Err(e),
-                }
-            }
-            Ok(_) => Err(Error::Unauthorized),
+        let result = match self.connect(&project).await {
+            Ok(mut client) => client.request(method, params).await,
             Err(e) => Err(e),
         };
+        if self.trace
+            && let Ok(data) = &result
+        {
+            if method == "memory.recall" {
+                let count = data["entries"].as_array().map_or(0, Vec::len);
+                let mode = if data["upkeep"] == true {
+                    "upkeep"
+                } else if data["index"] == true {
+                    "index"
+                } else {
+                    "body"
+                };
+                diagnose(&format!("memory.recall response: {mode}, {count} entries"));
+            } else {
+                diagnose(&format!("{method} succeeded"));
+            }
+        }
         if has_worktree && matches!(result, Err(Error::ScopeMismatch)) {
             self.session = None;
             diagnose("linked worktree is no longer registered; serving nothing");
@@ -365,6 +380,15 @@ impl Bridge {
         })
     }
 
+    async fn connect(&self, project: &str) -> precept_ipc::Result<Client> {
+        let path = self.location.credential_path(Some(project))?;
+        let credential = load_credential(&self.location, &path)?;
+        if !matches!(&credential.access, Access::Agent { project: name } if name == project) {
+            return Err(Error::Unauthorized);
+        }
+        Client::connect(&self.location, &credential).await
+    }
+
     pub(super) async fn bind(&mut self) {
         if self.bound.is_some() {
             return;
@@ -391,7 +415,7 @@ impl Bridge {
         if self.started {
             return;
         }
-        self.started = true;
+
         let mut params = json!({"binding_source": self.binding_source});
         if let Some(client) = &self.client {
             params["client"] = json!(client);
@@ -399,25 +423,26 @@ impl Bridge {
         if let Some(worktree) = &bound.worktree {
             params["worktree"] = json!(worktree);
         }
-        if let Ok(mut c) = Client::connect(&self.location, &bound.credential).await {
-            let _ = c.request("daemon.health", params).await;
+        if let Ok(mut c) = self.connect(&bound.project).await {
+            self.started = c.request("daemon.health", params).await.is_ok();
         }
     }
 
     /// Discovery metadata is not a tool grant; daemon-side tool calls remain authoritative.
-    async fn may_propose(&self) -> bool {
+    async fn may_propose(&mut self) -> bool {
+        self.bind().await;
         let Some(bound) = &self.bound else {
-            return true;
+            return false;
         };
-        let Ok(mut client) = Client::connect(&self.location, &bound.credential).await else {
-            return true;
+        let Ok(mut client) = self.connect(&bound.project).await else {
+            return false;
         };
         client
             .request("project.capabilities", json!({}))
             .await
             .ok()
             .and_then(|reply| reply["propose"].as_bool())
-            .unwrap_or(true)
+            .unwrap_or(false)
     }
 
     pub(super) async fn handle(&mut self, message: Value) -> Option<Value> {
@@ -445,17 +470,58 @@ impl Bridge {
         if !params.is_object() {
             return Some(error(id, -32602, "params must be object"));
         }
-        let stateless = params
-            .get("_meta")
-            .and_then(|v| v.get("io.modelcontextprotocol/protocolVersion"))
-            == Some(&json!(STATELESS));
         let method = message.get("method").and_then(Value::as_str);
-        if method == Some("tools/call") && (stateless || self.ready) {
-            // A client that never initializes starts with its first call.
-            self.record_started().await;
+        let meta = &params["_meta"];
+        if params.get("_meta").is_some() && !meta.is_object() {
+            return Some(error(id, -32602, "_meta must be an object"));
+        }
+        let version = meta.get("io.modelcontextprotocol/protocolVersion");
+        let stateless = version.is_some();
+        let client_info = &meta["io.modelcontextprotocol/clientInfo"];
+        if let Some(version) = version {
+            if !version.is_string() {
+                return Some(error(id, -32602, "Invalid protocol version"));
+            }
+            if version != STATELESS {
+                let mut response = error(id, -32022, "Unsupported protocol version");
+                response["error"]["data"] =
+                    json!({"supported":[STATELESS, LEGACY],"requested":version});
+                return Some(response);
+            }
+            if !meta["io.modelcontextprotocol/clientCapabilities"].is_object()
+                || (meta.get("io.modelcontextprotocol/clientInfo").is_some()
+                    && !(client_info["name"].is_string() && client_info["version"].is_string()))
+            {
+                return Some(error(
+                    id,
+                    -32602,
+                    "Expected clientCapabilities and optional clientInfo with name and version",
+                ));
+            }
+        }
+        if !stateless
+            && (method == Some("server/discover")
+                || meta
+                    .get("io.modelcontextprotocol/clientCapabilities")
+                    .is_some()
+                || meta.get("io.modelcontextprotocol/clientInfo").is_some())
+        {
+            return Some(error(id, -32602, "Missing protocolVersion in _meta"));
+        }
+        if self.trace
+            && let Some(
+                stage @ ("initialize" | "server/discover" | "tools/list" | "tools/call"
+                | "prompts/list" | "prompts/get"),
+            ) = method
+        {
+            diagnose(&format!("{stage} received"));
         }
         let mut result = match method {
-            Some("initialize") => {
+            Some("server/discover") if stateless => json!({
+                "supportedVersions":[STATELESS,LEGACY], "capabilities":{"tools":{},"prompts":{}},
+                "instructions":INSTRUCTIONS,"ttlMs":3600000,"cacheScope":"private"
+            }),
+            Some("initialize") if !stateless => {
                 if !params.get("protocolVersion").is_some_and(Value::is_string) {
                     return Some(error(id, -32602, "protocolVersion required"));
                 }
@@ -468,16 +534,29 @@ impl Bridge {
                 self.record_started().await;
                 json!({"protocolVersion":LEGACY,"serverInfo":info(),"capabilities":{"tools":{},"prompts":{}},"instructions":INSTRUCTIONS})
             }
-            Some("ping") => json!({}),
+            Some("ping") if !stateless => json!({}),
             _ if !(stateless || self.ready) => {
-                diagnose("request before MCP initialization");
-                return Some(error(id, -32000, "MCP initialization required"));
+                diagnose("missing MCP metadata or handshake");
+                return Some(error(
+                    id,
+                    -32602,
+                    "Supply protocolVersion and clientCapabilities in _meta or initialize the legacy connection",
+                ));
             }
             Some("tools/list") => {
                 let may_propose = self.may_propose().await;
-                json!({"tools":tools_for(may_propose)})
+                let tools = tools_for(may_propose);
+                if self.trace {
+                    diagnose(&format!(
+                        "tools/list response: {} tools",
+                        tools.as_array().unwrap().len()
+                    ));
+                }
+                json!({"tools":tools})
             }
-            Some("prompts/list") => json!({"prompts":prompts()}),
+            Some("prompts/list") => {
+                json!({"prompts":if self.may_propose().await { prompts() } else { json!([]) }})
+            }
             Some("prompts/get") => {
                 let Some(name) = params.get("name").and_then(Value::as_str) else {
                     return Some(error(id, -32602, "prompt name required"));
@@ -487,31 +566,47 @@ impl Bridge {
                 {
                     return Some(error(id, -32602, "unexpected prompt arguments"));
                 }
-                match prompt_get(name) {
+                let available = self.may_propose().await;
+                match prompt_get(name).filter(|_| available) {
                     Some(prompt) => prompt,
                     None => {
-                        return Some(error(id, -32602, &format!("Unknown prompt: {name}")));
+                        return Some(error(id, -32602, "Unknown or unavailable prompt"));
                     }
                 }
             }
-            Some("tools/call") => match self
-                .tool(
-                    params.get("name").unwrap_or(&Value::Null),
-                    params.get("arguments").unwrap_or(&json!({})),
-                )
-                .await
-            {
-                Ok(v) => v,
-                Err(mut v) => {
-                    if v["error"]["code"] != json!(-32700) {
-                        v["id"] = id;
-                    }
-                    return Some(v);
+            Some("tools/call") => {
+                let previous = self.client.clone();
+                if stateless {
+                    self.client = format_client_label(
+                        self.agent.map(|a| a.name),
+                        client_label(&json!({"clientInfo":client_info})).as_deref(),
+                    );
                 }
-            },
+                self.bind().await;
+                self.record_started().await;
+                let response = self
+                    .tool(
+                        &params["name"],
+                        params.get("arguments").unwrap_or(&json!({})),
+                    )
+                    .await;
+                self.client = previous;
+                match response {
+                    Ok(v) => v,
+                    Err(mut v) => {
+                        v["id"] = id;
+                        return Some(v);
+                    }
+                }
+            }
             _ => return Some(error(id, -32601, "Method not found")),
         };
         if stateless {
+            if matches!(method, Some("tools/list" | "prompts/list")) {
+                result["ttlMs"] = json!(0);
+                result["cacheScope"] = json!("private");
+            }
+            result["resultType"] = json!("complete");
             result["_meta"] = json!({"io.modelcontextprotocol/serverInfo":info()});
         }
         Some(json!({"jsonrpc":"2.0","id":id,"result":result}))

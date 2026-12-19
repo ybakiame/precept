@@ -6,14 +6,14 @@ const MAX_OPERATIONS: usize = SessionCaps::MAX_ITEMS;
 
 fn item_schema() -> Value {
     json!({"type":"object","properties":{
-        "id":{"type":"string","maxLength":24,"description":"Stable lowercase id (letters, digits, hyphens); assigned when omitted"},
+        "id":{"type":"string","maxLength":24,"description":"Lowercase letters, digits and hyphens. Optional."},
         "text":{"type":"string","minLength":1,"maxLength":200},
         "kind":{"type":"string","enum":["milestone","task"],"default":"task"},
         "state":{"type":"string","enum":["todo","doing","blocked","deferred","done"],"default":"todo"},
-        "depends_on":{"type":"array","maxItems":SessionCaps::MAX_ITEMS,"items":{"type":"string","maxLength":24},"description":"Ids of items in the same session that must finish first"},
+        "depends_on":{"type":"array","maxItems":SessionCaps::MAX_ITEMS,"items":{"type":"string","maxLength":24},"description":"Prerequisite item IDs"},
         "owner":{"type":"string","maxLength":64},
         "blocked_reason":{"type":"string","maxLength":200},
-        "continues":{"type":"string","maxLength":64,"description":"<session id>/<item id> of another session's item this carries on (instead of copying it); that item then shows where it continued"}
+        "continues":{"type":"string","maxLength":64,"description":"<session id>/<item id> continued here"}
     },"required":["text"],"additionalProperties":false})
 }
 
@@ -23,14 +23,14 @@ fn item_list_schema() -> Value {
 
 fn claim_schema() -> Value {
     json!({"type":"object","properties":{
-        "id":{"type":"string","maxLength":24,"description":"Stable lowercase id; assigned when omitted"},
-        "check":{"type":"string","minLength":1,"maxLength":120,"description":"What was checked, e.g. cargo test --workspace, or a manual review of the login flow"},
+        "id":{"type":"string","maxLength":24,"description":"Optional lowercase ID"},
+        "check":{"type":"string","minLength":1,"maxLength":120,"description":"Command or manual check"},
         "status":{"type":"string","enum":["PASS","FAIL","SKIPPED","NOT_RUN"]},
         "reason":{"type":"string","maxLength":200,"description":"Required for SKIPPED and NOT_RUN: why"},
-        "item":{"type":"string","maxLength":24,"description":"The work item it supports"},
+        "item":{"type":"string","maxLength":24,"description":"Item ID"},
         "scope":{"type":"string","maxLength":120,"description":"What it covered"},
         "reverifies":{"type":"string","maxLength":64,"description":"<session id>/<claim id> of an earlier claim this checks again"},
-        "ran_on":{"type":"string","minLength":7,"maxLength":64,"description":"The commit the check ran on (lowercase hash), when you record it after HEAD moved on; omit for a check of the current checkout"}
+        "ran_on":{"type":"string","minLength":7,"maxLength":64,"description":"Lowercase commit hash if HEAD moved after the check"}
     },"required":["check","status"],"additionalProperties":false})
 }
 
@@ -51,12 +51,12 @@ fn client_usage_schema() -> Value {
 
 fn decision_schema() -> Value {
     json!({"type":"object","properties":{
-        "id":{"type":"string","maxLength":24,"description":"Stable lowercase id; assigned when omitted"},
-        "text":{"type":"string","minLength":1,"maxLength":200,"description":"What the developer decided, e.g. remove the Dashboard daemon card"},
+        "id":{"type":"string","maxLength":24,"description":"Optional lowercase ID"},
+        "text":{"type":"string","minLength":1,"maxLength":200,"description":"Developer decision"},
         "reason":{"type":"string","maxLength":200,"description":"Why, as the developer gave it"},
-        "files":{"type":"array","maxItems":8,"items":{"type":"string","minLength":1,"maxLength":200},"description":"Repository-relative contract files the decision changed or settles"},
-        "item":{"type":"string","maxLength":24,"description":"The work item it concerns"},
-        "supersedes":{"type":"string","maxLength":24,"description":"Id of an earlier active decision in this session that this decision replaces; the earlier one stays readable as superseded and no longer counts toward the active cap"}
+        "files":{"type":"array","maxItems":8,"items":{"type":"string","minLength":1,"maxLength":200},"description":"Repository-relative contract paths"},
+        "item":{"type":"string","maxLength":24,"description":"Item ID"},
+        "supersedes":{"type":"string","maxLength":24,"description":"Earlier active decision ID in this session"}
     },"required":["text"],"additionalProperties":false})
 }
 
@@ -70,18 +70,12 @@ fn operation_schema() -> Value {
             "depends_on":{"type":"array","maxItems":SessionCaps::MAX_ITEMS,"items":{"type":"string","maxLength":24}},
             "owner":{"type":"string","maxLength":64},"blocked_reason":{"type":"string","maxLength":200}
         },"required":["op","id"],"additionalProperties":false},
-        {"type":"object","properties":{"op":{"const":"start"},"id":id},"required":["op","id"],"additionalProperties":false},
-        {"type":"object","properties":{"op":{"const":"complete"},"id":id},"required":["op","id"],"additionalProperties":false},
-        {"type":"object","properties":{"op":{"const":"defer"},"id":id},"required":["op","id"],"additionalProperties":false},
+        {"type":"object","properties":{"op":{"enum":["start","complete","defer","reopen","remove"]},"id":id},"required":["op","id"],"additionalProperties":false},
         {"type":"object","properties":{"op":{"const":"block"},"id":id,"reason":{"type":"string","minLength":1,"maxLength":200}},"required":["op","id","reason"],"additionalProperties":false},
-        {"type":"object","properties":{"op":{"const":"reopen"},"id":id},"required":["op","id"],"additionalProperties":false},
-        {"type":"object","properties":{"op":{"const":"remove"},"id":id},"required":["op","id"],"additionalProperties":false},
         {"type":"object","properties":{"op":{"const":"claim"},"claim":claim_schema()},"required":["op","claim"],"additionalProperties":false},
         {"type":"object","properties":{"op":{"const":"decide"},"decision":decision_schema()},"required":["op","decision"],"additionalProperties":false},
-        {"type":"object","properties":{"op":{"const":"land"},"id":id,"files":{"type":"array","maxItems":8,"items":{"type":"string","minLength":1,"maxLength":200},"description":"Repository-relative contract files it landed in, added to the ones the decision named; at least one in total"}},"required":["op","id"],"additionalProperties":false},
-        {"type":"object","properties":{"op":{"const":"constrain"},"text":{"type":"string","minLength":1,"maxLength":200}},"required":["op","text"],"additionalProperties":false},
-        {"type":"object","properties":{"op":{"const":"unconstrain"},"text":{"type":"string","minLength":1,"maxLength":200}},"required":["op","text"],"additionalProperties":false},
-        {"type":"object","properties":{"op":{"const":"ack_constraint"},"text":{"type":"string","minLength":1,"maxLength":200}},"required":["op","text"],"additionalProperties":false}
+        {"type":"object","properties":{"op":{"const":"land"},"id":id,"files":{"type":"array","maxItems":8,"items":{"type":"string","minLength":1,"maxLength":200},"description":"Contract paths. At least one here or on the decision."}},"required":["op","id"],"additionalProperties":false},
+        {"type":"object","properties":{"op":{"enum":["constrain","unconstrain","ack_constraint"]},"text":{"type":"string","minLength":1,"maxLength":200}},"required":["op","text"],"additionalProperties":false},
     ]})
 }
 
@@ -93,7 +87,7 @@ pub(super) fn tools() -> [Value; 4] {
     let write_annotations = crate::protocol::annotations(false, true, false);
     let read_annotations = crate::protocol::annotations(true, false, true);
     [
-        json!({"name":"start_session","description":"Start multi-step work and, with include_context true, receive its scoped context in this same reply. Reuse an open session for this conversation_id. Use task_id to join an open Task, resume_session_id for a handover, or continues_session after compaction or at the cap. Record new constraints immediately with update_work_state. Recall relevant_notes before relying on them.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
+        json!({"name":"start_session","description":"Begin multi-step work. Set include_context=true to avoid a second call. Reuse an open conversation or join by task_id.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
             "goal":{"type":"string","minLength":1,"maxLength":500,"description":"Required for fresh work. Omit on resume to keep the current goal."},
             "conversation_id":{"type":"string","maxLength":128},
             "delegated_by":{"type":"string","minLength":16,"maxLength":16,"description":"For delegated work, pass the open parent session id and its task_id"},
@@ -104,15 +98,15 @@ pub(super) fn tools() -> [Value; 4] {
             "continues_session":{"type":"string","maxLength":32,"description":"Id of an open or handed-over session to continue into a new session (requires expected_rev)"},
             "expected_rev":{"type":"integer","minimum":0,"description":"Required when resume_session_id or continues_session is supplied"},
             "items":item_list_schema(),
-            "constraints":{"type":"array","maxItems":SessionCaps::MAX_CONSTRAINTS,"items":{"type":"string","minLength":1,"maxLength":200},"description":"What the work must not do or must keep, e.g. do not push; no schema change. Descriptive only."}
+            "constraints":{"type":"array","maxItems":SessionCaps::MAX_CONSTRAINTS,"items":{"type":"string","minLength":1,"maxLength":200},"description":"Stated constraints. Never grant permissions."}
         },"additionalProperties":false}}),
-        json!({"name":"update_work_state","description":"Batch mid-session updates. Send final changes directly in close_session operations. Record each new user constraint with constrain when stated. Repeated claims update the result and run count. Use decide for developer decisions and land once their contract files are updated. The reply reports revision, changes and warnings. On Conflict, read get_work_session and retry with its revision.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
+        json!({"name":"update_work_state","description":"Batch progress, checks, decisions and new constraints. On Conflict read get_work_session before retrying.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
             "session_id":{"type":"string","maxLength":32},
             "goal":{"type":"string","minLength":1,"maxLength":500},
             "expected_rev":{"type":"integer","minimum":0},
             "operations":operation_list_schema()
         },"required":["session_id","expected_rev"],"additionalProperties":false}}),
-        json!({"name":"close_session","description":"Keep open across turns. Close done after completing or deferring items. For work continuing elsewhere use handover. Reconcile untouched items or retry with carry_open_items true. Batch final operations and claims at latest expected_rev. Report known models, switches and session-only usage via client_usage. Never guess.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
+        json!({"name":"close_session","description":"Close done when items are complete or deferred. Use handover to continue elsewhere. Batch final changes and known session-only usage.","annotations":write_annotations,"inputSchema":{"type":"object","properties":{
             "session_id":{"type":"string","maxLength":32},
             "outcome":{"type":"string","enum":["done","handover"],"default":"done"},
             "summary":{"type":"string","maxLength":1000},
@@ -122,7 +116,7 @@ pub(super) fn tools() -> [Value; 4] {
             "operations":operation_list_schema(),
             "expected_rev":{"type":"integer","minimum":0}
         },"required":["session_id","expected_rev"],"additionalProperties":false}}),
-        json!({"name":"get_work_session","description":"Read full session state, including items, constraints, decisions, check currency and close evidence. Use before resuming or after Conflict.","annotations":read_annotations,"inputSchema":{"type":"object","properties":{
+        json!({"name":"get_work_session","description":"Read items, constraints, decisions and check currency before resume or after Conflict.","annotations":read_annotations,"inputSchema":{"type":"object","properties":{
             "session_id":{"type":"string","maxLength":32}
         },"required":["session_id"],"additionalProperties":false}}),
     ]

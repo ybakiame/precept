@@ -703,13 +703,15 @@ Tools: `get_effective_context` and `explain_rule` (read-only), and `suggest_rule
 {scope: project|personal, key, value, tags?, applies_to?, enforcement?,
 replaces?}`, which calls agent `preference.suggest`. Agent-only read-only RPC
 `project.capabilities {}` returns `{propose}` for the credential's own project;
-Operator credentials and all fields are refused. On every `tools/list`, a bound
-`precept-mcp` uses that reply to expose either all 12 tools when `propose` is on,
-or only `get_effective_context`, `explain_rule`, `get_work_session` and `recall`
-when it is off. An unbound server or a failed capability request defaults to the
-full list so initialization and daemon restarts do not break clients; every
-`tools/call` remains subject to daemon authorization. This protocol-discovery
-RPC is not recorded in agent activity or work-session evidence.
+Operator credentials and all fields are refused. Discovery reloads the current
+project credential. With `propose`, all 12 tools and the `tidy-memory` prompt
+are available. Without it, or if the capability cannot be established, only
+`get_effective_context` and `explain_rule` are listed. Memory and session reads
+also require `propose`. Refresh the list after permission changes or late
+registration. Clients that cache the list may need to reconnect. Tool order is
+stable within a grant. The daemon authorizes each call independently. Capability
+queries do not count as agent activity or work-session evidence.
+
 With `replaces` (the id of a
 confirmed rule of that scope, from `get_effective_context`; else `NotFound`) the
 suggestion is an update of that rule: it takes its key and, when not given, its
@@ -1068,6 +1070,10 @@ without counting a recall), `reaffirm {id, revision, use_only, basis?, scope?}`,
 own notes, unreviewed: accepted only where the operator allows the project's
 agents to write (`project.propose`), kept in the
 daemon's private state (`memory-<project>.json`) and never in the Profile.
+MCP search and index accept a query of up to 200 characters and a limit of
+1–20 (default 8). Upkeep accepts 1–50 (default 50) without a query or index.
+Invalid limits return a tool error with both ranges.
+
 Bounds: title 120 characters, body 2000, 300 notes per project (past it the
 lightest unpinned, undisputed note eligible for eviction goes). `remember` with a kind and title (compared without
 case or repeated spaces) already kept updates that note: the same body
@@ -1540,9 +1546,25 @@ sessions reported usage instead of displaying zero tokens.
 calls before initialization, daemon errors by code), which MCP clients show in
 their own server logs. Stdout stays protocol-only.
 
-Implemented protocol subsets include initialize/initialized, ping, tools/list,
-tools/call, prompts/list and prompts/get for 2025-11-25, plus the 2026-07-28
-stateless per-request metadata mode. Every tool carries MCP `annotations`.
+The 2025-11-25 stdio subset uses initialize/initialized and supports ping.
+For 2026-07-28, send `io.modelcontextprotocol/protocolVersion` and an object
+`io.modelcontextprotocol/clientCapabilities` in each request's `params._meta`.
+Optional `io.modelcontextprotocol/clientInfo` labels that request only.
+`server/discover` returns supported versions, capabilities and startup guidance
+without a handshake. Unsupported versions return `-32022` with the requested and
+supported versions. Complete results carry server metadata and `resultType`.
+Discovery is private with a one-hour TTL. The permission-dependent tools and
+prompts lists are private with zero TTL. Both versions support tools/list,
+tools/call, prompts/list and prompts/get.
+
+For troubleshooting, start `precept-mcp` with `--trace-mcp` to report protocol
+stages, tool counts, successful daemon methods and recall result counts on
+stderr. No arguments, paths, note contents or client labels are included.
+A listing does not prove tool approval. A returned note does not prove adoption.
+If a client lists tools but sends no call, check its deferred-tool and approval
+logs before changing project permissions.
+
+Every tool carries MCP `annotations`.
 `get_effective_context`, `explain_rule`, `recall` and
 `get_work_session` advertise `readOnlyHint: true`. Recall searches may count
 usage, so `recall` advertises `idempotentHint: false`. Additive and read tools
