@@ -409,7 +409,7 @@ fn memory(context: &Value) -> String {
         .map(|(k, label)| format!("{label} {}", count(k)))
         .collect();
     let mut out = format!(
-        "\n## Project memory\n\nUnreviewed notes. Repository rules, confirmed preferences and current code win. {}.\n\nThis list can omit matches. When a task depends on prior work, search `recall` with `index: true` and a `query` using the topic, package@version, platform and mode as known. Check the scope, then fetch by ID before relying on a note. Use `reaffirm` with use_only=true only when acting on advice. Record lessons with `remember`. For developer corrections, replace (`replaces`) or `dispute` promptly.\n",
+        "\n## Project memory\n\nUnreviewed notes. Repository rules, confirmed preferences and current code win. {}.\n\nCheck current project files first. Skip memory when they settle the question. This list can omit matches. If prior work is needed, search `recall` with `index: true` and a `query` using the topic, package@version, platform and mode as known. Check the scope, then fetch by ID before relying on a note. Use `reaffirm` with use_only=true only when acting on advice. Record lessons with `remember`. For developer corrections, replace (`replaces`) or `dispute` promptly.\n",
         counts.join(" · ")
     );
     let line = |e: &Value| {
@@ -757,6 +757,8 @@ mod memory_tests {
         assert!(text.contains("- **Node** _pinned_ (`a1`)"));
         assert!(text.contains("- [caution] **WSL paths** _changed often lately_ (`b2`)"));
         assert!(text.find("### Environment").unwrap() < text.find("### Selected notes").unwrap());
+        assert!(text.contains("Skip memory when they settle the question"));
+        assert!(text.contains("If prior work is needed"));
         assert!(text.contains("index: true") && text.contains("package@version"));
         assert!(memory(&json!({"memory":{"counts":{}}})).is_empty());
         let b = blocked(&json!({"gate_denials":[
