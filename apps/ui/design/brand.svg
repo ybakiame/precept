@@ -12,6 +12,6 @@
   </g>
   <g font-family="Segoe UI, system-ui, -apple-system, sans-serif">
     <text x="204" y="86" font-size="40" font-weight="600" fill="#ededf0">Precept</text>
-    <text x="206" y="122" font-size="17" fill="#a3a3ad">Reviewed context for coding agents, kept true.</text>
+    <text x="206" y="122" font-size="15" fill="#a3a3ad">Make rules clear, actions traceable, and results verifiable.</text>
   </g>
 </svg>

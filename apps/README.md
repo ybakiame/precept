@@ -1,16 +1,68 @@
-# Precept Operator
+# Precept Desktop
 
-The Precept Operator is the NSH desktop app for the local Precept daemon. It uses
-the same operator authority and scoped data as the native CLI; it never opens a
-Profile directly or creates a second write owner.
+[Install and add a project](../docs/setup.md#first-project) · [Connect agents](../docs/agents.md) · [Product overview](../README.md)
 
-Navigation is grouped into **Workspace** (Dashboard, Sessions, Memory and Assess
-for the selected project), **Context** (Review for pending suggestions and
-Rules for effective resolution and reviewed records) and **Set up** (Runtime checks:
-Connection and Profile, then Workspaces, Agents and Personal sync), with Diagnostics
-and Settings at the navigation foot. See the [UI standards](../docs/product-ui.md)
-for interaction, scope and presentation contracts, and the
-[design system](ui/DESIGN.md) for the visual language, components and motion.
+Select a project to see its **Overview**, **To review**, **Project rules**,
+**Activity**, **Memory** and **Access control**. Use **Global** for preferences
+that apply across projects, project management, agent connections and personal
+sync. Desktop and the CLI use the same local service and operator permissions.
+
+## Review a session
+
+Open **Activity → Sessions**. Start with the goal and constraints, then compare
+the reported work and remaining items with the actual changes in Git. A closed
+session can still leave work for someone else.
+
+To find why a choice was made, open **Decision history**. Search for a word
+in the goal, decision or reason, such as `keyboard`. Select a result to inspect
+the source session. The same search is available from the operator CLI.
+Replace `PROJECT` with the registered project name.
+
+```text
+precept session decisions PROJECT --query "keyboard"
+precept session decisions PROJECT --query "keyboard" --all-revisions
+```
+
+By default, the recorded commit must match the registered checkout’s current
+commit. **All revisions** includes other and unknown commits. A matching commit
+can still have different local edits. Search covers retained closed sessions,
+excluding abandoned sessions, carried copies and decisions marked superseded
+or landed. A missing result leaves the question open. See
+[decision lookup](../docs/interfaces.md#decision-lookup) for details.
+
+When judging a result, distinguish three sources of information.
+
+- **Agent reports** describe decisions, optional reasons and check outcomes.
+  Check the revision, local changes and test scope before relying on a PASS.
+- **Service observations** cover requests Precept saw. Gate denials during a
+  session apply to the project and can include calls from other sessions.
+- **Repository checks** cover the committed rules evaluated at session close.
+  A passing rule check says nothing about a platform test outside its scope.
+
+## Manage rules and connections
+
+Preview changes in **Agents** and grant access separately for each project.
+Allow proposals to let agents record work and suggest rules. Review suggestions
+under **To review**. If you opt into agent-maintained rules, new advisory rules
+in the selected scope can take effect immediately. Replacements and hard or
+verification rules still need review.
+
+| Agent connections | Project memory |
+| --- | --- |
+| ![Preview integration choices](../docs/images/agents.png) | ![Inspect notes left by agents](../docs/images/memory.png) |
+
+Use the rule editor to write a personal preference or project convention.
+Type `/` for blocks or use Markdown shortcuts. For rules shared in Git, review
+the proposed files under `.precept/rules/` and commit them yourself.
+
+![Rule editor](../docs/images/rule-editor.png)
+
+Desktop follows the system language with English fallback. Choose English or
+Simplified Chinese, light or dark mode, a visual style and a palette in
+Settings. **Follow style** restores automatic colors.
+
+See the [UI standards](../docs/product-ui.md) and [design system](ui/DESIGN.md)
+for interaction and presentation details.
 
 ## Personal sync
 
@@ -31,7 +83,7 @@ credentials and app settings are not included.
 These are the default keys; every shortcut can be changed in the Shortcuts panel
 (`Ctrl+/` or `F1`), and changes are kept in the private `settings.toml`.
 
-Alt+O opens Review, which uses a record list and a detail sheet rather than
+Alt+O opens To review, which uses a record list and a detail sheet rather than
 Queue/Detail/History tabs. Alt+Left/Right pages the read-only preference rows.
 Load the scoped suggested queue, select a row and inspect the exact revision,
 proposal fields, digest and peer-demotion disclosure before deciding.
@@ -55,9 +107,8 @@ origin claims are not authentication or independent verification.
 
 The Windows Desktop can operate a Windows daemon over a current-user named pipe,
 or a daemon inside an explicitly selected WSL2 distribution through `precept-bridge`.
-The local Connection check recognizes `%LOCALAPPDATA%/precept/state/runtime` and can
-start the `preceptd.exe` beside the Desktop only after an explicit Start action. The
-bridge carries typed requests only; it does not open SQLite, expose a network listener
+Desktop starts the local daemon at launch if needed. Starting the WSL daemon
+requires an explicit Start action. The bridge carries typed requests only; it does not open SQLite, expose a network listener
 or grant authority. Closing the UI or leaving the WSL target closes the helper without
 stopping the daemon or changing Profile state.
 

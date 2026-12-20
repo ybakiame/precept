@@ -1,17 +1,13 @@
 # Precept — product charter
 
-**Precept gives every coding agent you use reviewed, scoped engineering context —
-your preferences and your project's contracts — through each agent's own
-channels, and keeps an honest record of what was delivered, verified or enforced.**
+**Precept helps coding agents understand which rules to follow and helps
+developers see what agents did, why they did it, and whether to trust the result.**
 
-Tagline: *reviewed context for coding agents, kept true.*
+*Make rules clear, actions traceable, and results verifiable.*
 
-Its purpose is to make the right rules reach the right agent, explain why they
-apply, keep them true against the real repository, preserve continuity when work
-moves between agents, and never confuse delivery with verification or
-enforcement. "Control" means scoped context, explicit operator decisions and
-cooperative enforcement where a harness offers it; it does not mean a local
-application can contain a same-user agent.
+Developers set the rules and decide whether to accept the work. Agent tools
+choose who does it, split it into tasks, schedule it and run it. Precept
+provides the applicable guidance and keeps evidence for review across tools.
 
 This charter defines durable product direction and boundaries. Implemented protocol
 and platform details live in [architecture](architecture.md),
@@ -20,33 +16,47 @@ permits is not implemented until those documents describe it.
 
 ## User and problem
 
-The primary user is a developer working in local Git checkouts with one or more
-coding agents (Claude Code, Codex, Kimi Code, Antigravity, Qoder, WorkBuddy,
-CodeBuddy and others). Rules live in
-per-tool files and memories that drift apart; agents do not reliably ask for
-context; documentation rots; switching agents loses the goal, the to-do list and
-the constraints; an old test claim turns into a false current PASS. The developer
-needs one reviewed account of what applies, delivered to every agent, with an
-honest statement of what was actually checked.
+A developer can switch coding tools in the middle of a change and lose the
+reason for an earlier decision. Even with one tool, a test report may describe
+a checkout that has since changed. Developers need to see which rules apply
+now and which parts of a previous report still need checking.
 
-The product is useful with one agent. It does not replace the user's editor or
-harness, schedule a fleet or store conversations.
+## Four questions guide product decisions
 
-## The loop
+| Question | What a developer should be able to inspect |
+| --- | --- |
+| What should the agent follow? | The applicable rule, its source and scope, and any conflict that needs a human decision. |
+| What did the agent do? | The work it reported, the events Precept observed and the changes a reviewer can check in Git. |
+| Why did it do that? | A recorded choice and its stated reason, with the source session and any relevant requirements, files or experiments. |
+| Can I trust the result? | Who reported or checked what, on which revision, and what remains untested or uncertain. |
 
-Precept closes one loop. Each stage states what it achieved; none implies the next.
+A reason is an explanation someone recorded for review. Never infer one from
+event order or try to reconstruct private model reasoning. Missing evidence
+leaves a question open. A human accepting a change is a separate decision
+from a check passing.
+
+For a proposed feature, identify the question it answers, the evidence it
+needs and the limits a user should see. Prefer connecting existing records
+over collecting more data. Keep the meaning of a record consistent across
+tools even when their capabilities differ. Recording a handoff and why it
+happened helps a reviewer. Choosing the next agent belongs to the agent tool.
+
+## What Precept can establish
+
+Each stage makes a separate claim. Delivery alone establishes no compliance.
 
 | Stage | What happens | Achieved claim |
 | --- | --- | --- |
-| Resolve | Select the rules that apply to this project, agent, path, language and task; record why each applied, lost, was filtered or disabled; surface conflicts | Explained |
+| Resolve | Select the rules that apply to this project, agent, path, language and task, explain the selection and surface conflicts | Explained |
 | Reach | Deliver them through the agent's channels: MCP reads, session-start injection, a managed pointer in the repository's agent files | Delivered |
+| Record | Keep session progress, reported decisions, reasons when supplied and check outcomes | Reported |
 | Verify | Check rules and documentation claims against the real repository | Verified (only what a check covered) |
 | Enforce | Where a harness has a pre-tool hook, deny calls that break a hard rule | Enforced (only calls the hook mediated) |
 | Continue | Carry goal, work state, constraints and achieved levels to the next agent, which re-verifies | Historical until re-verified |
 
 ## Rules and scopes
 
-Everything Precept delivers is a **rule** with an id, a body, a kind, tags,
+Each **rule** is a record with an id, a body, a kind, tags,
 applicability (agents, paths, languages, task tags), priority, an enabled state,
 a declared enforcement intent (advisory, verify, hard), optional checks, an
 origin and a review history.
@@ -111,87 +121,10 @@ with the confirm decision recorded on each created revision.
 
 ## Connecting agents
 
-Two channels carry rules to an agent; use both where the harness allows it.
-
-| | Hooks only | MCP only | Hooks + MCP (recommended) |
-| --- | --- | --- | --- |
-| How rules arrive | A briefing at session start and after compaction, without the agent asking | When the agent calls `get_effective_context`; an agent that does not call gets nothing | The briefing always; details on demand |
-| What the agent reads | Confirmed preferences, a bounded index entry for every applicable repository rule (key, title, enforcement, check state and full-text pointer), work-session summaries, and a bounded project memory index | Applicable rules narrowed by path, language or task; optional documents; session summaries and a memory index with full records on demand | Both |
-| Can the agent give back | No (read-only) | Yes: rule suggestions and updates, its work session, project memory | Yes |
-| Continuity across agents and compaction | Sees work others left, cannot record its own | Reads sessions and records its work when granted | The full loop |
-| Harnesses | Claude Code, Codex, Kimi Code, Antigravity, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI and CodeBuddy, set up by Precept; others with Claude Code's hook format connect themselves through the `precept-connect` skill | Any MCP client | Claude Code, Codex, Kimi Code, Antigravity, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI and CodeBuddy |
-
-The MCP channel binds only when the harness delivers the session folder through
-its launch directory or server configuration. A process stays with that
-directory for its lifetime. For Qoder and Qoder CN each registered project has a local
-`.qoder/settings.local.json` MCP entry with `cwd` set to that project's root; the
-two editions share this project-local MCP switch while their hooks stay in their
-separate user configuration files.
-
-A work session keeps one large `goal` and a flat list of milestone/task items.
-Items carry explicit state, dependencies, optional owner and blocked reason;
-agents update them through single-item operations with revision checks instead
-of replacing whole lists. Another conversation can read the full session, resume
-it explicitly, or append work without deleting unrelated items. Briefings group
-items by state. An open session idle for more than 24 hours is labeled stale;
-continued sessions are excluded. The operator can close a stale session as
-abandoned with a reason: the daemon hands it over when unfinished items remain
-or closes it done otherwise, and the full record stays readable. Agents cannot
-perform that operator action.
-
-Precept sets up and supports Claude Code, Codex, Kimi Code, Antigravity, Qoder, Qoder CN,
-WorkBuddy, WorkBuddy AI and CodeBuddy. Kimi Code reads MCP from
-`~/.kimi-code/mcp.json` and supports Precept's SessionStart, PreToolUse and Stop
-entries in `~/.kimi-code/config.toml`. Post-read, pre-compaction and prompt hooks
-use the grouped JSON adapters with the full event set; session-end reminders use
-Stop where the harness documents agent-visible stop feedback (all built-in
-adapters except WorkBuddy and WorkBuddy AI). WorkBuddy and WorkBuddy AI keep separate
-data roots; CodeBuddy's CN and international editions share one. WorkBuddy and
-WorkBuddy AI ask the operator to trust a newly written MCP server in their
-connector settings; CodeBuddy Code asks for a one-time review of hooks written
-directly into `settings.json` in its `/hooks` menu. Any other agent connects
-itself: `precept skill` prints the `precept-connect` skill with this machine's
-MCP command and hook commands, and the agent follows it with the developer's
-approval. Such connections are the developer's own configuration; Precept does
-not report or manage them.
-
-Built-in harness integrations need a session-start event that can deliver a
-briefing and a pre-tool event that can deny a covered tool call. The gate still
-requires operator opt-in. `precept init` offers MCP and session briefing by
-default and adds the gate with `--gate`. With MCP alone, an agent can call
-`get_effective_context` before planning or editing and after compaction. It
-can read work sessions and, where granted, update them and project memory.
-
-The Agents page offers these add-ons independently where Precept has an adapter:
-
-| Add-on | What it adds | When to use it | Cost |
-| --- | --- | --- | --- |
-| Pre-tool gate | Denies shell commands and file writes that break a hard rule's guard | Things that must not happen (force pushes, editing sensitive files), backed by committed hard rules or enabled built-in hard guards | One local question per mediated tool call; only calls routed through the hook; not a sandbox |
-| Stale-document warning | After a file read, tells the agent when committed rule checks on that file fail | Documents that drift from the code, with checks committed | One local question per read; Claude Code, Qoder, Qoder CN, WorkBuddy, WorkBuddy AI and CodeBuddy; never blocks |
-| Compaction reminder | Sends work-session guidance to the harness before compaction | Long sessions where the harness surfaces the guidance | One local context read. The hook does not save work or guarantee a model turn before compaction |
-| Memory correction reminder | Reminds agents to replace or dispute corrected notes and to record newly stated work constraints | Keeping corrections and constraints available to later sessions | One title-only local read per detected correction. The prompt stays in the hook process. Offered to the same harnesses as the stale-document warning |
-| Session-end reminder | At Stop, gives the agent one continuation to update or close its open work session | Preventing an open session from being forgotten when a turn ends | Off by default. One read-only context request and at most one continuation; suppressed when `stop_hook_active` is true. Claude Code, Codex, Kimi Code, Antigravity, Qoder, Qoder CN and CodeBuddy; WorkBuddy and WorkBuddy AI unsupported |
-| AGENTS.md pointer | Tells agents that read AGENTS.md to call the `precept` MCP server | Agents without a session-start hook, or MCP-only setups | Committed: teammates without Precept see a pointer to a server they do not have; best for solo repositories or teams that all use Precept |
-| Rules in Git (`.precept/rules`) | Conventions that travel with the repository, reviewed like code, for every person and machine; checks and guards | Shared conventions; checks ("verified"); repository-owned guards | Kept and committed in the repository; uncommitted files do not apply |
-
-The gate evaluates committed hard rules first and then enabled built-in hard
-guards not replaced by a repository rule of the same key: Profile conventions
-never deny a call. Built-in rules never turn on automatically. The personal
-defaults start empty. The operator can enable individual defaults or confirm
-the recommended set for all current and future projects: retry memory, session
-handoff, project memory upkeep and lasting preference suggestions. The three
-hard guards remain available for explicit selection. Each project can
-explicitly turn a rule on or off, or inherit its default. A built-in hard
-guard requires the pre-tool gate to be on in that project. The operator can
-preview and export any catalog rule into `.precept/rules/` to customize it
-for a repository. The pointer matters
-most without hooks; with hooks the briefing already tells the agent where its
-context is.
-
-A path that grows with need: start with hooks + MCP and rules in the Profile; commit
-stable project conventions with checks when a team shares them; add guards and the
-gate for what must never happen; use MCP with the AGENTS.md pointer for agents that
-have no hooks.
+Session-start hooks deliver a briefing. MCP lets an agent ask for details and,
+with permission, record work. The optional pre-tool gate covers only calls
+the tool routes through it. See [Connecting agents](agents.md) for supported
+tools, setup choices, work sessions and optional integrations.
 
 ## Integrations Precept writes
 
@@ -238,7 +171,10 @@ the truth.
    repository; stale documentation is reported to the agent and the operator.
 5. **Hand over.** Close a session with its goal, work state and achieved levels;
    the next agent compares the current repository and re-verifies.
-6. **Assess.** See who reported, observed, checked and enforced what, on which
+6. **Understand a decision.** Inspect a reported choice and any reason in its
+   [source session](../apps/README.md#review-a-session). Check it against current
+   requirements and repository changes before relying on it.
+7. **Assess.** See who reported, observed, checked and enforced what, on which
    revision, and what remains unknown.
 
 ## Ownership and platform
