@@ -170,6 +170,22 @@ pub fn date_time(ms: u64) -> String {
 }
 
 impl crate::Model {
+    pub fn chain_summary(&self, chain: &Chain) -> String {
+        if !chain.ok {
+            return match chain.broken_at {
+                Some(at) => self.word(Msg::ChainBroken).replace("{n}", &at.to_string()),
+                None => self.word(Msg::ChainInvalid).to_owned(),
+            };
+        }
+        self.word(if chain.dropped > 0 {
+            Msg::ChainOkDropped
+        } else {
+            Msg::ChainOk
+        })
+        .replace("{n}", &chain.entries.to_string())
+        .replace("{dropped}", &chain.dropped.to_string())
+    }
+
     /// What happened, in the operator's words.
     pub fn activity_summary(&self, e: &Event) -> String {
         let ok = e.outcome == "ok";

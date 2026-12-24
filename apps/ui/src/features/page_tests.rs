@@ -1805,7 +1805,12 @@ fn ActivityRedesignWorkbench() -> impl IntoElement {
                             "by": "codex · codex 1",
                             "at_ms": 1_763_640_100_000_u64,
                             "on": {"release": "0.5.1", "head": "abcdef1234567"}
-                        }
+                        },
+                        {"id":"c2","check":"Linux shortcut","status":"PASS","currency":"worktree_changed","at_ms":1,"on":{"release":"0.5.1"}},
+                        {"id":"c3","check":"Windows shortcut","status":"NOT_RUN","currency":"current","at_ms":1,"on":{"release":"0.5.1"}},
+                        {"id":"c4","check":"Unattributed tree","status":"PASS","currency":"unknown","at_ms":1,"on":{"release":"0.5.1"}},
+                        {"id":"c5","check":"Optional smoke","status":"SKIPPED","currency":"current","at_ms":1,"on":{"release":"0.5.1"}},
+                        {"id":"c6","check":"Device check","status":"FAIL","currency":"moved","at_ms":1,"on":{"release":"0.5.1"}}
                     ],
                     "decisions": [
                         {
@@ -1855,7 +1860,7 @@ fn ActivityRedesignWorkbench() -> impl IntoElement {
                 "binding_source": "cwd",
                 "stamp": {"release": "0.5.1", "head": "abcdef1234567"}
             }],
-            "chain": { "ok": true, "entries": 3, "broken_at": null, "dropped": 0 }
+            "chain": { "ok": true, "entries": 3, "broken_at": null, "dropped": 4 }
         }))
         .unwrap(),
     );
@@ -1956,7 +1961,10 @@ fn activity_pages_sessions_sheet_assess_dedup_agent_and_chinese() {
     assert!(app.screen().shows("1 open · 0 closed"));
     assert!(app.screen().shows("Codex · MCP"));
     assert!(app.screen().shows("MCP binding: Codex: 1 cwd"));
-    assert!(app.screen().shows("Chain intact · 3 entries"));
+    assert!(
+        app.screen()
+            .shows("Retained chain intact · 3 entries · 4 older entries removed")
+    );
     assert_eq!(app.screen().count("id:activity.refresh").unwrap(), 1);
     assert!(!app.screen().texts().iter().any(|t| t.contains("v0.5.1")));
     assert!(
@@ -1971,7 +1979,16 @@ fn activity_pages_sessions_sheet_assess_dedup_agent_and_chinese() {
         .unwrap()
         .unwrap();
     assert!(detail.contains("v0.5.1 · abcdef1"));
-    assert!(app.screen().shows("1 reported check(s)"));
+    assert!(app.screen().shows("6 reported check(s)"));
+    for label in [
+        "Fail 1",
+        "Not run 1",
+        "Skipped 1",
+        "Historical passes 1",
+        "Passes with unknown currency 1",
+    ] {
+        assert!(app.screen().shows(label), "{label}");
+    }
     assert!(app.screen().shows("1 decision(s)"));
 
     // Open session detail sheet: items, decisions, claims, and pinned footer buttons.
@@ -1982,6 +1999,11 @@ fn activity_pages_sessions_sheet_assess_dedup_agent_and_chinese() {
         app.screen()
             .shows("• Keep all harness actions in one matrix")
     );
+    let texts = app.screen().texts();
+    let position = |needle: &str| texts.iter().position(|s| *s == needle).unwrap();
+    assert!(position("Device check") < position("Windows shortcut"));
+    assert!(position("Windows shortcut") < position("Linux shortcut"));
+    assert!(position("Linux shortcut") < position("cargo test"));
     assert!(app.screen().shows("cargo test"));
     assert!(app.screen().shows("Checks the agent reported"));
     assert!(app.screen().shows("Reported, not verified by Precept."));

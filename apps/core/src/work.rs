@@ -165,6 +165,33 @@ impl WorkSession {
 /// The status a handed-over session shows once a newer session continued it.
 pub const CONTINUED: &str = "continued";
 
+/// Keep reports distinct from independent rule checks. Order only the view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Review {
+    Failed,
+    NotRun,
+    Skipped,
+    Historical,
+    Unknown,
+    Current,
+}
+
+impl Claim {
+    pub fn review(&self) -> Review {
+        match self.status.as_str() {
+            "FAIL" => Review::Failed,
+            "NOT_RUN" => Review::NotRun,
+            "SKIPPED" => Review::Skipped,
+            "PASS" => match self.currency.as_deref() {
+                Some("current") => Review::Current,
+                Some("moved" | "worktree_changed") => Review::Historical,
+                _ => Review::Unknown,
+            },
+            _ => Review::Unknown,
+        }
+    }
+}
+
 /// One reported check, with its currency against the checkout now.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct Claim {

@@ -367,7 +367,11 @@ progress bar (done / doing / to-do) with counts, deduplicated agent label, relat
 (absolute UTC time in its tooltip), reported-check and decision counts, and a short
 conversation-position caption (for example `1 of 4 in this conversation`) when other
 sessions share a non-empty conversation; sessions without a conversation or in different
-conversations are never merged. Pressing a row opens a sheet with borderless,
+conversations are never merged. Rows highlight reported failures, unrun and skipped checks, and passes
+that need rechecking because the checkout differs or its currency is unknown.
+In the sheet these groups precede current reported passes. A failed report
+counts only as a failure even when historical. Ordering leaves the stored
+reports unchanged. Pressing a row opens a sheet with borderless,
 hairline-divided sections: status and relative timing, the progress bar, work items
 grouped by Doing, Blocked, Next, Deferred and Done with distinct status indicators
 (check, active dot, alert, open circle) and metadata (stable id, milestone/task kind,
@@ -412,6 +416,11 @@ up to five reported decisions with the source goal, recorded time, commit
 relation and reason when present. A row opens its source session in the existing
 sheet. Refresh when the source is unavailable. Changing projects or connections
 clears the search. No query is sent to a model or stored in preferences.
+
+The evidence chain describes the integrity of retained activity records.
+Show how many earlier entries were dropped when present. A failed check
+identifies the first unreliable entry without assigning cause. Integrity
+does not establish test success.
 
 **Activity → Sessions** shows recent agent activity
 below the work sessions. Each hairline row shows relative time, what happened, the

@@ -81,17 +81,8 @@ pub(crate) fn activity(model: Signal<Model>) -> impl IntoElement {
                     .text_color(move || palette(model).muted)
                     .into_element();
             };
-            let summary = if chain.ok {
-                m.word(if chain.dropped > 0 {
-                    Msg::ChainOkDropped
-                } else {
-                    Msg::ChainOk
-                })
-                .replace("{n}", &chain.entries.to_string())
-            } else {
-                m.word(Msg::ChainBroken)
-                    .replace("{n}", &chain.broken_at.unwrap_or(0).to_string())
-            };
+            let summary = m.chain_summary(&chain);
+            let last_read = format!("{} {}", last_read, m.word(Msg::ChainScope));
             view()
                 .accessible(true)
                 .label(summary.clone())
@@ -101,7 +92,13 @@ pub(crate) fn activity(model: Signal<Model>) -> impl IntoElement {
                 .child(
                     text(summary)
                         .text_size(scale::text::sized(scale::text::CAPTION))
-                        .text_color(move || palette(model).muted),
+                        .text_color(move || {
+                            if chain.ok {
+                                palette(model).muted
+                            } else {
+                                palette(model).error
+                            }
+                        }),
                 )
                 .tooltip(ui::tooltip(
                     model,

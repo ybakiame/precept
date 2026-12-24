@@ -631,6 +631,7 @@ work is called done. "RM" is what reduced motion does.
 | A session becomes Stale or Same goal | Its badges, warning tint and remedy sentence appear with the list's rebuild; no motion on data | — |
 | Close as abandoned opens | The shared dialog presents with its reason input and focus management; no custom entrance | Appears |
 | Abandonment or MCP binding counts arrive | The session outcome, abandonment record and per-harness binding counts update in place; no motion on data | — |
+| Session review counts change | Replace the report summary in place with the session row. Keep the existing row feedback and sheet motion. | Instant |
 | Decision history opens or pages | The shared toggle and buttons use their standard press feedback. Results replace the list in place. Opening a source uses the session sheet transition. | Instant page change and reduced sheet motion |
 | A session's decisions, continuations or ran-on commits arrive | They appear with the sheet's body under hairline-separated headings; no motion on data | — |
 | A Same conversation row is pressed | The sheet stays open and switches to that session's content in place; no extra entrance | Instant |

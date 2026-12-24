@@ -455,7 +455,7 @@ msg_keys! {
     MemoryStateCount, MemoryAttemptsUnresolved, MemoryRecalledShort, MemoryNeverUsedShort,
     MemoryNewShort,
     AssessChainHeading, AssessCoverageHeading, AssessShowFewer, AssessShowAll,
-    SessionClaimsSummary, SessionDecisionsSummary,
+    SessionClaimsSummary, ReviewHistorical, ReviewUnknown, ChainScope, ChainInvalid, SessionDecisionsSummary,
     TimeJustNow, TimeMinutesAgo, TimeHoursAgo, TimeToday, TimeYesterday, TimeDaysAgo,
     TimeDateThisYear, TimeDateOtherYear, TimeMonth1, TimeMonth2, TimeMonth3, TimeMonth4,
     TimeMonth5, TimeMonth6, TimeMonth7, TimeMonth8, TimeMonth9, TimeMonth10, TimeMonth11,

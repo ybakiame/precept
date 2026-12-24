@@ -272,12 +272,40 @@ fn row(
         .child(caption_line(model, counts))
         .child(caption_line(model, who))
         .child(time_label(model, updated));
+    let mut spoken = s.goal.clone();
     if !s.claims.is_empty() {
-        meta_row = meta_row.child(caption_line(
-            model,
-            m.word(Msg::SessionClaimsSummary)
-                .replace("{n}", &s.claims.len().to_string()),
-        ));
+        use precept_ui_core::work::Review;
+        let mut counts = std::collections::BTreeMap::new();
+        for claim in &s.claims {
+            *counts.entry(claim.review()).or_insert(0usize) += 1;
+        }
+        let total = m
+            .word(Msg::SessionClaimsSummary)
+            .replace("{n}", &s.claims.len().to_string());
+        spoken.push_str(&format!(" · {total}"));
+        meta_row = meta_row.child(caption_line(model, total));
+        for (state, n) in counts {
+            let label = match state {
+                Review::Failed => format!("{} {n}", m.word(Msg::ClaimFail)),
+                Review::NotRun => format!("{} {n}", m.word(Msg::ClaimNotRun)),
+                Review::Skipped => format!("{} {n}", m.word(Msg::ClaimSkipped)),
+                Review::Historical => m.word(Msg::ReviewHistorical).replace("{n}", &n.to_string()),
+                Review::Unknown => m.word(Msg::ReviewUnknown).replace("{n}", &n.to_string()),
+                Review::Current => continue,
+            };
+            spoken.push_str(&format!(" · {label}"));
+            meta_row = meta_row.child(
+                text(label)
+                    .text_size(scale::text::sized(scale::text::CAPTION))
+                    .text_color(move || {
+                        if state == Review::Failed {
+                            palette(model).error
+                        } else {
+                            palette(model).warning
+                        }
+                    }),
+            );
+        }
     }
     if !s.decisions.is_empty() {
         meta_row = meta_row.child(caption_line(
@@ -343,7 +371,6 @@ fn row(
             .into_element()
         }));
 
-    let spoken = s.goal.clone();
     let mut r = list_row(model)
         .align_start()
         .spoken(move || spoken.clone().into())
@@ -597,7 +624,9 @@ fn levels_section(model: Signal<Model>, m: &Model, s: &WorkSession) -> Option<An
         out = out
             .child(heading(Msg::SessionReportedChecks))
             .child(caption_line(model, m.word(Msg::SessionReportedNote).into()));
-        for c in &s.claims {
+        let mut reports: Vec<_> = s.claims.iter().collect();
+        reports.sort_by_key(|c| c.review());
+        for c in reports {
             let currency = m.word(match c.currency.as_deref() {
                 Some("current") => Msg::CurrencyCurrent,
                 Some("moved") => Msg::CurrencyMoved,

@@ -281,17 +281,7 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
         let Some(a) = data else {
             return caption(model, m.word(Msg::Checking).into());
         };
-        let chain_text = if a.chain.ok {
-            m.word(if a.chain.dropped > 0 {
-                Msg::ChainOkDropped
-            } else {
-                Msg::ChainOk
-            })
-            .replace("{n}", &a.chain.entries.to_string())
-        } else {
-            m.word(Msg::ChainBroken)
-                .replace("{n}", &a.chain.broken_at.unwrap_or(0).to_string())
-        };
+        let chain_text = m.chain_summary(&a.chain);
         let chain_status = if a.chain.ok { Status::Ok } else { Status::Down };
 
         let all_unknown = show_all_unknown.get();
@@ -399,7 +389,11 @@ pub(crate) fn page(model: Signal<Model>) -> impl IntoElement {
             .detail(unknown_summary)
         };
         let facts = fact_strip(model)
-            .fact(fact(m.word(Msg::AssessChainHeading), chain_text).status(chain_status))
+            .fact(
+                fact(m.word(Msg::AssessChainHeading), chain_text)
+                    .detail(m.word(Msg::ChainScope))
+                    .status(chain_status),
+            )
             .fact(coverage)
             .fact(unknown_fact);
 
