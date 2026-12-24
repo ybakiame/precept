@@ -151,6 +151,13 @@ project set and the Profile. Runtime holds credentials and
 endpoint coordinates. Environment roots must be absolute. Durable state never
 uses a cache directory.
 
+When upgrading from 0.8.2 to 0.8.3, restart the daemon and reconnect MCP
+clients. The Profile schema stays the same. If you might roll back, first
+stop Desktop and the daemon and securely back up private state excluding
+runtime credentials. Profile exports exclude project memory. After 0.8.3
+updates memory, 0.8.2 may refuse to read it. Keep the files and restart
+with 0.8.3 to recover access.
+
 Upgrading from 0.8.0 or 0.8.1 to 0.8.2 requires no manual backup or import.
 The Profile schema stays the same. Activity history from 0.8.0 upgrades
 automatically on its first new event. See the [downgrade note](../CHANGELOG.md#081)

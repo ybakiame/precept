@@ -4,6 +4,25 @@ Precept follows [semantic versioning](https://semver.org/). While the version is
 0.x, a minor release may change the Profile schema or the local interfaces; move
 data between schemas with the versioned Profile export and import.
 
+## 0.8.3
+
+- Search reported decisions in Activity → Sessions or with
+  `precept session decisions <project>`. Results show the reasons and source
+  sessions. Search starts at the current commit and can include other revisions.
+- Session rows flag failures, checks left unrun or skipped, and passes that
+  need another look. Open a session to see these reports first. Activity
+  integrity checks cover retained records only and cannot verify test results.
+- Inspect disputed project memory and its revision history. Precept separates
+  use from verification and takes the checkout into account when ranking notes.
+- Agents can report delegated work and model changes. Missing reports leave
+  those details unknown.
+- MCP uses its launch directory to select the project. Start it in the
+  intended checkout and reconnect clients after upgrading the daemon.
+- **Before upgrading** back up private state with Desktop and the daemon stopped
+  if you might roll back. The Profile schema is unchanged, but 0.8.2 can fail
+  to read project memory updated by 0.8.3. Reopen it with 0.8.3 to recover
+  access. Profile exports exclude this memory.
+
 ## 0.8.2
 
 - Desktop separates project permissions and rules from global preferences,

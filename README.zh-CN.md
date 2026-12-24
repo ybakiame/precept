@@ -52,6 +52,6 @@ Precept 可为 Codex、Claude Code、Kimi Code、Antigravity、Qoder、Qoder CN�
 - [安装、升级与命令行](docs/setup.md) · [从源码构建](docs/setup.md#build-from-source)
 - [架构](docs/architecture.md) · [接口](docs/interfaces.md) · [界面规范](docs/product-ui.md)
 
-本页介绍开发分支的功能。「决策历史」在 0.8.2 之后加入，已发布版本的功能请查阅[更新日志](CHANGELOG.md)。在 0.x 阶段，次版本升级可能改变接口和本地 Profile 的数据结构。
+本页介绍开发分支的功能。已发布版本的功能请查阅[更新日志](CHANGELOG.md)。在 0.x 阶段，次版本升级可能改变接口和本地 Profile 的数据结构。
 
 [Apache 2.0 许可证](LICENSE) · 版权所有 2026 ybakiame · [声明](NOTICE)

@@ -70,8 +70,8 @@ for hook support and other MCP clients.
 - [Installation, updates and CLI](docs/setup.md) · [Build from source](docs/setup.md#build-from-source)
 - [Architecture](docs/architecture.md) · [Interfaces](docs/interfaces.md) · [UI standards](docs/product-ui.md)
 
-This README follows the development branch. Decision history was added after
-0.8.2. Check the [changelog](CHANGELOG.md) for your release. During 0.x,
+This README follows the development branch.
+Check the [changelog](CHANGELOG.md) for your release. During 0.x,
 interfaces and the Profile schema may change between minor versions.
 
 [Apache License 2.0](LICENSE) · Copyright 2026 ybakiame · [Notices](NOTICE)
