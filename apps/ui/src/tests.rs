@@ -642,9 +642,12 @@ fn ten_thousand_rows_stay_virtual_while_scrolled_filtered_and_tagged() {
     })
     .unwrap();
     assert!(app.screen().texts().len() < 400);
-    app.type_text("Filter preferences", "event-09999").unwrap();
-    app.wait_for("Preferences · 1").unwrap();
-    assert!(shown(&app, "event-09999"));
+    // Use a suffix so the search field itself cannot satisfy the row assertion.
+    app.type_text("Filter preferences", "09999").unwrap();
+    app.wait_until("filtered row", std::time::Duration::from_secs(5), |s| {
+        s.shows("Preferences · 1") && s.texts().iter().any(|t| t.contains("event-09999"))
+    })
+    .unwrap();
     // A tag the rows carry narrows nothing away; `#` matches tags only.
     app.clear("Filter preferences").unwrap();
     app.type_text("Filter preferences", "#git").unwrap();
